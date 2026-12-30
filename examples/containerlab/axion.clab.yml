@@ -1,4 +1,5 @@
-# Two routers with a BGP session. Build the image with "make container", then
+# Your router (r1) with two upstreams, IPv4 and IPv6. See docs/containers.md.
+#   make container
 #   sudo containerlab deploy -t examples/containerlab/axion.clab.yml
 #   docker exec -it clab-axion-r1 axion
 name: axion
@@ -13,5 +14,10 @@ topology:
     r2:
       binds:
         - r2.conf:/config/startup.conf:ro
+    r3:
+      binds:
+        - r3.conf:/config/startup.conf:ro
   links:
     - endpoints: ["r1:eth1", "r2:eth1"]
+    - endpoints: ["r1:eth2", "r3:eth1"]
+    - endpoints: ["r2:eth2", "r3:eth2"]
