@@ -84,7 +84,7 @@ func overHTTPS(t *testing.T, dir, token string) *httptest.Server {
 }
 
 // overSSH serves repositories to one key.
-func overSSH(t *testing.T, host ssh.Signer, allowed ssh.PublicKey) string {
+func overSSH(t *testing.T, host ssh.Signer, allowed ssh.PublicKey, home string) string {
 	t.Helper()
 	conf := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 		if line(k) != line(allowed) {
@@ -121,6 +121,7 @@ func overSSH(t *testing.T, host ssh.Signer, allowed ssh.PublicKey) string {
 							continue
 						}
 						cmd := exec.Command("sh", "-c", string(r.Payload[4:]))
+						cmd.Dir = home
 						cmd.Env = append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*")
 						cmd.Stdout = ch
 						in, err := cmd.StdinPipe() // Run must not wait for the client
@@ -224,9 +225,7 @@ func TestBackupOverHTTPS(t *testing.T) {
 	r.save("jo", "second", "two")
 	r.wait(t, "server away", failed("certificate"))
 	r.save("", "", "three")
-	if s := r.wait(t, "two wait", func(s Status) bool { return s.Waiting == 2 }); time.Until(s.NextAttempt) < 30*time.Second {
-		t.Errorf("next attempt at %v", s.NextAttempt)
-	}
+	r.wait(t, "two wait for a later attempt", func(s Status) bool { return s.Waiting == 2 && time.Until(s.NextAttempt) > 30*time.Second })
 	r.transport = srv.Client().Transport
 	if err := r.Push("x", false); err != nil {
 		t.Fatal(err)
@@ -314,7 +313,7 @@ func TestBackupOverSSH(t *testing.T) {
 	r := newRig(t)
 	key, _ := r.Key()
 	host := signer(t)
-	address := overSSH(t, host, key.PublicKey())
+	address := overSSH(t, host, key.PublicKey(), filepath.Dir(dir))
 	r.save("jo", "one", "one")
 	d := Destination{Name: "x", URL: "ssh://git@" + address + dir, Branch: "edge1", Hostname: "edge1"}
 	r.Configure([]Destination{d})
@@ -359,6 +358,20 @@ func TestParseURL(t *testing.T) {
 	} {
 		if _, err := ParseURL(s); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", s, err, want)
+		}
+	}
+}
+
+func TestRemotePath(t *testing.T) {
+	for s, want := range map[string]string{
+		"git@x:me/r.git": "me/r.git", "git@x:/srv/r.git": "/srv/r.git", "ssh://git@x/srv/r.git": "/srv/r.git", "ssh://git@x/~/r.git": "~/r.git",
+	} {
+		u, err := ParseURL(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := remotePath(s, u); got != want {
+			t.Errorf("%s: %s, want %s", s, got, want)
 		}
 	}
 }

@@ -32,14 +32,14 @@ type session interface {
 var (
 	pathPattern = regexp.MustCompile(`^/[A-Za-z0-9._~/+-]+$`)
 	hostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
-	scpPattern  = regexp.MustCompile(`^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):([A-Za-z0-9._~+-][A-Za-z0-9._~/+-]*)$`)
+	scpPattern  = regexp.MustCompile(`^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):([A-Za-z0-9._~/+][A-Za-z0-9._~/+-]*)$`)
 )
 
 // ParseURL reads the address of a repository: https://, ssh://, or
 // user@host:path as git prints it.
 func ParseURL(s string) (*url.URL, error) {
 	if m := scpPattern.FindStringSubmatch(s); m != nil {
-		return &url.URL{Scheme: "ssh", User: url.User(m[1]), Host: m[2], Path: "/" + m[3]}, nil
+		return &url.URL{Scheme: "ssh", User: url.User(m[1]), Host: m[2], Path: "/" + strings.TrimPrefix(m[3], "/")}, nil
 	}
 	u, err := url.Parse(s)
 	switch {
@@ -54,6 +54,18 @@ func ParseURL(s string) (*url.URL, error) {
 		return nil, errors.New("put user and password into their own settings")
 	}
 	return u, nil
+}
+
+// remotePath returns the path as a server for ssh expects it. Like in git,
+// user@host:path and ssh://host/~/path are relative to the home directory.
+func remotePath(s string, u *url.URL) string {
+	if m := scpPattern.FindStringSubmatch(s); m != nil {
+		return m[3]
+	}
+	if strings.HasPrefix(u.Path, "/~") {
+		return u.Path[1:]
+	}
+	return u.Path
 }
 
 func (m *Manager) open(ctx context.Context, d *Destination) (session, error) {
@@ -192,9 +204,7 @@ func (m *Manager) openSSH(ctx context.Context, d *Destination, u *url.URL) (sess
 		s.out, err = command.StdoutPipe()
 	}
 	if err == nil {
-		// ParseURL lets no quotes through. git@host:path is relative to the
-		// home directory, but servers for git take both.
-		err = command.Start(service + " '" + u.Path + "'")
+		err = command.Start(service + " '" + remotePath(d.URL, u) + "'") // ParseURL lets no quotes through
 	}
 	if err != nil {
 		s.close()

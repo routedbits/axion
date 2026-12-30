@@ -154,10 +154,14 @@ func (m *Manager) Configure(l []Destination) {
 	m.poke()
 }
 
-// Saved tells that there is a new configuration.
+// Saved tells that there is a new configuration. It is tried at once, even if
+// the last attempt has failed.
 func (m *Manager) Saved() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, e := range m.entries {
+		e.next = time.Time{}
+	}
 	m.poke()
 }
 
