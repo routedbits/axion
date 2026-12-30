@@ -26,10 +26,12 @@ fi
 
 # When memory runs short, the management daemon keeps what it has. Otherwise
 # nobody could log in to change anything.
+# Not more than it needs: files that it writes count too, and on a small
+# machine nothing would be left for others during an upgrade.
 mount -t cgroup2 -o nosuid,nodev,noexec cgroup2 /sys/fs/cgroup
 echo +memory >/sys/fs/cgroup/cgroup.subtree_control
 mkdir /sys/fs/cgroup/axion
-echo 64M >/sys/fs/cgroup/axion/memory.min
+echo 24M >/sys/fs/cgroup/axion/memory.min
 
 # BIRD runs before the first configuration arrives. Files created here belong
 # to its group.
