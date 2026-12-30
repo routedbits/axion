@@ -146,7 +146,7 @@ func TestRefresh(t *testing.T) {
 	c.waitFor(t, "every 1m0s")
 	c.press(t, "\x03") // interrupts the command, not the session
 	c.waitFor(t, "\x1b[?1049l")
-	c.press(t, "show system\r")
+	c.press(t, "show system | no-more\r")
 	c.waitFor(t, "Host name:")
 	c.press(t, "show system | refresh x\r")
 	c.waitFor(t, "from 1 to 60 seconds")

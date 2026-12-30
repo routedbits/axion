@@ -46,6 +46,7 @@ type Shell struct {
 	plain  bool    // no colors
 	json   bool    // data instead of text
 	once   bool    // live displays draw a single frame
+	paging bool    // stop when the screen is full
 
 	configuring bool
 	deadline    time.Time     // of a commit that is not confirmed yet
@@ -146,6 +147,9 @@ func (s *Shell) Run(ctx context.Context, line string) error {
 	if len(words) == 0 {
 		return nil
 	}
+	if s.pages(words) {
+		return s.paged(ctx, func() error { return s.pipe(ctx, words) })
+	}
 	return s.pipe(ctx, words)
 }
 
@@ -164,6 +168,11 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 	switch pipeName(words[last+1]) {
 	case "match":
 		return s.match(ctx, command, args)
+	case "no-more":
+		if len(args) > 0 {
+			return errors.New("usage: ... | no-more")
+		}
+		return s.pipe(ctx, command)
 	case "refresh":
 		interval, err := seconds(args, 2)
 		if err != nil {
@@ -197,6 +206,7 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 var pipes = []config.Candidate{
 	{Word: "display", Help: "Another format, or the request behind the command"},
 	{Word: "match", Help: "Only lines that contain a text"},
+	{Word: "no-more", Help: "Do not stop when the screen is full"},
 	{Word: "refresh", Help: "Repeat it on a full screen until q"},
 }
 
@@ -240,6 +250,8 @@ func (s *Shell) completePipe(command, args []string) []config.Candidate {
 		return nil
 	}
 	switch name {
+	case "no-more":
+		return []config.Candidate{enter("Run it")}
 	case "match":
 		return []config.Candidate{{Word: "<text>", Help: "Upper and lower case are the same"}}
 	case "refresh":

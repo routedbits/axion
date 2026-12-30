@@ -48,6 +48,24 @@ func (forgetful) Add(string)    {}
 func (forgetful) Len() int      { return 0 }
 func (forgetful) At(int) string { panic("the history is empty") } // as documented
 
+const maxHistory = 200
+
+// history has the commands of a session, without empty lines and repetitions.
+type history struct{ lines []string }
+
+func (h *history) Add(line string) {
+	n := len(h.lines)
+	if line = strings.TrimSpace(line); line == "" || n > 0 && h.lines[n-1] == line {
+		return
+	}
+	if n == maxHistory {
+		h.lines = h.lines[1:]
+	}
+	h.lines = append(h.lines, line)
+}
+func (h *history) Len() int        { return len(h.lines) }
+func (h *history) At(i int) string { return h.lines[len(h.lines)-1-i] }
+
 // Command runs a single command on a terminal, with live displays and Ctrl-C.
 func Command(ctx context.Context, c *client.Client, rw Terminal, line string, open Opener) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -66,7 +84,9 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 	k := newKeys(rw)
 	defer k.close()
 	t := term.NewTerminal(k, "")
-	s := &Shell{Client: c, Out: t, Open: open, screen: &screen{rw, k}}
+	commands := &history{}
+	t.History = forgetful{} // but for commands
+	s := &Shell{Client: c, Out: t, Open: open, screen: &screen{rw, k}, paging: true}
 	defer s.release(ctx)
 	session, err := login(ctx, c, t)
 	if err != nil {
@@ -82,10 +102,6 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		return err == nil && strings.EqualFold(strings.TrimSpace(l), "yes")
 	}
 	s.ReadBlock = func() (string, error) {
-		// Such text may contain private keys, which the arrow keys must not
-		// bring back.
-		defer func(h term.History) { t.History = h }(t.History)
-		t.History = forgetful{}
 		t.SetPrompt("")
 		var b strings.Builder
 		for {
@@ -135,9 +151,11 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 			prompt = prompt[i:]
 		}
 		t.SetPrompt(prompt)
-		reading = true
+		// Everything else, like names and private keys, must not come back with the
+		// arrow keys.
+		reading, t.History = true, commands
 		line, err := t.ReadLine()
-		reading = false
+		reading, t.History = false, forgetful{}
 		switch {
 		case errors.Is(err, io.EOF) && s.configuring:
 			err = s.leave(ctx)

@@ -21,9 +21,16 @@ command can be run as it is.
 |---|---|
 | `\| display json` | For programs; every command that shows data can do it |
 | `\| match <text>` | Only lines with this text |
+| `\| no-more` | Do not stop when the screen is full |
 | `\| refresh [seconds]` | Repeat on a full screen until `q` |
 | `\| display request` | The request to the API behind the command, see [API](api.md#find-the-right-request) |
 | `\| display set` | Configuration as `set` commands |
+
+In a session, long output of `show` stops when the screen is full. Space goes on by a
+page, Enter by a line, `G` to the end, and `q` leaves the rest out. What was printed
+stays in the history of your terminal. To copy everything, add `| no-more`.
+
+Scripts and single commands never stop.
 
 Without a terminal, colors are left out:
 `ssh admin@edge1 'show bgp | display json' | jq '.[].state'`.
