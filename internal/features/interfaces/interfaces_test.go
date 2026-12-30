@@ -77,6 +77,14 @@ func (f *fakeNet) SetMTU(n string, m int) error {
 func (f *fakeNet) SetUp(n string, up bool) error {
 	return f.do("up", n, func(l *netif.Link) { l.Up = up })
 }
+func (f *fakeNet) SetShaping(n string, rate uint64) error {
+	return f.do("shape", n, func(l *netif.Link) {
+		l.Shaping = nil
+		if rate > 0 {
+			l.Shaping = &netif.Shaping{Rate: rate}
+		}
+	})
+}
 func (f *fakeNet) SetMAC(n, mac string) error {
 	// Like a card that has to go down for it.
 	return f.do("mac", n, func(l *netif.Link) {
@@ -410,4 +418,33 @@ func TestDynamicAddresses(t *testing.T) {
 	}
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, "interfaces { dum0 { family inet { dhcp; } } eth0 { family inet { autoconf; } } }")),
 		"dum0: dhcp and autoconf are only", "eth0: autoconf is only possible for family inet6")
+}
+
+func TestShaping(t *testing.T) {
+	k := newKernel()
+	f := Feature{Net: k, SetDHCP: func([]dhcp.Client) error { return nil }}
+	for _, tt := range []struct {
+		conf string
+		rate uint64 // of eth0
+	}{
+		{`interfaces { eth0 { shaping-rate 500m; } }`, 5e8},
+		{`interfaces { eth0 { shaping-rate 2.5g; } }`, 25e8},
+		{`interfaces { eth0; }`, 0},
+		{`interfaces { eth0 { shaping-rate 100k; } }`, 1e5},
+		{``, 0},
+	} {
+		if err := f.Apply(context.Background(), parse(t, tt.conf)); err != nil {
+			t.Fatal(err)
+		}
+		var got uint64
+		if s := find(k.links, "eth0").Shaping; s != nil {
+			got = s.Rate
+		}
+		if got != tt.rate {
+			t.Errorf("%s: rate %d, want %d", tt.conf, got, tt.rate)
+		}
+	}
+	if errs := f.Validate(parse(t, `interfaces { dum0 { shaping-rate 1g; } }`)); len(errs) != 1 {
+		t.Errorf("errs = %v", errs)
+	}
 }

@@ -32,6 +32,10 @@ func (Kernel) Links() ([]Link, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list interfaces: %w", err)
 	}
+	queues, err := shapers()
+	if err != nil {
+		return nil, err
+	}
 	names := map[int]string{}
 	for _, l := range links {
 		names[l.Attrs().Index] = l.Attrs().Name
@@ -45,7 +49,7 @@ func (Kernel) Links() ([]Link, error) {
 		link := Link{
 			Name: a.Name, Kind: kind(l), Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
-			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]),
+			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
 		}
 		if s := a.Statistics; s != nil {
 			link.Counters = Counters{

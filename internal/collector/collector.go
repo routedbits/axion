@@ -104,6 +104,10 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		if x.Hardware != nil && x.Hardware.Speed > 0 {
 			m.Add("axion_interface_speed_bits_per_second", metrics.Gauge, "Speed of the link", float64(x.Hardware.Speed)*1e6, labels...)
 		}
+		if q := x.Shaping; q != nil {
+			m.Add("axion_interface_shaping_bits_per_second", metrics.Gauge, "Limit of what is sent", float64(q.Rate), labels...)
+			m.Add("axion_interface_shaping_dropped_total", metrics.Counter, "Packets dropped to keep the limit", float64(q.Dropped), labels...)
+		}
 		m.Add("axion_interface_carrier_changes_total", metrics.Counter, "How often the link went up or down", float64(x.CarrierChanges), labels...)
 		for _, c := range []struct {
 			name, help string

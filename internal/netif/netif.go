@@ -30,6 +30,7 @@ type Link struct {
 	// Instance is the routing instance, empty for the default one.
 	Instance string `json:"instance,omitempty"`
 	Counters
+	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
 	// CarrierChanges counts how often the link went up or down.
 	CarrierChanges int `json:"carrier_changes"`
@@ -132,6 +133,9 @@ type Backend interface {
 	SetAdvertised(name string, routes, addresses bool) error
 	SetMTU(name string, mtu int) error
 	SetUp(name string, up bool) error
+	// SetShaping limits what an interface sends, in bits per second. Zero
+	// removes the limit.
+	SetShaping(name string, rate uint64) error
 	SetMAC(name, mac string) error
 	// SetLinkMode sets speed and duplex, or negotiates them if Autoneg is set.
 	SetLinkMode(name string, m LinkMode) error

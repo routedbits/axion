@@ -120,6 +120,9 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 		if mac != "" {
 			row("  MAC address:", mac)
 		}
+		if q := i.Shaping; q != nil {
+			row("  Shaping:", fmt.Sprintf("%s, %d bytes queued, %d packets dropped", si(float64(q.Rate), "bps"), q.Queued, q.Dropped))
+		}
 		if len(i.Addresses) > 0 {
 			row("  Addresses:", addresses(i.Link))
 		}

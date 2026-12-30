@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"regexp"
 	"strconv"
@@ -48,6 +49,41 @@ func (e enum) Hint() string     { return "<" + strings.Join(e, "|") + ">" }
 func (e enum) Values() []string { return e }
 
 // Uint accepts a decimal integer in [lo, hi].
+// Bandwidth is a number of bits per second with an optional unit, such as 500m.
+var Bandwidth = Func("<bits per second, such as 500m or 1g>", func(s string) (string, error) {
+	n, err := BitsPerSecond(s)
+	if err != nil {
+		return "", err
+	}
+	for _, u := range []struct {
+		name string
+		size uint64
+	}{{"g", 1e9}, {"m", 1e6}, {"k", 1e3}} {
+		if n%u.size == 0 {
+			return strconv.FormatUint(n/u.size, 10) + u.name, nil
+		}
+	}
+	return strconv.FormatUint(n, 10), nil
+})
+
+// BitsPerSecond returns the value of a Bandwidth.
+func BitsPerSecond(s string) (uint64, error) {
+	units := map[byte]float64{'k': 1e3, 'm': 1e6, 'g': 1e9}
+	number, unit := s, 1.0
+	if s != "" && units[s[len(s)-1]] > 0 {
+		number, unit = s[:len(s)-1], units[s[len(s)-1]]
+	}
+	n, err := strconv.ParseFloat(number, 64)
+	if err != nil || strings.ContainsAny(number, "eExXpPnN_+-") {
+		return 0, fmt.Errorf("%q is not a bandwidth such as 500m", s)
+	}
+	n = math.Round(n * unit)
+	if n < 64e3 || n > 1e12 {
+		return 0, fmt.Errorf("bandwidth %s is not from 64k to 1000g", s)
+	}
+	return uint64(n), nil
+}
+
 func Uint(lo, hi uint64) Type {
 	return Func(fmt.Sprintf("<%d..%d>", lo, hi), func(s string) (string, error) {
 		v, err := strconv.ParseUint(s, 10, 64)

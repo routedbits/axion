@@ -91,6 +91,7 @@ func (Feature) Schema() []*schema.Node {
 			{Name: "description", Help: "Free text", Kind: schema.Leaf, Type: schema.Text},
 			{Name: "disable", Help: "Keep the interface down", Kind: schema.Flag},
 			{Name: "mtu", Help: "Maximum packet size in bytes", Kind: schema.Leaf, Type: schema.Uint(576, 9216)},
+			{Name: "shaping-rate", Help: "Limit of what is sent, shared fairly between flows (not dumN)", Kind: schema.Leaf, Type: schema.Bandwidth},
 			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN only)", Kind: schema.Leaf, Type: macType},
 			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
 			{Name: "duplex", Help: "Duplex mode for a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
@@ -159,6 +160,9 @@ func (Feature) Validate(c *config.Node) []error {
 					fail("%s is only possible on ethN interfaces", name)
 				}
 			}
+		}
+		if i.Has("shaping-rate") && kindOf(i.Key) == netif.Dummy {
+			fail("shaping-rate is not possible on dumN interfaces, they send nothing")
 		}
 		if i.Has("duplex") && !i.Has("speed") {
 			fail("duplex needs a speed, both are negotiated otherwise")
@@ -306,8 +310,25 @@ func (f Feature) setCard(l netif.Link, mac, speed, duplex string) error {
 	return errors.Join(errs...)
 }
 
+func (f Feature) shape(l netif.Link, rate string) error {
+	var want, have uint64
+	if rate != "" {
+		want, _ = schema.BitsPerSecond(rate) // valid by its type
+	}
+	if l.Shaping != nil {
+		have = l.Shaping.Rate
+	}
+	if have == want {
+		return nil
+	}
+	if err := f.Net.SetShaping(l.Name, want); err != nil {
+		return fmt.Errorf("shaping-rate: %w", err)
+	}
+	return nil
+}
+
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.setCard(l, "", "", ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l.Name, l.Addresses, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l.Name, l.Addresses, nil)}
 	if l.Instance != "" {
 		errs = append(errs, f.Net.SetInstance(l.Name, ""))
 	}
@@ -360,6 +381,9 @@ func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error
 		if err := f.Net.SetMTU(i.Key, mtu); err != nil {
 			return fmt.Errorf("mtu %d: %w", mtu, err)
 		}
+	}
+	if err := f.shape(*l, i.Str("shaping-rate")); err != nil {
+		return err
 	}
 	v6 := i.Entry("family", "inet6")
 	if kind == netif.Ethernet {
