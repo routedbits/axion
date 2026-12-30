@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -607,6 +608,12 @@ type Route struct {
 	Other []string `json:"other,omitempty"`
 }
 
+// Families of routes, in the words of the configuration.
+const (
+	Inet  = "inet"
+	Inet6 = "inet6"
+)
+
 // RouteQuery selects routes.
 type RouteQuery struct {
 	// For limits the result to one prefix, or the best match of an address.
@@ -615,6 +622,8 @@ type RouteQuery struct {
 	Neighbor string
 	// Instance is the routing instance, empty for the default one.
 	Instance string
+	// Family is Inet, Inet6 or empty for both.
+	Family string
 	// Table is a table other than those of the instance.
 	Table string
 	// View is empty for the routes that take part in the selection, or one of
@@ -660,6 +669,17 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 			return nil, false, fmt.Errorf("%w: %q is not an address or prefix", ErrQuery, q.For)
 		}
 	}
+	switch q.Family {
+	case "":
+	case Inet, Inet6:
+		v4 := q.Family == Inet
+		if !slices.Contains(families, v4) {
+			return nil, false, fmt.Errorf("%w: %s is not in family %s", ErrQuery, q.For, q.Family)
+		}
+		families = []bool{v4}
+	default:
+		return nil, false, fmt.Errorf("%w: unknown family %q", ErrQuery, q.Family)
+	}
 	switch q.View {
 	case "":
 	case Filtered:
@@ -695,13 +715,16 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 	}
 	if q.Table != "" {
 		cmd += " table " + q.Table
-	} else if q.View != Advertised { // the neighbor has its own tables then
+	} else if q.View != Advertised || len(families) == 1 { // or the neighbor tells the tables
 		// Without them, BIRD would add all of the RPKI data, which are no routes.
 		for _, v4 := range families {
 			cmd += " table " + TableName(q.Instance, v4)
 		}
 	}
 	routes, more, err = d.read(ctx, cmd, q.Limit)
+	if e := (*Error)(nil); q.View == Advertised && errors.As(err, &e) && strings.Contains(e.Text, "No export channel") {
+		return []*Route{}, false, nil // the neighbor does not have this family
+	}
 	return d.retry(ctx, q, routes, more, err)
 }
 

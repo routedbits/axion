@@ -566,7 +566,7 @@ func (s *Server) translations(_ http.ResponseWriter, r *http.Request) (any, erro
 
 func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Active: q.Get("active") == "true"}
+	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Family: q.Get("family"), Active: q.Get("active") == "true"}
 	if err := s.instance(query.Instance); err != nil {
 		return nil, badRequest(err)
 	}
@@ -579,15 +579,18 @@ func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 		err = badRequest(err)
 	}
 	if err == nil && s.LastResorts != nil && query.Instance == "" && query.Neighbor == "" && query.View == "" {
-		routes = append(lastResorts(s.LastResorts(), query.For, len(routes) > 0), routes...)
+		routes = append(lastResorts(s.LastResorts(), query.For, query.Family, len(routes) > 0), routes...)
 	}
 	return Routes{routes, more}, err
 }
 
 // lastResorts returns the default routes of a container runtime that answer a
 // query. BIRD does not know them, so that nobody can announce them.
-func lastResorts(l []netif.DefaultRoute, query string, found bool) (out []*bird.Route) {
+func lastResorts(l []netif.DefaultRoute, query, family string, found bool) (out []*bird.Route) {
 	for _, d := range l {
+		if family != "" && d.Prefix.Addr().Is4() != (family == bird.Inet) {
+			continue
+		}
 		if a, err := netip.ParseAddr(query); err == nil && (found || a.Is4() != d.Prefix.Addr().Is4()) {
 			continue // there is a better match
 		}

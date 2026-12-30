@@ -106,16 +106,20 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 
 | Command | Option | Purpose |
 |---|---|---|
-| `show bgp, show bgp summary` | `instance <instance>` | Routing instance (VRF) |
+| `show bgp, show bgp summary` | `vrf <instance>` | Routing instance (VRF) |
 | `show bgp neighbor` | `detail` | Everything that is known about the session |
-| `show bgp neighbor` | `instance <instance>` | Routing instance (VRF) |
+| `show bgp neighbor` | `vrf <instance>` | Routing instance (VRF) |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `inet` | Only IPv4 |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `inet6` | Only IPv6 |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `detail` | Everything that is known about each route |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `active` | Only routes that are used, the best of each prefix |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `instance <instance>` | Routing instance (VRF) |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `vrf <instance>` | Routing instance (VRF) |
+| `show route, show route received, show route filtered, show route advertised` | `inet` | IPv4, which is the default |
+| `show route, show route received, show route filtered, show route advertised` | `inet6` | IPv6 |
 | `show route, show route received, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
 | `show route, show route received, show route filtered, show route advertised` | `active` | Only routes that are used, the best of each prefix |
 | `show route, show route received, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
-| `show route, show route received, show route filtered, show route advertised` | `instance <instance>` | Routing instance (VRF) |
+| `show route, show route received, show route filtered, show route advertised` | `vrf <instance>` | Routing instance (VRF) |
 | `show log, monitor log` | `last <count>` | Number of messages (default: 200) |
 | `show log, monitor log` | `source <source>` | Only messages from kernel, firewall, bird, axion, ... |
 | `show log, monitor log` | `level <level>` | This level and more severe ones |
@@ -131,7 +135,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `ping` | `interval <seconds>` | Time between probes |
 | `ping` | `family <family>` | Address family for names |
 | `ping` | `do-not-fragment` | Find out what fits through the path |
-| `ping` | `instance <instance>` | Routing instance (VRF) |
+| `ping` | `vrf <instance>` | Routing instance (VRF) |
 | `traceroute, mtr` | `count <count>` | Probes per hop |
 | `traceroute, mtr` | `hops <count>` | Largest distance (default: 30) |
 | `traceroute, mtr` | `source <address>` | Address of this router to use |
@@ -139,8 +143,8 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute, mtr` | `interval <seconds>` | Time between probes |
 | `traceroute, mtr` | `family <family>` | Address family for names |
 | `traceroute, mtr` | `do-not-fragment` | Find out what fits through the path |
-| `traceroute, mtr` | `instance <instance>` | Routing instance (VRF) |
+| `traceroute, mtr` | `vrf <instance>` | Routing instance (VRF) |
 | `clear bgp neighbor` | `soft` | Keep the session and only exchange the routes again |
-| `clear bgp neighbor` | `instance <instance>` | Routing instance (VRF) |
+| `clear bgp neighbor` | `vrf <instance>` | Routing instance (VRF) |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
 | `request system software add` | `stage` | Only install the image, do not boot it at the next start |

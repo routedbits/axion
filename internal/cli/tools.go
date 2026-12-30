@@ -43,7 +43,7 @@ func probeRequest(o options, args []string, name string, count, hops int) (api.P
 	if len(target) != 1 {
 		return api.ProbeRequest{}, fmt.Errorf("usage: %s <host> [<option> [<value>]]", name)
 	}
-	r := api.ProbeRequest{Target: target[0], Family: v["family"], Source: v["source"], Instance: v["instance"], DF: v["do-not-fragment"] != ""}
+	r := api.ProbeRequest{Target: target[0], Family: v["family"], Source: v["source"], Instance: v["vrf"], DF: v["do-not-fragment"] != ""}
 	var errs [3]error
 	r.Count, errs[0] = number(v, "count", count, 1, 1000000)
 	r.Hops, errs[1] = number(v, "hops", hops, 1, probe.MaxHops)

@@ -126,7 +126,7 @@ func showBGPSummary(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	x := bgpSummary{Memory: tables.Memory, Tables: []*bird.Table{}, Neighbors: []*bird.Session{}}
-	instance, limited := o["instance"]
+	instance, limited := o["vrf"]
 	for _, t := range tables.Tables {
 		if !limited || t.Instance == instance {
 			x.Tables = append(x.Tables, t)
@@ -233,7 +233,7 @@ func (s *Shell) bgp(ctx context.Context, o map[string]string, neighbor []string,
 	}
 	l := []*bird.Session{}
 	for _, b := range all {
-		if _, limited := o["instance"]; (!limited || b.Instance == o["instance"]) && (len(neighbor) == 0 || sameAddress(b.Neighbor, neighbor[0])) {
+		if _, limited := o["vrf"]; (!limited || b.Instance == o["vrf"]) && (len(neighbor) == 0 || sameAddress(b.Neighbor, neighbor[0])) {
 			l = append(l, b)
 		}
 	}
@@ -397,19 +397,19 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	if len(neighbor) != 1 {
-		return errors.New("usage: clear bgp neighbor <address> [soft] [instance <instance>]")
+		return errors.New("usage: clear bgp neighbor <address> [soft] [vrf <instance>]")
 	}
 	soft := o["soft"] != ""
 	if !soft && !s.Confirm("This interrupts the session. Continue?") {
 		return nil
 	}
-	return s.Client.Do(ctx, "POST", "/v1/bgp/clear", nil, api.ClearRequest{Instance: o["instance"], Neighbor: neighbor[0], Soft: soft}, nil)
+	return s.Client.Do(ctx, "POST", "/v1/bgp/clear", nil, api.ClearRequest{Instance: o["vrf"], Neighbor: neighbor[0], Soft: soft}, nil)
 }
 
 // neighborRouteOptions are for a command that has the neighbor already.
-var neighborRouteOptions = options{{name: "detail", help: "Everything that is known about each route"}, {name: "active", help: "Only routes that are used, the best of each prefix"}, instanceOption}
+var neighborRouteOptions = options{{name: bird.Inet, help: "Only IPv4"}, {name: bird.Inet6, help: "Only IPv6"}, {name: "detail", help: "Everything that is known about each route"}, {name: "active", help: "Only routes that are used, the best of each prefix"}, instanceOption}
 
-var routeOptions = options{neighborRouteOptions[0], neighborRouteOptions[1], {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption}
+var routeOptions = options{{name: bird.Inet, help: "IPv4, which is the default"}, {name: bird.Inet6, help: "IPv6"}, neighborRouteOptions[2], neighborRouteOptions[3], {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption}
 
 var completeRoute = hint("<address|prefix>", "Best match for an address, or an exact prefix")
 
@@ -420,14 +420,24 @@ func showRoute(view string) func(*Shell, context.Context, []string) error {
 			return err
 		}
 		if (view == bird.Advertised || view == bird.Received) && o["neighbor"] == "" {
-			return fmt.Errorf("usage: show route %s [<address|prefix>] neighbor <address> [instance <instance>]", view)
+			return fmt.Errorf("usage: show route %s [<address|prefix>] neighbor <address> [vrf <instance>]", view)
 		}
-		return s.routesOf(ctx, view, o, dest)
+		if o[bird.Inet]+o[bird.Inet6] != "" || o["neighbor"] != "" || len(dest) > 0 {
+			return s.routesOf(ctx, view, o, dest)
+		}
+		o[bird.Inet] = bird.Inet
+		if err = s.routesOf(ctx, view, o, dest); err == nil && !s.json {
+			s.printf("\nThis is IPv4. For IPv6: show route inet6\n")
+		}
+		return err
 	}
 }
 
 func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, dest []string) error {
-	r, err := s.Client.Routes(ctx, bird.RouteQuery{View: view, Instance: o["instance"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != ""})
+	if o[bird.Inet] != "" && o[bird.Inet6] != "" {
+		return errors.New("inet and inet6 exclude each other")
+	}
+	r, err := s.Client.Routes(ctx, bird.RouteQuery{View: view, Family: o[bird.Inet] + o[bird.Inet6], Instance: o["vrf"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != ""})
 	if err != nil {
 		return err
 	}

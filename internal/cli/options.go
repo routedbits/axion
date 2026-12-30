@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 type completion = func(*Shell, context.Context, []string) []config.Candidate
@@ -15,6 +16,7 @@ type completion = func(*Shell, context.Context, []string) []config.Candidate
 // option is an optional part of a command: a keyword, usually with a value.
 type option struct {
 	name, help string
+	alias      string   // another word for it
 	value      string   // placeholder; empty for keywords without value
 	choices    []string // possible values, if there are only a few
 	dynamic    completion
@@ -25,7 +27,7 @@ type options []option
 func (o options) find(word string) (option, error) {
 	var found []option
 	for _, x := range o {
-		if x.name == word {
+		if x.name == word || x.alias == word && word != "" {
 			return x, nil
 		}
 		if strings.HasPrefix(x.name, word) {
@@ -56,13 +58,13 @@ func (o options) isValue(word string) bool {
 	return err != nil
 }
 
-// parse separates options from the first arguments, of which there may be up
-// to a maximum. Keywords without value get themselves as value.
+// parse separates options from other arguments, of which there may be up to a
+// maximum. An option can only be shortened after another one. Keywords without value get themselves as value.
 func (o options) parse(args []string, maxPlain int) (values map[string]string, plain []string, err error) {
 	values = map[string]string{}
 	for len(args) > 0 {
 		x, err := o.find(args[0])
-		if len(plain) < maxPlain && len(values) == 0 && (err != nil || x.name != args[0]) {
+		if len(plain) < maxPlain && (err != nil || len(values) == 0) && (err != nil || x.name != args[0] && x.alias != args[0]) {
 			plain, args = append(plain, args[0]), args[1:]
 			continue
 		}
@@ -83,6 +85,9 @@ func (o options) parse(args []string, maxPlain int) (values map[string]string, p
 			return nil, nil, fmt.Errorf("%s must be one of %s", x.name, strings.Join(x.choices, ", "))
 		}
 		values[x.name], args = args[1], args[2:]
+		if x.name == instanceOption.name && values[x.name] == vrf.Default {
+			values[x.name] = "" // for the API
+		}
 	}
 	return values, plain, nil
 }
@@ -146,6 +151,7 @@ func (x option) values(s *Shell, ctx context.Context) (out []config.Candidate) {
 	return out
 }
 
-var instanceOption = option{name: "instance", value: "<instance>", help: "Routing instance (VRF)", dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
+// The configuration calls them routing instances, but nobody types that often.
+var instanceOption = option{name: "vrf", alias: "instance", value: "<instance>", help: "Routing instance (VRF)", dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
 	return s.completePath(ctx, []string{"routing-instances"}, nil)
 }}

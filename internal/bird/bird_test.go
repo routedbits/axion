@@ -182,7 +182,7 @@ func TestRouteAttributes(t *testing.T) {
 	start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4 { import filter {
   bgp_path.prepend(65010); bgp_path.prepend(65009); bgp_origin = ORIGIN_EGP; bgp_med = 50; bgp_local_pref = 300;
   bgp_community.add((65535,65281)); bgp_ext_community.add((rt,65001,5)); bgp_large_community.add((65001,1,2)); accept; }; }; route 10.0.0.0/8 blackhole; }
-protocol bgp b { local 127.0.0.2 port 17904 as 65001; neighbor 127.0.0.1 port 17903 as 65001; multihop; connect delay time 1; ipv4 { import none; export all; }; }`)
+protocol bgp b { local 127.0.0.2 port 17904 as 65001; neighbor 127.0.0.1 port 17903 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export all; }; }`)
 	var l []*Route
 	for range 150 {
 		if l, _, _ = d.Routes(context.Background(), RouteQuery{Neighbor: "127.0.0.2"}); len(l) > 0 {
@@ -240,6 +240,12 @@ func TestRouteQueries(t *testing.T) {
 		{RouteQuery{Neighbor: "192.0.2.1", View: Filtered, Instance: "a"}, "show route all filtered protocol vrf_a__bgp_192_0_2_1 table vrf_a__master4 table vrf_a__master6"},
 		{RouteQuery{Neighbor: "192.0.2.1", Active: true}, "show route all primary protocol bgp_192_0_2_1 table master4 table master6"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Received, For: "10.0.0.1"}, "show route for 10.0.0.1 all import table bgp_192_0_2_1.ipv4"},
+		{RouteQuery{Family: Inet6}, "show route all table master6"},
+		{RouteQuery{Family: Inet, Instance: "a"}, "show route all table vrf_a__master4"},
+		{RouteQuery{Family: Inet6, Neighbor: "192.0.2.1", View: Advertised}, "show route all export bgp_192_0_2_1 table master6"},
+		{RouteQuery{Family: Inet, Neighbor: "192.0.2.1", View: Received}, "show route all import table bgp_192_0_2_1.ipv4"},
+		{RouteQuery{Family: Inet6, For: "192.0.2.1"}, ""},
+		{RouteQuery{Family: "x"}, ""},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Received, Active: true}, ""},
 		{RouteQuery{View: Received}, ""},
 		{RouteQuery{View: Advertised}, ""},
@@ -410,7 +416,7 @@ func TestDynamicNeighbor(t *testing.T) {
   neighbor range 127.0.0.0/8 external; multihop; dynamic name "`+name+`_"; ipv4 { import keep filtered on; import filter { if net = 11.0.0.0/8 then reject; bgp_local_pref = 777; accept; }; export all; }; }
 protocol static { ipv4; route 12.0.0.0/8 blackhole; }`)
 	other := start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; route 11.0.0.0/8 blackhole; }
-protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 65001; multihop; connect delay time 1; ipv4 { import none; export all; }; }`)
+protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export all; }; }`)
 	ctx := context.Background()
 	routes := func() []*Route {
 		for range 100 {
@@ -427,6 +433,14 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 	for view, want := range map[string]string{Filtered: "11.0.0.0/8", Advertised: "12.0.0.0/8"} {
 		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view}); err != nil || len(r) != 1 || r[0].Prefix != want {
 			t.Errorf("%s: %+v, %v, want %s", view, r, err, want)
+		}
+	}
+	for _, view := range []string{"", Filtered, Advertised, Received} {
+		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view, Family: Inet6}); err != nil || len(r) != 0 {
+			t.Errorf("%q, only IPv6: %+v, %v", view, r, err)
+		}
+		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view, Family: Inet}); err != nil || len(r) == 0 {
+			t.Errorf("%q, only IPv4: %+v, %v", view, r, err)
 		}
 	}
 	// What the policy rejected and changed is as it came. There is no IPv6.

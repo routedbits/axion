@@ -149,6 +149,7 @@ func TestShowState(t *testing.T) {
 		"show metrics":                             {"axion_bgp_session_up{", "axion_service_healthy{service=\"bird\"} 1"},
 		"show neighbors":                           {"192.0.2.2  02:00:00:00:00:02  eth0       default   reachable"},
 		"show route advertised neighbor 192.0.2.2": {"10.0.0.0/8"},
+		"show route":                               {"10.0.0.0/8", "For IPv6: show route inet6"},
 		"show route filtered 192.0.2.1":            {"None. Rejected routes are only remembered"},
 		"show instances":                           {"default   1/2  1,000,000    0            eth0 eth0.200 dum0", "red       0/0  0            1"},
 		"show system packages":                     {"bird", "3.4.1-r0", "GPL-2.0-or-later", "stdlib"},
@@ -209,7 +210,7 @@ func TestShowState(t *testing.T) {
 	for line, want := range map[string]string{
 		"show bgp neighbor 192.0.2.77": "no neighbor", "clear bgp neighbor": "usage", "show bgp 192.0.2.2": "show bgp neighbor", "clear bgp neighbor 192.0.2.9": "no neighbor", "show log level loud": "one of",
 		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
-		"show route instance x": "no routing instance", "request system service restart": "usage", "request system service restart x": "no such service",
+		"show route instance x": "no routing instance", "show route vrf x inet6": "no routing instance", "show route inet inet6": "exclude each other", "request system service restart": "usage", "request system service restart x": "no such service",
 		"show interfaces eth0 x": "usage", "show interfaces detail pluggables": "usage", "show interfaces eth7 pluggables": "no interface eth7", "show interfaces pluggables x": "unexpected", "monitor interfaces a b": "usage", "show bgp neighbor a b": "unexpected", "show route advertised": "usage",
 	} {
 		r.fails(line, want)
@@ -257,19 +258,21 @@ func TestDisplayRequest(t *testing.T) {
 	r := newRig(t)
 	r.Client.SetToken("")
 	for line, want := range map[string]string{
-		"show interfaces":                           "GET /v1/interfaces\n",
-		"sh int eth0 | match up":                    "GET /v1/interfaces\n",
-		"show route 10.0.0.0/8":                     "GET /v1/routes?for=10.0.0.0%2F8\n",
-		"clear bgp neighbor 192.0.2.2":              "POST /v1/bgp/clear\n{\n",
-		"clear rpki server cache":                   "POST /v1/rpki/clear\n{\n",
-		"request system reboot":                     "POST /v1/system/reboot\n",
-		"request system software boot b":            "POST /v1/system/software/boot\n{\n  \"slot\": \"b\"\n}\n",
-		"request system software add - stage":       "PUT /v1/system/software?stage=true\n<the input as it is>\n",
-		"request system clock set 2026-12-30 14:05": "POST /v1/system/clock\n{\n  \"time\": \"2026-12-30 14:05\"\n}\n",
-		"ping 192.0.2.1":                            "POST /v1/probe\n{\n",
-		"monitor bgp":                               "GET /v1/bgp/sessions\n",
-		"monitor log":                               "GET /v1/logs?follow=",
-		"monitor traffic eth0":                      "GET /v1/capture?",
+		"show interfaces":                            "GET /v1/interfaces\n",
+		"sh int eth0 | match up":                     "GET /v1/interfaces\n",
+		"show route 10.0.0.0/8":                      "GET /v1/routes?for=10.0.0.0%2F8\n",
+		"show route":                                 "GET /v1/routes?family=inet\n",
+		"show route vrf default inet6 2001:db8::/32": "GET /v1/routes?family=inet6&for=2001%3Adb8%3A%3A%2F32\n",
+		"clear bgp neighbor 192.0.2.2":               "POST /v1/bgp/clear\n{\n",
+		"clear rpki server cache":                    "POST /v1/rpki/clear\n{\n",
+		"request system reboot":                      "POST /v1/system/reboot\n",
+		"request system software boot b":             "POST /v1/system/software/boot\n{\n  \"slot\": \"b\"\n}\n",
+		"request system software add - stage":        "PUT /v1/system/software?stage=true\n<the input as it is>\n",
+		"request system clock set 2026-12-30 14:05":  "POST /v1/system/clock\n{\n  \"time\": \"2026-12-30 14:05\"\n}\n",
+		"ping 192.0.2.1":                             "POST /v1/probe\n{\n",
+		"monitor bgp":                                "GET /v1/bgp/sessions\n",
+		"monitor log":                                "GET /v1/logs?follow=",
+		"monitor traffic eth0":                       "GET /v1/capture?",
 	} {
 		r.In = strings.NewReader("image")
 		if out := r.run(line + " | display request"); !strings.HasPrefix(out, want) {
