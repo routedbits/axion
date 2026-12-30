@@ -205,3 +205,21 @@ func TestDashboardWithoutAnswers(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// TestConfigurationPrompt: a line feed alone would leave the cursor where the
+// line before has ended.
+func TestConfigurationPrompt(t *testing.T) {
+	cl, _ := socket(t)
+	c := newConsole()
+	done := make(chan error, 1)
+	go func() { done <- Interact(context.Background(), cl, c, OpenFile) }()
+	c.waitFor(t, "root@r1> ")
+	c.press(t, "configure\r")
+	c.waitFor(t, "[edit]\r\nroot@r1# ")
+	c.press(t, "\r")
+	c.waitFor(t, "[edit]\r\nroot@r1# \r\n[edit]\r\nroot@r1# ")
+	c.press(t, "exit\rexit\r")
+	if err := within(t, done); err != nil {
+		t.Error(err)
+	}
+}

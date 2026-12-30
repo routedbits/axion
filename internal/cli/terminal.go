@@ -124,7 +124,13 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		if i, err := client.Get[api.Info](ctx, c, "/v1/system", nil); err == nil {
 			s.Host = i.Hostname
 		}
-		t.SetPrompt(s.Prompt())
+		// The terminal counts everything in a prompt as part of one line.
+		prompt := s.Prompt()
+		if i := strings.LastIndexByte(prompt, '\n') + 1; i > 0 {
+			s.printf("%s", prompt[:i])
+			prompt = prompt[i:]
+		}
+		t.SetPrompt(prompt)
 		reading = true
 		line, err := t.ReadLine()
 		reading = false
