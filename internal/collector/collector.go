@@ -24,6 +24,7 @@ type Sources struct {
 	Platform     api.Platform
 	Health       api.Health
 	Memory       api.Memory
+	Clock        api.Clock
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -59,7 +60,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"optics", s.optics},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -144,6 +145,13 @@ func (s Sources) memory(_ context.Context, m *metrics.Set) error {
 	st := s.Memory.Status()
 	m.Add("axion_memory_stalled_ratio", metrics.Gauge, "Share of the last ten seconds in which nothing could run for want of memory", st.Stalled/100)
 	m.Add("axion_bgp_held", metrics.Gauge, "Whether BGP is stopped for want of memory", boolean(!st.HeldUntil.IsZero()))
+	return nil
+}
+
+func (s Sources) clock(_ context.Context, m *metrics.Set) error {
+	st := s.Clock.Status()
+	m.Add("axion_clock_synchronized", metrics.Gauge, "Whether the clock follows NTP servers", boolean(st.Synchronized))
+	m.Add("axion_clock_offset_seconds", metrics.Gauge, "Difference to the NTP servers at the last measurement", st.Offset.Seconds())
 	return nil
 }
 

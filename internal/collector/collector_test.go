@@ -25,7 +25,7 @@ func text(t *testing.T, s collector.Sources) string {
 
 func sources(t *testing.T) (collector.Sources, *apitest.Machine) {
 	_, m := apitest.New(t)
-	return collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Sources: func() ([]auth.Source, uint64) {
+	return collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, Sources: func() ([]auth.Source, uint64) {
 		return []auth.Source{{Source: "192.0.2.1", Failures: 9, LockedUntil: time.Now()}, {Source: "192.0.2.2", Failures: 1}}, 12
 	}, Log: slog.New(slog.DiscardHandler)}, m
 }
@@ -42,7 +42,7 @@ func TestCollect(t *testing.T) {
 		`axion_bgp_session_up{neighbor="192.0.2.3",as="65002",instance="default"} 0`,
 		`axion_bgp_routes_accepted{neighbor="192.0.2.2",as="65001",instance="default",family="inet"} 3`,
 		`axion_routing_connection_up{kind="bmp",name="collector"} 0`,
-		`axion_certificate_valid{certificate="new"} 0`, `axion_backup_success{backup="repo"} 0`, `axion_login_failures_total 12`, `axion_bgp_held 1`, `axion_memory_stalled_ratio 0.015`, `axion_login_locked_sources 1`, `axion_backup_waiting_commits{backup="repo"} 2`, `axion_certificate_expiry_seconds{certificate="web"} `,
+		`axion_certificate_valid{certificate="new"} 0`, `axion_backup_success{backup="repo"} 0`, `axion_login_failures_total 12`, `axion_bgp_held 1`, `axion_clock_synchronized 1`, `axion_clock_offset_seconds 0.0015`, `axion_memory_stalled_ratio 0.015`, `axion_login_locked_sources 1`, `axion_backup_waiting_commits{backup="repo"} 2`, `axion_certificate_expiry_seconds{certificate="web"} `,
 		`axion_routes_destinations{instance="red",family="inet6"} 1`,
 		`axion_firewall_packets_total{filter="F",term="T"} 1`,
 		`axion_wireguard_last_handshake_seconds{`,

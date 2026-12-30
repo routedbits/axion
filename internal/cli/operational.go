@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jvoss/axion/internal/clock"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/packages"
@@ -60,6 +61,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
 				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
+				{name: "clock", help: "Time, and how well it follows the NTP servers", run: noArgs(showClock), data: true},
 				{name: "memory", help: "Memory, and what was done to protect it", run: noArgs(showMemory), data: true},
 				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
@@ -201,6 +203,39 @@ func showSystem(s *Shell, ctx context.Context) error {
 			row("SSH host key:", i.SSHFingerprint)
 			if !i.CommitDeadline.IsZero() {
 				row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
+			}
+		})
+	})
+}
+
+func showClock(s *Shell, ctx context.Context) error {
+	c, err := client.Get[clock.Status](ctx, s.Client, "/v1/system/clock", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(c, func() {
+		s.printf("Time    %s\n", c.Now.UTC().Format("2006-01-02 15:04:05 MST"))
+		if c.Synchronized {
+			s.printf("State   %s, %v off at %s\n", s.paint(green, "synchronized"), c.Offset.Round(time.Microsecond), c.LastSync.UTC().Format(time.TimeOnly))
+		} else {
+			s.printf("State   %s\n", s.paint(yellow, "not synchronized"))
+		}
+		if c.Problem != "" {
+			s.printf("Problem %s\n", c.Problem)
+		}
+		if len(c.Sources) == 0 {
+			return
+		}
+		s.printf("\n")
+		s.table(func(row func(...any)) {
+			row("", "Server", "Address", "Stratum", "Offset", "Delay", "Problem")
+			for _, x := range c.Sources {
+				mark := map[bool]string{true: "*", false: " "}[x.Selected]
+				if x.Error != "" {
+					row(mark, x.Name, cmp.Or(x.Address, "-"), "-", "-", "-", s.paint(yellow, x.Error))
+					continue
+				}
+				row(mark, x.Name, x.Address, x.Stratum, x.Offset.Round(time.Microsecond), x.Delay.Round(time.Microsecond), "-")
 			}
 		})
 	})

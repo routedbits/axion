@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,7 +46,9 @@ type Feature struct {
 	// SetMemoryProtection, if set, tells whether BGP is stopped before the
 	// memory runs out, and how long at first.
 	SetMemoryProtection func(enabled bool, retry time.Duration)
-	SSH                 SSH
+	// SetNTP, if set, selects the servers that the clock follows.
+	SetNTP func(servers []string, instance string)
+	SSH    SSH
 	// SetDevice selects the device for all connections of the router itself.
 	SetDevice func(string)
 	// LearnedDNS returns the name servers that an instance got from DHCP.
@@ -61,6 +65,20 @@ type SecureListener interface {
 const ChallengePort = 80
 
 var certificateDomain = schema.Match("<domain>", `(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)
+
+// serverType is a name or an address.
+var serverType = schema.Func("<name|address>", func(s string) (string, error) {
+	if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
+		return a.String(), nil
+	}
+	s = strings.ToLower(s)
+	if len(s) > 253 || !hostName.MatchString(s) {
+		return "", fmt.Errorf("%q is neither a name nor an address", s)
+	}
+	return s, nil
+})
+
+var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // CertificateRef is the statement that selects a certificate for a service.
 func CertificateRef(help string) *schema.Node {
@@ -140,6 +158,10 @@ func (Feature) Schema() []*schema.Node {
 	return []*schema.Node{{Name: "system", Help: "Host settings", Children: []*schema.Node{
 		{Name: "host-name", Help: "Name of this router", Kind: schema.Leaf,
 			Type: schema.Match("<host-name>", `[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?`)},
+		{Name: "ntp", Help: "Keep the clock right with NTP servers", Children: []*schema.Node{
+			{Name: "server", Help: "Names or addresses; three or more, so that a wrong one is noticed", Kind: schema.LeafList, Type: serverType},
+			vrf.Selector(),
+		}},
 		{Name: "name-server", Help: "DNS resolvers", Kind: schema.LeafList, Type: schema.Address},
 		{Name: "management-instance", Help: "Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance)", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
 		{Name: "login", Help: "User accounts and messages", Children: []*schema.Node{
@@ -249,6 +271,10 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	f.SetDevice(vrf.Device(sys.Str("management-instance")))
 	f.SSH.Configure(SSHOptions{Banner: Message(c, "banner"), Passwords: ssh.Has("allow-passwords"), ClassicalKEX: ssh.Has("allow-classical-key-exchange")})
 	f.SetCertificates(certificates(c))
+	if f.SetNTP != nil {
+		n := c.Get("system", "ntp")
+		f.SetNTP(n.Strs("server"), vrf.Selected(n))
+	}
 	if f.SetMemoryProtection != nil {
 		p := c.Get("system", "memory-protection")
 		f.SetMemoryProtection(!p.Has("disable"), time.Duration(p.Int("retry-minutes", int(memguard.DefaultRetry/time.Minute)))*time.Minute)

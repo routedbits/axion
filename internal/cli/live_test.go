@@ -152,6 +152,7 @@ func TestShowState(t *testing.T) {
 		"show route filtered 192.0.2.1":            {"None. Rejected routes are only remembered"},
 		"show instances":                           {"default   1/2  1,000,000    0            eth0 dum0", "red       0/0  0            1"},
 		"show system packages":                     {"bird", "3.4.1-r0", "GPL-2.0-or-later", "stdlib"},
+		"show system clock":                        {"synchronized, 1.5ms off", "ntp.example.net", "192.0.2.123", "no answer"},
 		"show system memory":                       {"64 of 128 MiB", "BGP is stopped until", "request system resume-bgp", "nothing could run"},
 		"request system resume-bgp":                {},
 		"show system lockout":                      {"No failed logins lately"},

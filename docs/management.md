@@ -47,6 +47,31 @@ Commands work directly: `ssh admin@edge1 show bgp`, or
 SFTP and no port forwarding. `show system` prints the fingerprint of the host
 key; compare it at the first connection.
 
+## Time
+
+Certificates, logs and time stamps need a clock that is right. Many VMs get it
+from their host; do not rely on that:
+
+```axion
+system {
+    ntp {
+        server [ 0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org ];
+    }
+}
+```
+
+* A clock that is far off is set at once. After that it is only made a little
+  faster or slower, so that time never jumps.
+* The router compares the servers and ignores those that contradict the majority.
+  With a single one, or two, it cannot tell who is right.
+* A name can stand for several servers, up to four of them are asked.
+* `routing-instance` selects where the servers are reached from.
+* `show system clock` shows the difference, and what is wrong with a server. The
+  metric `axion_clock_synchronized` is made for an alert.
+* NTP is not encrypted. If somebody on the path must not be able to change your
+  clock, use servers in your own network.
+* The router does not offer time to others. A container has the clock of its host.
+
 ## Failed logins
 
 After 6 failed logins over SSH or the API, an address is refused for 10 minutes,

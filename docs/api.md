@@ -83,6 +83,7 @@ fails with status 409 if someone else was faster.
 | `POST /v1/system/poweroff` | operator | |
 | `POST /v1/system/api-token` | super-user | Generate a token |
 | `GET /v1/system/packages` | read-only | Software in the image, with versions |
+| `GET /v1/system/clock` | read-only | Time, and state of the NTP servers |
 | `GET /v1/system/memory` | read-only | State of the memory protection |
 | `POST /v1/system/memory/resume` | operator | Let BGP start again now |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |

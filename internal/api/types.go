@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"github.com/jvoss/axion/internal/clock"
 	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/packages"
 	"io"
@@ -228,3 +229,6 @@ type Memory interface {
 	Status() memguard.Status
 	Resume(ctx context.Context) error
 }
+
+// Clock follows NTP servers.
+type Clock interface{ Status() clock.Status }

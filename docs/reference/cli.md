@@ -31,6 +31,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system commit` | Commit history, or what one commit changed | yes |
 | `show system lockout` | Failed logins, and which addresses may not try for a while | yes |
 | `show system rollback` | What would change with an earlier configuration, or between two | yes |
+| `show system clock` | Time, and how well it follows the NTP servers | yes |
 | `show system memory` | Memory, and what was done to protect it | yes |
 | `show system packages` | Software in the image: versions and licenses | yes |
 | `show system services` | Processes and their health | yes |

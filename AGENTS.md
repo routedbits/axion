@@ -30,6 +30,7 @@ before a change that crosses packages.
 | `internal/logs`, `telemetry`, `collector`, `metrics` | Logs and metrics |
 | `internal/health`, `platform`, `image` | Watchdog, machine, A/B images |
 | `internal/memguard` | Stops BGP before the machine hangs for want of memory |
+| `internal/clock` | NTP client |
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
 | `build/` | Images; `build/image/modules-*` lists the kernel modules that ship |

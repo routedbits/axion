@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"github.com/jvoss/axion/internal/clock"
+	"github.com/jvoss/axion/internal/vrf"
 	"log/slog"
 	"net"
 	"net/http"
@@ -128,15 +130,22 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		Apply: func(ctx context.Context) error { return e.Reapply(ctx) },
 	}
 	guard.Load()
+	ntp := &clock.Client{Log: log, Kernel: clock.System{}, Lookup: outbound.Resolver.LookupHost,
+		Dial: func(ctx context.Context, instance, network, address string) (net.Conn, error) {
+			return outbound.DialerIn(vrf.Device(instance)).DialContext(ctx, network, address)
+		}}
+	if container {
+		ntp.Unavailable = "a container has the clock of its host"
+	}
 	var logins *auth.Authenticator // follows
-	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Memory: guard, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
+	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Memory: guard, Clock: ntp, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
 	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
 	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
 	remote := &api.Listeners{Log: log, TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
 
 	remote.Certificates, scrape.Certificates = certificates.Get, certificates.Get
-	server.Certificates, server.Backups, server.Memory = certificates, backups, guard
+	server.Certificates, server.Backups, server.Memory, server.Clock = certificates, backups, guard, ntp
 
 	hostKey, err := sshd.HostKey(filepath.Join(configDir, "ssh_host_key"))
 	if err != nil {
@@ -149,7 +158,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
 		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, BMP: &relay.Relay{Log: log}, Backup: backups,
-		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure},
+		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw)...)
 	if err != nil {
@@ -218,6 +227,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	errs := make(chan error, 1)
 	go func() { errs <- api.HTTPServer(api.Local(handler), log).Serve(local) }()
 	go watch.Run(ctx)
+	go ntp.Run(ctx)
 	if container {
 		// Whoever runs the container limits its memory, and the pressure is
 		// that of the whole host.

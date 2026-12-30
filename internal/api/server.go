@@ -46,6 +46,7 @@ type Server struct {
 	Platform Platform
 	Health   Health
 	Memory   Memory
+	Clock    Clock
 	DHCP     DHCP
 	Log      *slog.Logger
 	Logs     *logs.Buffer

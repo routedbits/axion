@@ -69,6 +69,9 @@ the text, then Ctrl-D. A complete one for a provider with a static address:
 system {
     host-name edge1;
     name-server [ 9.9.9.9 2620:fe::fe ];
+    ntp {
+        server [ 0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org ];
+    }
     login {
         user admin {
             class super-user;

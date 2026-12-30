@@ -187,3 +187,18 @@ certificate test { acme { domain c.example.net; directory https://acme.example.n
 	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain a.example.net; } chain "`+pem+`"; } certificate b { chain "`+pem+`"; } }`)
 	testutil.WantErrors(t, f.Validate(c), "certificate a: either acme", "certificate b: both chain and private-key are needed")
 }
+
+func TestNTP(t *testing.T) {
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: &fakeSSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: learned}
+	var got string
+	f.SetNTP = func(servers []string, instance string) { got = strings.Join(servers, " ") + " from " + instance }
+	c := testutil.Config(t, f.Schema(), `system { ntp { server [ 0.POOL.ntp.org 2001:db8::123 192.0.2.1 ]; } }`)
+	if err := f.Apply(context.Background(), c); err != nil || got != "0.pool.ntp.org 2001:db8::123 192.0.2.1 from " {
+		t.Errorf("got %q, %v", got, err)
+	}
+	for _, bad := range []string{"a_b", "1.2.3", "-x.org", "a..b"} {
+		if _, err := serverType.Parse(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
