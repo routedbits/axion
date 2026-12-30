@@ -109,7 +109,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
 | `POST /v1/rpki/clear` | operator | `server`: connect anew |
 | `GET /v1/rpki/prefixes` | read-only | Which AS may announce what: `for` (address or prefix), `as`, `server`, `limit` |
-| `GET /v1/firewall/counters` | read-only | Packets per term |
+| `GET /v1/firewall/filters` | read-only | All filters, where they are used, and their terms with packets and bytes |
 | `GET /v1/nat/rules` | read-only | Connections per NAT rule |
 | `GET /v1/nat/translations` | read-only | Active translations: `address` (or prefix), `limit` |
 | `GET /v1/firewall/rules` | super-user | nftables ruleset, text |

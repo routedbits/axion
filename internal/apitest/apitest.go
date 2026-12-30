@@ -322,9 +322,13 @@ func (m *Machine) BootSlot(slot string) (*image.Manifest, error) {
 	return manifest, m.call("boot " + slot)
 }
 
-// Counters implements api.Firewall.
-func (*Machine) Counters(context.Context) ([]firewall.Counter, error) {
-	return []firewall.Counter{{Filter: "F", Term: "T", Packets: 1, Bytes: 60}}, nil
+// Filters implements api.Firewall.
+func (*Machine) Filters(context.Context) ([]firewall.Filter, error) {
+	return []firewall.Filter{
+		{Name: firewall.ControlPlane, Terms: []firewall.Term{{Name: "icmp", Action: "discard", Limit: 200}, {Name: "management", Action: "discard", Limit: 20, PerSource: true, Packets: 5, Bytes: 300}}},
+		{Name: "F", Places: []string{"input", "output"}, Terms: []firewall.Term{{Name: "T", Action: "accept", Log: true, Limit: 7, Packets: 1, Bytes: 60}, {Name: firewall.DefaultTerm, Action: "discard", Packets: 1204331, Bytes: 5 << 30}}},
+		{Name: "SPARE", Terms: []firewall.Term{{Name: firewall.DefaultTerm, Action: "accept"}}},
+	}, nil
 }
 
 // Rules implements api.Firewall.

@@ -71,6 +71,8 @@ func TestLiveCommands(t *testing.T) {
 		"monitor":                  {"Interfaces", "BGP", "Routes", "Control plane protection", "Recent warnings", "TWO"},
 		"monitor bgp":              {"established", "Activity", "192.0.2.2"},
 		"monitor firewall":         {"Packets/s"},
+		"monitor firewall input":   {"(default)", "Packets/s"},
+		"monitor firewall forward": {"no filter for forward"},
 		"monitor interfaces":       {"Bandwidth", "eth0", "dum0"},
 		"monitor interfaces eth0":  {"peak", "Errors:", "of 1g"},
 		"monitor interfaces x":     {"there is no interface x"},
@@ -210,7 +212,7 @@ func TestShowState(t *testing.T) {
 	for line, want := range map[string]string{
 		"show bgp neighbor 192.0.2.77": "no neighbor", "clear bgp neighbor": "usage", "show bgp 192.0.2.2": "show bgp neighbor", "clear bgp neighbor 192.0.2.9": "no neighbor", "show log level loud": "one of",
 		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
-		"show route instance x": "no routing instance", "show route vrf x inet6": "no routing instance", "show route inet inet6": "exclude each other", "request system service restart": "usage", "request system service restart x": "no such service",
+		"show firewall filter X": "no filter X", "monitor firewall filter X": "no filter X", "show firewall filter": "the name of one filter is needed", "show route instance x": "no routing instance", "show route vrf x inet6": "no routing instance", "show route inet inet6": "exclude each other", "request system service restart": "usage", "request system service restart x": "no such service",
 		"show interfaces eth0 x": "usage", "show interfaces detail pluggables": "usage", "show interfaces eth7 pluggables": "no interface eth7", "show interfaces pluggables x": "unexpected", "monitor interfaces a b": "usage", "show bgp neighbor a b": "unexpected", "show route advertised": "usage",
 	} {
 		r.fails(line, want)
@@ -347,7 +349,7 @@ func TestStreamReportsErrors(t *testing.T) {
 // TestJSON checks that every command that shows data can give it to programs.
 func TestJSON(t *testing.T) {
 	r := newRig(t)
-	args := map[string]string{"ping": " 192.0.2.9", "traceroute": " 192.0.2.9", "mtr": " 192.0.2.9", "advertised": " neighbor 192.0.2.2", "received": " neighbor 192.0.2.2"}
+	args := map[string]string{"ping": " 192.0.2.9", "traceroute": " 192.0.2.9", "mtr": " 192.0.2.9", "advertised": " neighbor 192.0.2.2", "received": " neighbor 192.0.2.2", "filter": " F"}
 	tested := 0
 	var visit func(prefix string, cmds []*command)
 	visit = func(prefix string, cmds []*command) {

@@ -17,7 +17,12 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show rpki prefixes` | Which AS may announce which prefixes, or only what counts for one address or prefix | yes |
 | `show rpki server` | Connection to one cache, or to all of them: timers, protocol, amount of data | yes |
 | `show dhcp` | Addresses from DHCP servers | yes |
-| `show firewall` | Firewall counters | yes |
+| `show firewall` | Filters: what each term does, and how many packets it has matched | yes |
+| `show firewall control-plane` | Protection of the router against floods, before any filter | yes |
+| `show firewall filter` | One filter | yes |
+| `show firewall forward` | Filter for packets passing through this router | yes |
+| `show firewall input` | Filter for packets addressed to this router | yes |
+| `show firewall output` | Filter for packets sent by this router | yes |
 | `show firewall rules` | Rules in the kernel |  |
 | `show instances` | Routing instances (VRF) | yes |
 | `show interfaces` | Interface state | yes |
@@ -53,6 +58,11 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `monitor` | Watch the router in real time |  |
 | `monitor bgp` | Sessions and update rates |  |
 | `monitor firewall` | Packet rates of the terms |  |
+| `monitor firewall control-plane` | Protection of the router against floods, before any filter |  |
+| `monitor firewall filter` | One filter |  |
+| `monitor firewall forward` | Filter for packets passing through this router |  |
+| `monitor firewall input` | Filter for packets addressed to this router |  |
+| `monitor firewall output` | Filter for packets sent by this router |  |
 | `monitor interfaces` | Bandwidth |  |
 | `monitor log` | Messages as they arrive | yes |
 | `monitor traffic` | Packets on an interface (tcpdump) |  |

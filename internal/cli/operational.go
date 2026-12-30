@@ -47,9 +47,8 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "server", help: "Connection to one cache, or to all of them: timers, protocol, amount of data", run: showCache, data: true, complete: completeCache},
 			}},
 			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true},
-			{name: "firewall", help: "Firewall counters", run: noArgs(showFirewall), data: true, sub: []*command{
-				{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))},
-			}},
+			{name: "firewall", help: "Filters: what each term does, and how many packets it has matched", run: noArgs(func(s *Shell, ctx context.Context) error { return showFirewall(s, ctx, scope{}) }), data: true,
+				sub: append(scoped(true, showFirewall), &command{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))})},
 			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
 				{name: "addresses", help: "Addresses of all interfaces", run: noArgs(showAddresses), data: true},
@@ -88,7 +87,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 		}},
 		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{
 			{name: "bgp", help: "Sessions and update rates", run: noArgs(monitorBGP)},
-			{name: "firewall", help: "Packet rates of the terms", run: noArgs(monitorFirewall)},
+			{name: "firewall", help: "Packet rates of the terms", run: noArgs(func(s *Shell, ctx context.Context) error { return monitorFirewall(s, ctx, scope{}) }), sub: scoped(false, monitorFirewall)},
 			{name: "interfaces", help: "Bandwidth", run: monitorInterfaces, complete: completeCard},
 			{name: "log", help: "Messages as they arrive", run: monitorLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
 			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, ready: atLeast(1), options: trafficOptions, complete: trafficOptions.after(completeCard)},

@@ -44,22 +44,24 @@ func controlPlaneSchema() *schema.Node {
 	}}
 }
 
-// renderControlPlane writes the counters and the chain.
-func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
+// renderControlPlane writes the counters and the chain, and lists what drops
+// packets.
+func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (terms []Term) {
 	cp := root.Get("firewall", ControlPlane)
 	if cp.Has("disable") {
-		return
+		return nil
 	}
 	rule := func(format string, a ...any) {
 		chains.WriteString("\t\t" + strings.TrimSpace(fmt.Sprintf(format, a...)) + "\n")
 	}
-	drop := func(match, name string) {
+	drop := func(match, name string, limit int) {
+		terms = append(terms, Term{Name: name, Action: "discard", Limit: limit})
 		fmt.Fprintf(counters, "\tcounter %s { }\n", counterName(ControlPlane, name))
 		rule("%s counter name %s drop", match, counterName(ControlPlane, name))
 	}
 	police := func(match, name string, rate int) {
 		rule("%s limit rate %d/second burst %d packets accept", match, rate, rate)
-		drop(match, name)
+		drop(match, name, rate)
 	}
 
 	// A source is remembered just longer than its limit needs, so that many of
@@ -96,13 +98,13 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 			break
 		}
 	}
-	drop("tcp dport 179", "bgp-unknown-neighbor")
-	drop(bfd, "bfd-unknown-neighbor")
+	drop("tcp dport 179", "bgp-unknown-neighbor", 0)
+	drop(bfd, "bfd-unknown-neighbor", 0)
 	// These only count from the same network, which nobody else can pretend: a
 	// router on the way would have lowered the hop limit. Others must not use
 	// up the rate.
 	const nd = "icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }"
-	drop(nd+" ip6 hoplimit != 255", "neighbor-discovery-from-afar")
+	drop(nd+" ip6 hoplimit != 255", "neighbor-discovery-from-afar", 0)
 	police(nd, "neighbor-discovery", neighborRate)
 	police("meta l4proto { icmp, icmpv6 }", "icmp", cp.Int("icmp-rate", icmpRate))
 
@@ -122,10 +124,12 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 		for _, f := range [][2]string{{"4", "ip saddr"}, {"6", "ip6 saddr & ffff:ffff:ffff:ffff::"}} {
 			rule("%s add @management%s { %s limit rate %d/second burst %d packets } accept", match, f[0], f[1], n, n)
 		}
-		drop(match, "management")
+		drop(match, "management", n)
+		terms[len(terms)-1].PerSource = true
 	}
 	police("", "other", cp.Int("other-rate", otherRate))
 	chains.WriteString("\t}\n")
+	return terms
 }
 
 // renderForwarding writes what concerns traffic that passes through.

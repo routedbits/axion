@@ -58,7 +58,7 @@ interfaces { eth1 { family inet { address 10.99.0.%[1]d/24; } } dum0 { family in
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; static { 10.%[1]d.0.0/16 { discard; } } }
 policy-options { policy-statement ALL { term all { then accept; } } }
 protocols { bgp { group lab { type external; peer-as 6500%[2]d; import ALL; export ALL; neighbor 10.99.0.%[2]d; } } }
-firewall { filter IN { term all { then { count; accept; } } } input IN; }
+firewall { filter IN { term all { then accept; } } input IN; }
 `
 
 // ping returns how many of n packets were answered.

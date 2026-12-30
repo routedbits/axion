@@ -3,6 +3,7 @@ package firewall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/routedbits/axion/internal/nft"
 	"os/exec"
 	"slices"
@@ -37,25 +38,26 @@ func TestRules(t *testing.T) {
 		term string
 		want []string
 	}{
-		"match all": {"then accept;", []string{"accept"}},
-		"stateful":  {"from { state [ established related ]; } then accept;", []string{"ct state { established, related } accept"}},
+		"match all": {"then accept;", []string{"counter name c_F/T accept"}},
+		"stateful":  {"from { state [ established related ]; } then accept;", []string{"ct state { established, related } counter name c_F/T accept"}},
 		"interfaces": {"from { interface eth0; out-interface [ wg0 wg1 ]; } then discard;",
-			[]string{"iifname { eth0 } oifname { wg0, wg1 } drop"}},
+			[]string{"iifname { eth0 } oifname { wg0, wg1 } counter name c_F/T drop"}},
 		"ports are merged": {"from { protocol tcp; destination-port [ 100-200 22 150-300 ]; } then accept;",
-			[]string{"meta l4proto { tcp } th dport { 22, 100-300 } accept"}},
+			[]string{"meta l4proto { tcp } th dport { 22, 100-300 } counter name c_F/T accept"}},
 		"source port": {"from { protocol udp; source-port 53; } then accept;",
-			[]string{"meta l4proto { udp } th sport { 53 } accept"}},
-		"family only": {"from { family inet6; } then reject;", []string{"meta nfproto ipv6 reject"}},
+			[]string{"meta l4proto { udp } th sport { 53 } counter name c_F/T accept"}},
+		"family only": {"from { family inet6; } then reject;", []string{"meta nfproto ipv6 counter name c_F/T reject"}},
 		"one address": {"from { source-address 192.0.2.0/24; } then accept;",
-			[]string{"meta nfproto ipv4 ip saddr { 192.0.2.0/24 } accept"}},
+			[]string{"meta nfproto ipv4 ip saddr { 192.0.2.0/24 } counter name c_F/T accept"}},
 		"both families, covered prefix dropped": {"from { destination-prefix-list MIXED; } then accept;",
-			[]string{"meta nfproto ipv4 ip daddr { 10.0.0.0/8 } accept", "meta nfproto ipv6 ip6 daddr { 2001:db8::/32 } accept"}},
+			[]string{"meta nfproto ipv4 ip daddr { 10.0.0.0/8 } counter name c_F/T accept", "meta nfproto ipv6 ip6 daddr { 2001:db8::/32 } counter name c_F/T accept"}},
 		"family restricts list": {"from { family inet6; source-prefix-list MIXED; } then accept;",
-			[]string{"meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } accept"}},
-		"any":               {"from { source-address 0.0.0.0/0; } then accept;", []string{"meta nfproto ipv4 accept"}},
+			[]string{"meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } counter name c_F/T accept"}},
+		"any":               {"from { source-address 0.0.0.0/0; } then accept;", []string{"meta nfproto ipv4 counter name c_F/T accept"}},
 		"empty list":        {"from { source-prefix-list NONE; } then accept;", nil},
 		"families disagree": {"from { source-address 10.0.0.0/8; destination-address 2001:db8::/32; } then accept;", nil},
-		"non-terminal actions": {"from { limit 10; } then { count; log; }",
+		"only counted":      {"from { limit 10; } then next-term;", []string{"limit rate 10/second burst 10 packets counter name c_F/T"}},
+		"non-terminal actions": {"from { limit 10; } then { log; }",
 			[]string{`limit rate 10/second burst 10 packets counter name c_F/T log prefix "axion F/T: "`}},
 	}
 	for name, tt := range tests {
@@ -73,10 +75,10 @@ firewall {
   input PROTECT; forward TRANSIT; output PROTECT;
   filter PROTECT {
     term established { from { state [ established related ]; } then accept; }
-    term mgmt { from { source-prefix-list MGMT; protocol tcp; destination-port [ 8443 8000-9000 ]; } then { count; log; accept; } }
+    term mgmt { from { source-prefix-list MGMT; protocol tcp; destination-port [ 8443 8000-9000 ]; } then { log; accept; } }
     term ping { from { protocol [ icmp icmpv6 ]; limit 10; } then accept; }
   }
-  filter TRANSIT { default-action accept; term bad-1.x { from { state invalid; interface eth0; out-interface wg0; } then { count; discard; } } }
+  filter TRANSIT { default-action accept; term bad-1.x { from { state invalid; interface eth0; out-interface wg0; } then { discard; } } }
   filter UNUSED { default-action reject; }
 }`
 
@@ -85,8 +87,8 @@ func TestRenderStructure(t *testing.T) {
 	for _, want := range []string{
 		"type filter hook input priority filter; policy accept;\n\t\tiif lo accept\n\t\ticmpv6 type",
 		"type filter hook forward priority filter; policy accept;\n\t\tjump f_TRANSIT\n",
-		"limit rate 10/second burst 10 packets accept\n\t\tdrop\n\t}", // default action
-		"chain f_UNUSED {\n\t\treject\n\t}",
+		"limit rate 10/second burst 10 packets counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
+		"chain f_UNUSED {\n\t\tcounter name c_UNUSED/ reject\n\t}",
 		"counter c_TRANSIT/bad-1.x { }",
 	} {
 		if !strings.Contains(got, want) {
@@ -105,7 +107,7 @@ func TestValidate(t *testing.T) {
     term d { from { protocol [ tcp icmp ]; source-port 22; } then accept; }
     term e { from { out-interface eth0; } then accept; } }
   filter B { term f { from { interface eth0; } then accept; } } }`)),
-		"term a: has no action", "term b: accept, discard and reject exclude", "term c: matching ports needs",
+		"term a: has no action", "term b: accept, discard, reject and next-term exclude", "term c: matching ports needs",
 		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known")
 }
 
@@ -139,12 +141,12 @@ func TestApplyLoadsOnlyChanges(t *testing.T) {
 	}
 }
 
-func TestCountersErrors(t *testing.T) {
+func TestFiltersErrors(t *testing.T) {
 	for name, run := range map[string]nft.Run{
 		"failure": func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("x") },
 		"garbage": func(context.Context, string, ...string) ([]byte, error) { return []byte("{"), nil },
 	} {
-		if _, err := New(run).Counters(context.Background()); err == nil {
+		if _, err := New(run).Filters(context.Background()); err == nil {
 			t.Error(name)
 		}
 	}
@@ -167,12 +169,23 @@ func TestRealNFT(t *testing.T) {
 		if err := f.Apply(ctx, c); err != nil {
 			t.Fatal(err)
 		}
-		got, err := f.Counters(ctx)
+		got, err := f.Filters(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text == full && (!slices.Contains(got, Counter{Filter: "TRANSIT", Term: "bad-1.x"})) {
-			t.Errorf("counters: %+v", got)
+		if text != full {
+			continue
+		}
+		names := ""
+		for _, x := range got[1:] {
+			names += fmt.Sprint(x.Name, x.Places, len(x.Terms), " ")
+		}
+		if want := "PROTECT[input output] 4 TRANSIT[forward] 2 UNUSED[] 1 "; got[0].Name != ControlPlane || names != want {
+			t.Errorf("filters: %s, want %s", names, want)
+		}
+		bad, def := got[2].Terms[0], got[2].Terms[1]
+		if bad != (Term{Name: "bad-1.x", Action: "discard"}) || def != (Term{Name: DefaultTerm, Action: "accept"}) {
+			t.Errorf("terms: %+v, %+v", bad, def)
 		}
 	}
 	if _, err := nft.Exec(ctx, "bogus", "-f", "-"); err == nil || !strings.Contains(err.Error(), "syntax error") {
@@ -196,7 +209,7 @@ func TestControlPlane(t *testing.T) {
 		// A neighbor inside a listening range must not make overlapping elements.
 		"iifname != \"vrf-*\" ip saddr { 192.0.2.0/24, 198.51.100.7/32 } tcp dport 179 accept",
 		"iifname \"vrf-red\" ip saddr { 10.0.0.1/32 } tcp dport 179 accept",
-		"iifname { wg0 } accept", "meta sdifname { eth1 } accept",
+		"iifname { wg0 } counter name c_IN/b accept", "meta sdifname { eth1 } counter name c_IN/b accept",
 		"ip6 saddr { 2001:db8::1/128 } udp dport { 3784, 3785, 4784 } accept",
 		"tcp dport 179 counter name c_control-plane/bgp-unknown-neighbor drop",
 		"meta l4proto { icmp, icmpv6 } limit rate 7/second burst 7 packets accept",

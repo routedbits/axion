@@ -82,6 +82,9 @@ func pad(text string, columns int) string {
 	return text + strings.Repeat(" ", max(0, columns-width(text)))
 }
 
+// amounts are numbers that were written for people.
+type amounts string
+
 // table prints rows in aligned columns. Numbers are aligned to the right.
 func (s *Shell) table(f func(row func(cells ...any))) {
 	var rows [][]string
@@ -96,7 +99,7 @@ func (s *Shell) table(f func(row func(cells ...any))) {
 			}
 			widths[i] = max(widths[i], width(line[i]))
 			switch c.(type) {
-			case int, uint, uint16, uint32, uint64, int64:
+			case int, uint, uint16, uint32, uint64, int64, amounts:
 				right[i] = true
 			}
 		}

@@ -228,27 +228,6 @@ func monitorBGP(s *Shell, ctx context.Context) error {
 	}, nil)
 }
 
-func monitorFirewall(s *Shell, ctx context.Context) error {
-	m := newMeter()
-	return s.live(ctx, refresh, func(ctx context.Context) error {
-		l, err := client.Get[[]firewall.Counter](ctx, s.Client, "/v1/firewall/counters", nil)
-		if err != nil {
-			return err
-		}
-		now := time.Now()
-		s.printf("%s on %s\n\n", s.paint(bold, "Firewall"), s.Host)
-		s.table(func(row func(...any)) {
-			row("Filter", "Term", "Packets/s", "Rate", "Packets", "Activity")
-			for _, c := range l {
-				key := c.Filter + "/" + c.Term
-				rate, bits := m.rate(key, c.Packets, now), 8*m.rate(key+" bytes", c.Bytes, now)
-				row(c.Filter, c.Term, fmt.Sprintf("%.0f", rate), si(bits, "bps"), count(c.Packets), s.paint(blue, sparkline(m.history[key], 20)))
-			}
-		})
-		return nil
-	}, nil)
-}
-
 // dashboard is the state of the whole router.
 type dashboard struct {
 	info       api.Info
@@ -257,7 +236,7 @@ type dashboard struct {
 	summary    bird.Summary
 	services   []health.Service
 	memory     memguard.Status
-	counters   []firewall.Counter
+	filters    []firewall.Filter
 	pluggables []netif.Pluggable
 	commits    []api.Commit
 	asked      int
@@ -278,7 +257,7 @@ func (s *Shell) dashboard(ctx context.Context) dashboard {
 	get("/v1/routes/summary", &d.summary)
 	get("/v1/services", &d.services)
 	get("/v1/system/memory", &d.memory)
-	get("/v1/firewall/counters", &d.counters)
+	get("/v1/firewall/filters", &d.filters)
 	get("/v1/pluggables", &d.pluggables)
 	get("/v1/config/history", &d.commits)
 	return d
@@ -437,12 +416,15 @@ func (s *Shell) drawDashboard(m *meter, d dashboard) {
 	}
 	s.printf("%s, %s in the kernel, routing daemon uses %s\n", d.routes(), count(installed), mebibytes(int64(d.summary.Memory)))
 	now, dropped, line := time.Now(), 0.0, []string(nil)
-	for _, c := range d.counters {
-		r := m.rate("fw "+c.Filter+"/"+c.Term, c.Packets, now)
-		if c.Filter == firewall.ControlPlane {
+	for _, f := range d.filters {
+		if f.Name != firewall.ControlPlane {
+			continue
+		}
+		for _, t := range f.Terms {
+			r := m.rate("fw "+t.Name, t.Packets, now)
 			dropped += r
 			if r > 0 {
-				line = append(line, fmt.Sprintf("%s %.0f/s", c.Term, r))
+				line = append(line, fmt.Sprintf("%s %.0f/s", t.Name, r))
 			}
 		}
 	}

@@ -36,7 +36,7 @@ Packet filters.
 | `filter <name> term <name> from state [ new \| established \| related \| invalid ]` | Connection state |
 | `filter <name> term <name> from limit <1..10000000>` | Match at most this many packets per second |
 | `filter <name> term <name> then` | Actions |
-| `filter <name> term <name> then count` | Count matching packets |
+| `filter <name> term <name> then next-term` | Decide nothing, only count |
 | `filter <name> term <name> then log` | Log matching packets |
 | `filter <name> term <name> then accept` | Let the packet pass |
 | `filter <name> term <name> then discard` | Drop the packet silently |

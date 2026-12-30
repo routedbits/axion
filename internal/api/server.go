@@ -306,8 +306,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.route(mux, "GET /v1/routes", auth.ReadOnly, s.routes)
 	s.route(mux, "GET /v1/rpki/prefixes", auth.ReadOnly, s.origins)
-	s.route(mux, "GET /v1/firewall/counters", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.Firewall.Counters(r.Context())
+	s.route(mux, "GET /v1/firewall/filters", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Firewall.Filters(r.Context())
 	})
 
 	s.route(mux, "GET /v1/system", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {

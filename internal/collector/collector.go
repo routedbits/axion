@@ -280,10 +280,12 @@ func (s Sources) routes(ctx context.Context, m *metrics.Set) error {
 }
 
 func (s Sources) firewall(ctx context.Context, m *metrics.Set) error {
-	l, err := s.Firewall.Counters(ctx)
-	for _, c := range l {
-		m.Add("axion_firewall_packets_total", metrics.Counter, "Packets that matched a term", float64(c.Packets), "filter", c.Filter, "term", c.Term)
-		m.Add("axion_firewall_bytes_total", metrics.Counter, "Bytes that matched a term", float64(c.Bytes), "filter", c.Filter, "term", c.Term)
+	l, err := s.Firewall.Filters(ctx)
+	for _, f := range l {
+		for _, t := range f.Terms {
+			m.Add("axion_firewall_packets_total", metrics.Counter, "Packets that matched a term", float64(t.Packets), "filter", f.Name, "term", t.Name)
+			m.Add("axion_firewall_bytes_total", metrics.Counter, "Bytes that matched a term", float64(t.Bytes), "filter", f.Name, "term", t.Name)
+		}
 	}
 	return err
 }

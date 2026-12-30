@@ -18,7 +18,6 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dhcp"
-	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
@@ -697,22 +696,6 @@ func restartService(s *Shell, ctx context.Context, args []string) error {
 		return errors.New("usage: request system service restart <service>")
 	}
 	return s.confirmed(ctx, fmt.Sprintf("Restart %s?", args[0]), "/v1/services/"+url.PathEscape(args[0])+"/restart")
-}
-
-func showFirewall(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]firewall.Counter](ctx, s.Client, "/v1/firewall/counters", nil)
-	if err != nil {
-		return err
-	}
-	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Filter", "Term", "Packets", "Bytes")
-			for _, c := range l {
-				row(c.Filter, c.Term, c.Packets, c.Bytes)
-			}
-		})
-		s.tracked(ctx)
-	})
 }
 
 func showNAT(s *Shell, ctx context.Context) error {

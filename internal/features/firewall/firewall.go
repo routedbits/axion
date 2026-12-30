@@ -2,26 +2,33 @@
 package firewall
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"github.com/routedbits/axion/internal/nft"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Feature implements engine.Feature.
-type Feature struct{ table nft.Table }
+type Feature struct {
+	table nft.Table
+
+	mu      sync.Mutex
+	filters []Filter // as loaded, without the counters
+}
 
 // New returns the feature for the nft program that run reaches.
 func New(run nft.Run) *Feature {
-	return &Feature{nft.Table{Run: run, Name: "inet axion"}}
+	return &Feature{table: nft.Table{Run: run, Name: "inet axion"}}
 }
 
 // Name implements engine.Feature.
@@ -67,7 +74,7 @@ func (*Feature) Schema() []*schema.Node {
 					{Name: "limit", Help: "Match at most this many packets per second", Kind: schema.Leaf, Type: schema.Uint(1, 10000000)},
 				}},
 				{Name: "then", Help: "Actions", Children: []*schema.Node{
-					flag("count", "Count matching packets"),
+					flag("next-term", "Decide nothing, only count"),
 					flag("log", "Log matching packets"),
 					flag("accept", "Let the packet pass"),
 					flag("discard", "Drop the packet silently"),
@@ -90,8 +97,8 @@ func (*Feature) Validate(c *config.Node) []error {
 			from, then := t.Get("from"), t.Get("then")
 			if then == nil {
 				fail("has no action")
-			} else if n := count(then, "accept", "discard", "reject"); n > 1 {
-				fail("accept, discard and reject exclude each other")
+			} else if n := count(then, "accept", "discard", "reject", "next-term"); n > 1 {
+				fail("accept, discard, reject and next-term exclude each other")
 			}
 			if count(from, "source-port", "destination-port") > 0 {
 				protos := from.Strs("protocol")
@@ -127,31 +134,51 @@ func (f *Feature) Check(ctx context.Context, c *config.Node) error {
 
 // Apply implements engine.Feature.
 func (f *Feature) Apply(ctx context.Context, c *config.Node) error {
-	return f.table.Load(ctx, Render(c))
+	text, filters := render(c)
+	err := f.table.Load(ctx, text)
+	if err == nil {
+		f.mu.Lock()
+		f.filters = filters
+		f.mu.Unlock()
+	}
+	return err
 }
 
 // Render writes the content of the table.
 func Render(c *config.Node) string {
+	text, _ := render(c)
+	return text
+}
+
+func render(c *config.Node) (string, []Filter) {
 	var b strings.Builder
+	var filters []Filter
 	fw := c.Get("firewall")
 	var chains strings.Builder
-	renderControlPlane(&b, &chains, c)
+	if terms := renderControlPlane(&b, &chains, c); len(terms) > 0 {
+		filters = append(filters, Filter{Name: ControlPlane, Terms: terms})
+	}
 	renderForwarding(&chains, c)
 	for _, f := range fw.Entries("filter") {
+		var terms []Term
 		fmt.Fprintf(&chains, "\tchain f_%s {\n", f.Key)
 		for _, t := range f.Entries("term") {
-			if t.Get("then").Has("count") {
-				fmt.Fprintf(&b, "\tcounter %s { }\n", counterName(f.Key, t.Key))
-			}
+			fmt.Fprintf(&b, "\tcounter %s { }\n", counterName(f.Key, t.Key))
+			terms = append(terms, Term{Name: t.Key, Action: action(t.Get("then")), Log: t.Get("then").Has("log"), Limit: t.Get("from").Int("limit", 0)})
 			for _, r := range rules(c, f.Key, t) {
 				fmt.Fprintf(&chains, "\t\t%s\n", r)
 			}
 		}
-		action := f.Str("default-action")
-		if action == "" {
-			action = "discard"
+		def := cmp.Or(f.Str("default-action"), "discard")
+		fmt.Fprintf(&b, "\tcounter %s { }\n", counterName(f.Key, ""))
+		fmt.Fprintf(&chains, "\t\tcounter name %s %s\n\t}\n", counterName(f.Key, ""), verdict[def])
+		filter := Filter{Name: f.Key, Terms: append(terms, Term{Name: DefaultTerm, Action: def})}
+		for _, h := range hooks {
+			if fw.Str(h) == f.Key {
+				filter.Places = append(filter.Places, h)
+			}
 		}
-		fmt.Fprintf(&chains, "\t\t%s\n\t}\n", verdict[action])
+		filters = append(filters, filter)
 	}
 	b.WriteString(chains.String())
 	for _, h := range hooks {
@@ -167,11 +194,22 @@ func Render(c *config.Node) string {
 		}
 		fmt.Fprintf(&b, "\t\tjump f_%s\n\t}\n", name)
 	}
-	return b.String()
+	return b.String(), filters
+}
+
+// action is what a term decides, NextTerm if nothing.
+func action(then *config.Node) string {
+	for _, a := range []string{"accept", "discard", "reject"} {
+		if then.Has(a) {
+			return a
+		}
+	}
+	return NextTerm
 }
 
 var verdict = map[string]string{"accept": "accept", "discard": "drop", "reject": "reject"}
 
+// counterName is that of a term, or of the default action without one.
 func counterName(filter, term string) string { return "c_" + filter + "/" + term }
 
 // rules translates a term. It takes one rule per address family if the term
@@ -195,17 +233,13 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 	if n := from.Int("limit", 0); n > 0 {
 		common = append(common, fmt.Sprintf("limit rate %d/second burst %d packets", n, n))
 	}
-	if then.Has("count") {
-		common = append(common, "counter name "+counterName(filter, t.Key))
-	}
+	common = append(common, "counter name "+counterName(filter, t.Key))
 	if then.Has("log") {
 		prefix := filter + "/" + t.Key
 		common = append(common, fmt.Sprintf("log prefix %q", logs.FirewallPrefix+prefix[:min(len(prefix), 100)]+": "))
 	}
-	for _, a := range []string{"accept", "discard", "reject"} {
-		if then.Has(a) {
-			common = append(common, verdict[a])
-		}
+	if v := verdict[action(then)]; v != "" {
+		common = append(common, v)
 	}
 	tail := strings.Join(common, " ")
 	if !from.Has("interface") {
@@ -286,28 +320,62 @@ func familyMatch(v4 bool) string {
 	return "meta nfproto ipv6"
 }
 
-// Counter is the state of a term with "then count".
-type Counter struct {
-	Filter  string `json:"filter"`
-	Term    string `json:"term"`
-	Packets uint64 `json:"packets"`
-	Bytes   uint64 `json:"bytes"`
+// NextTerm is the action of terms that decide nothing.
+const NextTerm = "next-term"
+
+// DefaultTerm stands for the default action. No term can have this name.
+const DefaultTerm = "(default)"
+
+// Filter is a filter and what it has done since the firewall was changed.
+type Filter struct {
+	Name string `json:"name"`
+	// Places are where it is used: input, forward or output. The control plane
+	// protection has none; it comes before input.
+	Places []string `json:"places,omitempty"`
+	Terms  []Term   `json:"terms"` // in their order, the last is the default action
+}
+
+// Term is a rule of a filter.
+type Term struct {
+	Name   string `json:"name"`
+	Action string `json:"action"` // accept, discard, reject or next-term
+	Log    bool   `json:"log,omitempty"`
+	// Limit is the highest number of packets per second that the term matches;
+	// in the control plane protection the number that it lets pass.
+	Limit     int    `json:"limit,omitempty"`
+	PerSource bool   `json:"per_source,omitempty"` // Limit is
+	Packets   uint64 `json:"packets"`
+	Bytes     uint64 `json:"bytes"`
 }
 
 // Rules implements api.Firewall.
 func (f *Feature) Rules(ctx context.Context) (string, error) { return f.table.List(ctx) }
 
-// Counters reads all counters.
-func (f *Feature) Counters(ctx context.Context) ([]Counter, error) {
+// Filters lists what is in use now, with the counters.
+func (f *Feature) Filters(ctx context.Context) ([]Filter, error) {
 	l, err := f.table.Counters(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []Counter{}
+	counters := make(map[string]nft.Counter, len(l))
 	for _, c := range l {
-		if filter, term, ok := strings.Cut(strings.TrimPrefix(c.Name, "c_"), "/"); ok {
-			out = append(out, Counter{filter, term, c.Packets, c.Bytes})
+		counters[c.Name] = c
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Filter, len(f.filters))
+	for i, x := range f.filters {
+		x.Terms = slices.Clone(x.Terms)
+		for j := range x.Terms {
+			t := &x.Terms[j]
+			name := t.Name
+			if name == DefaultTerm {
+				name = ""
+			}
+			c := counters[counterName(x.Name, name)]
+			t.Packets, t.Bytes = c.Packets, c.Bytes
 		}
+		out[i] = x
 	}
 	return out, nil
 }

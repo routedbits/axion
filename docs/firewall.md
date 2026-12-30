@@ -86,10 +86,7 @@ firewall {
                 protocol tcp;
                 destination-port [ 22 8443 9100 ];
             }
-            then {
-                count;
-                discard;
-            }
+            then discard;
         }
         term rest {
             then accept;
@@ -107,7 +104,6 @@ firewall {
         term not-ours {
             from interface eth1;
             then {
-                count;
                 log;
                 discard;
             }
@@ -125,7 +121,8 @@ firewall {
 ```
 
 * Terms are tried in order; the first `accept`, `discard` or `reject` decides.
-  A term with only `count` or `log` goes on.
+  A term with only `log`, or with `next-term`, decides nothing.
+* Every term and the default action count packets, see [State](#state).
 * Conditions in `from` must all match; several values of one are alternatives.
 * What no term decides is discarded, unless `default-action` says otherwise.
 * `limit 100` matches at most 100 packets per second. Accept with a limit, then
@@ -157,10 +154,7 @@ firewall {
             then accept;
         }
         term rest {
-            then {
-                count;
-                discard;
-            }
+            then discard;
         }
     }
 }
@@ -177,11 +171,27 @@ port 547 to 546. Commit it with `commit confirmed`.
 ## State
 
 ```
-show firewall              packets and bytes per term, including control-plane
-show firewall rules        what the kernel has, in nftables language (super-user)
-monitor firewall           packet rates, live
-show log source firewall   packets of terms with "log"
+show firewall                 all filters: terms in their order, packets and bytes
+show firewall input           only the filter used there; also forward and output
+show firewall control-plane   what the protection of the router has dropped
+show firewall filter NAME     one filter, also if it is not in use
+show firewall rules           what the kernel has, in nftables language (super-user)
+monitor firewall              packet rates, live; takes input, filter NAME and so on
+show log source firewall      packets of terms with "log"
 ```
+
+```
+admin@edge1> show firewall input
+TO-ROUTER (input)
+  Term           Action   Packets      Bytes
+  management     accept     8,112    1.1 MiB
+  no-management  discard       94    5.4 KiB
+  rest           accept   204,331   61.2 MiB
+  (default)      discard        0        0 B
+```
+
+`(default)` is what no term has decided on. A filter that is used in two places counts
+both together. A commit that changes the firewall sets all counters to zero.
 
 ## Under attack
 

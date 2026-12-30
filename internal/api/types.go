@@ -35,7 +35,7 @@ type Routing interface {
 
 // Firewall gives access to packet counters.
 type Firewall interface {
-	Counters(ctx context.Context) ([]firewall.Counter, error)
+	Filters(ctx context.Context) ([]firewall.Filter, error)
 	// Rules returns what the kernel uses, in the language of nftables.
 	Rules(ctx context.Context) (string, error)
 }

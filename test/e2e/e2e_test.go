@@ -234,8 +234,8 @@ protocols { bgp { group fabric { type external; peer-as 6500%[2]d; authenticatio
 firewall { input PROTECT; filter PROTECT {
   term established { from { state [ established related ]; } then accept; }
   term api { from { interface eth0; protocol tcp; destination-port 8443; } then accept; }
-  term wireguard { from { interface eth1; protocol udp; destination-port 51820; } then { count; accept; } }
-  term bgp { from { interface [ wg0 eth1 ]; protocol tcp; destination-port 179; } then { count; accept; } }
+  term wireguard { from { interface eth1; protocol udp; destination-port 51820; } then accept; }
+  term bgp { from { interface [ wg0 eth1 ]; protocol tcp; destination-port 179; } then accept; }
 } }
 `
 
@@ -310,11 +310,20 @@ func TestTwoRouters(t *testing.T) {
 	if len(tunnels) != 1 || len(tunnels[0].Peers) != 1 || tunnels[0].Peers[0].LastHandshake.IsZero() {
 		t.Errorf("tunnels: %+v", tunnels)
 	}
-	counters, err := client.Get[[]firewall.Counter](ctx, routers[1], "/v1/firewall/counters", nil)
+	// Terms count without being told to.
+	filters, err := client.Get[[]firewall.Filter](ctx, routers[1], "/v1/firewall/filters", nil)
 	check(t, err)
-	counters = slices.DeleteFunc(counters, func(c firewall.Counter) bool { return c.Filter != "PROTECT" })
-	if len(counters) != 2 {
-		t.Errorf("counters: %+v", counters)
+	packets := map[string]uint64{}
+	for _, f := range filters {
+		if slices.Contains(f.Places, "input") {
+			for _, term := range f.Terms {
+				packets[term.Name] = term.Packets
+			}
+		}
+	}
+	// Which side opens the BGP session is up to them.
+	if len(packets) != 5 || packets["wireguard"] == 0 || packets["api"] == 0 || packets["bgp"]+packets["established"] == 0 {
+		t.Errorf("filters: %+v", filters)
 	}
 
 	// A change elsewhere must not disturb the sessions.
