@@ -121,7 +121,7 @@ func (f *fakeNet) SetTunnel(n string, t netif.Tunnel) error {
 }
 func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
 func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
-func (*fakeNet) Optics() ([]netif.Optics, error)          { return nil, nil }
+func (*fakeNet) Pluggables() ([]netif.Pluggable, error)   { return nil, nil }
 
 func prefixes(s ...string) (out []netip.Prefix) {
 	for _, p := range s {

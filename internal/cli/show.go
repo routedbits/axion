@@ -510,11 +510,11 @@ func completeCard(s *Shell, ctx context.Context, args []string) (out []config.Ca
 // showPluggables describes the modules of all interfaces, or of one if there is
 // a name.
 func showPluggables(s *Shell, ctx context.Context, name string) error {
-	l, err := client.Get[[]netif.Optics](ctx, s.Client, "/v1/optics", nil)
+	l, err := client.Get[[]netif.Pluggable](ctx, s.Client, "/v1/pluggables", nil)
 	if err != nil {
 		return err
 	}
-	l = slices.DeleteFunc(l, func(o netif.Optics) bool { return name != "" && name != o.Interface })
+	l = slices.DeleteFunc(l, func(o netif.Pluggable) bool { return name != "" && name != o.Interface })
 	return s.show(l, func() {
 		for _, o := range l {
 			s.printf("%s: %s %s %s, serial number %s", s.paint(bold, o.Interface), o.Type, o.Vendor, o.Part, o.Serial)

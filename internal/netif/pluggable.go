@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Optics is the state of a pluggable transceiver.
-type Optics struct {
+// Pluggable is the state of a module in a network card.
+type Pluggable struct {
 	Interface  string  `json:"interface"`
 	Type       string  `json:"type"`
 	Vendor     string  `json:"vendor"`
@@ -96,13 +96,13 @@ func ioctl(name string, data unsafe.Pointer) error {
 	return nil
 }
 
-// Optics lists the transceivers of all network cards that have some.
-func (k Kernel) Optics() ([]Optics, error) {
+// Pluggables lists the modules of all network cards that have some.
+func (k Kernel) Pluggables() ([]Pluggable, error) {
 	links, err := k.Links()
 	if err != nil {
 		return nil, err
 	}
-	out := []Optics{}
+	out := []Pluggable{}
 	for _, l := range links {
 		if l.Hardware == nil {
 			continue
@@ -140,7 +140,7 @@ func readModule(name string) (layout uint32, memory []byte, err error) {
 	return info.layout, req.data[:req.size], nil
 }
 
-func decodeModule(layout uint32, m []byte) (*Optics, error) {
+func decodeModule(layout uint32, m []byte) (*Pluggable, error) {
 	switch {
 	case (layout == layout8079 || layout == layout8472) && len(m) >= 128:
 		return decodeSFP(m), nil
@@ -181,8 +181,8 @@ func round(v float64, digits int) float64 {
 }
 
 // decodeSFP reads SFF-8472.
-func decodeSFP(m []byte) *Optics {
-	o := &Optics{Type: "SFP", Vendor: ascii(m[20:36]), Part: ascii(m[40:56]), Serial: ascii(m[68:84])}
+func decodeSFP(m []byte) *Pluggable {
+	o := &Pluggable{Type: "SFP", Vendor: ascii(m[20:36]), Part: ascii(m[40:56]), Serial: ascii(m[68:84])}
 	if copper := m[8]&0x0c != 0; !copper {
 		o.Wavelength = u16(m, 60)
 	}
@@ -229,8 +229,8 @@ func decodeSFP(m []byte) *Optics {
 }
 
 // decodeQSFP reads SFF-8636.
-func decodeQSFP(m []byte) *Optics {
-	o := &Optics{Type: "QSFP", Vendor: ascii(m[148:164]), Part: ascii(m[168:184]), Serial: ascii(m[196:212])}
+func decodeQSFP(m []byte) *Pluggable {
+	o := &Pluggable{Type: "QSFP", Vendor: ascii(m[148:164]), Part: ascii(m[168:184]), Serial: ascii(m[196:212])}
 	switch m[0] {
 	case 0x0d:
 		o.Type = "QSFP+"
@@ -264,4 +264,4 @@ func decodeQSFP(m []byte) *Optics {
 }
 
 // String is for messages.
-func (o Optics) String() string { return fmt.Sprintf("%s %s %s", o.Type, o.Vendor, o.Part) }
+func (o Pluggable) String() string { return fmt.Sprintf("%s %s %s", o.Type, o.Vendor, o.Part) }

@@ -258,7 +258,7 @@ type dashboard struct {
 	services   []health.Service
 	memory     memguard.Status
 	counters   []firewall.Counter
-	optics     []netif.Optics
+	pluggables []netif.Pluggable
 	commits    []api.Commit
 	asked      int
 	errs       []error
@@ -279,7 +279,7 @@ func (s *Shell) dashboard(ctx context.Context) dashboard {
 	get("/v1/services", &d.services)
 	get("/v1/system/memory", &d.memory)
 	get("/v1/firewall/counters", &d.counters)
-	get("/v1/optics", &d.optics)
+	get("/v1/pluggables", &d.pluggables)
 	get("/v1/config/history", &d.commits)
 	return d
 }
@@ -304,7 +304,7 @@ func (d dashboard) problems() (out []string) {
 			out = append(out, strings.TrimSuffix(fmt.Sprintf("BGP %s (AS %d) is in state %s for %s: %s", b.Neighbor, b.PeerAS, b.State, age(b.Since), b.LastError), ": "))
 		}
 	}
-	for _, o := range d.optics {
+	for _, o := range d.pluggables {
 		for _, l := range o.Lanes {
 			if st := l.RxPower.State(); st != "ok" {
 				out = append(out, fmt.Sprintf("%s: received light at %g dBm (%s)", o.Interface, l.RxPower.Value, st))

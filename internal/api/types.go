@@ -237,7 +237,7 @@ type Status interface {
 	Links() ([]netif.Link, error)
 	Tunnels() ([]netif.TunnelStatus, error)
 	Neighbors() ([]netif.Neighbor, error)
-	Optics() ([]netif.Optics, error)
+	Pluggables() ([]netif.Pluggable, error)
 }
 
 // Memory is the protection against its exhaustion.

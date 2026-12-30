@@ -60,7 +60,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		name string
 		f    func(context.Context, *metrics.Set) error
 	}{
-		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"optics", s.optics},
+		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
 		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock},
 	} {
 		err := part.f(ctx, m)
@@ -177,20 +177,20 @@ func (s Sources) backups(_ context.Context, m *metrics.Set) error {
 	return nil
 }
 
-func (s Sources) optics(_ context.Context, m *metrics.Set) error {
-	l, err := s.Status.Optics()
+func (s Sources) pluggables(_ context.Context, m *metrics.Set) error {
+	l, err := s.Status.Pluggables()
 	for _, x := range l {
 		if x.Temperature != nil {
-			m.Add("axion_optics_temperature_celsius", metrics.Gauge, "Temperature of the transceiver", x.Temperature.Value, "interface", x.Interface)
+			m.Add("axion_pluggable_temperature_celsius", metrics.Gauge, "Temperature of the module", x.Temperature.Value, "interface", x.Interface)
 		}
 		if x.Voltage != nil {
-			m.Add("axion_optics_voltage_volts", metrics.Gauge, "Supply voltage of the transceiver", x.Voltage.Value, "interface", x.Interface)
+			m.Add("axion_pluggable_voltage_volts", metrics.Gauge, "Supply voltage of the module", x.Voltage.Value, "interface", x.Interface)
 		}
 		for i, lane := range x.Lanes {
 			labels := []string{"interface", x.Interface, "lane", strconv.Itoa(i + 1)}
-			m.Add("axion_optics_rx_power_dbm", metrics.Gauge, "Received optical power", lane.RxPower.Value, labels...)
-			m.Add("axion_optics_tx_power_dbm", metrics.Gauge, "Transmitted optical power", lane.TxPower.Value, labels...)
-			m.Add("axion_optics_bias_milliamperes", metrics.Gauge, "Laser bias current", lane.Bias.Value, labels...)
+			m.Add("axion_pluggable_rx_power_dbm", metrics.Gauge, "Received optical power", lane.RxPower.Value, labels...)
+			m.Add("axion_pluggable_tx_power_dbm", metrics.Gauge, "Transmitted optical power", lane.TxPower.Value, labels...)
+			m.Add("axion_pluggable_bias_milliamperes", metrics.Gauge, "Laser bias current", lane.Bias.Value, labels...)
 		}
 	}
 	return err
