@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -51,6 +52,12 @@ func (Kernel) Links() ([]Link, error) {
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
 			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
 		}
+		if v, ok := l.(*netlink.Vlan); ok {
+			link.VLAN = &VLANTag{Parent: names[a.ParentIndex], ID: v.VlanId, Protocol: Dot1Q}
+			if v.VlanProtocol == netlink.VLAN_PROTOCOL_8021AD {
+				link.VLAN.Protocol = Dot1AD
+			}
+		}
 		if s := a.Statistics; s != nil {
 			link.Counters = Counters{
 				RxBytes: s.RxBytes, TxBytes: s.TxBytes, RxPackets: s.RxPackets, TxPackets: s.TxPackets,
@@ -84,16 +91,30 @@ func (Kernel) Links() ([]Link, error) {
 		out = append(out, link)
 	}
 	slices.SortFunc(out, func(a, b Link) int {
-		return cmp.Or(cmp.Compare(order(a), order(b)), cmp.Compare(len(a.Name), len(b.Name)), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(order(a), order(b)), compareNames(a.Name, b.Name))
 	})
 	return out, nil
 }
 
-func order(l Link) int { return slices.Index([]string{Ethernet, Dummy, WireGuard, VRF}, l.Kind) }
+// order puts VLANs behind the card that they belong to.
+func order(l Link) int {
+	if l.Kind == VLAN {
+		return order(Link{Kind: Ethernet})
+	}
+	return slices.Index([]string{Ethernet, Dummy, WireGuard, VRF}, l.Kind)
+}
+
+// compareNames compares numbers in names by their value: eth0, eth0.5,
+// eth0.10, eth1, eth10.
+func compareNames(a, b string) int {
+	return slices.CompareFunc(strings.Split(a, "."), strings.Split(b, "."), func(x, y string) int {
+		return cmp.Or(cmp.Compare(len(x), len(y)), cmp.Compare(x, y))
+	})
+}
 
 func kind(l netlink.Link) string {
 	switch l.Type() {
-	case Dummy, WireGuard, VRF:
+	case Dummy, WireGuard, VRF, VLAN:
 		return l.Type()
 	case "device", "veth", "macvlan": // the latter in containers
 		return Ethernet
@@ -122,6 +143,23 @@ func (Kernel) Create(name, kind string) error {
 		return netlink.LinkAdd(&netlink.Wireguard{LinkAttrs: a})
 	}
 	return fmt.Errorf("cannot create interfaces of kind %q", kind)
+}
+
+// CreateVLAN implements Backend.
+func (Kernel) CreateVLAN(name string, tag VLANTag) error {
+	return withLink(tag.Parent, func(p netlink.Link) error {
+		a := netlink.NewLinkAttrs()
+		a.Name, a.ParentIndex = name, p.Attrs().Index
+		v := &netlink.Vlan{LinkAttrs: a, VlanId: tag.ID, VlanProtocol: netlink.VLAN_PROTOCOL_8021Q}
+		if tag.Protocol == Dot1AD {
+			v.VlanProtocol = netlink.VLAN_PROTOCOL_8021AD
+		}
+		err := netlink.LinkAdd(v)
+		if errors.Is(err, unix.EOPNOTSUPP) {
+			return fmt.Errorf("the kernel has no support for VLANs, module 8021q: %w", err)
+		}
+		return err
+	})
 }
 
 func withLink(name string, f func(netlink.Link) error) error {

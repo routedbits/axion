@@ -106,7 +106,7 @@ This needs only Docker and make. Continue with
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first configuration, commit and rollback |
-| [Interfaces](docs/interfaces.md) | Names, addresses, DHCP, WireGuard, shaping |
+| [Interfaces](docs/interfaces.md) | Names, addresses, DHCP, VLANs, WireGuard, shaping |
 | [BGP](docs/bgp.md) | Transit, peers, route reflection, RPKI, BMP, a complete hobby ASN |
 | [Route policy](docs/policy.md) | Terms, parameters, variables |
 | [Firewall](docs/firewall.md) | Filters, protection against floods |

@@ -265,7 +265,7 @@ func TestCompletion(t *testing.T) {
 	}
 	tab("sh", "show ")
 	tab("show inte", "show interfaces ")
-	tab("show interfaces e", "show interfaces eth0 ")
+	tab("show interfaces du", "show interfaces dum0 ")
 	tab("show configuration sys", "show configuration system ")
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
@@ -279,7 +279,7 @@ func TestCompletion(t *testing.T) {
 	tab("show log source b", "show log source bird ")
 	tab("ping ", "ping ", "<host>")
 	tab("ping x count 3 si", "ping x count 3 size ")
-	tab("monitor interfaces e", "monitor interfaces eth0 ")
+	tab("monitor interfaces d", "monitor interfaces dum0 ")
 	tab("request system service restart b", "request system service restart bird ")
 	tab("bogus ", "bogus ")
 	tab("show \"", "show \"")

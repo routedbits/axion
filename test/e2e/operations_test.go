@@ -25,7 +25,12 @@ import (
 )
 
 const customerConfig = `
-interfaces { eth1 { family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; } } }
+interfaces {
+  eth1 { family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; } }
+  eth1.30 { family inet { address 198.18.30.%[1]d/24; } }
+  eth1.200 { vlan-protocol 802.1ad; }
+  eth1.200.100 { family inet { address 198.18.100.%[1]d/24; } family inet6 { address 2001:db8:100::%[1]d/64; } }
+}
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
 policy-options { policy-statement ALL { term all { then accept; } } }
 routing-instances { red {
@@ -105,6 +110,11 @@ func TestOperations(t *testing.T) {
 		"ping 192.0.2.2 instance red count 2":   "2 received",
 		"ping 2001:db8::2 instance red count 2": "2 received",
 		"traceroute 192.0.2.2 instance red":     "192.0.2.2",
+		"ping 198.18.30.2 count 2":              "2 received", // VLANs are not in the instance of their card
+		"ping 198.18.100.2 count 2 size 1472":   "2 received",
+		"ping 2001:db8:100::2 count 2":          "2 received",
+		"show interfaces eth1.200.100":          "100 on eth1.200, 802.1q",
+		"show interfaces eth1.200":              "200 on eth1, 802.1ad",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
 		"show system services":                  "healthy",

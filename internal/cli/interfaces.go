@@ -101,6 +101,9 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 			row("  Description:", i.Description)
 		}
 		row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
+		if v := i.VLAN; v != nil {
+			row("  VLAN:", fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol))
+		}
 		mac := i.MAC
 		if h := i.Hardware; h != nil {
 			if h.PermanentMAC != "" && h.PermanentMAC != mac {

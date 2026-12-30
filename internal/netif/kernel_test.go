@@ -1,14 +1,17 @@
 package netif
 
 import (
+	"encoding/binary"
 	"errors"
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
 	"github.com/jvoss/axion/internal/testutil"
@@ -64,6 +67,88 @@ func TestKernelDummy(t *testing.T) {
 		t.Error("still there")
 	}
 }
+
+// TestKernelVLAN sends packets through a virtual cable, with one tag and two.
+func TestKernelVLAN(t *testing.T) {
+	k := requireNamespace(t)
+	must(t, netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth70"}, PeerName: "eth71"}))
+	defer func() { must(t, k.Delete("eth70")) }()
+	for _, n := range []string{"eth70", "eth71"} {
+		must(t, k.SetUp(n, true))
+	}
+	tags := map[string]VLANTag{
+		"eth70.200":     {Parent: "eth70", ID: 200, Protocol: Dot1AD},
+		"eth70.200.100": {Parent: "eth70.200", ID: 100, Protocol: Dot1Q},
+		"eth70.30":      {Parent: "eth70", ID: 30, Protocol: Dot1Q},
+	}
+	for _, n := range []string{"eth70.200", "eth70.200.100", "eth70.30"} {
+		if err := k.CreateVLAN(n, tags[n]); errors.Is(err, unix.EOPNOTSUPP) {
+			t.Skip("this kernel has no VLAN module loaded")
+		} else {
+			must(t, err)
+		}
+		// Names with dots are no problem there. Containers may not write it.
+		if err := k.SetAdvertised(n, true, true); !errors.Is(err, unix.EROFS) {
+			must(t, err)
+		}
+		must(t, k.SetUp(n, true))
+		if l := link(t, k, n); l == nil || l.Kind != VLAN || l.VLAN == nil || *l.VLAN != tags[n] {
+			t.Errorf("%s: %+v", n, l)
+		}
+	}
+	if k.CreateVLAN("eth79.1", VLANTag{Parent: "eth79", ID: 1}) == nil {
+		t.Error("created without a parent")
+	}
+	links, err := k.Links()
+	must(t, err)
+	var names []string
+	for _, l := range links {
+		if strings.HasPrefix(l.Name, "eth7") {
+			names = append(names, l.Name)
+		}
+	}
+	if want := []string{"eth70", "eth70.30", "eth70.200", "eth70.200.100", "eth71"}; !slices.Equal(names, want) {
+		t.Errorf("order %v, want %v", names, want)
+	}
+
+	// What leaves the inner VLAN has both tags on the wire.
+	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW|unix.SOCK_CLOEXEC, int(htons(unix.ETH_P_ALL)))
+	must(t, err)
+	defer func() { _ = unix.Close(fd) }()
+	other, err := net.InterfaceByName("eth71")
+	must(t, err)
+	must(t, unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: htons(unix.ETH_P_ALL), Ifindex: other.Index}))
+	must(t, unix.SetsockoptInt(fd, unix.SOL_PACKET, unix.PACKET_AUXDATA, 1))
+	must(t, unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Sec: 1}))
+	must(t, k.AddAddress("eth70.200.100", netip.MustParsePrefix("10.70.0.1/24")))
+	c, err := net.Dial("udp", "10.70.0.2:9") // asks for its address with ARP
+	must(t, err)
+	defer func() { _ = c.Close() }()
+	_, _ = c.Write([]byte("x"))
+	frame, control := make([]byte, 2000), make([]byte, 200)
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		n, cn, _, _, err := unix.Recvmsg(fd, frame, control, 0)
+		if err != nil || n < 18 || binary.BigEndian.Uint16(frame[16:]) != unix.ETH_P_ARP || binary.BigEndian.Uint16(frame[12:]) != unix.ETH_P_8021Q {
+			continue
+		}
+		messages, err := unix.ParseSocketControlMessage(control[:cn])
+		must(t, err)
+		for _, m := range messages {
+			if m.Header.Level != unix.SOL_PACKET || m.Header.Type != unix.PACKET_AUXDATA {
+				continue
+			}
+			// The kernel takes the outer tag off and tells it separately.
+			outer, protocol := binary.NativeEndian.Uint16(m.Data[16:]), binary.NativeEndian.Uint16(m.Data[18:])
+			if inner := binary.BigEndian.Uint16(frame[14:]); inner != 100 || outer != 200 || protocol != unix.ETH_P_8021AD {
+				t.Errorf("tags %d (%#x) and %d", outer, protocol, inner)
+			}
+			return
+		}
+	}
+	t.Error("no packet with two tags")
+}
+
+func htons(v uint16) uint16 { return v<<8 | v>>8 }
 
 func TestKernelErrors(t *testing.T) {
 	k := requireNamespace(t)

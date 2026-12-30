@@ -16,6 +16,7 @@ virtio_balloon
 dummy
 wireguard
 vrf
+8021q
 # Packet capture
 af_packet
 # TCP MD5 for BGP

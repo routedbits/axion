@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Tests that need these modules load them from the host.
-      - run: sudo modprobe -a wireguard vrf sch_cake || sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe -a wireguard vrf sch_cake
+      - run: sudo modprobe -a wireguard vrf sch_cake 8021q || sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe -a wireguard vrf sch_cake 8021q
       - run: make lint
       - run: make test coverage
       - run: make container container-test

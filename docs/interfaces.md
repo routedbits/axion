@@ -3,6 +3,8 @@
 | Name | Kind |
 |---|---|
 | `eth0`, `eth1`, ... | Network cards |
+| `eth0.100`, ... | VLAN 100 on `eth0` |
+| `eth0.200.100`, ... | VLAN 100 inside of VLAN 200 (QinQ) |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks) |
 | `wg0`, ... | WireGuard tunnels |
 
@@ -84,6 +86,58 @@ interfaces {
   ICMPv6, and UDP from port 547 to 546 for DHCPv6.
 
 It works in [routing instances](vrf.md) too.
+
+## VLANs
+
+The name says it all: `eth1.100` is VLAN 100 on `eth1`, and `eth1.200.100` is
+VLAN 100 inside of VLAN 200.
+
+```axion
+interfaces {
+    eth1 {
+        description "Trunk";
+    }
+    eth1.100 {
+        description "Internet exchange";
+        family inet {
+            address 198.51.100.7/24;
+        }
+        family inet6 {
+            address 2001:db8:100::7/64;
+        }
+    }
+    eth1.200 {
+        description "Carrier";
+        vlan-protocol 802.1ad;
+    }
+    eth1.200.100 {
+        description "Customer 100 at the carrier";
+        family inet {
+            address 203.0.113.1/30;
+        }
+    }
+}
+routing-instances {
+    customer {
+        interface eth1.200.100;
+    }
+}
+```
+
+* What a VLAN is a part of must be configured too, even if it is empty. If it is
+  disabled, its VLANs are down.
+* A VLAN can do what a card can, except for `mac-address`, `speed` and `duplex`:
+  addresses, DHCP, shaping, filters, BGP. It can be in another
+  [routing instance](vrf.md) than its card. Packets without a tag belong to the card.
+* `vlan-protocol` is the kind of tag. The default `802.1q` is what switches use.
+  For two tags, many carriers want `802.1ad` for the outer one; ask them. A
+  change of it interrupts the VLAN and those inside.
+* The MTU is that of the card unless configured, and cannot be larger. It does
+  not count the tags, 4 bytes each. If large packets get lost with two tags, a
+  switch or the hypervisor on the way does not allow for them: set `mtu 1496`.
+* Names have up to 15 characters: `eth10.4000.4000` just fits.
+* The virtual network of most providers drops packets with tags. VLANs are for
+  hosts where you decide about the network, and for real hardware.
 
 ## WireGuard
 

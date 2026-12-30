@@ -3,6 +3,8 @@ package netif
 
 import (
 	"net/netip"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -11,6 +13,8 @@ const (
 	Ethernet  = "ethernet"
 	Dummy     = "dummy"
 	WireGuard = "wireguard"
+	// VLAN is a part of a network card, or of another VLAN (QinQ).
+	VLAN = "vlan"
 	// VRF is the device of a routing instance.
 	VRF = "vrf"
 )
@@ -28,7 +32,8 @@ type Link struct {
 	// advertisements.
 	Dynamic []netip.Prefix `json:"dynamic_addresses,omitempty"`
 	// Instance is the routing instance, empty for the default one.
-	Instance string `json:"instance,omitempty"`
+	Instance string   `json:"instance,omitempty"`
+	VLAN     *VLANTag `json:"vlan,omitempty"`
 	Counters
 	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
@@ -37,6 +42,30 @@ type Link struct {
 	// Set by Monitor.
 	LastChange time.Time `json:"last_change,omitzero"` // of the carrier, if seen
 	Rates      *Rates    `json:"rates,omitempty"`
+}
+
+// VLANTag says which packets of another interface belong to a VLAN.
+type VLANTag struct {
+	Parent   string `json:"parent"`
+	ID       int    `json:"id"`
+	Protocol string `json:"protocol"` // Dot1Q or Dot1AD
+}
+
+// Kinds of tags.
+const (
+	Dot1Q  = "802.1q"
+	Dot1AD = "802.1ad" // the outer one of two, for providers
+)
+
+// ParseVLAN splits the name of a VLAN interface, such as eth0.100, or
+// eth0.200.100 for VLAN 100 in VLAN 200.
+func ParseVLAN(name string) (parent string, id int, ok bool) {
+	i := strings.LastIndexByte(name, '.')
+	if i < 0 {
+		return "", 0, false
+	}
+	id, err := strconv.Atoi(name[i+1:])
+	return name[:i], id, err == nil
 }
 
 // Counters count since the interface exists.
@@ -123,6 +152,8 @@ type PeerStatus struct {
 type Backend interface {
 	Links() ([]Link, error)
 	Create(name, kind string) error
+	// CreateVLAN creates an interface for a VLAN; the parent must exist.
+	CreateVLAN(name string, tag VLANTag) error
 	Delete(name string) error
 	// CreateInstance creates the device of a routing instance.
 	CreateInstance(name string) error

@@ -62,13 +62,20 @@ func (f *fakeNet) Create(n, k string) error {
 	f.links = append(f.links, netif.Link{Name: n, Kind: k, MTU: 1500})
 	return f.do("create", n, func(*netif.Link) {})
 }
+func (f *fakeNet) CreateVLAN(n string, tag netif.VLANTag) error {
+	if find(f.links, tag.Parent) == nil {
+		return errors.New("no parent")
+	}
+	f.links = append(f.links, netif.Link{Name: n, Kind: netif.VLAN, MTU: find(f.links, tag.Parent).MTU, VLAN: &tag})
+	return f.do("create "+tag.Protocol, n, func(*netif.Link) {})
+}
 func (f *fakeNet) CreateInstance(n string) error { return f.Create("vrf-"+n, netif.VRF) }
 func (f *fakeNet) SetInstance(n, instance string) error {
 	return f.do("instance", n, func(l *netif.Link) { l.Instance = instance })
 }
 func (f *fakeNet) Delete(n string) error {
 	err := f.do("delete", n, func(*netif.Link) {})
-	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool { return l.Name == n })
+	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool { return l.Name == n || strings.HasPrefix(l.Name, n+".") })
 	return err
 }
 func (f *fakeNet) SetMTU(n string, m int) error {
@@ -254,11 +261,85 @@ func TestMACType(t *testing.T) {
 func TestNames(t *testing.T) {
 	for name, ok := range map[string]bool{
 		"eth0": true, "eth12": true, "dum0": true, "wg7": true,
-		"eth": false, "eth01": false, "ETH0": false, "eth0.100": false, "eth10000": false,
+		"eth": false, "eth01": false, "ETH0": false, "eth10000": false,
+		"eth0.100": true, "eth0.4094": true, "eth0.200.100": true, "eth0.0": false, "eth0.4095": false, "eth0.": false,
+		"eth0.1.2.3": false, "eth0.01": false, "dum0.5": false, "wg0.5": false, "eth0x5": false,
 		"enp3s0": false, "ens18": false, "lo": false, "dummy0": false, "wg-office": false, "rename0": false,
 	} {
 		if _, err := NameType.Parse(name); (err == nil) != ok {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+const vlans = `interfaces {
+  eth0.200.100 { family inet { address 192.0.2.5/31; } family inet6 { autoconf; } }
+  eth0.200 { vlan-protocol 802.1ad; mtu 8000; }
+  eth0 { mtu 9000; }
+  eth0.30 { shaping-rate 10m; family inet { dhcp; } }
+}`
+
+func TestVLANs(t *testing.T) {
+	n := newKernel()
+	if err := apply(t, n, vlans); err != nil { // whatever their order is
+		t.Fatal(err)
+	}
+	for name, want := range map[string]struct {
+		tag netif.VLANTag
+		mtu int
+	}{
+		"eth0.30":      {netif.VLANTag{Parent: "eth0", ID: 30, Protocol: netif.Dot1Q}, 9000},
+		"eth0.200":     {netif.VLANTag{Parent: "eth0", ID: 200, Protocol: netif.Dot1AD}, 8000},
+		"eth0.200.100": {netif.VLANTag{Parent: "eth0.200", ID: 100, Protocol: netif.Dot1Q}, 8000},
+	} {
+		if l := find(n.links, name); l == nil || l.VLAN == nil || *l.VLAN != want.tag || l.MTU != want.mtu || !l.Up {
+			t.Errorf("%s: %+v", name, l)
+		}
+	}
+	if len(n.clients) != 1 || n.clients[0].Interface != "eth0.30" {
+		t.Errorf("DHCP on %v", n.clients)
+	}
+	n.log = nil
+	if err := apply(t, n, vlans); err != nil || slices.ContainsFunc(n.log, func(s string) bool { return !strings.HasPrefix(s, "advertised") }) {
+		t.Errorf("again: %v, %v", n.log, err)
+	}
+
+	// Another tag needs new interfaces, the inner one included.
+	if err := apply(t, n, strings.Replace(vlans, "802.1ad", "802.1q", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if l := find(n.links, "eth0.200"); l == nil || l.VLAN.Protocol != netif.Dot1Q || find(n.links, "eth0.200.100") == nil {
+		t.Errorf("after the change: %+v", n.links)
+	}
+
+	// Nothing works on a card that is down.
+	if err := apply(t, n, strings.Replace(vlans, "eth0 { ", "eth0 { disable; ", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if find(n.links, "eth0.30").Up || find(n.links, "eth0.200.100").Up || len(n.clients) != 0 {
+		t.Errorf("up without the card: %+v, DHCP on %v", n.links, n.clients)
+	}
+
+	n.log = nil
+	if err := apply(t, n, "interfaces { eth0; }"); err != nil {
+		t.Fatal(err)
+	}
+	inner, outer := slices.Index(n.log, "delete eth0.200.100"), slices.Index(n.log, "delete eth0.200")
+	if inner < 0 || outer < inner || !slices.Contains(n.log, "delete eth0.30") {
+		t.Errorf("log %v", n.log)
+	}
+}
+
+func TestSharedVLANs(t *testing.T) {
+	n := newKernel()
+	n.links = append(n.links, netif.Link{Name: "eth0.7", Kind: netif.VLAN, VLAN: &netif.VLANTag{Parent: "eth0", ID: 7}})
+	f := Feature{Net: n, SetDHCP: n.setDHCP, Shared: map[string]bool{}}
+	for _, text := range []string{"interfaces { eth0; eth0.8; }", "interfaces { eth0; }"} {
+		if err := f.Apply(context.Background(), parse(t, text)); err != nil {
+			t.Fatal(err)
+		}
+		if find(n.links, "eth0.7") == nil || (find(n.links, "eth0.8") != nil) != strings.Contains(text, "eth0.8") {
+			t.Errorf("%s: %+v", text, n.links)
 		}
 	}
 }
@@ -332,6 +413,13 @@ func TestValidate(t *testing.T) {
 		want []string
 	}{
 		"ok":             {full, nil},
+		"vlans":          {vlans, nil},
+		"vlan parent":    {"interfaces { eth0.5; }", []string{"eth0.5: needs eth0, which is not configured"}},
+		"vlan mtu":       {"interfaces { eth0; eth0.5 { mtu 1504; } }", []string{"mtu 1504 is larger than that of eth0, which is 1500"}},
+		"vlan IPv6 mtu":  {"interfaces { eth0 { mtu 1000; } eth0.5 { family inet6 { autoconf; } } }", []string{"at least 1280"}},
+		"vlan name":      {"interfaces { eth100; eth100.4000; eth100.4000.4000; }", []string{"longer than 15"}},
+		"vlan card":      {"interfaces { eth0; eth0.5 { mac-address 02:00:00:00:00:01; } }", []string{"mac-address is only possible on ethN"}},
+		"vlan protocol":  {"interfaces { eth0 { vlan-protocol 802.1ad; } }", []string{"only possible for VLANs"}},
 		"wrong family":   {"interfaces { eth0 { family inet { address 2001:db8::1/64; } } }", []string{"does not belong"}},
 		"multicast":      {"interfaces { eth0 { family inet { address 224.0.0.1/32; } } }", []string{"cannot be assigned"}},
 		"duplicate":      {"interfaces { eth0 { family inet { address 192.0.2.1/24; } } eth1 { family inet { address 192.0.2.1/32; } } }", []string{"eth1: address 192.0.2.1 is already used on eth0"}},

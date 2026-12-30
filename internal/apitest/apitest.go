@@ -70,6 +70,7 @@ func (*Machine) Links() ([]netif.Link, error) {
 			},
 			Rates: &netif.Rates{Seconds: 30, RxBits: 1.5e9, TxBits: 12345, RxPackets: 250000, TxPackets: 12},
 		},
+		{Name: "eth0.200", Kind: netif.VLAN, MTU: 1500, Addresses: []netip.Prefix{}, VLAN: &netif.VLANTag{Parent: "eth0", ID: 200, Protocol: netif.Dot1AD}},
 		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
 	}, nil
 }

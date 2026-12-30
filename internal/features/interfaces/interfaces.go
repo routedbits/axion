@@ -34,8 +34,13 @@ type Feature struct {
 // Name implements engine.Feature.
 func (Feature) Name() string { return "interfaces" }
 
+const vlanID = `([1-9][0-9]{0,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-4])`
+
+// maxName is the longest name of an interface in Linux.
+const maxName = 15
+
 // NameType accepts the names of configurable interfaces.
-var NameType = schema.Match("<ethN|dumN|wgN>", `(eth|dum|wg)(0|[1-9][0-9]{0,3})`)
+var NameType = schema.Match("<ethN[.VLAN[.VLAN]]|dumN|wgN>", `eth(0|[1-9][0-9]{0,3})(\.`+vlanID+`){0,2}|(dum|wg)(0|[1-9][0-9]{0,3})`)
 
 // speeds in Mbit/s.
 var speeds = []struct {
@@ -79,6 +84,8 @@ func kindOf(name string) string {
 		return netif.WireGuard
 	case strings.HasPrefix(name, "dum"):
 		return netif.Dummy
+	case strings.Contains(name, "."):
+		return netif.VLAN
 	}
 	return netif.Ethernet
 }
@@ -90,7 +97,8 @@ func (Feature) Schema() []*schema.Node {
 		Children: []*schema.Node{
 			{Name: "description", Help: "Free text", Kind: schema.Leaf, Type: schema.Text},
 			{Name: "disable", Help: "Keep the interface down", Kind: schema.Flag},
-			{Name: "mtu", Help: "Maximum packet size in bytes", Kind: schema.Leaf, Type: schema.Uint(576, 9216)},
+			{Name: "vlan-protocol", Help: "Kind of the tag (ethN.VLAN only, default: 802.1q); providers often use 802.1ad for the outer one of two", Kind: schema.Leaf, Type: schema.Enum(netif.Dot1Q, netif.Dot1AD)},
+			{Name: "mtu", Help: "Maximum packet size in bytes, without VLAN tags", Kind: schema.Leaf, Type: schema.Uint(576, 9216)},
 			{Name: "shaping-rate", Help: "Limit of what is sent, shared fairly between flows (not dumN)", Kind: schema.Leaf, Type: schema.Bandwidth},
 			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN only)", Kind: schema.Leaf, Type: macType},
 			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
@@ -99,8 +107,8 @@ func (Feature) Schema() []*schema.Node {
 				Name: "family", Help: "Protocol family", Kind: schema.List, Type: schema.Enum("inet", "inet6"),
 				Children: []*schema.Node{
 					{Name: "address", Help: "Interface address", Kind: schema.List, Type: schema.InterfaceAddress},
-					{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN only)", Kind: schema.Flag},
-					{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN and inet6 only)", Kind: schema.Flag},
+					{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN and its VLANs only)", Kind: schema.Flag},
+					{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN and its VLANs, inet6 only)", Kind: schema.Flag},
 				},
 			},
 			{Name: "wireguard", Help: "WireGuard tunnel (wgN only)", Children: []*schema.Node{
@@ -144,13 +152,13 @@ func (Feature) Validate(c *config.Node) []error {
 				}
 				owner[a] = i.Key
 			}
-			if kindOf(i.Key) != netif.Ethernet && (f.Has("dhcp") || f.Has("autoconf")) {
-				fail("dhcp and autoconf are only possible on ethN interfaces")
+			if k := kindOf(i.Key); k != netif.Ethernet && k != netif.VLAN && (f.Has("dhcp") || f.Has("autoconf")) {
+				fail("dhcp and autoconf are only possible on ethN interfaces and their VLANs")
 			}
 			if f.Key == "inet" && f.Has("autoconf") {
 				fail("autoconf is only possible for family inet6, use dhcp")
 			}
-			if f.Key == "inet6" && len(f.Children) > 0 && i.Int("mtu", 1500) < 1280 {
+			if f.Key == "inet6" && len(f.Children) > 0 && mtuOf(c, i) < 1280 {
 				fail("IPv6 needs an mtu of at least 1280")
 			}
 		}
@@ -161,6 +169,7 @@ func (Feature) Validate(c *config.Node) []error {
 				}
 			}
 		}
+		validateVLAN(c, i, fail)
 		if i.Has("shaping-rate") && kindOf(i.Key) == netif.Dummy {
 			fail("shaping-rate is not possible on dumN interfaces, they send nothing")
 		}
@@ -199,6 +208,62 @@ func (Feature) Validate(c *config.Node) []error {
 	}
 	return errs
 }
+
+func validateVLAN(c, i *config.Node, fail func(string, ...any)) {
+	parent, _, ok := netif.ParseVLAN(i.Key)
+	if !ok {
+		if i.Has("vlan-protocol") {
+			fail("vlan-protocol is only possible for VLANs, such as %s.100", i.Key)
+		}
+		return
+	}
+	if len(i.Key) > maxName {
+		fail("the name is longer than %d characters", maxName)
+	}
+	p := c.Entry("interfaces", parent)
+	if p == nil {
+		fail("needs %s, which is not configured", parent)
+		return
+	}
+	if have, most := mtuOf(c, i), mtuOf(c, p); have > most {
+		fail("mtu %d is larger than that of %s, which is %d", have, parent, most)
+	}
+}
+
+const (
+	defaultMTU       = 1500
+	defaultTunnelMTU = 1420
+)
+
+// mtuOf returns the MTU of an interface. VLANs have that of their parent.
+func mtuOf(c, i *config.Node) int {
+	def := defaultMTU
+	if kindOf(i.Key) == netif.WireGuard {
+		def = defaultTunnelMTU
+	}
+	if parent, _, ok := netif.ParseVLAN(i.Key); ok {
+		if p := c.Entry("interfaces", parent); p != nil {
+			def = mtuOf(c, p)
+		}
+	}
+	return i.Int("mtu", def)
+}
+
+// disabled tells whether an interface, or what it is a part of, is disabled.
+func disabled(c, i *config.Node) bool {
+	if i.Has("disable") {
+		return true
+	}
+	parent, _, ok := netif.ParseVLAN(i.Key)
+	if !ok {
+		return false
+	}
+	p := c.Entry("interfaces", parent)
+	return p == nil || disabled(c, p)
+}
+
+// depth is 0 for an interface, and one more for each VLAN tag.
+func depth(name string) int { return strings.Count(name, ".") }
 
 // Check implements engine.Feature.
 func (f Feature) Check(_ context.Context, c *config.Node) error {
@@ -242,6 +307,8 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			note("routing-instances "+i.Name, f.Net.CreateInstance(i.Name))
 		}
 	}
+	// VLANs go before what they are a part of, and come after it.
+	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b.Name) - depth(a.Name) })
 	for _, l := range links {
 		if c.Entry("interfaces", l.Name) != nil {
 			continue
@@ -252,6 +319,9 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			}
 			continue
 		}
+		if l.Kind == netif.VLAN && f.Shared != nil && !f.Shared[l.Name] {
+			continue // of somebody else
+		}
 		if l.Kind == netif.Ethernet {
 			if f.Shared == nil || f.Shared[l.Name] {
 				note(l.Name, f.disable(l))
@@ -259,10 +329,13 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			}
 		} else {
 			note(l.Name, f.Net.Delete(l.Name))
+			delete(f.Shared, l.Name)
 		}
 	}
-	for _, i := range c.Entries("interfaces") {
-		note(i.Key, f.configure(i, find(links, i.Key), vrf.Of(c, i.Key)))
+	wanted := slices.Clone(c.Entries("interfaces"))
+	slices.SortStableFunc(wanted, func(a, b *config.Node) int { return depth(a.Key) - depth(b.Key) })
+	for _, i := range wanted {
+		note(i.Key, f.configure(c, i))
 	}
 	note("dhcp", f.SetDHCP(Clients(c)))
 	return errors.Join(errs...)
@@ -272,7 +345,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 func Clients(c *config.Node) (out []dhcp.Client) {
 	for _, i := range c.Entries("interfaces") {
 		for _, fam := range i.Entries("family") {
-			if fam.Has("dhcp") && !i.Has("disable") {
+			if fam.Has("dhcp") && !disabled(c, i) {
 				out = append(out, dhcp.Client{Interface: i.Key, Instance: vrf.Of(c, i.Key), V6: fam.Key == "inet6"})
 			}
 		}
@@ -338,21 +411,48 @@ func (f Feature) disable(l netif.Link) error {
 	return errors.Join(errs...)
 }
 
-func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error {
-	kind := kindOf(i.Key)
+func tagOf(i *config.Node) netif.VLANTag {
+	parent, id, _ := netif.ParseVLAN(i.Key)
+	return netif.VLANTag{Parent: parent, ID: id, Protocol: cmp.Or(i.Str("vlan-protocol"), netif.Dot1Q)}
+}
+
+// create makes an interface that is not a card.
+func (f Feature) create(i *config.Node) error {
+	if kindOf(i.Key) == netif.VLAN {
+		return f.Net.CreateVLAN(i.Key, tagOf(i))
+	}
+	return f.Net.Create(i.Key, kindOf(i.Key))
+}
+
+func (f Feature) configure(c, i *config.Node) error {
+	kind, instance := kindOf(i.Key), vrf.Of(c, i.Key)
+	// Read again each time: VLANs change with their parent.
+	links, err := f.Net.Links()
+	if err != nil {
+		return err
+	}
+	l := find(links, i.Key)
+	// The tag of an existing VLAN cannot change. VLANs inside of it go with
+	// it, and are created again when it is their turn.
+	if kind == netif.VLAN && l != nil && l.VLAN != nil && *l.VLAN != tagOf(i) {
+		if err := f.Net.Delete(i.Key); err != nil {
+			return err
+		}
+		l = nil
+	}
 	if l == nil {
 		if kind == netif.Ethernet {
 			return errors.New("does not exist")
 		}
-		if err := f.Net.Create(i.Key, kind); err != nil {
+		if err := f.create(i); err != nil {
 			return err
 		}
 		l = &netif.Link{Name: i.Key}
 	}
+	if f.Shared != nil && (kind == netif.Ethernet || kind == netif.VLAN) {
+		f.Shared[i.Key] = true
+	}
 	if kind == netif.Ethernet {
-		if f.Shared != nil {
-			f.Shared[i.Key] = true
-		}
 		if err := f.setCard(*l, i.Str("mac-address"), i.Str("speed"), i.Str("duplex")); err != nil {
 			return err
 		}
@@ -363,21 +463,18 @@ func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error
 		}
 	}
 	// Interfaces may lose IPv6 addresses by the changes so far.
-	links, err := f.Net.Links()
-	if err != nil {
+	if links, err = f.Net.Links(); err != nil {
 		return err
 	}
 	if l = find(links, i.Key); l == nil {
 		return errors.New("does not exist anymore")
 	}
-	mtu := 1500
 	if kind == netif.WireGuard {
-		mtu = 1420
 		if err := f.Net.SetTunnel(i.Key, tunnel(i.Get("wireguard"))); err != nil {
 			return err
 		}
 	}
-	if mtu = i.Int("mtu", mtu); mtu != l.MTU {
+	if mtu := mtuOf(c, i); mtu != l.MTU {
 		if err := f.Net.SetMTU(i.Key, mtu); err != nil {
 			return fmt.Errorf("mtu %d: %w", mtu, err)
 		}
@@ -386,13 +483,13 @@ func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error
 		return err
 	}
 	v6 := i.Entry("family", "inet6")
-	if kind == netif.Ethernet {
+	if kind == netif.Ethernet || kind == netif.VLAN {
 		if err := f.Net.SetAdvertised(i.Key, v6.Has("autoconf") || v6.Has("dhcp"), v6.Has("autoconf")); err != nil {
 			return fmt.Errorf("router advertisements: %w", err)
 		}
 	}
 	// Up comes first: the kernel drops IPv6 addresses when a link goes down.
-	if up := !i.Has("disable"); up != l.Up {
+	if up := !disabled(c, i); up != l.Up {
 		if err := f.Net.SetUp(i.Key, up); err != nil {
 			return err
 		}
@@ -405,7 +502,7 @@ func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error
 	}
 	// Dynamic addresses belong to those who got them.
 	for _, a := range l.Dynamic {
-		if i.Has("disable") {
+		if disabled(c, i) {
 			break
 		}
 		if a.Addr().Is4() && i.Entry("family", "inet").Has("dhcp") || a.Addr().Is6() && (v6.Has("dhcp") || v6.Has("autoconf")) {
