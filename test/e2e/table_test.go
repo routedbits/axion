@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,11 +148,16 @@ func TestTooLittleMemory(t *testing.T) {
 	if i.MemoryFree < i.MemoryTotal/4 {
 		t.Error("the memory was not freed")
 	}
-	l, err := client.Get[[]health.Service](ctx, c, "/v1/services", nil)
-	check(t, err)
-	for _, s := range l {
-		if !s.Healthy {
-			t.Errorf("service %+v", s)
+	// BIRD is busy at first: the kernel still has routes of the one before.
+	unhealthy := func(s health.Service) bool { return !s.Healthy }
+	for end := time.Now().Add(3 * time.Minute); ; time.Sleep(5 * time.Second) {
+		l, err := client.Get[[]health.Service](ctx, c, "/v1/services", nil)
+		check(t, err)
+		if !slices.ContainsFunc(l, unhealthy) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("services %+v", l)
 		}
 	}
 }
