@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"sync"
 	"testing"
 )
 
@@ -16,16 +17,37 @@ type Origin struct {
 	AS     uint32
 }
 
+// Cache is an RPKI cache.
+type Cache struct {
+	netip.AddrPort
+	mu      sync.Mutex
+	origins []Origin
+}
+
+// Set replaces the data. Routers get it when they ask the next time.
+func (c *Cache) Set(origins []Origin) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.origins = origins
+}
+
+func (c *Cache) get() []Origin {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.origins
+}
+
 // Serve is an RPKI cache that speaks RTR (RFC 8210) up to a version, and always
 // sends all it has. On newer ones it hangs up without an error message, as
 // that of Cloudflare mostly does.
-func Serve(t *testing.T, newest byte, origins []Origin) netip.AddrPort {
+func Serve(t *testing.T, newest byte, origins []Origin) *Cache {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
+	cache := &Cache{AddrPort: netip.MustParseAddrPort(l.Addr().String()), origins: origins}
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -47,13 +69,17 @@ func Serve(t *testing.T, newest byte, origins []Origin) netip.AddrPort {
 					}
 					pdu := func(kind byte, body ...byte) {
 						b := []byte{head[0], kind, 0, 7, 0, 0, 0, byte(8 + len(body))}
-						if kind == 4 || kind == 6 {
+						if kind == 4 || kind == 6 || kind == 8 {
 							b[3] = 0
 						}
 						_, _ = c.Write(append(b, body...))
 					}
+					if head[1] == 1 { // asks for changes: tell it to ask for everything
+						pdu(8)
+						continue
+					}
 					pdu(3)
-					for _, o := range origins {
+					for _, o := range cache.get() {
 						p := netip.MustParsePrefix(o.Prefix)
 						kind := byte(4)
 						if p.Addr().Is6() {
@@ -71,5 +97,5 @@ func Serve(t *testing.T, newest byte, origins []Origin) netip.AddrPort {
 			}()
 		}
 	}()
-	return netip.MustParseAddrPort(l.Addr().String())
+	return cache
 }

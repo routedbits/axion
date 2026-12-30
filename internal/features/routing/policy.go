@@ -317,6 +317,20 @@ func (c *compiler) chain(s session, dir, internalDefault string, env map[string]
 	return out + "reject; }"
 }
 
+// checksRPKI tells whether code depends on the data of RPKI servers, itself or
+// in a policy that it calls.
+func (c *compiler) checksRPKI(code string) bool {
+	if strings.Contains(code, "roa_check(") {
+		return true
+	}
+	for body, name := range c.byBody {
+		if strings.Contains(code, name+"();") && c.checksRPKI(body) {
+			return true
+		}
+	}
+	return false
+}
+
 // compile returns the name of the function for a call. env holds the variables
 // of the caller; of these, a policy sees only the predefined ones.
 func (c *compiler) compile(use string, caller map[string]string, fail failFunc) string {

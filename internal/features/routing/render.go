@@ -403,10 +403,14 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 	for _, f := range names {
 		w.line("\t%s {", map[string]string{"inet": "ipv4", "inet6": "ipv6"}[f])
 		w.line("\t\ttable %s;", s.table(f == "inet"))
-		if beforePolicy(s.root) {
+		imports := chain("import", imports)
+		// BIRD applies the policy again when the data of RPKI servers changes, but
+		// only if it knows what the neighbor sent. Otherwise, routes that came
+		// before the data would stay "unknown".
+		if beforePolicy(s.root) || pc.checksRPKI(imports) {
 			w.line("\t\timport table on;")
 		}
-		w.line("\t\timport %s;", chain("import", imports))
+		w.line("\t\timport %s;", imports)
 		w.line("\t\texport %s;", chain("export", exports))
 		set := settings[f]
 		for _, l := range [][2]string{{"receive", "receive-limit"}, {"import", "prefix-limit"}} {
