@@ -237,6 +237,9 @@ func (s *Session) detail(text string) {
 	}
 }
 
+// ErrQuery is returned for queries that make no sense.
+var ErrQuery = errors.New("invalid query")
+
 // Route is one path to a destination.
 type Route struct {
 	Prefix      string   `json:"prefix"`
@@ -260,6 +263,8 @@ type RouteQuery struct {
 	For string
 	// Neighbor limits the result to routes received from a BGP neighbor.
 	Neighbor string
+	// Table is a table other than the main ones.
+	Table string
 	// Limit is the maximum number of paths returned.
 	Limit int
 }
@@ -278,15 +283,18 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 		case errP == nil:
 			cmd = "show route " + prefix.Masked().String() + " all"
 		default:
-			return nil, false, fmt.Errorf("%q is not an address or prefix", q.For)
+			return nil, false, fmt.Errorf("%w: %q is not an address or prefix", ErrQuery, q.For)
 		}
 	}
 	if q.Neighbor != "" {
 		a, err := netip.ParseAddr(q.Neighbor)
 		if err != nil {
-			return nil, false, fmt.Errorf("%q is not an address", q.Neighbor)
+			return nil, false, fmt.Errorf("%w: %q is not an address", ErrQuery, q.Neighbor)
 		}
 		cmd += " protocol " + ProtocolName(a.WithZone(""))
+	}
+	if q.Table != "" {
+		cmd += " table " + q.Table
 	}
 	routes = []*Route{}
 	prefix := ""

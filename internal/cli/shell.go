@@ -1,0 +1,236 @@
+// Package cli implements the Junos-like command line. It knows nothing about
+// the system itself: every command is an API call, so it works the same on the
+// console and from remote.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/config"
+)
+
+// ErrExit is returned when the user leaves the shell.
+var ErrExit = errors.New("exit")
+
+// Shell runs commands.
+type Shell struct {
+	Client *client.Client
+	Out    io.Writer
+	User   string
+	Host   string
+	// Confirm asks a yes/no question.
+	Confirm func(question string) bool
+	// ReadBlock reads lines until end of input, for "load".
+	ReadBlock func() (string, error)
+	// Open opens a system image by path or URL.
+	Open func(ctx context.Context, name string) (io.ReadCloser, error)
+
+	configuring bool
+	path        []string // edit level
+}
+
+// command is a node of the command tree.
+type command struct {
+	name, help string
+	sub        []*command
+	run        func(s *Shell, ctx context.Context, args []string) error
+	// complete lists candidates for the word after args.
+	complete func(s *Shell, ctx context.Context, args []string) []config.Candidate
+}
+
+// Prompt returns the prompt, including the edit level.
+func (s *Shell) Prompt() string {
+	if !s.configuring {
+		return fmt.Sprintf("%s@%s> ", s.User, s.Host)
+	}
+	return fmt.Sprintf("[%s]\n%s@%s# ", strings.Join(append([]string{"edit"}, s.path...), " "), s.User, s.Host)
+}
+
+func (s *Shell) commands() []*command {
+	if s.configuring {
+		return configCommands
+	}
+	return operationalCommands
+}
+
+// lookup finds a command by unique prefix.
+func lookup(cmds []*command, word string) (*command, error) {
+	var found []*command
+	for _, c := range cmds {
+		if c.name == word {
+			return c, nil
+		}
+		if strings.HasPrefix(c.name, word) {
+			found = append(found, c)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, fmt.Errorf("unknown command: %s", word)
+	case 1:
+		return found[0], nil
+	}
+	var names []string
+	for _, c := range found {
+		names = append(names, c.name)
+	}
+	return nil, fmt.Errorf("%s is ambiguous: %s", word, strings.Join(names, ", "))
+}
+
+// resolve walks the command tree and returns the command with its arguments.
+func resolve(cmds []*command, words []string) (*command, []string, error) {
+	c, err := lookup(cmds, words[0])
+	if err != nil {
+		return nil, nil, err
+	}
+	rest := words[1:]
+	if len(c.sub) > 0 && len(rest) > 0 {
+		sub, args, err := resolve(c.sub, rest)
+		if err == nil || c.run == nil {
+			return sub, args, err
+		}
+	}
+	if c.run == nil {
+		return nil, nil, fmt.Errorf("incomplete command: %s", strings.Join(words, " "))
+	}
+	return c, rest, nil
+}
+
+// Run executes one command line.
+func (s *Shell) Run(ctx context.Context, line string) error {
+	words, err := config.Words(line)
+	if err != nil {
+		return err
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	if i := slices.Index(words, "|"); i >= 0 && slices.Index(words[i:], "match") == 1 {
+		return s.match(ctx, words[:i], words[i+2:])
+	}
+	return s.exec(ctx, words)
+}
+
+func (s *Shell) exec(ctx context.Context, words []string) error {
+	if len(words) == 0 {
+		return errors.New("missing command")
+	}
+	c, args, err := resolve(s.commands(), words)
+	if err != nil {
+		return err
+	}
+	return c.run(s, ctx, args)
+}
+
+// match runs a command and prints only the lines that contain a text.
+func (s *Shell) match(ctx context.Context, words, pattern []string) error {
+	if len(pattern) != 1 {
+		return errors.New("usage: ... | match <text>")
+	}
+	out := s.Out
+	defer func() { s.Out = out }()
+	var buf strings.Builder
+	s.Out = &buf
+	err := s.exec(ctx, words)
+	for l := range strings.Lines(buf.String()) {
+		if strings.Contains(strings.ToLower(l), strings.ToLower(pattern[0])) {
+			_, _ = io.WriteString(out, l)
+		}
+	}
+	return err
+}
+
+func (s *Shell) printf(format string, a ...any) { _, _ = fmt.Fprintf(s.Out, format, a...) }
+
+// Complete lists what may come next. partial is the word being typed.
+func (s *Shell) Complete(ctx context.Context, line string) (cands []config.Candidate, partial string) {
+	words, err := config.Words(line)
+	if err != nil {
+		return nil, ""
+	}
+	if len(words) > 0 && !strings.HasSuffix(line, " ") {
+		partial = words[len(words)-1]
+		words = words[:len(words)-1]
+	}
+	for _, c := range s.candidates(ctx, words) {
+		if strings.HasPrefix(c.Word, partial) || strings.HasPrefix(c.Word, "<") {
+			cands = append(cands, c)
+		}
+	}
+	return cands, partial
+}
+
+func (s *Shell) candidates(ctx context.Context, words []string) []config.Candidate {
+	cmds := s.commands()
+	var c *command
+	for len(words) > 0 && len(cmds) > 0 {
+		next, err := lookup(cmds, words[0])
+		if err != nil {
+			break
+		}
+		c, cmds, words = next, next.sub, words[1:]
+	}
+	var out []config.Candidate
+	if len(words) == 0 {
+		for _, sub := range cmds {
+			out = append(out, config.Candidate{Word: sub.name, Help: sub.help})
+		}
+	}
+	if c != nil && c.complete != nil {
+		out = append(out, c.complete(s, ctx, words)...)
+	}
+	return out
+}
+
+// TabComplete extends a line as far as its completion is unambiguous. If
+// nothing can be added it returns the candidates to show.
+func (s *Shell) TabComplete(ctx context.Context, line string) (string, []config.Candidate) {
+	cands, partial := s.Complete(ctx, line)
+	var words []string
+	for _, c := range cands {
+		if !strings.HasPrefix(c.Word, "<") {
+			words = append(words, c.Word)
+		}
+	}
+	if len(words) == 0 {
+		return line, cands
+	}
+	common := words[0]
+	for _, w := range words[1:] {
+		for !strings.HasPrefix(w, common) {
+			common = common[:len(common)-1]
+		}
+	}
+	line += common[len(partial):]
+	if len(words) == 1 {
+		return line + " ", nil
+	}
+	if common == partial {
+		return line, cands
+	}
+	return line, nil
+}
+
+// Help formats candidates for display.
+func Help(cands []config.Candidate) string {
+	var b strings.Builder
+	b.WriteString("Possible completions:\n")
+	for _, c := range cands {
+		fmt.Fprintf(&b, "  %-24s %s\n", c.Word, c.Help)
+	}
+	return b.String()
+}
+
+// completePath completes a configuration path below prefix.
+func (s *Shell) completePath(ctx context.Context, prefix, args []string) []config.Candidate {
+	// Completion is a convenience: without an answer there is none.
+	out, _ := client.Get[[]config.Candidate](ctx, s.Client, "/v1/config/complete", url.Values{"path": slices.Concat(prefix, args)})
+	return out
+}

@@ -62,24 +62,10 @@ func ref(n *schema.Node, path ...string) *schema.Node {
 }
 
 var (
-	asn       = schema.Uint(1, 4294967294)
-	community = schema.Func("<as:value[:value]>", parseCommunity)
+	asn = schema.Uint(1, 4294967294)
 	// secretText is what both the kernel and the BIRD parser accept.
 	secretText = schema.Match("<key>", `[!#-~]{1,80}`)
 )
-
-func parseCommunity(s string) (string, error) {
-	var a, b, c uint32
-	var rest string
-	if n, _ := fmt.Sscanf(s+" ", "%d:%d:%d%s", &a, &b, &c, &rest); n == 3 {
-		return fmt.Sprintf("%d:%d:%d", a, b, c), nil
-	}
-	var x, y uint16
-	if n, _ := fmt.Sscanf(s+" ", "%d:%d%s", &x, &y, &rest); n == 2 {
-		return fmt.Sprintf("%d:%d", x, y), nil
-	}
-	return "", fmt.Errorf("%q is not a community (16:16 bit) or large community (32:32:32 bit)", s)
-}
 
 // sessionNodes may be set on a group and overridden on a neighbor.
 func sessionNodes() []*schema.Node {
@@ -90,8 +76,8 @@ func sessionNodes() []*schema.Node {
 		leaf("hold-time", "Seconds without a message until the session is closed", schema.Uint(3, 65535)),
 		{Name: "authentication-key", Help: "TCP MD5 key", Kind: schema.Leaf, Type: secretText, Secret: true},
 		flag("passive", "Wait for the neighbor to connect"),
-		ref(leafList("import", "Policies for received routes, tried in order", schema.Name), "policy-options", "policy-statement"),
-		ref(leafList("export", "Policies for advertised routes, tried in order", schema.Name), "policy-options", "policy-statement"),
+		calls("import", "Policies for received routes, tried in order"),
+		calls("export", "Policies for advertised routes, tried in order"),
 		flag("next-hop-self", "Advertise this router as next hop"),
 		flag("route-reflector-client", "Reflect internal routes to and from this neighbor"),
 		list("family", "Address family to exchange (default: that of the neighbor address)", schema.Enum("inet", "inet6"),
@@ -112,30 +98,7 @@ func (Feature) Schema() []*schema.Node {
 	group[0].Required = true
 
 	policy := prefixlist.Schema()[0]
-	policy.Children = append(policy.Children,
-		list("community", "Named set of communities", schema.Name,
-			leafList("members", "Standard or large communities", community)),
-		list("policy-statement", "Ordered list of terms", schema.Name,
-			list("term", "Rule", schema.Name,
-				box("from", "Conditions, all of which must match",
-					leafList("protocol", "Origin of the route", schema.Enum("bgp", "static", "direct")),
-					leaf("family", "Address family", schema.Enum("inet", "inet6")),
-					ref(leafList("prefix-list", "Exact match with a member of a prefix list", schema.Name), prefixlist.Ref...),
-					list("route-filter", "Match a range of prefixes", schema.Prefix,
-						leaf("match", "exact (default), orlonger or longer", schema.Enum("exact", "orlonger", "longer")),
-						leaf("upto", "Prefix itself and longer ones up to this length", schema.Uint(0, 128))),
-					ref(leafList("community", "At least one member of a named community is present", schema.Name), "policy-options", "community"),
-					leafList("origin-as", "AS that originated the route", asn)),
-				box("then", "Actions; without accept or reject the next term is tried",
-					leaf("local-preference", "Set the local preference", schema.Uint(0, 4294967295)),
-					leaf("metric", "Set the MED", schema.Uint(0, 4294967295)),
-					leaf("as-path-prepend", "Prepend the own AS this many times", schema.Uint(1, 20)),
-					box("community", "Change communities",
-						ref(leafList("set", "Replace all communities", schema.Name), "policy-options", "community"),
-						ref(leafList("add", "Add communities", schema.Name), "policy-options", "community"),
-						ref(leafList("delete", "Remove communities", schema.Name), "policy-options", "community")),
-					flag("accept", "Accept the route"),
-					flag("reject", "Reject the route")))))
+	policy.Children = append(policy.Children, policyNodes()...)
 
 	return []*schema.Node{
 		box("routing-options", "Settings shared by all routing protocols",
@@ -159,7 +122,9 @@ func (Feature) Validate(c *config.Node) []error {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	validateStatic(c, fail)
-	validatePolicy(c, fail)
+	before := len(errs)
+	validatePolicies(c, fail)
+	sound := len(errs) == before
 
 	opts := c.Get("routing-options")
 	groups := c.Get("protocols", "bgp").Entries("group")
@@ -174,6 +139,7 @@ func (Feature) Validate(c *config.Node) []error {
 		fail("routing-options router-id: must not be 0.0.0.0")
 	}
 	seen := map[string]string{}
+	pc := newCompiler(c)
 	for _, g := range groups {
 		for _, n := range g.Entries("neighbor") {
 			where := fmt.Sprintf("protocols bgp group %s neighbor %s", g.Key, n.Key)
@@ -181,7 +147,18 @@ func (Feature) Validate(c *config.Node) []error {
 				fail("%s: is already in group %s", where, o)
 			}
 			seen[n.Key] = g.Key
-			validateNeighbor(session{g, n}, opts.Str("autonomous-system"), where, fail)
+			ses := session{g, n}
+			validateNeighbor(ses, opts.Str("autonomous-system"), where, fail)
+			for _, dir := range []string{"import", "export"} {
+				if !sound {
+					break // the same errors again for every neighbor
+				}
+				for _, call := range ses.strs(dir) {
+					pc.compile(call, ses.env(c), func(format string, a ...any) {
+						fail("%s: %s %s: "+format, append([]any{where, dir, call}, a...)...)
+					})
+				}
+			}
 		}
 	}
 	return errs
@@ -238,42 +215,6 @@ func validateStatic(c *config.Node, fail func(string, ...any)) {
 	}
 }
 
-func validatePolicy(c *config.Node, fail func(string, ...any)) {
-	po := c.Get("policy-options")
-	for _, p := range po.Entries("policy-statement") {
-		for _, t := range p.Entries("term") {
-			where := fmt.Sprintf("policy-options policy-statement %s term %s", p.Key, t.Key)
-			then := t.Get("then")
-			if then == nil {
-				fail("%s: has no action", where)
-			}
-			if then.Has("accept") && then.Has("reject") {
-				fail("%s: accept and reject exclude each other", where)
-			}
-			if then.Has("as-path-prepend") && !c.Get("routing-options").Has("autonomous-system") {
-				fail("%s: as-path-prepend needs routing-options autonomous-system", where)
-			}
-			for _, f := range t.Get("from").Entries("route-filter") {
-				prefix := netip.MustParsePrefix(f.Key)
-				if f.Has("match") && f.Has("upto") {
-					fail("%s: route-filter %s: match and upto exclude each other", where, f.Key)
-				}
-				if u := f.Int("upto", prefix.Bits()); u < prefix.Bits() || u > prefix.Addr().BitLen() {
-					fail("%s: route-filter %s: upto must be from %d to %d", where, f.Key, prefix.Bits(), prefix.Addr().BitLen())
-				}
-				if f.Str("match") == "longer" && prefix.IsSingleIP() {
-					fail("%s: route-filter %s: nothing is longer", where, f.Key)
-				}
-			}
-		}
-	}
-	for _, com := range po.Entries("community") {
-		if len(com.Strs("members")) == 0 {
-			fail("policy-options community %s: has no members", com.Key)
-		}
-	}
-}
-
 // session looks up settings of a neighbor, falling back to its group.
 type session struct{ group, neighbor *config.Node }
 
@@ -287,6 +228,18 @@ func (s session) str(name string) string    { return s.node(name).Str(name) }
 func (s session) strs(name string) []string { return s.node(name).Strs(name) }
 func (s session) has(name string) bool      { return s.node(name).Has(name) }
 func (s session) internal() bool            { return s.group.Str("type") == "internal" }
+
+// env returns the variables that every policy of the session can use.
+func (s session) env(root *config.Node) map[string]string {
+	own := root.Get("routing-options").Str("autonomous-system")
+	peer := s.str("peer-as")
+	if s.internal() {
+		peer = own
+	}
+	env := globals(root)
+	env["local-as"], env["peer-as"], env["peer-address"] = own, peer, s.neighbor.Key
+	return env
+}
 
 // families returns the exchanged families with their prefix limit (0: none).
 func (s session) families() (names []string, limit map[string]int) {

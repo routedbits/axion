@@ -3,12 +3,10 @@ package routing
 import (
 	"fmt"
 	"net/netip"
-	"slices"
 	"strings"
 
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/features/prefixlist"
 )
 
 type writer struct{ strings.Builder }
@@ -33,15 +31,13 @@ func Render(c *config.Node) string {
 		w.line("protocol kernel kernel%s { ipv%s { import none; export where source != RTS_DEVICE; }; }", f, f)
 	}
 	renderStatic(w, opts.Entries("static"))
-	for _, p := range c.Get("policy-options").Entries("policy-statement") {
-		renderPolicy(w, c, p)
-	}
+	pc, sessions := newCompiler(c), &writer{}
 	for _, g := range c.Get("protocols", "bgp").Entries("group") {
 		for _, n := range g.Entries("neighbor") {
-			renderNeighbor(w, session{g, n}, opts.Str("autonomous-system"))
+			renderNeighbor(sessions, session{g, n}, c, pc)
 		}
 	}
-	return w.String()
+	return w.String() + pc.out.String() + sessions.String()
 }
 
 func renderStatic(w *writer, routes []*config.Node) {
@@ -79,144 +75,9 @@ func target(r *config.Node) string {
 	return out
 }
 
-// symbol turns a user-chosen name into a BIRD symbol. The mapping must be
-// injective: "." and "-" are legal in names but not in symbols.
-func symbol(prefix, name string) string {
-	return prefix + strings.NewReplacer("_", "__", "-", "_m", ".", "_d").Replace(name)
-}
-
-// renderPolicy writes a policy as a function. Accept and reject end the
-// calling filter; falling off the end lets the next policy decide.
-func renderPolicy(w *writer, root, p *config.Node) {
-	w.line("function %s()\n{", symbol("policy_", p.Key))
-	for _, t := range p.Entries("term") {
-		cond := conditions(root, t.Get("from"))
-		if len(cond) == 0 {
-			cond = []string{"true"}
-		}
-		w.line("\t# term %s", t.Key)
-		w.line("\tif %s then {", strings.Join(cond, " && "))
-		for _, a := range actions(root, t.Get("then")) {
-			w.line("\t\t%s;", a)
-		}
-		w.line("\t}")
-	}
-	w.line("}")
-}
-
-var sources = map[string]string{"bgp": "RTS_BGP", "static": "RTS_STATIC", "direct": "RTS_DEVICE"}
-
-func conditions(root, from *config.Node) []string {
-	var out []string
-	if v := from.Strs("protocol"); len(v) > 0 {
-		s := make([]string, len(v))
-		for i, p := range v {
-			s[i] = sources[p]
-		}
-		out = append(out, "source ~ [ "+strings.Join(s, ", ")+" ]")
-	}
-	if f := from.Str("family"); f != "" {
-		out = append(out, "net.type = "+netType[f == "inet"])
-	}
-	if from.Has("prefix-list") || len(from.Entries("route-filter")) > 0 {
-		out = append(out, prefixCondition(root, from))
-	}
-	if v := from.Strs("community"); len(v) > 0 {
-		var any []string
-		for _, m := range members(root, v) {
-			any = append(any, m.value+" ~ "+m.attr)
-		}
-		out = append(out, "("+strings.Join(any, " || ")+")")
-	}
-	if v := from.Strs("origin-as"); len(v) > 0 {
-		out = append(out, "bgp_path.last ~ [ "+strings.Join(v, ", ")+" ]")
-	}
-	return out
-}
-
-var netType = map[bool]string{true: "NET_IP4", false: "NET_IP6"}
-
-// prefixCondition matches any of the prefix lists and route filters. A BIRD
-// prefix set holds a single address family.
-func prefixCondition(root, from *config.Node) string {
-	sets := map[bool][]string{}
-	add := func(p netip.Prefix, suffix string) {
-		sets[p.Addr().Is4()] = append(sets[p.Addr().Is4()], p.String()+suffix)
-	}
-	for _, p := range prefixlist.Lookup(root, from.Strs("prefix-list")) {
-		add(p, "")
-	}
-	for _, f := range from.Entries("route-filter") {
-		p := netip.MustParsePrefix(f.Key)
-		lo, hi := p.Bits(), p.Bits()
-		switch f.Str("match") {
-		case "orlonger":
-			hi = p.Addr().BitLen()
-		case "longer":
-			lo, hi = p.Bits()+1, p.Addr().BitLen()
-		}
-		hi = f.Int("upto", hi)
-		add(p, fmt.Sprintf("{%d,%d}", lo, hi))
-	}
-	var alt []string
-	for _, v4 := range []bool{true, false} {
-		if len(sets[v4]) > 0 {
-			alt = append(alt, fmt.Sprintf("(net.type = %s && net ~ [ %s ])", netType[v4], strings.Join(sets[v4], ", ")))
-		}
-	}
-	if len(alt) == 0 {
-		return "false" // only empty prefix lists
-	}
-	return "(" + strings.Join(alt, " || ") + ")"
-}
-
-type member struct{ attr, value string }
-
-func members(root *config.Node, names []string) []member {
-	var out []member
-	for _, name := range names {
-		for _, m := range root.Get("policy-options").Entry("community", name).Strs("members") {
-			attr := "bgp_community"
-			if strings.Count(m, ":") == 2 {
-				attr = "bgp_large_community"
-			}
-			out = append(out, member{attr, "(" + strings.ReplaceAll(m, ":", ",") + ")"})
-		}
-	}
-	return out
-}
-
-func actions(root, then *config.Node) []string {
-	var out []string
-	if v := then.Str("local-preference"); v != "" {
-		out = append(out, "bgp_local_pref = "+v)
-	}
-	if v := then.Str("metric"); v != "" {
-		out = append(out, "bgp_med = "+v)
-	}
-	own := root.Get("routing-options").Str("autonomous-system")
-	for range then.Int("as-path-prepend", 0) {
-		out = append(out, "bgp_path.prepend("+own+")")
-	}
-	com := then.Get("community")
-	if com.Has("set") {
-		out = append(out, "bgp_community = -empty-", "bgp_large_community = ---empty---")
-	}
-	for _, m := range members(root, slices.Concat(com.Strs("set"), com.Strs("add"))) {
-		out = append(out, m.attr+".add("+m.value+")")
-	}
-	for _, m := range members(root, com.Strs("delete")) {
-		out = append(out, m.attr+".delete("+m.value+")")
-	}
-	for _, v := range []string{"accept", "reject"} {
-		if then.Has(v) {
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
-func renderNeighbor(w *writer, s session, ownAS string) {
+func renderNeighbor(w *writer, s session, root *config.Node, pc *compiler) {
+	env := s.env(root)
+	chain := func(dir, internalDefault string) string { return pc.chain(s, dir, internalDefault, env) }
 	addr := netip.MustParseAddr(s.neighbor.Key)
 	w.line("protocol bgp %s {", bird.ProtocolName(addr))
 	if d := s.neighbor.Str("description"); d != "" {
@@ -230,12 +91,8 @@ func renderNeighbor(w *writer, s session, ownAS string) {
 	if a := s.str("local-address"); a != "" {
 		local = a + " "
 	}
-	peerAS := s.str("peer-as")
-	if s.internal() {
-		peerAS = ownAS
-	}
-	w.line("\tlocal %sas %s;", local, ownAS)
-	w.line("\tneighbor %s as %s;", addr, peerAS)
+	w.line("\tlocal %sas %s;", local, env["local-as"])
+	w.line("\tneighbor %s as %s;", addr, env["peer-as"])
 	if i := s.neighbor.Str("interface"); i != "" {
 		w.line("\tinterface %q;", i)
 		w.line("\tdirect;")
@@ -258,8 +115,8 @@ func renderNeighbor(w *writer, s session, ownAS string) {
 	names, limit := s.families()
 	for _, f := range names {
 		w.line("\t%s {", map[string]string{"inet": "ipv4", "inet6": "ipv6"}[f])
-		w.line("\t\timport %s;", chain(s.strs("import"), s.internal(), "all"))
-		w.line("\t\texport %s;", chain(s.strs("export"), s.internal(), "where source = RTS_BGP"))
+		w.line("\t\timport %s;", chain("import", "all"))
+		w.line("\t\texport %s;", chain("export", "where source = RTS_BGP"))
 		if limit[f] > 0 {
 			w.line("\t\timport limit %d action disable;", limit[f])
 		}
@@ -269,23 +126,4 @@ func renderNeighbor(w *writer, s session, ownAS string) {
 		w.line("\t};")
 	}
 	w.line("}")
-}
-
-// chain runs policies in order. A route that none of them decides on is
-// rejected. Without policies nothing is exchanged with external neighbors
-// (RFC 8212).
-func chain(policies []string, internal bool, internalDefault string) string {
-	if len(policies) == 0 {
-		if internal {
-			return internalDefault
-		}
-		return "none"
-	}
-	var b strings.Builder
-	b.WriteString("filter { ")
-	for _, p := range policies {
-		b.WriteString(symbol("policy_", p) + "(); ")
-	}
-	b.WriteString("reject; }")
-	return b.String()
 }

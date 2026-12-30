@@ -69,59 +69,6 @@ func TestRenderStaticRoutes(t *testing.T) {
 	}
 }
 
-func TestRenderPolicy(t *testing.T) {
-	c := parse(t, full)
-	w := &writer{}
-	for _, p := range c.Get("policy-options").Entries("policy-statement") {
-		renderPolicy(w, c, p)
-	}
-	want := `function policy_TRANSIT_mIN_d1()
-{
-	# term own
-	if ((net.type = NET_IP4 && net ~ [ 10.0.0.0/8 ]) || (net.type = NET_IP6 && net ~ [ 2001:db8::/32 ])) then {
-		reject;
-	}
-	# term none
-	if false then {
-		reject;
-	}
-	# term long
-	if ((net.type = NET_IP4 && net ~ [ 0.0.0.0/0{0,24}, 172.16.0.0/12{13,32} ]) || (net.type = NET_IP6 && net ~ [ ::/0{0,48} ])) then {
-		bgp_local_pref = 200;
-		bgp_med = 5;
-		bgp_community = -empty-;
-		bgp_large_community = ---empty---;
-		bgp_community.add((65000,1));
-		bgp_large_community.add((65000,1,2));
-		accept;
-	}
-}
-function policy_TRANSIT__OUT()
-{
-	# term own
-	if source ~ [ RTS_STATIC, RTS_DEVICE ] && net.type = NET_IP4 && ((net.type = NET_IP4 && net ~ [ 10.0.0.0/8{8,32} ])) then {
-		bgp_path.prepend(65000);
-		bgp_path.prepend(65000);
-		bgp_community.add((65000,1));
-		bgp_large_community.add((65000,1,2));
-		accept;
-	}
-	# term blue
-	if ((65000,1) ~ bgp_community || (65000,1,2) ~ bgp_large_community) && bgp_path.last ~ [ 65001, 65002 ] then {
-		bgp_community.delete((65000,1));
-		bgp_large_community.delete((65000,1,2));
-	}
-	# term rest
-	if true then {
-		reject;
-	}
-}
-`
-	if w.String() != want {
-		t.Errorf("got:\n%s\nwant:\n%s", w, want)
-	}
-}
-
 func TestRenderNeighbors(t *testing.T) {
 	_, got, _ := strings.Cut(Render(parse(t, full)), "protocol bgp ")
 	want := `bgp_198_51_100_1 {
@@ -133,13 +80,13 @@ func TestRenderNeighbors(t *testing.T) {
 	authentication md5;
 	password "s3cret";
 	ipv4 {
-		import filter { policy_TRANSIT_mIN_d1(); reject; };
-		export filter { policy_TRANSIT__OUT(); reject; };
+		import filter { policy_TRANSIT_mIN_d1_1(); reject; };
+		export filter { policy_TRANSIT__OUT_1(); reject; };
 		import limit 1000000 action disable;
 	};
 	ipv6 {
-		import filter { policy_TRANSIT_mIN_d1(); reject; };
-		export filter { policy_TRANSIT__OUT(); reject; };
+		import filter { policy_TRANSIT_mIN_d1_1(); reject; };
+		export filter { policy_TRANSIT__OUT_1(); reject; };
 	};
 }
 protocol bgp bgp_2001_db8_1__1 {
@@ -151,8 +98,8 @@ protocol bgp bgp_2001_db8_1__1 {
 	authentication md5;
 	password "s3cret";
 	ipv6 {
-		import filter { policy_TRANSIT_mIN_d1(); reject; };
-		export filter { policy_TRANSIT__OUT(); reject; };
+		import filter { policy_TRANSIT_mIN_d1_1(); reject; };
+		export filter { policy_TRANSIT__OUT_1(); reject; };
 	};
 }
 protocol bgp bgp_192_0_2_2 {
@@ -179,17 +126,6 @@ protocol bgp bgp_fe80__2 {
 `
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-func TestSymbolsDoNotCollide(t *testing.T) {
-	seen := map[string]string{}
-	for _, n := range []string{"a-b", "a.b", "a_b", "a_mb", "a_db", "a__b", "a-_b"} {
-		s := symbol("p_", n)
-		if o, dup := seen[s]; dup {
-			t.Errorf("%s and %s both become %s", o, n, s)
-		}
-		seen[s] = n
 	}
 }
 
@@ -222,6 +158,7 @@ func TestValidate(t *testing.T) {
 		"static two":          {static("10.0.0.0/8 { discard; next-hop 192.0.2.1; }"), []string{"exactly one"}},
 		"static mixed family": {static("10.0.0.0/8 { next-hop 2001:db8::1; }"), []string{"another address family"}},
 		"static ll":           {static("::/0 { next-hop fe80::1; }"), []string{"needs an interface"}},
+		"empty as-path":       {"policy-options { as-path C; }", []string{"has no path"}},
 		"no action":           {term("from { protocol bgp; }"), []string{"has no action"}},
 		"accept and reject":   {term("then { accept; reject; }"), []string{"exclude each other"}},
 		"prepend needs as":    {term("then { as-path-prepend 1; }"), []string{"needs routing-options autonomous-system"}},
@@ -235,16 +172,6 @@ func TestValidate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			testutil.WantErrors(t, Feature{}.Validate(parse(t, tt.in)), tt.want...)
 		})
-	}
-}
-
-func TestParseCommunity(t *testing.T) {
-	for in, want := range map[string]string{
-		"65000:1": "65000:1", "65536:1:2": "65536:1:2", "65536:1": "", "1": "", "1:2:3:4": "", "1:2x": "", "1:2 3": "", "a:b": "",
-	} {
-		if got, err := parseCommunity(in); got != want || (err == nil) != (want != "") {
-			t.Errorf("%q: %q, %v", in, got, err)
-		}
 	}
 }
 
@@ -276,7 +203,7 @@ func TestRealBird(t *testing.T) {
 		t.Skip("bird is not installed (make test)")
 	}
 	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.conf")}
-	for _, text := range []string{"", full} {
+	for _, text := range []string{"", full, policies} {
 		conf := Render(parse(t, text))
 		if err := (Feature{d}).Check(context.Background(), parse(t, text)); err != nil {
 			t.Errorf("%v\n%s", err, conf)

@@ -1,0 +1,141 @@
+// Package api serves the HTTP API. Its types are shared with the client.
+package api
+
+import (
+	"context"
+	"io"
+	"time"
+
+	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/features/firewall"
+	"github.com/jvoss/axion/internal/image"
+	"github.com/jvoss/axion/internal/netif"
+)
+
+// Routing gives access to the state of the routing daemon.
+type Routing interface {
+	Sessions(ctx context.Context) ([]*bird.Session, error)
+	Routes(ctx context.Context, q bird.RouteQuery) ([]*bird.Route, bool, error)
+}
+
+// Firewall gives access to packet counters.
+type Firewall interface {
+	Counters(ctx context.Context) ([]firewall.Counter, error)
+}
+
+// Platform is the machine and its installed software.
+type Platform interface {
+	Info() (Info, error)
+	Logs(ctx context.Context) (string, error)
+	Reboot() error
+	PowerOff() error
+	Disks() ([]Disk, error)
+	Install(ctx context.Context, disk string) (*image.Manifest, error)
+	Slots() ([]image.Slot, error)
+	Upgrade(r io.Reader) (*image.Manifest, error)
+	RollbackSoftware() (*image.Manifest, error)
+}
+
+// Info describes the system.
+type Info struct {
+	Hostname       string    `json:"hostname"`
+	Version        string    `json:"version"`
+	Kernel         string    `json:"kernel"`
+	Slot           string    `json:"slot"` // "" when running from the ISO
+	Uptime         int64     `json:"uptime_seconds"`
+	MemoryTotal    int64     `json:"memory_total_bytes"`
+	MemoryFree     int64     `json:"memory_available_bytes"`
+	TLSFingerprint string    `json:"tls_fingerprint,omitempty"`
+	CommitDeadline time.Time `json:"commit_confirm_deadline,omitzero"`
+}
+
+// Disk is a possible installation target.
+type Disk struct {
+	Name  string `json:"name"`
+	Size  int64  `json:"size_bytes"`
+	Model string `json:"model,omitempty"`
+}
+
+// LoginRequest opens a session.
+type LoginRequest struct {
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+// Session describes the caller.
+type Session struct {
+	Token string `json:"token,omitempty"`
+	User  string `json:"user"`
+	Class string `json:"class"`
+}
+
+// EditRequest changes the candidate. All operations succeed or none.
+type EditRequest struct {
+	Operations []Operation `json:"operations"`
+}
+
+// Operation is one change.
+type Operation struct {
+	// Op is set, delete, before or after. The last two move a list entry
+	// next to the entry named by Ref.
+	Op   string   `json:"op"`
+	Path []string `json:"path"`
+	Ref  string   `json:"ref,omitempty"`
+}
+
+// CommitRequest activates the candidate.
+type CommitRequest struct {
+	Comment string `json:"comment,omitempty"`
+	// ConfirmMinutes rolls back automatically unless a second commit follows.
+	ConfirmMinutes int `json:"confirm_minutes,omitempty"`
+	// Revision guards against changes made by others in the meantime.
+	Revision uint64 `json:"revision,omitempty"`
+}
+
+// RollbackRequest loads an earlier configuration into the candidate.
+type RollbackRequest struct {
+	ID int `json:"id"`
+}
+
+// Commit is an entry of the commit history.
+type Commit struct {
+	ID      int       `json:"id"` // argument for rollback
+	Time    time.Time `json:"time"`
+	User    string    `json:"user"`
+	Comment string    `json:"comment,omitempty"`
+}
+
+// Routes is the answer to a route query.
+type Routes struct {
+	Routes []*bird.Route `json:"routes"`
+	// Truncated is set if there are more routes than were asked for.
+	Truncated bool `json:"truncated"`
+}
+
+// KeyPair is a WireGuard key pair.
+type KeyPair struct {
+	PrivateKey string `json:"private_key"`
+	PublicKey  string `json:"public_key"`
+}
+
+// APIToken is a new token and the hash to configure for it.
+type APIToken struct {
+	Token string `json:"token"`
+	Hash  string `json:"hash"`
+}
+
+// InstallRequest names the disk to erase.
+type InstallRequest struct {
+	Disk string `json:"disk"`
+}
+
+// Error is the body of every failed request.
+type Error struct {
+	Message string `json:"error"`
+}
+
+// Status bundles read-only access to interfaces.
+type Status interface {
+	Links() ([]netif.Link, error)
+	Tunnels() ([]netif.TunnelStatus, error)
+}

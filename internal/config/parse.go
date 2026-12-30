@@ -293,6 +293,11 @@ func Validate(root *Node) []error {
 			p = strings.TrimSpace(p)
 			if ref := c.Schema.Ref; ref != nil {
 				for _, v := range c.Values {
+					if c.Schema.RefName != nil {
+						if v = c.Schema.RefName(v); v == "" {
+							continue
+						}
+					}
 					if root.Get(ref[:len(ref)-1]...).Entry(ref[len(ref)-1], v) == nil {
 						errs = append(errs, fmt.Errorf("%s: %s %q is not defined", p, ref[len(ref)-1], v))
 					}

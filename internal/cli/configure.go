@@ -1,0 +1,232 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/config"
+)
+
+var configCommands []*command
+
+func init() { // breaks the initialization cycle between commands and Shell
+	here := func(s *Shell, ctx context.Context, args []string) []config.Candidate {
+		return s.completePath(ctx, s.path, args)
+	}
+	configCommands = []*command{
+		{name: "commit", help: "Activate the changes", run: runCommit, complete: completeCommit},
+		{name: "delete", help: "Remove a statement", run: editOp("delete"), complete: here},
+		{name: "edit", help: "Move to a level of the hierarchy", run: runEdit, complete: here},
+		{name: "exit", help: "Go up a level or leave configuration mode", run: noArgs(runExit)},
+		{name: "insert", help: "Reorder: insert <path> before|after <name>", run: runInsert, complete: here},
+		{name: "load", help: "Read a configuration from the terminal", sub: []*command{
+			{name: "merge", help: "Add to the candidate", run: runLoad("text", "merge")},
+			{name: "replace", help: "Replace the candidate", run: runLoad("text", "replace")},
+			{name: "set", help: "Run set and delete commands", run: runLoad("set", "merge")},
+		}},
+		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: hint("<number>", "See: run show system commit")},
+		{name: "run", help: "Run an operational command", run: runOperational, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
+			defer func() { s.configuring = true }()
+			s.configuring = false
+			return s.candidates(ctx, args)
+		}},
+		{name: "set", help: "Add or change a statement", run: editOp("set"), complete: here},
+		{name: "show", help: "Show the candidate (| compare: only the changes)", run: runShow, complete: here},
+		{name: "top", help: "Go to the top level", run: noArgs(func(s *Shell, _ context.Context) error { s.path = nil; return nil })},
+		{name: "up", help: "Go up one level", run: noArgs(runUp)},
+	}
+}
+
+func (s *Shell) abs(args []string) []string { return slices.Concat(s.path, args) }
+
+func editOp(op string) func(*Shell, context.Context, []string) error {
+	return func(s *Shell, ctx context.Context, args []string) error {
+		path := s.abs(args)
+		if op == "delete" && len(path) == 0 && !s.Confirm("Delete the entire configuration?") {
+			return nil
+		}
+		return s.Client.Edit(ctx, api.Operation{Op: op, Path: path})
+	}
+}
+
+func runInsert(s *Shell, ctx context.Context, args []string) error {
+	n := len(args)
+	if n < 4 || args[n-2] != "before" && args[n-2] != "after" {
+		return errors.New("usage: insert <path> before|after <name>")
+	}
+	return s.Client.Edit(ctx, api.Operation{Op: args[n-2], Path: s.abs(args[:n-2]), Ref: args[n-1]})
+}
+
+func runEdit(s *Shell, ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: edit <path>")
+	}
+	path := s.abs(args)
+	if !slices.ContainsFunc(s.completePath(ctx, path, nil), func(c config.Candidate) bool { return !strings.HasPrefix(c.Word, "<") }) {
+		return errors.New("there is no such level")
+	}
+	s.path = path
+	return nil
+}
+
+func runUp(s *Shell, ctx context.Context) error {
+	// A list entry takes two words. A path that ends in a list without a key
+	// completes to a value hint.
+	n := len(s.path) - 1
+	if n < 0 {
+		return errors.New("already at the top")
+	}
+	if n > 0 && slices.ContainsFunc(s.completePath(ctx, s.path[:n], nil), func(c config.Candidate) bool {
+		return strings.HasPrefix(c.Word, "<") || c.Help == "configured "+s.path[n-1]
+	}) {
+		n--
+	}
+	s.path = s.path[:n]
+	return nil
+}
+
+func runExit(s *Shell, ctx context.Context) error {
+	if len(s.path) > 0 {
+		return runUp(s, ctx)
+	}
+	return s.leave(ctx)
+}
+
+func (s *Shell) leave(ctx context.Context) error {
+	diff, err := s.Client.Diff(ctx, "running", "candidate")
+	if err == nil && diff != "" {
+		s.printf("The candidate has changes that are not committed. They are kept.\n")
+	}
+	s.configuring, s.path = false, nil
+	return err
+}
+
+func runShow(s *Shell, ctx context.Context, args []string) error {
+	if i := slices.Index(args, "|"); i >= 0 && i+1 < len(args) && strings.HasPrefix("compare", args[i+1]) {
+		from := "running"
+		switch rest := args[i+2:]; {
+		case i > 0 || len(rest) > 1:
+			return errors.New("usage: show | compare [<rollback number>]")
+		case len(rest) == 1:
+			from = rest[0]
+		}
+		out, err := s.Client.Diff(ctx, from, "candidate")
+		s.printf("%s", out)
+		return err
+	}
+	path, format, err := display(args)
+	if err != nil {
+		return err
+	}
+	if path = s.abs(path); format == "set" {
+		path = nil // available for the whole configuration only
+	}
+	return s.printConfig(ctx, "candidate", format, path)
+}
+
+func runRollback(s *Shell, ctx context.Context, args []string) error {
+	id := 0
+	if len(args) > 0 {
+		var err error
+		if id, err = strconv.Atoi(args[0]); err != nil || len(args) > 1 {
+			return errors.New("usage: rollback [<number>]")
+		}
+	}
+	if err := s.Client.Rollback(ctx, id); err != nil {
+		return err
+	}
+	s.printf("load complete\n")
+	return nil
+}
+
+func completeCommit(_ *Shell, _ context.Context, args []string) []config.Candidate {
+	if len(args) > 0 && args[len(args)-1] == "confirmed" {
+		return []config.Candidate{{Word: "<minutes>", Help: "Default: 10"}}
+	}
+	if len(args) > 0 && args[len(args)-1] == "comment" {
+		return []config.Candidate{{Word: "<text>", Help: "Kept in the commit history"}}
+	}
+	return []config.Candidate{
+		{Word: "and-quit", Help: "Leave configuration mode afterwards"},
+		{Word: "check", Help: "Only check the candidate"},
+		{Word: "comment", Help: "Describe the change"},
+		{Word: "confirmed", Help: "Roll back automatically unless a second commit follows"},
+	}
+}
+
+func runCommit(s *Shell, ctx context.Context, args []string) error {
+	var req api.CommitRequest
+	check, quit := false, false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "check":
+			check = true
+		case "and-quit":
+			quit = true
+		case "comment":
+			if i++; i == len(args) {
+				return errors.New("usage: commit comment <text>")
+			}
+			req.Comment = args[i]
+		case "confirmed":
+			req.ConfirmMinutes = 10
+			if i+1 < len(args) {
+				if n, err := strconv.Atoi(args[i+1]); err == nil {
+					if n < 1 {
+						return errors.New("the time to confirm must be at least a minute")
+					}
+					req.ConfirmMinutes = n
+					i++
+				}
+			}
+		default:
+			return fmt.Errorf("unexpected argument: %s", args[i])
+		}
+	}
+	if check {
+		if err := s.Client.Do(ctx, http.MethodPost, "/v1/config/check", nil, nil, nil); err != nil {
+			return err
+		}
+		s.printf("configuration check succeeds\n")
+		return nil
+	}
+	if err := s.Client.Commit(ctx, req); err != nil {
+		return err
+	}
+	s.printf("commit complete\n")
+	if req.ConfirmMinutes > 0 {
+		s.printf("It will be rolled back in %d minutes unless you commit again.\n", req.ConfirmMinutes)
+	}
+	if quit {
+		return s.leave(ctx)
+	}
+	return nil
+}
+
+func runLoad(format, mode string) func(*Shell, context.Context, []string) error {
+	return noArgs(func(s *Shell, ctx context.Context) error {
+		s.printf("[Type ^D at a new line to end input]\n")
+		in, err := s.ReadBlock()
+		if err != nil {
+			return err
+		}
+		if err := s.Client.Load(ctx, format, mode, strings.NewReader(in)); err != nil {
+			return err
+		}
+		s.printf("load complete\n")
+		return nil
+	})
+}
+
+func runOperational(s *Shell, ctx context.Context, args []string) error {
+	path := s.path
+	s.configuring = false
+	defer func() { s.configuring, s.path = true, path }()
+	return s.exec(ctx, args)
+}

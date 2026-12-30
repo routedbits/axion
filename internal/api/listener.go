@@ -1,0 +1,148 @@
+package api
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/jvoss/axion/internal/engine"
+)
+
+// HTTPServer returns a server with limits that suit an exposed service.
+func HTTPServer(h http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       time.Minute,
+		WriteTimeout:      2 * time.Minute, // a commit may take a while
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+	}
+}
+
+// Listeners opens and closes the sockets of an HTTPS server while it runs.
+// Connections survive the closing of their listener, so a commit that changes
+// the address still gets its answer.
+type Listeners struct {
+	Server *http.Server
+	TLS    *tls.Config
+	Log    *slog.Logger
+
+	mu   sync.Mutex
+	open map[string]net.Listener
+}
+
+// Listen implements system.Listener.
+func (l *Listeners) Listen(addrs []string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	want := map[string]bool{}
+	for _, a := range addrs {
+		want[a] = true
+	}
+	// Close first: a specific address clashes with the wildcard.
+	for a, ln := range l.open {
+		if !want[a] {
+			_ = ln.Close()
+			delete(l.open, a)
+		}
+	}
+	var errs []error
+	for _, a := range addrs {
+		if l.open[a] != nil {
+			continue
+		}
+		// The address may not be up yet, or never on this machine.
+		lc := net.ListenConfig{Control: freebind}
+		ln, err := lc.Listen(context.Background(), "tcp", a)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if l.open == nil {
+			l.open = map[string]net.Listener{}
+		}
+		l.open[a] = ln
+		go func() {
+			if err := l.Server.Serve(tls.NewListener(ln, l.TLS)); err != nil && !errors.Is(err, net.ErrClosed) {
+				l.Log.Error("API listener failed", "address", a, "error", err)
+			}
+		}()
+	}
+	return errors.Join(errs...)
+}
+
+func freebind(_, _ string, c syscall.RawConn) error {
+	var err error
+	ctl := c.Control(func(fd uintptr) {
+		err = unix.SetsockoptInt(int(fd), unix.SOL_IP, unix.IP_FREEBIND, 1)
+	})
+	return errors.Join(ctl, err)
+}
+
+// Certificate loads the TLS key pair from a file, creating it if necessary.
+func Certificate(file string) (cert tls.Certificate, fingerprint string, err error) {
+	raw, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		if raw, err = newCertificate(); err == nil {
+			err = engine.WriteFileAtomic(file, raw, 0o600)
+		}
+	}
+	if err != nil {
+		return cert, "", err
+	}
+	if cert, err = tls.X509KeyPair(raw, raw); err != nil {
+		return cert, "", fmt.Errorf("%s: %w", file, err)
+	}
+	sum := sha256.Sum256(cert.Certificate[0])
+	return cert, hex.EncodeToString(sum[:]), nil
+}
+
+func newCertificate() ([]byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return nil, err
+	}
+	// Clients pin the fingerprint, so there is no use in an expiry date. The
+	// clock of a new VM may also be off.
+	t := &x509.Certificate{
+		SerialNumber: serial, Subject: pkix.Name{CommonName: "axion"}, DNSNames: []string{"axion"},
+		NotBefore: time.Unix(0, 0), NotAfter: time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, t, t, key.Public(), key)
+	if err != nil {
+		return nil, err
+	}
+	pk, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, err
+	}
+	return append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk})...), nil
+}

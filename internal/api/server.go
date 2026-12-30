@@ -1,0 +1,431 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/engine"
+	"github.com/jvoss/axion/internal/netif"
+)
+
+const (
+	maxJSON          = 1 << 20
+	maxConfig        = 8 << 20
+	defaultRoutes    = 1000
+	maxConfirm       = 24 * 60 // minutes
+	uploadTimeout    = 30 * time.Minute
+	contentTypePlain = "text/plain; charset=utf-8"
+)
+
+// Server implements the API.
+type Server struct {
+	Engine   *engine.Engine
+	Auth     *auth.Authenticator
+	Status   Status
+	Routing  Routing
+	Firewall Firewall
+	Platform Platform
+	Log      *slog.Logger
+	// Fingerprint identifies the TLS certificate.
+	Fingerprint string
+}
+
+type ctxKey int
+
+const (
+	localKey ctxKey = iota
+	identityKey
+)
+
+// Local marks requests that arrive on the console socket.
+func Local(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), localKey, true)))
+	})
+}
+
+// failure is an error with an HTTP status.
+type failure struct {
+	status int
+	err    error
+}
+
+func (f failure) Error() string { return f.err.Error() }
+func (f failure) Unwrap() error { return f.err }
+
+func badRequest(err error) error { return failure{http.StatusBadRequest, err} }
+
+func statusOf(err error) int {
+	var f failure
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		return http.StatusRequestEntityTooLarge
+	case errors.As(err, &f):
+		return f.status
+	case errors.Is(err, auth.ErrDenied):
+		return http.StatusUnauthorized
+	case errors.Is(err, engine.ErrConflict):
+		return http.StatusConflict
+	case errors.Is(err, engine.ErrInvalid):
+		return http.StatusUnprocessableEntity
+	case errors.Is(err, engine.ErrNoCommit), errors.Is(err, config.ErrNotFound):
+		return http.StatusNotFound
+	}
+	return http.StatusInternalServerError
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v) // the client is gone if this fails
+}
+
+func body[T any](w http.ResponseWriter, r *http.Request) (v T, err error) {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSON))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&v); err != nil {
+		return v, badRequest(fmt.Errorf("request body: %w", err))
+	}
+	return v, nil
+}
+
+func identity(r *http.Request) auth.Identity {
+	id, _ := r.Context().Value(identityKey).(auth.Identity)
+	return id
+}
+
+func bearer(r *http.Request) string {
+	t, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return t
+}
+
+// Whoever has the console before the first user exists owns the system.
+func (s *Server) authenticate(r *http.Request) (auth.Identity, error) {
+	if r.Context().Value(localKey) != nil && !s.Auth.HasUsers() {
+		return auth.Identity{User: "root", Class: auth.SuperUser}, nil
+	}
+	return s.Auth.Token(bearer(r))
+}
+
+// handler answers a request with a value to encode, or an error.
+type handler func(w http.ResponseWriter, r *http.Request) (any, error)
+
+// text is a value that is sent as it is.
+type text struct{ contentType, body string }
+
+func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h handler) {
+	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var v any
+		err := func() (err error) {
+			if need > auth.None {
+				id, err := s.authenticate(r)
+				if err != nil {
+					return failure{http.StatusUnauthorized, errors.New("authentication required")}
+				}
+				if id.Class < need {
+					return failure{http.StatusForbidden, fmt.Errorf("class %s may not do this", id.Class)}
+				}
+				r = r.WithContext(context.WithValue(r.Context(), identityKey, id))
+				if r.Method != http.MethodGet {
+					s.Log.Info("request", "user", id.User, "method", r.Method, "path", r.URL.Path, "from", r.RemoteAddr)
+				}
+			}
+			v, err = h(w, r)
+			return err
+		}()
+		if err != nil {
+			reply(w, statusOf(err), Error{err.Error()})
+			return
+		}
+		switch v := v.(type) {
+		case nil:
+			w.WriteHeader(http.StatusNoContent)
+		case text:
+			w.Header().Set("Content-Type", v.contentType)
+			_, _ = io.WriteString(w, v.body)
+		default:
+			reply(w, http.StatusOK, v)
+		}
+	})
+}
+
+// Handler returns the API.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	s.route(mux, "POST /v1/login", auth.None, s.login)
+	s.route(mux, "POST /v1/logout", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		s.Auth.Logout(bearer(r))
+		return nil, nil
+	})
+	s.route(mux, "GET /v1/session", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		id := identity(r)
+		return Session{User: id.User, Class: id.Class.String()}, nil
+	})
+
+	s.route(mux, "GET /v1/config", auth.ReadOnly, s.getConfig)
+	s.route(mux, "GET /v1/config/diff", auth.ReadOnly, s.diff)
+	s.route(mux, "GET /v1/config/history", auth.ReadOnly, s.history)
+	s.route(mux, "GET /v1/config/complete", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		c, _ := s.Engine.Candidate()
+		return append([]config.Candidate{}, config.Complete(c, r.URL.Query()["path"])...), nil
+	})
+	s.route(mux, "PATCH /v1/config/candidate", auth.SuperUser, s.edit)
+	s.route(mux, "PUT /v1/config/candidate", auth.SuperUser, s.load)
+	s.route(mux, "POST /v1/config/check", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return nil, s.Engine.Check(r.Context())
+	})
+	s.route(mux, "POST /v1/config/commit", auth.SuperUser, s.commit)
+	s.route(mux, "POST /v1/config/rollback", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[RollbackRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.Engine.Rollback(req.ID)
+	})
+
+	s.route(mux, "GET /v1/interfaces", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
+		return s.Status.Links()
+	})
+	s.route(mux, "GET /v1/wireguard", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
+		return s.Status.Tunnels()
+	})
+	s.route(mux, "POST /v1/wireguard/keypair", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
+		private, public, err := netif.GenerateKey()
+		return KeyPair{private, public}, err
+	})
+	s.route(mux, "GET /v1/bgp/sessions", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Routing.Sessions(r.Context())
+	})
+	s.route(mux, "GET /v1/routes", auth.ReadOnly, s.routes)
+	s.route(mux, "GET /v1/firewall/counters", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Firewall.Counters(r.Context())
+	})
+
+	s.route(mux, "GET /v1/system", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
+		info, err := s.Platform.Info()
+		info.TLSFingerprint = s.Fingerprint
+		info.CommitDeadline = s.Engine.PendingUntil()
+		return info, err
+	})
+	s.route(mux, "GET /v1/system/logs", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		out, err := s.Platform.Logs(r.Context())
+		return text{contentTypePlain, out}, err
+	})
+	s.route(mux, "POST /v1/system/reboot", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
+		return nil, s.Platform.Reboot()
+	})
+	s.route(mux, "POST /v1/system/poweroff", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
+		return nil, s.Platform.PowerOff()
+	})
+	s.route(mux, "POST /v1/system/api-token", auth.SuperUser, func(http.ResponseWriter, *http.Request) (any, error) {
+		t := auth.NewToken()
+		return APIToken{t, auth.HashToken(t)}, nil
+	})
+	s.route(mux, "GET /v1/system/disks", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
+		return s.Platform.Disks()
+	})
+	s.route(mux, "POST /v1/system/install", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[InstallRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		return s.Platform.Install(context.WithoutCancel(r.Context()), req.Disk)
+	})
+	s.route(mux, "GET /v1/system/software", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
+		return s.Platform.Slots()
+	})
+	s.route(mux, "PUT /v1/system/software", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		c := http.NewResponseController(w)
+		deadline := time.Now().Add(uploadTimeout)
+		_ = errors.Join(c.SetReadDeadline(deadline), c.SetWriteDeadline(deadline)) // keep the default if unsupported
+		return s.Platform.Upgrade(r.Body)
+	})
+	s.route(mux, "POST /v1/system/software/rollback", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
+		return s.Platform.RollbackSoftware()
+	})
+	return mux
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
+	req, err := body[LoginRequest](w, r)
+	if err != nil {
+		return nil, err
+	}
+	token, id, err := s.Auth.Login(req.User, req.Password)
+	s.Log.Info("login", "user", req.User, "from", r.RemoteAddr, "ok", err == nil)
+	return Session{Token: token, User: id.User, Class: id.Class.String()}, err
+}
+
+func options(r *http.Request) config.Options {
+	return config.Options{HideSecrets: identity(r).Class < auth.SuperUser}
+}
+
+// source finds the configuration that a query parameter names.
+func (s *Server) source(name string) (*config.Node, error) {
+	switch name {
+	case "candidate":
+		c, _ := s.Engine.Candidate()
+		return c, nil
+	case "", "running":
+		return s.Engine.Running(), nil
+	}
+	n, err := strconv.Atoi(name)
+	if err != nil {
+		return nil, badRequest(fmt.Errorf("unknown configuration %q", name))
+	}
+	return s.Engine.At(n)
+}
+
+func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	c, err := s.source(q.Get("source"))
+	if err != nil {
+		return nil, err
+	}
+	if q.Get("source") == "candidate" {
+		_, rev := s.Engine.Candidate()
+		w.Header().Set("Axion-Revision", strconv.FormatUint(rev, 10))
+	}
+	path, o := q["path"], options(r)
+	switch q.Get("format") {
+	case "", "text":
+		out, err := config.TextAt(c, path, o)
+		if err != nil && !errors.Is(err, config.ErrNotFound) {
+			err = badRequest(err)
+		}
+		return text{contentTypePlain, out}, err
+	case "set":
+		if len(path) > 0 {
+			return nil, badRequest(errors.New("format set is only available for the whole configuration"))
+		}
+		return text{contentTypePlain, config.SetCommands(c, o)}, nil
+	case "json":
+		n, err := c.Lookup(path)
+		if err != nil {
+			if !errors.Is(err, config.ErrNotFound) {
+				err = badRequest(err)
+			}
+			return nil, err
+		}
+		return json.RawMessage(config.JSON(n, o)), nil
+	}
+	return nil, badRequest(fmt.Errorf("unknown format %q", q.Get("format")))
+}
+
+func (s *Server) diff(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	to := q.Get("to")
+	if to == "" {
+		to = "candidate"
+	}
+	from, err1 := s.source(q.Get("from"))
+	target, err2 := s.source(to)
+	if err := errors.Join(err1, err2); err != nil {
+		return nil, err
+	}
+	return text{contentTypePlain, config.Diff(from, target, options(r))}, nil
+}
+
+func (s *Server) history(http.ResponseWriter, *http.Request) (any, error) {
+	commits, err := s.Engine.History()
+	out := []Commit{}
+	for i, c := range commits {
+		out = append(out, Commit{i, c.Time, c.User, c.Comment})
+	}
+	if len(out) > 0 {
+		err = nil // damage was logged at boot, show what is left
+	}
+	return out, err
+}
+
+func (s *Server) edit(w http.ResponseWriter, r *http.Request) (any, error) {
+	req, err := body[EditRequest](w, r)
+	if err != nil {
+		return nil, err
+	}
+	err = s.Engine.Edit(func(c *config.Node) error {
+		for _, op := range req.Operations {
+			var err error
+			switch op.Op {
+			case "set":
+				err = c.Set(op.Path)
+			case "delete":
+				err = c.Delete(op.Path)
+			case "before", "after":
+				err = c.Move(op.Path, op.Ref, op.Op == "after")
+			default:
+				err = fmt.Errorf("unknown operation %q", op.Op)
+			}
+			if err != nil {
+				return badRequest(err)
+			}
+		}
+		return nil
+	})
+	return nil, err
+}
+
+func (s *Server) load(w http.ResponseWriter, r *http.Request) (any, error) {
+	in, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfig))
+	if err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	return nil, s.Engine.Edit(func(c *config.Node) error {
+		switch q.Get("mode") {
+		case "merge":
+		case "", "replace":
+			c.Children = nil
+		default:
+			return badRequest(fmt.Errorf("unknown mode %q", q.Get("mode")))
+		}
+		if err := engine.Parse(c, q.Get("format"), string(in)); err != nil {
+			return badRequest(err)
+		}
+		return nil
+	})
+}
+
+func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {
+	req, err := body[CommitRequest](w, r)
+	if err != nil {
+		return nil, err
+	}
+	if req.ConfirmMinutes < 0 || req.ConfirmMinutes > maxConfirm {
+		return nil, badRequest(fmt.Errorf("confirm_minutes must be from 0 to %d", maxConfirm))
+	}
+	return nil, s.Engine.Commit(r.Context(), engine.CommitOptions{
+		User: identity(r).User, Comment: req.Comment, Revision: req.Revision,
+		Confirm: time.Duration(req.ConfirmMinutes) * time.Minute,
+	})
+}
+
+func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	query := bird.RouteQuery{For: q.Get("for"), Neighbor: q.Get("neighbor"), Limit: defaultRoutes}
+	if l := q.Get("limit"); l != "" {
+		n, err := strconv.Atoi(l)
+		if err != nil || n < 1 || n > 100*defaultRoutes {
+			return nil, badRequest(fmt.Errorf("limit must be from 1 to %d", 100*defaultRoutes))
+		}
+		query.Limit = n
+	}
+	routes, more, err := s.Routing.Routes(r.Context(), query)
+	if errors.Is(err, bird.ErrQuery) {
+		err = badRequest(err)
+	}
+	return Routes{routes, more}, err
+}

@@ -1,0 +1,197 @@
+// Package client is a Go client for the API.
+package client
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/jvoss/axion/internal/api"
+)
+
+// Client calls the API of one router.
+type Client struct {
+	base  string
+	http  *http.Client
+	token string
+}
+
+// Error is an error reported by the router.
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// IsUnauthorized tells whether err means that a login is needed.
+func IsUnauthorized(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusUnauthorized
+}
+
+// Unix returns a client for the local socket.
+func Unix(socket string) *Client {
+	return &Client{base: "http://axion", http: &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", socket)
+		},
+	}}}
+}
+
+// Remote returns a client for a router at host:port. Its certificate must have
+// the given SHA-256 fingerprint.
+func Remote(address, fingerprint string) *Client {
+	want := strings.ToLower(strings.ReplaceAll(fingerprint, ":", ""))
+	return &Client{base: "https://" + address, http: &http.Client{Transport: &http.Transport{
+		ForceAttemptHTTP2: true,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13,
+			// Routers have self-signed certificates; the fingerprint check
+			// below takes the place of the usual verification.
+			InsecureSkipVerify: true, //nolint:gosec // see above
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
+				if got := hex.EncodeToString(sum[:]); got != want {
+					return fmt.Errorf("the router's certificate has fingerprint %s", got)
+				}
+				return nil
+			},
+		},
+	}}}
+}
+
+// SetToken sets the session or API token to use.
+func (c *Client) SetToken(t string) { c.token = t }
+
+// Do sends a request. in may be nil, an io.Reader that is sent as it is, or a
+// value that is encoded as JSON. out may be nil, a *string for the raw body, or
+// a pointer that the JSON answer is decoded into.
+func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, out any) error {
+	var body io.Reader
+	switch in := in.(type) {
+	case nil:
+	case io.Reader:
+		body = in
+	default:
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	u := c.base + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // the URL means nothing to users
+		}
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 300 {
+		var e api.Error
+		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e) != nil || e.Message == "" {
+			e.Message = resp.Status
+		}
+		return &Error{resp.StatusCode, e.Message}
+	}
+	switch out := out.(type) {
+	case nil:
+		return nil
+	case *string:
+		b, err := io.ReadAll(resp.Body)
+		*out = string(b)
+		return err
+	default:
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
+}
+
+// Get fetches a value.
+func Get[T any](ctx context.Context, c *Client, path string, q url.Values) (v T, err error) {
+	err = c.Do(ctx, http.MethodGet, path, q, nil, &v)
+	return v, err
+}
+
+// Post sends a request and returns its result.
+func Post[T any](ctx context.Context, c *Client, path string, in any) (v T, err error) {
+	err = c.Do(ctx, http.MethodPost, path, nil, in, &v)
+	return v, err
+}
+
+// Login opens a session and uses it from now on.
+func (c *Client) Login(ctx context.Context, user, password string) (api.Session, error) {
+	s, err := Post[api.Session](ctx, c, "/v1/login", api.LoginRequest{User: user, Password: password})
+	if err == nil {
+		c.token = s.Token
+	}
+	return s, err
+}
+
+// Edit changes the candidate.
+func (c *Client) Edit(ctx context.Context, ops ...api.Operation) error {
+	return c.Do(ctx, http.MethodPatch, "/v1/config/candidate", nil, api.EditRequest{Operations: ops}, nil)
+}
+
+// Load replaces the candidate or merges into it.
+func (c *Client) Load(ctx context.Context, format, mode string, r io.Reader) error {
+	return c.Do(ctx, http.MethodPut, "/v1/config/candidate", url.Values{"format": {format}, "mode": {mode}}, r, nil)
+}
+
+// Commit activates the candidate.
+func (c *Client) Commit(ctx context.Context, req api.CommitRequest) error {
+	return c.Do(ctx, http.MethodPost, "/v1/config/commit", nil, req, nil)
+}
+
+// Config returns a configuration as text.
+func (c *Client) Config(ctx context.Context, source, format string, path []string) (string, error) {
+	return Get[string](ctx, c, "/v1/config", url.Values{"source": {source}, "format": {format}, "path": path})
+}
+
+// Diff compares two configurations.
+func (c *Client) Diff(ctx context.Context, from, to string) (string, error) {
+	return Get[string](ctx, c, "/v1/config/diff", url.Values{"from": {from}, "to": {to}})
+}
+
+// Rollback loads an earlier configuration into the candidate.
+func (c *Client) Rollback(ctx context.Context, id int) error {
+	return c.Do(ctx, http.MethodPost, "/v1/config/rollback", nil, api.RollbackRequest{ID: id}, nil)
+}
+
+// Routes queries the routing table.
+func (c *Client) Routes(ctx context.Context, dest, neighbor string, limit int) (api.Routes, error) {
+	q := url.Values{"for": {dest}, "neighbor": {neighbor}}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	return Get[api.Routes](ctx, c, "/v1/routes", q)
+}
+
+// Upgrade uploads a system image.
+func (c *Client) Upgrade(ctx context.Context, r io.Reader, out any) error {
+	return c.Do(ctx, http.MethodPut, "/v1/system/software", nil, r, out)
+}

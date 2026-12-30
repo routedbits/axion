@@ -33,6 +33,9 @@ type Node struct {
 	Secret bool
 	// Ref names a List elsewhere (by path) that must contain the value.
 	Ref []string
+	// RefName extracts the entry's name from a value that is more than a
+	// name. An empty result means that the value cannot be checked yet.
+	RefName func(value string) string
 	// Transform rewrites a leaf when it is set, e.g. to hash a password. It
 	// returns the sibling leaf to store in and the value to store.
 	Transform func(value string) (leaf, stored string, err error)
