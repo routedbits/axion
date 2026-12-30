@@ -69,8 +69,10 @@ before a change that crosses packages.
 
 * Plain English in comments and help. Comments say why, not what.
 * Errors say what is wrong in the words of the user's configuration.
-* Commit messages: imperative summary, the reason in the body. No attribution
-  lines.
+* Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
+  `feat(bgp): add ...`, with an imperative summary of up to 72 characters and the
+  reason in the body. `!` and a `BREAKING CHANGE:` footer if a configuration or a
+  client of the API must change. No attribution lines.
 
 ## Do not
 
