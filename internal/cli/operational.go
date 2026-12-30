@@ -33,6 +33,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 	operationalCommands = []*command{
 		{name: "show", help: "Show information", sub: []*command{
 			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(nil), sub: []*command{
+				{name: "summary", help: "One line for each neighbor, and totals", run: showBGPSummary, data: true, options: bgpOptions, complete: bgpOptions.completer(nil)},
 				{name: "neighbor", help: "Session with one neighbor, or with all of them", run: showNeighbor, data: true, options: neighborOptions, complete: neighborOptions.completer(completeNeighbor)},
 			}},
 			{name: "configuration", help: "Active configuration", run: showConfiguration,
@@ -72,6 +73,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
+				{name: "version", help: "Version of axion and its main parts", run: noArgs(showVersion), data: true},
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
 			}},
 			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard), data: true},
@@ -280,6 +282,49 @@ func showPackages(s *Shell, ctx context.Context) error {
 				row(x.Name, x.Version, x.Kind, cmp.Or(x.License, "-"))
 			}
 		})
+	})
+}
+
+// versions is what "show system version" displays.
+type versions struct {
+	Axion  string     `json:"axion"`
+	BIRD   string     `json:"bird"`
+	Kernel string     `json:"kernel"`
+	Slot   string     `json:"slot,omitempty"`
+	Built  *time.Time `json:"built,omitempty"`
+	SHA256 string     `json:"sha256,omitempty"` // of the image that runs
+}
+
+func showVersion(s *Shell, ctx context.Context) error {
+	info, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil)
+	if err != nil {
+		return err
+	}
+	parts, err := client.Get[[]packages.Component](ctx, s.Client, "/v1/system/packages", nil)
+	if err != nil {
+		return err
+	}
+	images, err := client.Get[[]image.Slot](ctx, s.Client, "/v1/system/software", nil)
+	if err != nil {
+		return err
+	}
+	v := versions{Axion: info.Version, Kernel: info.Kernel, Slot: info.Slot}
+	for _, p := range parts {
+		if p.Name == "bird" {
+			v.BIRD = p.Version
+		}
+	}
+	for _, i := range images {
+		if i.Running && i.Manifest != nil {
+			v.Built, v.SHA256 = &i.Manifest.Built, i.Manifest.FileSHA256
+		}
+	}
+	return s.show(v, func() {
+		built := ""
+		if v.Built != nil {
+			built = v.Built.Format(time.DateTime)
+		}
+		s.facts([][2]string{{"Axion", v.Axion}, {"BIRD", v.BIRD}, {"Kernel", v.Kernel}, {"Slot", v.Slot}, {"Built", built}, {"SHA-256", v.SHA256}})
 	})
 }
 

@@ -9,6 +9,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | Command | Purpose | JSON |
 |---|---|---|
 | `show bgp` | BGP sessions | yes |
+| `show bgp summary` | One line for each neighbor, and totals | yes |
 | `show bgp neighbor` | Session with one neighbor, or with all of them | yes |
 | `show configuration` | Active configuration |  |
 | `show bmp` | Connections to BMP collectors | yes |
@@ -40,6 +41,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system packages` | Software in the image: versions and licenses | yes |
 | `show system services` | Processes and their health | yes |
 | `show system disks` | Installation targets | yes |
+| `show system version` | Version of axion and its main parts | yes |
 | `show system software` | Installed system images | yes |
 | `show wireguard` | WireGuard tunnels | yes |
 | `monitor` | Watch the router in real time |  |
@@ -96,7 +98,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 
 | Command | Option | Purpose |
 |---|---|---|
-| `show bgp` | `instance <instance>` | Routing instance (VRF) |
+| `show bgp, show bgp summary` | `instance <instance>` | Routing instance (VRF) |
 | `show bgp neighbor` | `detail` | Everything that is known about the session |
 | `show bgp neighbor` | `instance <instance>` | Routing instance (VRF) |
 | `show route, show route filtered, show route advertised` | `detail` | Everything that is known about each route |

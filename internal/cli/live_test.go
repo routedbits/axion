@@ -178,6 +178,8 @@ func TestShowState(t *testing.T) {
 		"show system":                              {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
 		"show bgp neighbor 192.0.2.2":              {"192.0.2.2, AS 65001, Established", "Accepted"},
 		"show bgp neighbor 192.0.2.2 detail":       {"Extended message  yes          -", "Hostname          -            r2", "import 1,000, then restart (reached)", "import updates         9"},
+		"show system version":                      {"Axion:    1.0", "BIRD:     3.4.1-r0", "Slot:     a", "SHA-256:  c0ffee"},
+		"show bgp summary":                         {"Neighbors: 2, 1 established", "destinations", "192.0.2.2  65001  Established", "4/3/2", "192.0.2.3  65002  Active"},
 		"show bgp neighbor":                        {"192.0.2.2, AS 65001", "192.0.2.3, AS 65002"},
 		"show route 10.1.1.1 detail":               {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "10.0.0.0/8, not active, static", "Only the first 2"},
 		"clear bgp neighbor 192.0.2.2 soft":        {""},

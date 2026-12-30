@@ -180,6 +180,7 @@ then it becomes the default. If it does not, or crashes, or the power fails,
 the machine is back in the old version after the next start.
 
 ```
+show system version                     what runs: axion, BIRD, kernel, image
 show system software                    versions and checksums in both slots
 request system software rollback        boot the other one next time
 ```

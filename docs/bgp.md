@@ -243,7 +243,7 @@ Points worth knowing:
 | Peer over several hops (eBGP) | `multihop 5`, and `local-address` or `local-interface` |
 | Set the source address | `local-address 192.0.2.10`, or `local-interface dum0` for the static address of the right family on that interface |
 | Use a TCP MD5 password | `authentication-key` |
-| Peer over link-local addresses | `neighbor fe80::1 { interface eth1; }` |
+| Peer over link-local addresses | `neighbor fe80::1 { interface eth1; }`. With `family inet { extended-next-hop; }` the session carries IPv4 as well |
 | Protect against distant attackers | `ttl-security`, on both sides |
 | Exchange IPv4 over an IPv6 session | `family inet { extended-next-hop; }` |
 | Detect failures in less than a second | `bfd` |
@@ -383,7 +383,8 @@ routing-options {
 ## Displays
 
 ```
-show bgp                       all sessions
+show bgp summary               one line for each neighbor, and totals
+show bgp                       all sessions, by address family
 show bgp neighbor 192.0.2.1    one of them, with timers and counters
 show bgp neighbor 192.0.2.1 detail
                                also what both sides can do, limits, and what

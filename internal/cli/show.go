@@ -103,6 +103,77 @@ func showBGP(s *Shell, ctx context.Context, args []string) error {
 	return s.bgp(ctx, o, nil, s.bgpTable)
 }
 
+// bgpSummary is what "show bgp summary" displays.
+type bgpSummary struct {
+	Sessions    int             `json:"sessions"`
+	Established int             `json:"established"`
+	Tables      []*bird.Table   `json:"tables"`
+	Memory      uint64          `json:"memory_bytes"`
+	Neighbors   []*bird.Session `json:"neighbors"`
+}
+
+func showBGPSummary(s *Shell, ctx context.Context, args []string) error {
+	o, _, err := bgpOptions.parse(args, 0)
+	if err != nil {
+		return err
+	}
+	all, err := s.sessions(ctx)
+	if err != nil {
+		return err
+	}
+	tables, err := client.Get[bird.Summary](ctx, s.Client, "/v1/routes/summary", nil)
+	if err != nil {
+		return err
+	}
+	x := bgpSummary{Memory: tables.Memory, Tables: []*bird.Table{}, Neighbors: []*bird.Session{}}
+	instance, limited := o["instance"]
+	for _, t := range tables.Tables {
+		if !limited || t.Instance == instance {
+			x.Tables = append(x.Tables, t)
+		}
+	}
+	for _, b := range all {
+		if limited && b.Instance != instance {
+			continue
+		}
+		x.Neighbors = append(x.Neighbors, b)
+		x.Sessions++
+		if b.State == established {
+			x.Established++
+		}
+	}
+	return s.show(x, func() { s.bgpSummary(x) })
+}
+
+func (s *Shell) bgpSummary(x bgpSummary) {
+	s.printf("Neighbors: %d, %d established. Memory of the routing daemon: %s\n", x.Sessions, x.Established, mebibytes(int64(x.Memory)))
+	for _, t := range x.Tables {
+		s.printf("%s: %s destinations, %s routes\n", strings.TrimSpace(t.Instance+" "+t.Family), count(t.Networks), count(t.Routes))
+	}
+	s.printf("\n")
+	withInstance := instances(x.Neighbors)
+	s.table(func(row func(...any)) {
+		line := func(instance string, cells ...any) {
+			if withInstance {
+				cells = append([]any{cmp.Or(instance, "-")}, cells...)
+			}
+			row(cells...)
+		}
+		line("Instance", "Neighbor", "AS", "State", "For", "IPv4 recv/act/adv", "IPv6 recv/act/adv", "Updates in", "Updates out", "Description")
+		for _, b := range x.Neighbors {
+			var in, out uint64
+			routes := map[string]string{}
+			for _, f := range b.Families {
+				in, out = in+f.UpdatesReceived+f.WithdrawsReceived, out+f.UpdatesSent+f.WithdrawsSent
+				if b.State == established {
+					routes[f.Name] = fmt.Sprintf("%d/%d/%d", f.Imported+f.Filtered, f.Active, f.Exported)
+				}
+			}
+			line(b.Instance, b.Neighbor, b.PeerAS, s.state(b), age(b.Since), cmp.Or(routes["inet"], "-"), cmp.Or(routes["inet6"], "-"), in, out, b.Description)
+		}
+	})
+}
+
 func showNeighbor(s *Shell, ctx context.Context, args []string) error {
 	o, neighbor, err := neighborOptions.parse(args, 1)
 	if err != nil {

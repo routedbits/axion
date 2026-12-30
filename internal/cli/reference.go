@@ -33,7 +33,7 @@ func Reference() string {
 		command string
 		options options
 	}{
-		{"show bgp", bgpOptions},
+		{"show bgp, show bgp summary", bgpOptions},
 		{"show bgp neighbor", neighborOptions},
 		{"show route, show route filtered, show route advertised", routeOptions},
 		{"show log, monitor log", logOptions},
