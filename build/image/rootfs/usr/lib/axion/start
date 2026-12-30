@@ -24,6 +24,13 @@ if modprobe zram 2>/dev/null; then
 	mkswap /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0
 fi
 
+# When memory runs short, the management daemon keeps what it has. Otherwise
+# nobody could log in to change anything.
+mount -t cgroup2 -o nosuid,nodev,noexec cgroup2 /sys/fs/cgroup
+echo +memory >/sys/fs/cgroup/cgroup.subtree_control
+mkdir /sys/fs/cgroup/axion
+echo 64M >/sys/fs/cgroup/axion/memory.min
+
 # BIRD runs before the first configuration arrives. Files created here belong
 # to its group.
 mkdir /run/bird

@@ -1,3 +1,59 @@
 # Memory
 
-TODO
+How much memory a router needs, measured with a full internet table: 1,290,000
+prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
+
+| Memory of the VM | Full tables | Loaded after | Available then | Compressed |
+|---|---|---|---|---|
+| 1024 MB | 1 | 2 min | 66 MB | 0 |
+| 1024 MB | 2 | 3.5 min | 44 MB | 136 MB |
+| 768 MB | 1 | 3 to 3.5 min | 4 to 26 MB | 130 to 205 MB |
+| 640 MB | 1 | not within 7 min | | |
+| 448 MB | 1 | does not fit | | |
+
+**Take 1 GB for one or two full tables**, and more if you can: tables grow, and
+an upgrade needs memory too. 768 MB work with one, but without any reserve.
+Without a full table, 128 MB are enough.
+
+These numbers come from a synthetic table with realistic lengths of prefixes, AS
+paths and communities, in VMs whose processor was emulated. Real tables differ
+somewhat, and real VMs load much faster.
+
+## What needs memory
+
+* **BIRD**: about 450 MB for one full table and 250 MB for each further one,
+  because attributes that are equal are stored once.
+* **The kernel**: about 330 MB for a full table, no matter how many neighbors
+  send it.
+* **The rest**: less than 100 MB, of which the management daemon has 10 to 16 MB.
+
+`show system memory` tells how much is in use. Three statements cost memory:
+
+| Statement | Cost |
+|---|---|
+| `keep-filtered` | Routes that a policy rejects stay in memory |
+| BMP before the policy | Keeps what neighbors sent besides what became of it |
+| Each neighbor with a full table | 250 MB |
+
+## How it is saved
+
+* **Compressed memory.** What is not used for a while is compressed instead of
+  written to a disk (zram). That is what makes 768 MB possible: without it, the
+  same VM stopped answering while it loaded the table, and did not recover within
+  25 minutes. It costs processor time, so it is no replacement for memory.
+* **No copies.** The daemon never reads whole tables. Displays page through BIRD.
+* **A small system**: no systemd, one program besides BIRD.
+
+## Need less
+
+* A default route instead of a full table, if there is one upstream: ask for
+  "default only" or "default plus customers", or accept only these in the import
+  [policy](policy.md).
+* Reject prefixes longer than /24 and /48, which you should do anyway.
+* Keep the full table in BIRD, but install only a part in the kernel, if a
+  default route covers the rest: see `forwarding-table` in the
+  [reference](reference/configuration.md).
+* Set a `prefix-limit`, so that the mistake of a neighbor does not become yours.
+
+If the memory still does not suffice, the router
+[stops BGP before it freezes](operations.md#when-the-memory-does-not-suffice).

@@ -31,6 +31,8 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system commit` | Commit history, or what one commit changed | yes |
 | `show system lockout` | Failed logins, and which addresses may not try for a while | yes |
 | `show system rollback` | What would change with an earlier configuration, or between two | yes |
+| `show system memory` | Memory, and what was done to protect it | yes |
+| `show system packages` | Software in the image: versions and licenses | yes |
 | `show system services` | Processes and their health | yes |
 | `show system disks` | Installation targets | yes |
 | `show system software` | Installed system images | yes |
@@ -53,6 +55,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request system install` | Install the system to a disk |  |
 | `request system poweroff` | Turn the machine off |  |
 | `request system reboot` | Restart the machine |  |
+| `request system resume-bgp` | Start BGP again after it was stopped for want of memory |  |
 | `request system service restart` | Restart a process |  |
 | `request system software add` | Install an image into the unused slot |  |
 | `request system software rollback` | Boot the other slot next time |  |

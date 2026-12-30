@@ -56,6 +56,7 @@ This needs only Docker and make. Continue with
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
 | [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |
 | [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
+| [Maintenance](docs/maintenance.md) | Locked versions, vulnerabilities, updates |
 | [API](docs/api.md) | Automation |
 | [Containers](docs/containers.md) | Docker and containerlab |
 | [Memory](docs/memory.md) | What a full table needs, measured |

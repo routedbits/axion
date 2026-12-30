@@ -11,11 +11,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/engine"
+	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/vrf"
 )
@@ -39,7 +41,10 @@ type Feature struct {
 	API         SecureListener
 	// SetCertificates selects the certificates to obtain.
 	SetCertificates func([]certs.Request)
-	SSH             SSH
+	// SetMemoryProtection, if set, tells whether BGP is stopped before the
+	// memory runs out, and how long at first.
+	SetMemoryProtection func(enabled bool, retry time.Duration)
+	SSH                 SSH
 	// SetDevice selects the device for all connections of the router itself.
 	SetDevice func(string)
 	// LearnedDNS returns the name servers that an instance got from DHCP.
@@ -148,6 +153,10 @@ func (Feature) Schema() []*schema.Node {
 				}},
 			}},
 		}},
+		{Name: "memory-protection", Help: "Stop BGP for a while if the memory does not suffice, so that the router stays usable (default: on; not in containers)", Children: []*schema.Node{
+			{Name: "disable", Help: "Do nothing, at the risk that the machine hangs", Kind: schema.Flag},
+			{Name: "retry-minutes", Help: "First pause; each further one takes twice as long, up to an hour (default: 5)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
+		}},
 		{Name: "certificate", Help: "Certificate for the API and other services", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "acme", Help: "Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it", Children: []*schema.Node{
 				{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable", Kind: schema.LeafList, Type: domainType},
@@ -227,6 +236,10 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	f.SetDevice(vrf.Device(sys.Str("management-instance")))
 	f.SSH.Configure(SSHOptions{Banner: Message(c, "banner"), Passwords: ssh.Has("allow-passwords"), ClassicalKEX: ssh.Has("allow-classical-key-exchange")})
 	f.SetCertificates(certificates(c))
+	if f.SetMemoryProtection != nil {
+		p := c.Get("system", "memory-protection")
+		f.SetMemoryProtection(!p.Has("disable"), time.Duration(p.Int("retry-minutes", int(memguard.DefaultRetry/time.Minute)))*time.Minute)
+	}
 	f.API.UseCertificate(sys.Get("services", "api").Str("certificate"))
 	return errors.Join(
 		f.SetHostname(name),

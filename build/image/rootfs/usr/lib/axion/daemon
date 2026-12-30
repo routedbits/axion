@@ -1,0 +1,4 @@
+#!/bin/sh
+# The kernel does not take the memory of this group away, see start.
+echo 0 >/sys/fs/cgroup/axion/cgroup.procs
+exec /usr/bin/axion daemon

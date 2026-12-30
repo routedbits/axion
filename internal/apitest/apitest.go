@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jvoss/axion/internal/memguard"
+	"github.com/jvoss/axion/internal/packages"
 	"io"
 	"log/slog"
 	"net"
@@ -329,7 +331,24 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Memory: Memory{m}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Memory: Memory{m}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+}
+
+// Memory implements api.Memory, on a machine that has too little.
+type Memory struct{ M *Machine }
+
+// Status implements api.Memory.
+func (Memory) Status() memguard.Status {
+	now := time.Now()
+	return memguard.Status{Stalled: 1.5, Stops: 2, LastStop: now, HeldUntil: now.Add(10 * time.Minute), Reason: "nothing could run"}
+}
+
+// Resume implements api.Memory.
+func (f Memory) Resume(context.Context) error { return f.M.call("resume") }
+
+// Packages implements api.Platform.
+func (*Machine) Packages() ([]packages.Component, error) {
+	return []packages.Component{{Name: "bird", Version: "3.4.1-r0", Kind: "alpine", License: "GPL-2.0-or-later"}, {Name: "stdlib", Version: "1.27.1", Kind: "go"}}, nil
 }

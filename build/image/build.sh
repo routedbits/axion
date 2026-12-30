@@ -19,17 +19,14 @@ go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$WORK/axion" ./
 go build -o "$WORK/axtool" ./cmd/axtool
 
 say "Root file system"
-# install_packages <root> <package>...
+# install_packages <root> <set of packages.txt>
 install_packages() {
 	root=$1; shift
-	apk add -q --root "$root" --initdb --no-scripts --no-cache --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories "$@"
+	build/install-packages.sh "$1" --root "$root" --initdb --no-scripts --keys-dir /etc/apk/keys --repositories-file /dev/null
 	apk --root "$root" info -v 2>/dev/null
 }
-install_packages "$PKG" busybox bird nftables tcpdump | sort >"$OUT/packages.txt"
-FIRMWARE=
-[ "$KERNEL" = virt ] || FIRMWARE="linux-firmware-rtl_nic linux-firmware-bnx2x"
-# shellcheck disable=SC2086
-install_packages "$WORK/kernel" "linux-$KERNEL" $FIRMWARE | grep ^linux- >>"$OUT/packages.txt"
+install_packages "$PKG" image | sort >"$OUT/packages.txt"
+install_packages "$WORK/kernel" "kernel-$KERNEL" | grep ^linux- >>"$OUT/packages.txt"
 
 # Only programs and libraries are taken over. No package manager, no scripts.
 for d in bin sbin lib usr/bin usr/sbin usr/lib; do
@@ -42,6 +39,8 @@ cp /etc/ssl/certs/ca-certificates.crt "$ROOT/etc/ssl/certs/"
 cp -r "$SRC/rootfs/." "$ROOT/"
 ln -s /run/resolv/resolv.conf "$ROOT/etc/resolv.conf"
 install -m 755 "$WORK/axion" "$ROOT/usr/bin/axion"
+"$WORK/axtool" sbom "$OUT/sbom.cdx.json" "$VERSION" "$WORK/axion" image boot "kernel-$KERNEL"
+install -D -m 644 "$OUT/sbom.cdx.json" "$ROOT/usr/share/axion/sbom.json"
 chroot "$ROOT" /bin/busybox --install -s
 "$WORK/axtool" keygen "$KEYS/release.key" "$KEYS/release.pub"
 install -m 644 "$KEYS/release.pub" "$ROOT/usr/share/axion/release.pub"

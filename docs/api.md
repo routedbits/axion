@@ -82,6 +82,9 @@ fails with status 409 if someone else was faster.
 | `POST /v1/system/reboot` | operator | |
 | `POST /v1/system/poweroff` | operator | |
 | `POST /v1/system/api-token` | super-user | Generate a token |
+| `GET /v1/system/packages` | read-only | Software in the image, with versions |
+| `GET /v1/system/memory` | read-only | State of the memory protection |
+| `POST /v1/system/memory/resume` | operator | Let BGP start again now |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
 | `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
 | `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories |

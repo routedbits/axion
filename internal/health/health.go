@@ -88,6 +88,9 @@ type state struct {
 	err           error
 }
 
+// PID returns the process ID of a service, or 0.
+func (m *Monitor) PID(name string) int { return m.pid(name) }
+
 func (m *Monitor) pid(name string) int {
 	if name == Axion {
 		return os.Getpid()

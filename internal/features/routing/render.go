@@ -14,12 +14,17 @@ import (
 	"github.com/jvoss/axion/internal/vrf"
 )
 
-type writer struct{ strings.Builder }
+type writer struct {
+	strings.Builder
+	held bool // no BGP session may start
+}
 
 func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
 
 // Render writes the complete BIRD configuration.
-func Render(c *config.Node) string {
+func Render(c *config.Node) string { return render(c, false) }
+
+func render(c *config.Node, held bool) string {
 	w := &writer{}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
@@ -35,7 +40,7 @@ func Render(c *config.Node) string {
 	w.line("protocol device { }")
 	renderRPKI(w, opts.Get("rpki").Entries("server"))
 	renderBMP(w, c)
-	pc, protocols := newCompiler(c), &writer{}
+	pc, protocols := newCompiler(c), &writer{held: held}
 	// Tables come first, because instances may import from each other.
 	for _, i := range instances(c) {
 		if i.Name != "" {
@@ -270,7 +275,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		// BIRD strings have no escapes.
 		w.line("\tdescription \"%s\";", strings.ReplaceAll(d, `"`, "'"))
 	}
-	if s.neighbor.Has("disable") {
+	if s.neighbor.Has("disable") || w.held {
 		w.line("\tdisabled;")
 	}
 	local := ""

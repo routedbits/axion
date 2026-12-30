@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jvoss/axion/internal/memguard"
 	"slices"
 	"strings"
 	"time"
@@ -255,6 +256,7 @@ type dashboard struct {
 	sessions   []*bird.Session
 	summary    bird.Summary
 	services   []health.Service
+	memory     memguard.Status
 	counters   []firewall.Counter
 	optics     []netif.Optics
 	commits    []api.Commit
@@ -273,6 +275,7 @@ func (s *Shell) dashboard(ctx context.Context) dashboard {
 	get("/v1/bgp/sessions", &d.sessions)
 	get("/v1/routes/summary", &d.summary)
 	get("/v1/services", &d.services)
+	get("/v1/system/memory", &d.memory)
 	get("/v1/firewall/counters", &d.counters)
 	get("/v1/optics", &d.optics)
 	get("/v1/config/history", &d.commits)
@@ -281,6 +284,9 @@ func (s *Shell) dashboard(ctx context.Context) dashboard {
 
 // problems lists what needs attention.
 func (d dashboard) problems() (out []string) {
+	if t := d.memory.HeldUntil; !t.IsZero() {
+		out = append(out, "BGP is stopped until "+t.Local().Format(time.TimeOnly)+" for want of memory, see: show system memory")
+	}
 	for _, x := range d.services {
 		if !x.Healthy {
 			out = append(out, fmt.Sprintf("service %s: %s", x.Name, cmp.Or(x.Problem, "not running")))

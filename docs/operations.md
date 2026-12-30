@@ -90,6 +90,46 @@ request system service restart bird      all sessions restart
 request system service restart axion     management only, routing goes on
 ```
 
+## When the memory does not suffice
+
+A machine without memory does not fail, it crawls: it spends its time on moving
+memory around, forwards badly and answers nobody. The router ends that state
+before you have to pull the plug:
+
+1. The management daemon has its own share of the memory. The API and SSH answer
+   even under pressure.
+2. If nothing could run for want of memory for 40 % of the time, two minutes long,
+   or if the kernel had to end BIRD, **BGP is stopped**: BIRD starts again with
+   all sessions down. Neighbors use other paths; static routes, interfaces and
+   the firewall stay.
+3. After 5 minutes the sessions may start again. If that fails, the pause is 10
+   minutes, then 20, up to an hour.
+4. If the machine still crawls without BGP, it reboots.
+
+Little free memory alone is no reason to stop, because a table that just fits is
+fine. `show system memory`, the login message and the metrics
+`axion_memory_stalled_ratio` and `axion_bgp_held` show what is going on.
+
+```
+show system memory
+request system resume-bgp        after you made room, without waiting
+```
+
+It is better not to get there: a `prefix-limit` for each neighbor stops the one
+that sends too much instead of all, and [memory.md](memory.md) tells how much a
+table needs. The defaults can be changed:
+
+```junos
+system {
+    memory-protection {
+        retry-minutes 15;
+    }
+}
+```
+
+`disable` turns it off. In a container it is not active; limit the memory of the
+container instead.
+
 ## Upgrade
 
 There are two slots. An upgrade goes to the unused one and is tried once.

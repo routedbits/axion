@@ -269,7 +269,7 @@ func TestCompletion(t *testing.T) {
 	tab("show configuration sys", "show configuration system ")
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
-	tab("request system re", "request system reboot ")
+	tab("request system reb", "request system reboot ")
 	tab("show route ", "show route ", "advertised", "filtered", "summary", "<address|prefix>", "neighbor", "instance")
 	tab("show route neighbor ", "show route neighbor 192.0.2.")
 	tab("show route 10.0.0.0/8 i", "show route 10.0.0.0/8 instance ")

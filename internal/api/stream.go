@@ -358,6 +358,14 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		return nil, err
 	})
+	s.route(mux, "GET /v1/system/packages", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Platform.Packages() })
+	s.route(mux, "GET /v1/system/memory", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Memory.Status(), nil })
+	s.route(mux, "POST /v1/system/memory/resume", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		if err := s.Memory.Resume(r.Context()); err != nil {
+			return nil, badRequest(err)
+		}
+		return nil, nil
+	})
 	s.route(mux, "GET /v1/system/lockouts", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		l, _ := s.Auth.Sources()
 		return l, nil

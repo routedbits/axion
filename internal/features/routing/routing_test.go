@@ -475,3 +475,16 @@ routing-options { router-id 10.0.0.1; autonomous-system 65000; }
 		testutil.WantErrors(t, Feature{}.Validate(parse(t, base+"protocols { bgp { "+tt.bgp+" } }")), tt.want)
 	}
 }
+
+// TestHeldForWantOfMemory: sessions stay down, everything else goes on.
+func TestHeldForWantOfMemory(t *testing.T) {
+	c := parse(t, `routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 198.51.100.0/24 { discard; } } }
+protocols { bgp { group g { type internal; neighbor 192.0.2.2; listen-range 203.0.113.0/24; } } }`)
+	got := render(c, true)
+	if strings.Count(got, "\tdisabled;") != 2 || !strings.Contains(got, "198.51.100.0/24") {
+		t.Errorf("rendered:\n%s", got)
+	}
+	if strings.Contains(Render(c), "disabled") {
+		t.Error("disabled without a reason")
+	}
+}

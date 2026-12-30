@@ -45,6 +45,7 @@ type Server struct {
 	Firewall Firewall
 	Platform Platform
 	Health   Health
+	Memory   Memory
 	DHCP     DHCP
 	Log      *slog.Logger
 	Logs     *logs.Buffer

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/jvoss/axion/internal/packages"
 	"io"
 	"os"
 	"os/exec"
@@ -392,4 +393,9 @@ func (m *Machine) copyConfig(disk string) error {
 		unix.Sync()
 		return errors.Join(errs...)
 	})
+}
+
+// Packages implements api.Platform.
+func (m *Machine) Packages() ([]packages.Component, error) {
+	return packages.ReadBOM(filepath.Join(filepath.Dir(m.Assets), "sbom.json"))
 }

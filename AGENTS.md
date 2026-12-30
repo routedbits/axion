@@ -15,6 +15,8 @@ before a change that crosses packages.
 | `make image` | ISO, disk and upgrade image in `out/` |
 | `make e2e` | Boots them in QEMU. `E2E="-run TestTwoRouters"` selects; slow without `/dev/kvm` |
 | `make container container-test` | Container image and its test |
+| `make audit` | Known vulnerabilities and newer versions of what ships |
+| `make update` | Moves all locked versions, see [docs/maintenance.md](docs/maintenance.md) |
 
 ## Where things are
 
@@ -27,6 +29,8 @@ before a change that crosses packages.
 | `internal/bird`, `netif`, `dhcp`, `vrf` | Talk to BIRD, the kernel, DHCP clients |
 | `internal/logs`, `telemetry`, `collector`, `metrics` | Logs and metrics |
 | `internal/health`, `platform`, `image` | Watchdog, machine, A/B images |
+| `internal/memguard` | Stops BGP before the machine hangs for want of memory |
+| `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
 | `build/` | Images; `build/image/modules-*` lists the kernel modules that ship |
 | `test/` | `e2e` (VMs), `container`, `docs`, and `feed`, a synthetic internet table |
@@ -48,6 +52,8 @@ before a change that crosses packages.
   tables, no dependency without a reason that is worth its size.
 * User input that reaches BIRD, nft or a shell is typed in the schema, so that
   it cannot contain syntax. Never build such text from unchecked strings.
+* Nothing is installed or downloaded by a tag or without a version: new packages
+  go to `build/packages.txt`, then `make update`.
 * Secrets are marked `Secret` in the schema and never logged.
 
 ## Tests

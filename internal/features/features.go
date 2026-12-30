@@ -20,6 +20,8 @@ type Backends struct {
 	Net    netif.Backend
 	Shared bool // the network cards, see interfaces.Feature
 	Router routing.Daemon
+	// Held tells whether BGP must stay down, see routing.Feature.
+	Held func() bool
 	// BMP reaches stations in routing instances.
 	BMP *relay.Relay
 	// DHCP runs the clients of the interfaces.
@@ -42,7 +44,7 @@ func All(b Backends, fw *firewall.Feature) []engine.Feature {
 	return []engine.Feature{
 		fw,
 		ifs,
-		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held},
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},

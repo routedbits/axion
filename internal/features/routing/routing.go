@@ -30,6 +30,8 @@ type Feature struct {
 	// SetStations tells which BMP stations are in routing instances, where
 	// BIRD cannot reach them on its own.
 	SetStations func([]relay.Station)
+	// Held, if set, tells whether BGP must stay down for want of memory.
+	Held func() bool
 }
 
 // Name implements engine.Feature.
@@ -43,7 +45,7 @@ func (f Feature) Check(ctx context.Context, c *config.Node) error {
 // Apply implements engine.Feature.
 func (f Feature) Apply(ctx context.Context, c *config.Node) error {
 	f.SetStations(stations(c))
-	return f.Daemon.Configure(ctx, Render(c))
+	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held()))
 }
 
 func leaf(name, help string, t schema.Type) *schema.Node {

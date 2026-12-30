@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jvoss/axion/internal/health"
+	"github.com/jvoss/axion/internal/memguard"
+	"github.com/jvoss/axion/internal/packages"
 	"io"
 	"net/http"
 	"net/url"
@@ -57,6 +60,8 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
 				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
+				{name: "memory", help: "Memory, and what was done to protect it", run: noArgs(showMemory), data: true},
+				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
@@ -98,6 +103,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 				})},
 				{name: "reboot", help: "Restart the machine", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Reboot the system?", "/v1/system/reboot")
+				})},
+				{name: "resume-bgp", help: "Start BGP again after it was stopped for want of memory", run: noArgs(func(s *Shell, ctx context.Context) error {
+					return s.Client.Do(ctx, http.MethodPost, "/v1/system/memory/resume", nil, nil, nil)
 				})},
 				{name: "service", help: "Manage processes", sub: []*command{
 					{name: "restart", help: "Restart a process", run: restartService, complete: completeService},
@@ -195,6 +203,66 @@ func showSystem(s *Shell, ctx context.Context) error {
 				row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
 			}
 		})
+	})
+}
+
+func showPackages(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]packages.Component](ctx, s.Client, "/v1/system/packages", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Name", "Version", "From", "License")
+			for _, x := range l {
+				row(x.Name, x.Version, x.Kind, cmp.Or(x.License, "-"))
+			}
+		})
+	})
+}
+
+// memoryReport is what "show system memory" displays.
+type memoryReport struct {
+	Total      int64            `json:"total_bytes"`
+	Available  int64            `json:"available_bytes"`
+	Swapped    int64            `json:"swapped_bytes"`
+	Services   []health.Service `json:"services"`
+	Protection memguard.Status  `json:"protection"`
+}
+
+func showMemory(s *Shell, ctx context.Context) error {
+	info, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil)
+	if err != nil {
+		return err
+	}
+	r := memoryReport{Total: info.MemoryTotal, Available: info.MemoryFree, Swapped: info.SwapTotal - info.SwapFree}
+	if r.Services, err = client.Get[[]health.Service](ctx, s.Client, "/v1/services", nil); err != nil {
+		return err
+	}
+	if r.Protection, err = client.Get[memguard.Status](ctx, s.Client, "/v1/system/memory", nil); err != nil {
+		return err
+	}
+	return s.show(r, func() {
+		p := r.Protection
+		s.printf("Available   %d of %d MiB\nCompressed  %d MiB\nStalled     %.0f %% of the time for want of memory\n\n", r.Available>>20, r.Total>>20, r.Swapped>>20, p.Stalled)
+		s.table(func(row func(...any)) {
+			row("Process", "Resident", "Compressed")
+			for _, x := range r.Services {
+				row(x.Name, fmt.Sprintf("%d MiB", x.Memory>>20), fmt.Sprintf("%d MiB", x.Swapped>>20))
+			}
+		})
+		s.printf("\n")
+		switch {
+		case !p.HeldUntil.IsZero():
+			s.printf("%s until %s, then it is tried again.\nStart it now with: request system resume-bgp\n", s.paint(red, "BGP is stopped"), p.HeldUntil.Local().Format(time.DateTime))
+		case p.Inactive != "":
+			s.printf("Protection is not active: %s\n", p.Inactive)
+		default:
+			s.printf("Protection is active.\n")
+		}
+		if p.Stops > 0 {
+			s.printf("Last stop at %s, %d lately: %s\n", p.LastStop.Local().Format(time.DateTime), p.Stops, p.Reason)
+		}
 	})
 }
 

@@ -469,6 +469,9 @@ Host settings.
 | `login user <name> authentication encrypted-password <hash>` | Hashed password |
 | `login user <name> authentication plain-text-password <text>` | New password, stored as hash |
 | `login user <name> authentication ssh-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys for SSH, in quotes |
+| `memory-protection` | Stop BGP for a while if the memory does not suffice, so that the router stays usable (default: on; not in containers) |
+| `memory-protection disable` | Do nothing, at the risk that the machine hangs |
+| `memory-protection retry-minutes <1..1440>` | First pause; each further one takes twice as long, up to an hour (default: 5) |
 | `certificate <name>` | Certificate for the API and other services |
 | `certificate <name> acme` | Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it |
 | `certificate <name> acme domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable |

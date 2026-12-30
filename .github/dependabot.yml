@@ -1,0 +1,12 @@
+# Alpine packages are not known to Dependabot: see "make audit" and "make update".
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directories: [/build/image, /build/test, /build/e2e, /build/container]
+    schedule: { interval: weekly }

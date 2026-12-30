@@ -3,6 +3,8 @@ package api
 
 import (
 	"context"
+	"github.com/jvoss/axion/internal/memguard"
+	"github.com/jvoss/axion/internal/packages"
 	"io"
 	"time"
 
@@ -35,6 +37,8 @@ type Firewall interface {
 // Platform is the machine and its installed software.
 type Platform interface {
 	Info() (Info, error)
+	// Packages lists the software of others in the running system.
+	Packages() ([]packages.Component, error)
 	Reboot() error
 	PowerOff() error
 	Disks() ([]Disk, error)
@@ -217,4 +221,10 @@ type Status interface {
 	Tunnels() ([]netif.TunnelStatus, error)
 	Neighbors() ([]netif.Neighbor, error)
 	Optics() ([]netif.Optics, error)
+}
+
+// Memory is the protection against its exhaustion.
+type Memory interface {
+	Status() memguard.Status
+	Resume(ctx context.Context) error
 }

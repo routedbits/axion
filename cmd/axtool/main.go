@@ -21,6 +21,10 @@ const usage = `Usage:
   axtool keygen <private-key> <public-key>            create a signing key unless it exists
   axtool sign <private-key> <version> <squashfs> <bundle>
   axtool disk <public-key> <assets> <bundle> <disk-image>
+  axtool lock <alpine-release>                        write build/packages.lock with the newest versions
+  axtool fetch [<set>...]                             download locked packages to cache/apk
+  axtool audit                                        look for updates and known vulnerabilities
+  axtool sbom <file> <version> <program> <set>...     list what an image consists of
 `
 
 func main() {
@@ -36,8 +40,11 @@ func main() {
 	case len(a) == 5 && a[0] == "disk":
 		err = disk(a[1], a[2], a[3], a[4])
 	default:
-		flag.Usage()
-		os.Exit(2)
+		known := false
+		if known, err = packageCommand(a); !known {
+			flag.Usage()
+			os.Exit(2)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "axtool:", err)

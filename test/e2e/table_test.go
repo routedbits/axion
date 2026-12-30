@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/health"
+	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/test/feed"
 )
 
@@ -28,37 +30,20 @@ func setting(name string, def int) int {
 // TestFullTable sends the whole internet to a small machine: AXION_MEMORY is
 // its size in MiB, AXION_FEEDS the number of neighbors with a full table.
 func TestFullTable(t *testing.T) {
-	const port = "18491"
-	memory, feeds := setting("AXION_MEMORY", 1024), setting("AXION_FEEDS", 1)
-	conf := `routing-options { router-id 10.0.2.15; autonomous-system 65000; }
-interfaces { eth0 { family inet6 { address fec0::15/64; } } }
-policy-options { policy-statement ALL { term all { then accept; } } policy-statement NONE { term all { then reject; } } }
-protocols { bgp { group transit { type external; import ALL; export NONE; family inet; family inet6;
-`
-	card := nic(port)
-	for i := range feeds {
-		table := feed.Internet
-		table.Seed, table.AS, table.Router[3] = int64(i+1), table.AS+uint32(i), byte(100+i)
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		check(t, err)
-		t.Cleanup(func() { _ = l.Close() })
-		go table.Serve(l)
-		// QEMU answers for this address and connects it with the listener.
-		address := fmt.Sprintf("10.0.2.%d", table.Router[3])
-		card[1] += fmt.Sprintf(",guestfwd=tcp:%s:179-cmd:nc 127.0.0.1 %d", address, l.Addr().(*net.TCPAddr).Port)
-		conf += fmt.Sprintf("neighbor %s { peer-as %d; }\n", address, table.AS)
-	}
-	v := boot(t, args([]string{"-m", strconv.Itoa(memory)}, drive(installed(t)), card)...)
-	v.configure(management("full1"))
-	c := remote(t, port)
-	check(t, c.Load(ctx, "text", "merge", strings.NewReader(conf+"} } }")))
+	feeds := setting("AXION_FEEDS", 1)
+	v, c := fullTable(t, "18491", "full1", setting("AXION_MEMORY", 1024), feeds)
 	begin := time.Now()
-	check(t, c.Commit(ctx, api.CommitRequest{}))
 
 	want := uint64(feed.Internet.IPv4 + feed.Internet.IPv6)
 	all := want * uint64(feeds)
 	var routes, installed uint64
 	for end := time.Now().Add(30 * time.Minute); time.Now().Before(end) && (installed < want || routes < all); time.Sleep(5 * time.Second) {
+		m, err := client.Get[memguard.Status](ctx, c, "/v1/system/memory", nil)
+		check(t, err)
+		t.Logf("after %v: stalled %.0f %%", time.Since(begin).Round(time.Second), m.Stalled)
+		if m.Stops > 0 {
+			t.Fatalf("BGP was stopped: %+v", m)
+		}
 		s, err := client.Get[bird.Summary](ctx, c, "/v1/routes/summary", nil)
 		if err != nil {
 			t.Logf("after %v: %v", time.Since(begin).Round(time.Second), err)
@@ -96,4 +81,77 @@ protocols { bgp { group transit { type external; import ALL; export NONE; family
 	v.send(password + "\r")
 	v.expect("BGP sessions")
 	v.expect("admin@full1> ")
+}
+
+// fullTable boots a router that begins to load full tables.
+func fullTable(t *testing.T, port, name string, memory, feeds int) (*vm, *client.Client) {
+	t.Helper()
+	conf := `routing-options { router-id 10.0.2.15; autonomous-system 65000; }
+interfaces { eth0 { family inet6 { address fec0::15/64; } } }
+policy-options { policy-statement ALL { term all { then accept; } } policy-statement NONE { term all { then reject; } } }
+protocols { bgp { group transit { type external; import ALL; export NONE; family inet; family inet6;
+`
+	card := nic(port)
+	for i := range feeds {
+		table := feed.Internet
+		table.Seed, table.AS, table.Router[3] = int64(i+1), table.AS+uint32(i), byte(100+i)
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		check(t, err)
+		t.Cleanup(func() { _ = l.Close() })
+		go table.Serve(l)
+		// QEMU answers for this address and connects it with the listener.
+		address := fmt.Sprintf("10.0.2.%d", table.Router[3])
+		card[1] += fmt.Sprintf(",guestfwd=tcp:%s:179-cmd:nc 127.0.0.1 %d", address, l.Addr().(*net.TCPAddr).Port)
+		conf += fmt.Sprintf("neighbor %s { peer-as %d; }\n", address, table.AS)
+	}
+	v := boot(t, args([]string{"-m", strconv.Itoa(memory)}, drive(installed(t)), card)...)
+	v.configure(management(name))
+	c := remote(t, port)
+	check(t, c.Load(ctx, "text", "merge", strings.NewReader(conf+"} } }")))
+	check(t, c.Commit(ctx, api.CommitRequest{}))
+	return v, c
+}
+
+// TestTooLittleMemory: a table that does not fit must not freeze the machine.
+func TestTooLittleMemory(t *testing.T) {
+	_, c := fullTable(t, "18495", "small1", setting("AXION_SMALL_MEMORY", 448), 1)
+	begin := time.Now()
+	since := func() time.Duration { return time.Since(begin).Round(time.Second) }
+	state := func() (st memguard.Status, err error) {
+		short, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		at := time.Now()
+		st, err = client.Get[memguard.Status](short, c, "/v1/system/memory", nil)
+		t.Logf("after %v: stalled %.0f %%, held until %v, error %v, answer took %v", since(), st.Stalled, st.HeldUntil, err, time.Since(at).Round(time.Millisecond))
+		return st, err
+	}
+	var st memguard.Status
+	for st.HeldUntil.IsZero() {
+		if since() > 15*time.Minute {
+			t.Fatal("BGP was not stopped")
+		}
+		time.Sleep(5 * time.Second)
+		if s, err := state(); err == nil {
+			st = s
+		}
+	}
+	time.Sleep(time.Minute)
+	for range 5 {
+		if _, err := state(); err != nil {
+			t.Errorf("not usable: %v", err)
+		}
+	}
+	i, err := client.Get[api.Info](ctx, c, "/v1/system", nil)
+	check(t, err)
+	t.Logf("%d of %d MiB available", i.MemoryFree>>20, i.MemoryTotal>>20)
+	if i.MemoryFree < i.MemoryTotal/4 {
+		t.Error("the memory was not freed")
+	}
+	l, err := client.Get[[]health.Service](ctx, c, "/v1/services", nil)
+	check(t, err)
+	for _, s := range l {
+		if !s.Healthy {
+			t.Errorf("service %+v", s)
+		}
+	}
 }
