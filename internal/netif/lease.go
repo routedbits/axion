@@ -16,8 +16,8 @@ import (
 	"golang.org/x/net/ipv6"
 	"golang.org/x/sys/unix"
 
-	"github.com/jvoss/axion/internal/dhcp"
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 const (

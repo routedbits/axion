@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/jvoss/axion/internal/api"
+	"github.com/routedbits/axion/internal/api"
 )
 
 var errTooLong = errors.New("the configuration is too long")

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/certs"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/config"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/certs"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/config"
 )
 
 var configCommands []*command

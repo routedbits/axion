@@ -25,10 +25,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/auth"
-	"github.com/jvoss/axion/internal/engine"
-	"github.com/jvoss/axion/internal/features/system"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/features/system"
 )
 
 const (

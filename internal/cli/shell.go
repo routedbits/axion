@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/config"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/config"
 )
 
 // ErrExit is returned when the user leaves the shell.

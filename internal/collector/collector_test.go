@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/apitest"
-	"github.com/jvoss/axion/internal/auth"
-	"github.com/jvoss/axion/internal/bird"
-	"github.com/jvoss/axion/internal/collector"
+	"github.com/routedbits/axion/internal/apitest"
+	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/collector"
 )
 
 func text(t *testing.T, s collector.Sources) string {

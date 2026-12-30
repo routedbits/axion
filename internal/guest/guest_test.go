@@ -21,7 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
-	"github.com/jvoss/axion/internal/netif"
+	"github.com/routedbits/axion/internal/netif"
 )
 
 type machine struct {

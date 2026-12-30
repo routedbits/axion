@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/jvoss/axion/internal/netif"
+	"github.com/routedbits/axion/internal/netif"
 )
 
 func TestLastResorts(t *testing.T) {

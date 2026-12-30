@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jvoss/axion/internal/client"
+	"github.com/routedbits/axion/internal/client"
 )
 
 func TestShowLockout(t *testing.T) {

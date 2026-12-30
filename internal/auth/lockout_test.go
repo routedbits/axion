@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/schema"
-	"github.com/jvoss/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/schema"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func guarded(t *testing.T, settings string) (*Authenticator, *time.Time) {

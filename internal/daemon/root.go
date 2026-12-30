@@ -19,11 +19,11 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/jvoss/axion/internal/guest"
-	"github.com/jvoss/axion/internal/image"
-	"github.com/jvoss/axion/internal/logs"
-	"github.com/jvoss/axion/internal/platform"
-	"github.com/jvoss/axion/internal/privileged"
+	"github.com/routedbits/axion/internal/guest"
+	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/platform"
+	"github.com/routedbits/axion/internal/privileged"
 )
 
 // Arguments that make this program the daemon, when it starts itself again.

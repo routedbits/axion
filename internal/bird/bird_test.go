@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/test/feed"
+	"github.com/routedbits/axion/test/feed"
 )
 
 // serve answers every command with the same reply and records the commands.

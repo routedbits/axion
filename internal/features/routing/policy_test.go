@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/bird"
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 const policies = `

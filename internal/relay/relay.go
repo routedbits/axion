@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jvoss/axion/internal/outbound"
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Port is where BIRD connects to.

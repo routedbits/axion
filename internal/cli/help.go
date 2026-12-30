@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jvoss/axion/docs"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/docs"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 // The manual consists of the documentation, which is part of the program, and

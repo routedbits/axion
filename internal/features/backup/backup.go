@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jvoss/axion/internal/auth"
-	"github.com/jvoss/axion/internal/backup"
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/schema"
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/backup"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/schema"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 const defaultHostname = "axion"

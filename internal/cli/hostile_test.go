@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/logs"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/logs"
 )
 
 // The command line runs in the daemon for users of SSH, so nothing that they

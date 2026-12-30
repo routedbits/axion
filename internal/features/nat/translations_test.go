@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/jvoss/axion/internal/nft"
-	"github.com/jvoss/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/nft"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 // TestRealTranslations lets the kernel translate connections on the loopback.

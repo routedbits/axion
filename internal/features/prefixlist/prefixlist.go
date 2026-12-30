@@ -6,8 +6,8 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 // Ref is where a schema node refers to when its values name prefix lists.

@@ -18,10 +18,10 @@ import (
 
 	"github.com/golang/snappy"
 
-	"github.com/jvoss/axion/internal/logs"
-	"github.com/jvoss/axion/internal/metrics"
-	"github.com/jvoss/axion/internal/outbound"
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/metrics"
+	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Endpoint is where and how to push over HTTP.

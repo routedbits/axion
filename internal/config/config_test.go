@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 func testSchema(t testing.TB) *schema.Node {

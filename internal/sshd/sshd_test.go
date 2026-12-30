@@ -18,10 +18,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/jvoss/axion/internal/auth"
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/features/system"
-	"github.com/jvoss/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/system"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func signer(t *testing.T) ssh.Signer {

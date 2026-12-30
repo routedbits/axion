@@ -19,8 +19,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/bird"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/bird"
 )
 
 // Client calls the API of one router.

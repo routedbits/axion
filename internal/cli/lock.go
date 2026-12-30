@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
 )
 
 func runConfigure(s *Shell, ctx context.Context) error {

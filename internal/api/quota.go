@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jvoss/axion/internal/auth"
+	"github.com/routedbits/axion/internal/auth"
 )
 
 // quota limits how much happens at the same time, so that one user cannot take

@@ -8,7 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"github.com/jvoss/axion/internal/packages"
+	"github.com/routedbits/axion/internal/packages"
 	"io"
 	"io/fs"
 	"net"
@@ -24,8 +24,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/image"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/image"
 )
 
 // Machine is the running system, as far as it takes no special rights. The

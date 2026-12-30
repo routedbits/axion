@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
 )
 
 // TestUpgradeFromOlder upgrades a router that runs an earlier version, goes

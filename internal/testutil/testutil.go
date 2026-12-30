@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 // Config parses text with the schema of a feature.

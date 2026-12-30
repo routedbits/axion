@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jvoss/axion/internal/config"
+	"github.com/routedbits/axion/internal/config"
 )
 
 // Lock keeps everybody but its holder from changing the candidate. What the

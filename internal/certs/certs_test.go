@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 const domain = "edge1.example.net"

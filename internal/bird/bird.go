@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jvoss/axion/internal/engine"
+	"github.com/routedbits/axion/internal/engine"
 
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Daemon is a running BIRD.

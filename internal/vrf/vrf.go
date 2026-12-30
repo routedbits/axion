@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 // Default is how users refer to the default instance.

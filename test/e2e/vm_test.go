@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/auth"
-	"github.com/jvoss/axion/internal/client"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/client"
 )
 
 const (

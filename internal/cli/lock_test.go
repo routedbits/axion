@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/client"
+	"github.com/routedbits/axion/internal/client"
 )
 
 func TestExclusive(t *testing.T) {

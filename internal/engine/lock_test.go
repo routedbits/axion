@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/config"
+	"github.com/routedbits/axion/internal/config"
 )
 
 func TestLock(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jvoss/axion/docs"
+	"github.com/routedbits/axion/docs"
 )
 
 func TestHelp(t *testing.T) {

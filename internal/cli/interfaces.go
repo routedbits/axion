@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/netif"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/netif"
 )
 
 // pluggables are SFP modules and the like, with light or without.

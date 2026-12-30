@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/bird"
-	"github.com/jvoss/axion/internal/config"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/config"
 )
 
 func showRPKI(s *Shell, ctx context.Context) error {

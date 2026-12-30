@@ -26,8 +26,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/jvoss/axion/internal/engine"
-	"github.com/jvoss/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/outbound"
 )
 
 // HTTPServer returns a server with limits that suit an exposed service.

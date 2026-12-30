@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/image"
-	"github.com/jvoss/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/outbound"
 )
 
 const fetchTimeout = 30 * time.Minute

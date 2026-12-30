@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/client"
+	"github.com/routedbits/axion/internal/client"
 )
 
 // console is a terminal whose user types when told to.

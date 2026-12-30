@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/jvoss/axion/internal/netif"
+	"github.com/routedbits/axion/internal/netif"
 )
 
 func TestInstall(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 // maxDepth bounds nesting of untrusted input.

@@ -8,9 +8,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/jvoss/axion/internal/logs"
-	"github.com/jvoss/axion/internal/outbound"
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Transports of syslog.

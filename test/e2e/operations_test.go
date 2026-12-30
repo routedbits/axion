@@ -8,8 +8,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"github.com/jvoss/axion/internal/features/nat"
-	"github.com/jvoss/axion/internal/probe"
+	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/probe"
 	"io"
 	"net"
 	"net/http"
@@ -22,12 +22,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/cli"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/health"
-	"github.com/jvoss/axion/internal/image"
-	"github.com/jvoss/axion/internal/logs"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/cli"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/health"
+	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/logs"
 )
 
 const customerConfig = `

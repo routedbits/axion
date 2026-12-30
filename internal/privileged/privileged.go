@@ -15,9 +15,9 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/image"
-	"github.com/jvoss/axion/internal/platform"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/platform"
 )
 
 const (

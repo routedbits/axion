@@ -7,7 +7,7 @@ import (
 
 	"github.com/vishvananda/netlink"
 
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Neighbor is a host on a connected network, found with ARP or neighbor

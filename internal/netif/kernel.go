@@ -19,7 +19,7 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 const sysfs = "/sys"

@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jvoss/axion/internal/netif"
+	"github.com/routedbits/axion/internal/netif"
 )
 
 const (

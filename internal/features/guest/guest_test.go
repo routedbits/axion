@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/guest"
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/guest"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 func TestApply(t *testing.T) {

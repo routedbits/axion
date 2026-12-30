@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/probe"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/probe"
 )
 
 const maxHops = 30

@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/jvoss/axion/internal/config"
+	"github.com/routedbits/axion/internal/config"
 )
 
 // Class is what a user may do. Each class includes the ones before it.

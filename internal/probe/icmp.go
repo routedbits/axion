@@ -16,7 +16,7 @@ import (
 	"golang.org/x/net/ipv6"
 	"golang.org/x/sys/unix"
 
-	"github.com/jvoss/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/outbound"
 )
 
 const (

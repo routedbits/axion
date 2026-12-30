@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/features/interfaces"
-	"github.com/jvoss/axion/internal/features/prefixlist"
-	"github.com/jvoss/axion/internal/schema"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/features/prefixlist"
+	"github.com/routedbits/axion/internal/schema"
 )
 
 // Routing policy. The language is described in docs/policy.md. A policy may

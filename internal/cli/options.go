@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jvoss/axion/internal/config"
+	"github.com/routedbits/axion/internal/config"
 )
 
 type completion = func(*Shell, context.Context, []string) []config.Candidate

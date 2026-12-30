@@ -14,7 +14,7 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
-	"github.com/jvoss/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func requireNamespace(t *testing.T) Kernel {

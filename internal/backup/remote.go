@@ -16,8 +16,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/jvoss/axion/internal/outbound"
-	"github.com/jvoss/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 const service = "git-receive-pack"

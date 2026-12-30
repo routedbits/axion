@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/test/rtr"
+	"github.com/routedbits/axion/test/rtr"
 )
 
 // TestRealOrigins asks a real BIRD what two caches told it.

@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/guest"
-	"github.com/jvoss/axion/internal/logs"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/guest"
+	"github.com/routedbits/axion/internal/logs"
 )
 
 // hypervisor is one of the sockets on which QEMU speaks JSON.

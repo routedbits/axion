@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/logs"
-	"github.com/jvoss/axion/internal/probe"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/probe"
 )
 
 // session is a user at a terminal.

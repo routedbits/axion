@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jvoss/axion/internal/logs"
-	"github.com/jvoss/axion/internal/metrics"
+	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/metrics"
 )
 
 // Config is the desired set of destinations.

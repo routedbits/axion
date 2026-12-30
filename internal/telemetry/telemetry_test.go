@@ -18,9 +18,9 @@ import (
 
 	"github.com/golang/snappy"
 
-	"github.com/jvoss/axion/internal/logs"
-	"github.com/jvoss/axion/internal/metrics"
-	"github.com/jvoss/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/metrics"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func init() { firstPause = 10 * time.Millisecond }

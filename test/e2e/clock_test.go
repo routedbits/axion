@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
-	"github.com/jvoss/axion/internal/clock"
-	"github.com/jvoss/axion/internal/logs"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/clock"
+	"github.com/routedbits/axion/internal/logs"
 )
 
 // serveTime is an NTP server with the time of the host.

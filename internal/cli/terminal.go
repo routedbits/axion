@@ -8,8 +8,8 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/client"
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
 )
 
 const (

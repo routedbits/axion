@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/logs"
+	"github.com/routedbits/axion/internal/logs"
 )
 
 func TestLogSearch(t *testing.T) {
