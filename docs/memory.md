@@ -5,7 +5,7 @@ prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 
 | Memory of the VM | Full tables | Loaded after | Available then | Compressed |
 |---|---|---|---|---|
-| 1024 MB | 1 | 2 min | 66 MB | 0 |
+| 1024 MB | 1 | 2 min | 37 to 43 MB | 0 |
 | 1024 MB | 2 | 3.5 min | 44 MB | 136 MB |
 | 768 MB | 1 | 3 to 3.5 min | 4 to 26 MB | 130 to 205 MB |
 | 640 MB | 1 | not within 7 min | | |
