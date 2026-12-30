@@ -16,6 +16,7 @@ import (
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/prefixlist"
+	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/schema"
 )
 
@@ -66,6 +67,8 @@ func (*Feature) Schema() []*schema.Node {
 		hook("input", "Filter for packets addressed to this router"),
 		hook("forward", "Filter for packets passing through this router"),
 		hook("output", "Filter for packets sent by this router"),
+		list("clamp-mss", "Limit TCP segments to the MTU of the path through these interfaces, for tunnels", interfaces.NameType),
+		controlPlaneSchema(),
 		{Name: "filter", Help: "Ordered list of terms", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "default-action", Help: "For packets no term decides on (default: discard)", Kind: schema.Leaf, Type: schema.Enum("accept", "discard", "reject")},
 			{Name: "term", Help: "Rule", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
@@ -99,6 +102,9 @@ func (*Feature) Schema() []*schema.Node {
 func (*Feature) Validate(c *config.Node) []error {
 	var errs []error
 	for _, f := range c.Get("firewall").Entries("filter") {
+		if f.Key == controlPlane {
+			errs = append(errs, fmt.Errorf("firewall filter %s: this name is reserved", f.Key))
+		}
 		for _, t := range f.Entries("term") {
 			fail := func(msg string) { errs = append(errs, fmt.Errorf("firewall filter %s term %s: %s", f.Key, t.Key, msg)) }
 			from, then := t.Get("from"), t.Get("then")
@@ -162,11 +168,10 @@ func Render(c *config.Node) string {
 	// Declaring the table first makes the delete succeed on a fresh system.
 	fmt.Fprintf(&b, "table %s\ndelete table %s\n", table, table)
 	fw := c.Get("firewall")
-	if fw == nil {
-		return b.String()
-	}
 	fmt.Fprintf(&b, "table %s {\n", table)
 	var chains strings.Builder
+	renderControlPlane(&b, &chains, c)
+	renderForwarding(&chains, c)
 	for _, f := range fw.Entries("filter") {
 		fmt.Fprintf(&chains, "\tchain f_%s {\n", f.Key)
 		for _, t := range f.Entries("term") {
@@ -232,7 +237,7 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 	}
 	if then.Has("log") {
 		prefix := filter + "/" + t.Key
-		common = append(common, fmt.Sprintf("log prefix %q", "axion "+prefix[:min(len(prefix), 100)]+": "))
+		common = append(common, fmt.Sprintf("log prefix %q", logs.FirewallPrefix+prefix[:min(len(prefix), 100)]+": "))
 	}
 	for _, a := range []string{"accept", "discard", "reject"} {
 		if then.Has(a) {

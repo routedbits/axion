@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 
 	"github.com/jvoss/axion/internal/auth"
@@ -16,6 +17,9 @@ import (
 
 // DefaultPort is where the API listens.
 const DefaultPort = 8443
+
+// MetricsPort is where Prometheus can collect metrics.
+const MetricsPort = 9100
 
 // DefaultHostname is used when none is configured.
 const DefaultHostname = "axion"
@@ -105,6 +109,17 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		engine.WriteFileAtomic(f.ResolvConf, []byte(resolv.String()), 0o644),
 		f.API.Listen(listenAddrs(sys.Get("services", "api"))),
 	)
+}
+
+// Ports lists the TCP ports on which the router offers services.
+func Ports(root *config.Node) (out []string) {
+	services := root.Get("system", "services")
+	for name, port := range map[string]int{"api": DefaultPort, "metrics": MetricsPort} {
+		if s := services.Get(name); s.Has("enable") {
+			out = append(out, strconv.Itoa(s.Int("port", port)))
+		}
+	}
+	return out
 }
 
 func listenAddrs(api *config.Node) []string {

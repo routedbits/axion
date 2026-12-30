@@ -1,0 +1,128 @@
+package firewall
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/features/prefixlist"
+	"github.com/jvoss/axion/internal/features/routing"
+	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/schema"
+)
+
+// Control plane protection limits what reaches the router itself, so that a
+// flood cannot take the CPU away from BGP. It runs before the input filter and
+// needs no configuration: who may speak BGP or BFD is known from the
+// neighbors. Traffic that only passes through is not affected.
+
+// controlPlane is the filter name under which the counters appear.
+const controlPlane = "control-plane"
+
+// Default limits in packets per second.
+const (
+	icmpRate       = 200
+	neighborRate   = 1000 // neighbor discovery
+	managementRate = 20   // new connections per source
+	otherRate      = 2000
+)
+
+func controlPlaneSchema() *schema.Node {
+	rate := func(name, help string, def int) *schema.Node {
+		return &schema.Node{Name: name, Help: fmt.Sprintf("%s (default: %d)", help, def), Kind: schema.Leaf, Type: schema.Uint(1, 10000000)}
+	}
+	return &schema.Node{Name: controlPlane, Help: "Protection of the router itself against floods", Children: []*schema.Node{
+		{Name: "disable", Help: "Turn the protection off", Kind: schema.Flag},
+		rate("icmp-rate", "ICMP packets per second", icmpRate),
+		rate("management-rate", "New API connections per second and source", managementRate),
+		rate("other-rate", "Packets per second that belong to no known service", otherRate),
+	}}
+}
+
+// renderControlPlane writes the counters and the chain.
+func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
+	cp := root.Get("firewall", controlPlane)
+	if cp.Has("disable") {
+		return
+	}
+	rule := func(format string, a ...any) { fmt.Fprintf(chains, "\t\t"+format+"\n", a...) }
+	drop := func(match, name string) {
+		fmt.Fprintf(counters, "\tcounter %s { }\n", counterName(controlPlane, name))
+		rule("%s counter name %s drop", match, counterName(controlPlane, name))
+	}
+	police := func(match, name string, rate int) {
+		rule("%s limit rate %d/second burst %d packets accept", match, rate, rate)
+		drop(match, name)
+	}
+
+	fmt.Fprintf(counters, "\tset management4 { type ipv4_addr; size 65535; flags dynamic,timeout; timeout 10s; }\n")
+	fmt.Fprintf(counters, "\tset management6 { type ipv6_addr; size 65535; flags dynamic,timeout; timeout 10s; }\n")
+	fmt.Fprintf(chains, "\tchain control_plane {\n\t\ttype filter hook input priority filter - 10; policy accept;\n")
+	rule("iif lo accept")
+	const bfd = "udp dport { 3784, 3785, 4784 }"
+	for _, v4 := range []bool{true, false} {
+		// The same list the sessions are made from, including listening ranges.
+		if nets := prefixlist.Family(routing.Peers(root), v4); len(nets) > 0 {
+			from := familyMatch(v4)
+			if nets[0].Bits() > 0 { // else everyone may connect
+				from = map[bool]string{true: "ip", false: "ip6"}[v4] + " saddr " + set(prefixStrings(nets))
+			}
+			rule("%s meta l4proto tcp accept", from)
+			rule("%s %s accept", from, bfd)
+		}
+	}
+	// Connections of the router's own, such as downloads. Dropped packets
+	// leave no trace in the connection table, so a flood cannot fill it.
+	rule("meta l4proto { tcp, udp } ct state established accept")
+	drop("tcp dport 179", "bgp-unknown-neighbor")
+	drop(bfd, "bfd-unknown-neighbor")
+	police("icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }", "neighbor-discovery", neighborRate)
+	police("meta l4proto { icmp, icmpv6 }", "icmp", cp.Int("icmp-rate", icmpRate))
+
+	var ports []string
+	for _, w := range root.Entries("interfaces") {
+		if p := w.Get("wireguard").Str("listen-port"); p != "" {
+			ports = append(ports, p)
+		}
+	}
+	if len(ports) > 0 {
+		// WireGuard protects itself, and whole networks may be behind it.
+		rule("udp dport %s accept", set(mergePorts(ports)))
+	}
+	if services := system.Ports(root); len(services) > 0 {
+		match := "tcp dport " + set(mergePorts(services)) + " tcp flags & (syn | ack) == syn"
+		n := cp.Int("management-rate", managementRate)
+		for _, f := range [][2]string{{"4", "ip"}, {"6", "ip6"}} {
+			rule("%s add @management%s { %s saddr limit rate %d/second burst %d packets } accept", match, f[0], f[1], n, n)
+		}
+		drop(match, "management")
+	}
+	police("meta l4proto != 0", "other", cp.Int("other-rate", otherRate))
+	chains.WriteString("\t}\n")
+}
+
+// renderForwarding writes what concerns traffic that passes through.
+func renderForwarding(chains *strings.Builder, root *config.Node) {
+	fw := root.Get("firewall")
+	if v := fw.Strs("clamp-mss"); len(v) > 0 {
+		fmt.Fprintf(chains, "\tchain clamp_mss {\n\t\ttype filter hook forward priority mangle; policy accept;\n")
+		for _, dir := range []string{"iifname", "oifname"} {
+			fmt.Fprintf(chains, "\t\t%s %s tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu\n", dir, set(v))
+		}
+		chains.WriteString("\t}\n")
+	}
+	// The connection table is the first thing to fill up in a flood. Packets
+	// that pass through stay out of it unless a filter looks at their state.
+	usesState := func(hook string) bool {
+		for _, t := range fw.Entry("filter", fw.Str(hook)).Entries("term") {
+			if t.Get("from").Has("state") {
+				return true
+			}
+		}
+		return false
+	}
+	if (!fw.Get(controlPlane).Has("disable") || usesState("input") || usesState("output")) && !usesState("forward") {
+		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n" +
+			"\t\tfib daddr type != { local, broadcast, multicast } notrack\n\t}\n")
+	}
+}

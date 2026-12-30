@@ -187,6 +187,7 @@ func policyNodes() []*schema.Node {
 			pRef(leafList("as-path", "A pattern of a named AS path matches", schema.Name), "policy-options", "as-path"),
 			leafList("neighbor-as", "First AS in the path", param{asn}),
 			leafList("origin-as", "Last AS in the path", param{asn}),
+			leafList("rpki", "Result of origin validation", param{schema.Enum("valid", "invalid", "unknown")}),
 			leaf("as-path-length", "Number of AS hops", param{numberRange}),
 			leafList("next-hop", "BGP next hop", param{schema.Prefix}),
 			leaf("local-preference", "Local preference", param{numberRange}),
@@ -293,6 +294,9 @@ func (c *compiler) chain(s session, dir, internalDefault string, env map[string]
 		return "none"
 	}
 	out := "filter { "
+	if dir == "export" && s.has("remove-private-as") {
+		out += "bgp_path.delete([ 64512..65534, 4200000000..4294967294 ]); " // RFC 6996
+	}
 	for _, p := range policies {
 		out += c.compile(p, env, func(string, ...any) {}) + "(); " // validated before
 	}
@@ -490,6 +494,18 @@ func (c *compiler) conditions(from *config.Node, fail failFunc) []string {
 	}
 	if v := from.Strs("origin-as"); len(v) > 0 {
 		add("bgp_path.last ~ [ %s ]", strings.Join(v, ", "))
+	}
+	if v := from.Strs("rpki"); len(v) > 0 {
+		if len(c.root.Get("routing-options", "rpki").Entries("server")) == 0 {
+			fail("rpki needs a server in routing-options rpki")
+		}
+		var alt []string
+		for _, state := range v {
+			for _, f := range []string{"4", "6"} {
+				alt = append(alt, fmt.Sprintf("(net.type = NET_IP%s && roa_check(rpki%s, net, bgp_path.last) = ROA_%s)", f, f, strings.ToUpper(state)))
+			}
+		}
+		add("%s", anyOf(alt))
 	}
 	if v := from.Strs("next-hop"); len(v) > 0 {
 		var alt []string

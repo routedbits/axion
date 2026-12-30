@@ -3,6 +3,7 @@ package bird
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -154,9 +155,20 @@ type Session struct {
 	LocalAS     uint32    `json:"local_as"`
 	Description string    `json:"description,omitempty"`
 	State       string    `json:"state"`
-	Since       string    `json:"since"`
+	Since       string    `json:"since"` // RFC 3339
 	LastError   string    `json:"last_error,omitempty"`
 	Families    []*Family `json:"families"`
+
+	// Known while the session is established.
+	PeerID         string   `json:"peer_id,omitempty"`
+	LocalAddress   string   `json:"local_address,omitempty"`
+	Kind           string   `json:"kind,omitempty"`       // such as "external multihop AS4"
+	HoldTimer      string   `json:"hold_timer,omitempty"` // remaining/total seconds
+	KeepaliveTimer string   `json:"keepalive_timer,omitempty"`
+	Capabilities   []string `json:"peer_capabilities,omitempty"`
+
+	protocol           string
+	inPeerCapabilities bool
 }
 
 // Family is the state of an address family of a session.
@@ -166,6 +178,13 @@ type Family struct {
 	Filtered uint64 `json:"filtered"`
 	Exported uint64 `json:"exported"`
 	Active   uint64 `json:"active"`
+
+	State             string `json:"state,omitempty"`
+	Limit             uint64 `json:"prefix_limit,omitempty"`
+	UpdatesReceived   uint64 `json:"updates_received"`
+	WithdrawsReceived uint64 `json:"withdraws_received"`
+	UpdatesSent       uint64 `json:"updates_sent"`
+	WithdrawsSent     uint64 `json:"withdraws_sent"`
 }
 
 var families = map[string]string{"ipv4": "inet", "ipv6": "inet6"}
@@ -180,7 +199,7 @@ func (d Daemon) Sessions(ctx context.Context) ([]*Session, error) {
 			cur = nil
 			f := strings.Fields(l.text)
 			if len(f) >= 5 && f[1] == "BGP" {
-				cur = &Session{Since: f[4], Families: []*Family{}}
+				cur = &Session{Since: f[4], Families: []*Family{}, protocol: f[0]}
 				out = append(out, cur)
 			}
 		case 1006:
@@ -198,15 +217,29 @@ func (s *Session) detail(text string) {
 		s.Families = append(s.Families, &Family{Name: families[name]})
 		return
 	}
-	key, val, _ := strings.Cut(text, ":")
+	key, val, isPair := strings.Cut(text, ":")
 	val = strings.TrimSpace(val)
+	switch {
+	case strings.HasSuffix(text, " capabilities"):
+		s.inPeerCapabilities = text == "Neighbor capabilities"
+		return
+	case !isPair && s.inPeerCapabilities:
+		s.Capabilities = append(s.Capabilities, text)
+		return
+	case key == "Session":
+		s.inPeerCapabilities = false
+	}
+	if len(s.Families) > 0 {
+		s.Families[len(s.Families)-1].detail(key, val)
+		return
+	}
 	number := func() uint32 { n, _ := strconv.ParseUint(val, 10, 32); return uint32(n) }
 	switch key {
 	case "Description":
 		s.Description = val
 	case "BGP state":
 		s.State = val
-	case "Neighbor address":
+	case "Neighbor address", "Neighbor range":
 		s.Neighbor = val
 	case "Neighbor AS":
 		s.PeerAS = number()
@@ -214,11 +247,43 @@ func (s *Session) detail(text string) {
 		s.LocalAS = number()
 	case "Last error":
 		s.LastError = val
-	case "Routes":
-		if len(s.Families) == 0 {
-			return
+	case "Neighbor ID":
+		s.PeerID = val
+	case "Source address":
+		s.LocalAddress = val
+	case "Session":
+		s.Kind = val
+	case "Hold timer":
+		s.HoldTimer = val
+	case "Keepalive timer":
+		s.KeepaliveTimer = val
+	}
+}
+
+func (f *Family) detail(key, val string) {
+	// Columns of statistics: received ... accepted
+	column := func(i int) uint64 {
+		c := strings.Fields(val)
+		if len(c) == 0 {
+			return 0
 		}
-		f := s.Families[len(s.Families)-1]
+		n, _ := strconv.ParseUint(c[(i+len(c))%len(c)], 10, 64)
+		return n
+	}
+	switch key {
+	case "State":
+		f.State = val
+	case "Import limit":
+		f.Limit = column(0)
+	case "Import updates":
+		f.UpdatesReceived = column(0)
+	case "Import withdraws":
+		f.WithdrawsReceived = column(0)
+	case "Export updates":
+		f.UpdatesSent = column(-1)
+	case "Export withdraws":
+		f.WithdrawsSent = column(-1)
+	case "Routes":
 		for _, part := range strings.Split(val, ", ") {
 			var n uint64
 			var what string
@@ -235,6 +300,87 @@ func (s *Session) detail(text string) {
 			}
 		}
 	}
+}
+
+// Clear restarts the session with a neighbor. If soft is set, both sides only
+// send their routes again and the session stays up.
+func (d Daemon) Clear(ctx context.Context, neighbor string, soft bool) error {
+	a, err := netip.ParseAddr(neighbor)
+	if err != nil {
+		return fmt.Errorf("%w: %q is not an address", ErrQuery, neighbor)
+	}
+	err = d.clear(ctx, ProtocolName(a.WithZone("")), soft)
+	var unknown *Error
+	if errors.As(err, &unknown) {
+		name, ok := d.find(ctx, a)
+		if !ok {
+			return fmt.Errorf("%w: there is no neighbor %s", ErrQuery, neighbor)
+		}
+		return d.clear(ctx, name, soft)
+	}
+	return err
+}
+
+func (d Daemon) clear(ctx context.Context, name string, soft bool) error {
+	cmd := "restart "
+	if soft {
+		cmd = "reload bgp "
+	}
+	var refused []string
+	err := d.command(ctx, cmd+name, func(l line) bool {
+		if strings.Contains(l.text, ": not ") || strings.Contains(l.text, "is not") {
+			_, why, _ := strings.Cut(l.text, ": ")
+			refused = append(refused, why)
+		}
+		return true
+	})
+	if err == nil && len(refused) > 0 {
+		return fmt.Errorf("%w: %s", ErrQuery, strings.Join(refused, ", "))
+	}
+	return err
+}
+
+// Table is the size of a routing table.
+type Table struct {
+	Name     string `json:"name"` // inet, inet6, or as in BIRD
+	Networks uint64 `json:"networks"`
+	Routes   uint64 `json:"routes"`
+}
+
+// Summary describes the routing tables as a whole.
+type Summary struct {
+	Tables []Table `json:"tables"`
+	// Memory is what BIRD has allocated, in bytes.
+	Memory uint64 `json:"memory_bytes"`
+}
+
+var (
+	countLine  = regexp.MustCompile(`^\d+ of (\d+) routes for (\d+) networks in table (\S+)$`)
+	memoryLine = regexp.MustCompile(`^Total:\s+([\d.]+)\s+(\w+)\s+([\d.]+)\s+(\w+)$`)
+	tables     = map[string]string{"master4": "inet", "master6": "inet6"}
+	units      = map[string]float64{"B": 1, "kB": 1 << 10, "MB": 1 << 20, "GB": 1 << 30}
+)
+
+// Summary counts routes without reading them.
+func (d Daemon) Summary(ctx context.Context) (Summary, error) {
+	s := Summary{Tables: []Table{}}
+	err := d.command(ctx, "show route count", func(l line) bool {
+		if m := countLine.FindStringSubmatch(l.text); m != nil {
+			t := Table{Name: cmp.Or(tables[m[3]], m[3])}
+			t.Routes, _ = strconv.ParseUint(m[1], 10, 64)
+			t.Networks, _ = strconv.ParseUint(m[2], 10, 64)
+			s.Tables = append(s.Tables, t)
+		}
+		return true
+	})
+	return s, errors.Join(err, d.command(ctx, "show memory", func(l line) bool {
+		if m := memoryLine.FindStringSubmatch(strings.TrimSpace(l.text)); m != nil {
+			effective, _ := strconv.ParseFloat(m[1], 64)
+			overhead, _ := strconv.ParseFloat(m[3], 64)
+			s.Memory = uint64(effective*units[m[2]] + overhead*units[m[4]])
+		}
+		return true
+	}))
 }
 
 // ErrQuery is returned for queries that make no sense.
@@ -267,6 +413,8 @@ type RouteQuery struct {
 	Table string
 	// Limit is the maximum number of paths returned.
 	Limit int
+
+	protocol string // of Neighbor, if known
 }
 
 var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+))?\]( \*)?.*?\((\d+)`)
@@ -291,7 +439,7 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 		if err != nil {
 			return nil, false, fmt.Errorf("%w: %q is not an address", ErrQuery, q.Neighbor)
 		}
-		cmd += " protocol " + ProtocolName(a.WithZone(""))
+		cmd += " protocol " + cmp.Or(q.protocol, ProtocolName(a.WithZone("")))
 	}
 	if q.Table != "" {
 		cmd += " table " + q.Table
@@ -324,6 +472,15 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 	if errors.As(err, &refused) && refused.Code == codeNotFound {
 		err = nil
 	}
+	if errors.As(err, &refused) && q.Neighbor != "" && q.protocol == "" {
+		// No instance has its name; it may be one that connected to a range.
+		if a, _ := netip.ParseAddr(q.Neighbor); a.IsValid() {
+			var ok bool
+			if q.protocol, ok = d.find(ctx, a); ok {
+				return d.Routes(ctx, q)
+			}
+		}
+	}
 	return routes, more, err
 }
 
@@ -351,6 +508,24 @@ func (r *Route) detail(text string) {
 	case "bgp_community", "bgp_large_community":
 		r.Communities = strings.TrimSpace(r.Communities + " " + strings.NewReplacer(", ", ":", ",", ":", "(", "", ")", "").Replace(val))
 	}
+}
+
+// RangeName is the name of the instance that listens for neighbors in a
+// prefix. Those that connect get this name with a number.
+func RangeName(p netip.Prefix) string {
+	return "bgp_range_" + strings.NewReplacer(".", "_", ":", "_", "/", "_").Replace(p.String())
+}
+
+// find returns the name of the instance for a neighbor that exists only while
+// it is connected.
+func (d Daemon) find(ctx context.Context, neighbor netip.Addr) (string, bool) {
+	l, _ := d.Sessions(ctx)
+	for _, s := range l {
+		if a, _, _ := strings.Cut(s.Neighbor, "%"); a == neighbor.WithZone("").String() {
+			return s.protocol, true
+		}
+	}
+	return "", false
 }
 
 // ProtocolName is the name of the protocol instance for a BGP neighbor. It

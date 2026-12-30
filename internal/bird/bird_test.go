@@ -55,9 +55,27 @@ const sessions = `2002-Name       Proto      Table      State  Since         Inf
      Neighbor address: 127.0.0.2
      Neighbor AS:      4200000001
      Local AS:         65000
+     Neighbor ID:      2.2.2.2
+     Local capabilities
+       Route refresh
+     Neighbor capabilities
+       Multiprotocol
+         AF announced: ipv4 ipv6
+       Graceful restart
+     Session:          external multihop AS4
+     Source address:   127.0.0.1
+     Hold timer:       212.551/240
+     Keepalive timer:  65.973/80
    Channel ipv4
      State:          UP
+     Import limit:   1000
+       Action:       restart
      Routes:         5 imported, 1 filtered, 4 exported, 2 preferred
+     Route change stats:     received   rejected   filtered    ignored   RX limit      limit   accepted
+       Import updates:             11          0          1          0          0          0         10
+       Import withdraws:            2          0        ---          0        ---        ---          0
+       Export updates:              9          1          0          0        ---          0          7
+       Export withdraws:            3        ---        ---          0        ---        ---          1
    Channel ipv6
      Routes:         0 imported, 0 exported, 0 preferred
  
@@ -77,8 +95,13 @@ func TestSessions(t *testing.T) {
 	}
 	want := []*Session{
 		{Neighbor: "127.0.0.2", PeerAS: 4200000001, LocalAS: 65000, Description: "ACME: east", State: "Established", Since: "00:49:01.933",
-			Families: []*Family{{"inet", 5, 1, 4, 2}, {Name: "inet6"}}},
-		{Neighbor: "fe80::2%eth0", State: "Active", Since: "00:48:58.002", LastError: "Socket: Connection refused", Families: []*Family{}},
+			protocol: "bgp_a", PeerID: "2.2.2.2", LocalAddress: "127.0.0.1", Kind: "external multihop AS4", HoldTimer: "212.551/240", KeepaliveTimer: "65.973/80",
+			Capabilities: []string{"Multiprotocol", "Graceful restart"},
+			Families: []*Family{{
+				Name: "inet", Imported: 5, Filtered: 1, Exported: 4, Active: 2, State: "UP", Limit: 1000,
+				UpdatesReceived: 11, WithdrawsReceived: 2, UpdatesSent: 7, WithdrawsSent: 1,
+			}, {Name: "inet6"}}},
+		{Neighbor: "fe80::2%eth0", State: "Active", Since: "00:48:58.002", LastError: "Socket: Connection refused", Families: []*Family{}, protocol: "bgp_c"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v %+v", got[0], got[1])
@@ -243,5 +266,86 @@ func TestRealDaemon(t *testing.T) {
 	}
 	if r, _, err = d.Routes(ctx, RouteQuery{For: "99.1.2.3"}); err != nil || len(r) != 0 {
 		t.Errorf("no route: %+v, %v", r, err)
+	}
+}
+
+func TestClear(t *testing.T) {
+	for _, tt := range []struct {
+		neighbor, reply string
+		soft            bool
+		cmd, err        string
+	}{
+		{"192.0.2.1", "0009-bgp_192_0_2_1: restarted\n0000 \n", false, "restart bgp_192_0_2_1", ""},
+		{"2001:db8::1", "0015-bgp_2001_db8__1: reloading\n0000 \n", true, "reload bgp bgp_2001_db8__1", ""},
+		{"192.0.2.1", "8006-x: not reloading, not up\n0000 \n", true, "reload bgp bgp_192_0_2_1", "no neighbor"},
+		{"192.0.2.1", "0006-x: not reloading, route refresh unavailable\n0000 \n", true, "reload bgp bgp_192_0_2_1", "route refresh unavailable"},
+		{"192.0.2.9", "9001 syntax error, unexpected CF_SYM_UNDEFINED\n", false, "restart bgp_192_0_2_9", "no neighbor 192.0.2.9"},
+	} {
+		d, cmds := serve(t, hello, tt.reply)
+		err := d.Clear(context.Background(), tt.neighbor, tt.soft)
+		if c := <-cmds; c != tt.cmd {
+			t.Errorf("sent %q, want %q", c, tt.cmd)
+		}
+		if tt.err == "" && err != nil || tt.err != "" && (!errors.Is(err, ErrQuery) || !strings.Contains(err.Error(), tt.err)) {
+			t.Errorf("%s: err = %v", tt.cmd, err)
+		}
+	}
+	if err := (Daemon{}).Clear(context.Background(), "x; down", false); !errors.Is(err, ErrQuery) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSummary(t *testing.T) {
+	d, _ := serve(t, hello, "0014-3 of 1000000 routes for 900000 networks in table master4\n 0 of 7 routes for 7 networks in table rpki4\n"+
+		" Total: 2 of 2 routes for 2 networks in 2 tables\n1018-BIRD memory usage\n Total:             1.5 MB   512.0 kB\n0000 \n")
+	got, err := d.Summary(context.Background())
+	want := Summary{Tables: []Table{{"inet", 900000, 1000000}, {"rpki4", 7, 7}}, Memory: 2 << 20}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+// TestDynamicNeighbor has a real neighbor connect to a listening range.
+func TestDynamicNeighbor(t *testing.T) {
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("needs BIRD (make test)")
+	}
+	name := RangeName(netip.MustParsePrefix("127.0.0.0/8"))
+	start := func(conf string) Daemon {
+		dir := t.TempDir()
+		d := Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf")}
+		_ = d.Configure(context.Background(), conf) // only writes the file
+		cmd := exec.Command("bird", "-f", "-c", d.Config, "-s", d.Socket, "-P", filepath.Join(dir, "pid"))
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+		return d
+	}
+	d := start(`router id 1.1.1.1; protocol device {} protocol bgp ` + name + ` { local 127.0.0.1 port 17901 as 65001;
+  neighbor range 127.0.0.0/8 external; multihop; dynamic name "` + name + `_"; ipv4 { import all; export none; }; }`)
+	start(`router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; }
+protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 65001; multihop; connect delay time 1; ipv4 { import none; export all; }; }`)
+	ctx := context.Background()
+	routes := func() []*Route {
+		for range 100 {
+			if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2"}); err == nil && len(r) > 0 {
+				return r
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return nil
+	}
+	if r := routes(); len(r) != 1 || r[0].Prefix != "10.0.0.0/8" {
+		t.Fatalf("routes: %+v", r)
+	}
+	if err := d.Clear(ctx, "127.0.0.2", true); err != nil {
+		t.Errorf("soft clear: %v", err)
+	}
+	if err := d.Clear(ctx, "127.0.0.2", false); err != nil {
+		t.Errorf("clear: %v", err)
+	}
+	if err := d.Clear(ctx, "127.0.0.3", false); !errors.Is(err, ErrQuery) {
+		t.Errorf("unknown neighbor: %v", err)
 	}
 }

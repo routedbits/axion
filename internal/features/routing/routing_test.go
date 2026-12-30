@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -129,6 +130,116 @@ protocol bgp bgp_fe80__2 {
 	}
 }
 
+func TestRenderSessionOptions(t *testing.T) {
+	const own = "routing-options { router-id 1.1.1.1; autonomous-system 65000; } policy-options { policy-statement P { term all { then accept; } } } "
+	got := Render(parse(t, own+`protocols { bgp {
+  group transit { type external; peer-as 64500; import P; export P; role customer; role-strict; ttl-security; multihop 2; local-address 192.0.2.9; bfd; bfd-interval 100;
+    graceful-restart enable; graceful-restart-time 60; remove-private-as; enforce-first-as; extended-messages; keep-filtered; local-as 65100;
+    neighbor 192.0.2.1 { port 1179; hold-time 9; keepalive-time 3; connect-retry-time 5; allow-own-as 2;
+      family inet { prefix-limit 10; prefix-limit-action block; add-path both; extended-next-hop; } } }
+  group rs { type external; route-server-client; peer-as 64501; graceful-restart disable; role rs-server; neighbor 192.0.2.2; }
+} }`))
+	want := `protocol bgp bgp_192_0_2_1 {
+	local 192.0.2.9 as 65100;
+	neighbor 192.0.2.1 port 1179 as 64500;
+	multihop 2;
+	hold time 9;
+	keepalive time 3;
+	connect retry time 5;
+	graceful restart time 60;
+	allow local as 2;
+	local role customer;
+	graceful restart on;
+	bfd { interval 100 ms; multiplier 3; };
+	require roles on;
+	ttl security on;
+	enforce first as on;
+	enable extended messages on;
+	ipv4 {
+		import filter { policy_P_1(); reject; };
+		export filter { bgp_path.delete([ 64512..65534, 4200000000..4294967294 ]); policy_P_1(); reject; };
+		import limit 10 action block;
+		add paths on;
+		extended next hop on;
+		import keep filtered on;
+	};
+}
+protocol bgp bgp_192_0_2_2 {
+	local as 65000;
+	neighbor 192.0.2.2 as 64501;
+	local role rs_server;
+	graceful restart off;
+	rs client;
+	ipv4 {
+		import none;
+		export none;
+	};
+}
+`
+	if _, sessions, _ := strings.Cut(got, "protocol bgp "); "protocol bgp "+sessions != want {
+		t.Errorf("got:\n%s\nwant:\n%s", sessions, want)
+	}
+	if !strings.Contains(got, "protocol bfd { }\n") {
+		t.Error("no BFD")
+	}
+	checkWithBird(t, got)
+}
+
+func TestListenRange(t *testing.T) {
+	c := parse(t, `routing-options { router-id 1.1.1.1; autonomous-system 65000; } policy-options { policy-statement P { term all { then accept; } } }
+protocols { bgp {
+  group ix { type external; import P; export P; ttl-security; listen-range 192.0.2.0/24; listen-range 2001:db8::/64 { peer-as 65001; } neighbor 198.51.100.1 { peer-as 65002; } }
+  group mesh { type internal; listen-range 10.0.0.0/8; } } }`)
+	testutil.WantErrors(t, (&Feature{}).Validate(c))
+	got := Render(c)
+	for _, want := range []string{
+		"protocol bgp bgp_range_192_0_2_0_24 {", "neighbor range 192.0.2.0/24 external;\n\tdynamic name \"bgp_range_192_0_2_0_24_\";",
+		"neighbor range 2001:db8::/64 as 65001;", "neighbor range 10.0.0.0/8 as 65000;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkWithBird(t, got)
+	if p := fmt.Sprint(Peers(c)); p != "[198.51.100.1/32 192.0.2.0/24 2001:db8::/64 10.0.0.0/8]" {
+		t.Errorf("Peers = %s", p)
+	}
+}
+
+func TestRenderKernelAndRPKI(t *testing.T) {
+	got := Render(parse(t, `policy-options {
+  policy-statement FIB { parameter max { default 24; }
+    term small { from { route-filter 0.0.0.0/0 { upto $max; } } then accept; }
+    term rest { from family inet; then reject; } }
+  policy-statement SAFE { term invalid { from rpki invalid; then reject; } }
+}
+routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address [ 192.0.2.1 2001:db8::1 ]; multipath 4; }
+  rpki { server a-1 { address 192.0.2.9; port 3323; } server b { address 2001:db8::9; } } }`))
+	for _, want := range []string{
+		"protocol kernel kernel4 { merge paths on limit 4; ipv4 { import none; export filter { if source = RTS_DEVICE then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",
+		"krt_prefsrc = 2001:db8::1; policy_FIB_1();", "{0,22}",
+		"(net.type = NET_IP4 && roa_check(rpki4, net, bgp_path.last) = ROA_INVALID)",
+		"protocol rpki rpki_a_m1 {", "remote 192.0.2.9 port 3323;", "remote 2001:db8::9 port 323;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkWithBird(t, got)
+}
+
+// checkWithBird has the real daemon parse a configuration.
+func checkWithBird(t *testing.T, conf string) {
+	t.Helper()
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("needs BIRD (make test)")
+	}
+	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.conf")}
+	if err := d.Check(context.Background(), conf); err != nil {
+		t.Errorf("%v\n%s", err, conf)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	const own = "routing-options { router-id 1.1.1.1; autonomous-system 65000; } "
 	bgp := func(group string) string { return own + "protocols { bgp { group G { " + group + " } } }" }
@@ -148,6 +259,13 @@ func TestValidate(t *testing.T) {
 		"own as external":     {bgp("type external; neighbor 192.0.2.1 { peer-as 65000; }"), []string{"the group is external"}},
 		"foreign as internal": {bgp("type internal; neighbor 192.0.2.1 { peer-as 65001; }"), []string{"must be the own AS"}},
 		"rr external":         {bgp("type external; route-reflector-client; neighbor 192.0.2.1 { peer-as 65001; }"), []string{"needs an internal group"}},
+		"role internal":       {bgp("type internal; role peer; neighbor 192.0.2.1;"), []string{"role is for external"}},
+		"bfd multihop":        {bgp("type internal; bfd; neighbor 192.0.2.1;"), []string{"needs a local-address"}},
+		"strict without role": {bgp("type external; role-strict; peer-as 1; neighbor 192.0.2.1;"), []string{"needs a role"}},
+		"slow keepalive":      {bgp("type internal; hold-time 9; neighbor 192.0.2.1 { keepalive-time 9; }"), []string{"shorter than the hold-time of 9 s"}},
+		"two sources":         {"routing-options { forwarding-table { source-address [ 192.0.2.1 192.0.2.2 ]; } }", []string{"only one per address family"}},
+		"rpki without server": {"policy-options { policy-statement P { term T { from rpki valid; then accept; } } }", []string{"needs a server"}},
+		"peer in kernel":      {own + "policy-options { policy-statement P { term T { from { prefix-list AS$peer-as; } then accept; } } } routing-options { forwarding-table { export P; } }", []string{`"AS0" is not defined`}},
 		"multihop internal":   {bgp("type internal; multihop 3; neighbor 192.0.2.1;"), []string{"multihop is for external"}},
 		"family of local":     {bgp("type internal; local-address 192.0.2.1; neighbor 2001:db8::1;"), []string{"another address family"}},
 		"ll without if":       {bgp("type internal; neighbor fe80::1;"), []string{"interface must be given"}},

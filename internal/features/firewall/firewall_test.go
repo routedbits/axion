@@ -9,13 +9,16 @@ import (
 	"testing"
 
 	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/features/prefixlist"
+	"github.com/jvoss/axion/internal/features/interfaces"
+	"github.com/jvoss/axion/internal/features/routing"
+	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/testutil"
 )
 
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
-	return testutil.Config(t, append((&Feature{}).Schema(), prefixlist.Schema()...), text)
+	return testutil.Config(t, slices.Concat((&Feature{}).Schema(),
+		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema()), text)
 }
 
 // one renders a filter with a single term and returns its rules.
@@ -90,8 +93,8 @@ func TestRenderStructure(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	if got := Render(parse(t, "")); got != "table inet axion\ndelete table inet axion\n" {
-		t.Errorf("without firewall: %q", got)
+	if got := Render(parse(t, "firewall { control-plane { disable; } }")); got != "table inet axion\ndelete table inet axion\ntable inet axion {\n}\n" {
+		t.Errorf("nothing configured: %q", got)
 	}
 }
 
@@ -156,7 +159,7 @@ func TestRealNFT(t *testing.T) {
 	}
 	ctx := context.Background()
 	f := &Feature{Run: Exec}
-	for _, text := range []string{"", full, ""} {
+	for _, text := range []string{"", full, protected, ""} {
 		c := parse(t, text)
 		if err := f.Check(ctx, c); err != nil {
 			t.Fatalf("%v\n%s", err, Render(c))
@@ -168,11 +171,46 @@ func TestRealNFT(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text == full && (len(got) != 2 || !slices.Contains(got, Counter{Filter: "TRANSIT", Term: "bad-1.x"})) {
+		if text == full && (!slices.Contains(got, Counter{Filter: "TRANSIT", Term: "bad-1.x"})) {
 			t.Errorf("counters: %+v", got)
 		}
 	}
 	if _, err := Exec(ctx, "bogus", "-f", "-"); err == nil || !strings.Contains(err.Error(), "syntax error") {
 		t.Errorf("err = %v", err)
 	}
+}
+
+const protected = `
+interfaces { wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; } } }
+system { services { api { enable; port 9443; } } }
+routing-options { router-id 1.1.1.1; autonomous-system 65000; }
+protocols { bgp { group g { type external; peer-as 65001;
+  neighbor 192.0.2.1; neighbor 198.51.100.7; neighbor 2001:db8::1; listen-range 192.0.2.0/24; } } }
+firewall { clamp-mss wg0; control-plane { icmp-rate 7; }
+  input IN; filter IN { term a { from { state established; } then accept; } } }`
+
+func TestControlPlane(t *testing.T) {
+	got := Render(parse(t, protected))
+	for _, want := range []string{
+		// A neighbor inside a listening range must not make overlapping elements.
+		"ip saddr { 192.0.2.0/24, 198.51.100.7/32 } meta l4proto tcp accept",
+		"ip6 saddr { 2001:db8::1/128 } udp dport { 3784, 3785, 4784 } accept",
+		"tcp dport 179 counter name c_control-plane/bgp-unknown-neighbor drop",
+		"meta l4proto { icmp, icmpv6 } limit rate 7/second burst 7 packets accept",
+		"ct state established accept\n\t\ttcp dport 179 counter",
+		"udp dport { 51820 } accept", "tcp dport { 9443 } tcp flags",
+		"oifname { wg0 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
+		"notrack",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if got := Render(parse(t, full)); strings.Contains(got, "notrack") {
+		t.Error("the forward filter looks at the state, so connections must be tracked")
+	}
+	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "\t\tmeta nfproto ipv4 meta l4proto tcp accept") {
+		t.Errorf("listening everywhere:\n%s", got)
+	}
+	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
 }

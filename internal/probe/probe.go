@@ -1,0 +1,185 @@
+// Package probe finds out how packets reach a destination, with ICMP echo
+// requests. Ping, traceroute and mtr are the same procedure with different
+// options and different views of the results.
+package probe
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"time"
+)
+
+// Options say what to send.
+type Options struct {
+	Target netip.Addr
+	Source netip.Addr // optional
+	// Hops is the largest distance to examine. Zero examines only the
+	// destination.
+	Hops     int
+	Count    int // rounds, zero for no limit
+	Interval time.Duration
+	Timeout  time.Duration
+	Size     int  // of the payload in bytes
+	DF       bool // do not fragment
+}
+
+// Limits of the options.
+const (
+	MaxHops     = 64
+	MaxSize     = 9000 - 28
+	MinInterval = 100 * time.Millisecond
+	probeGap    = 10 * time.Millisecond // between the hops of a round
+)
+
+// Validate checks the options and fills in defaults.
+func (o *Options) Validate() error {
+	if o.Interval == 0 {
+		o.Interval = time.Second
+	}
+	if o.Timeout == 0 {
+		o.Timeout = 2 * time.Second
+	}
+	switch {
+	case !o.Target.IsValid() || o.Target.IsUnspecified() || o.Target.IsMulticast():
+		return fmt.Errorf("%s cannot be probed", o.Target)
+	case o.Source.IsValid() && o.Source.Is4() != o.Target.Is4():
+		return errors.New("source and target are of different address families")
+	case o.Hops < 0 || o.Hops > MaxHops:
+		return fmt.Errorf("the number of hops must be at most %d", MaxHops)
+	case o.Count < 0:
+		return errors.New("the count cannot be negative")
+	case o.Interval < MinInterval:
+		return fmt.Errorf("the interval must be at least %s", MinInterval)
+	case o.Timeout < MinInterval || o.Timeout > time.Minute:
+		return errors.New("the timeout must be between 100ms and 1m")
+	case o.Size < 0 || o.Size > MaxSize:
+		return fmt.Errorf("the size must be at most %d", MaxSize)
+	}
+	return nil
+}
+
+// Kinds of results.
+const (
+	Reply       = "reply" // from the destination
+	Exceeded    = "ttl-exceeded"
+	Unreachable = "unreachable"
+	Timeout     = "timeout"
+	Failed      = "failed" // could not be sent
+)
+
+// Result is the outcome of one probe.
+type Result struct {
+	Round  int        `json:"round"` // from 1
+	Hop    int        `json:"hop"`   // 0 when only the destination is examined
+	Kind   string     `json:"kind"`
+	From   netip.Addr `json:"from,omitzero"`
+	RTT    float64    `json:"rtt_ms,omitempty"`
+	TTL    int        `json:"ttl,omitempty"` // of the answer
+	Bytes  int        `json:"bytes,omitempty"`
+	Detail string     `json:"detail,omitempty"`
+	MTU    int        `json:"mtu,omitempty"` // of the hop that could not forward
+	MPLS   []int      `json:"mpls_labels,omitempty"`
+}
+
+// answer is a received packet that belongs to a probe.
+type answer struct {
+	seq uint16
+	at  time.Time
+	Result
+}
+
+// transport sends probes and delivers answers. It is replaced in tests.
+type transport interface {
+	send(seq uint16, ttl int) error
+	answers() <-chan answer
+	close()
+}
+
+type sent struct {
+	round, hop int
+	at         time.Time
+}
+
+// Run sends probes and reports the result of each, until all are done or ctx
+// ends. It stops if emit fails.
+func Run(ctx context.Context, o Options, emit func(Result) error) error {
+	if err := o.Validate(); err != nil {
+		return err
+	}
+	t, err := open(o)
+	if err != nil {
+		return err
+	}
+	return run(ctx, o, t, emit)
+}
+
+func run(ctx context.Context, o Options, t transport, emit func(Result) error) error {
+	defer t.close()
+	pending := map[uint16]sent{}
+	var seq uint16
+	round, hop := 1, min(1, o.Hops)
+	last := max(o.Hops, 0) // the farthest hop that is still of interest
+	started := time.Now()
+	next := time.NewTimer(0)
+	defer next.Stop()
+	expire := time.NewTicker(20 * time.Millisecond)
+	defer expire.Stop()
+	finished := false
+
+	for !finished || len(pending) > 0 {
+		var r Result
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-next.C:
+			seq++
+			pending[seq] = sent{round, hop, time.Now()}
+			err := t.send(seq, hop)
+			if err != nil {
+				r = Result{Round: round, Hop: hop, Kind: Failed, Detail: err.Error()}
+				delete(pending, seq)
+			}
+			if hop++; hop <= last {
+				next.Reset(probeGap)
+			} else {
+				round, hop = round+1, min(1, o.Hops)
+				if finished = o.Count > 0 && round > o.Count; !finished {
+					next.Reset(time.Until(started.Add(time.Duration(round-1) * o.Interval)))
+				}
+			}
+			if err == nil {
+				continue
+			}
+		case a, ok := <-t.answers():
+			if !ok {
+				return errors.New("the socket was closed")
+			}
+			p, known := pending[a.seq]
+			if !known {
+				continue // too late, or a duplicate
+			}
+			delete(pending, a.seq)
+			r = a.Result
+			r.Round, r.Hop, r.RTT = p.round, p.hop, float64(a.at.Sub(p.at).Microseconds())/1000
+			if r.Kind != Exceeded && p.hop > 0 {
+				last = min(last, p.hop) // nothing is behind it
+			}
+		case now := <-expire.C:
+			for s, p := range pending {
+				if now.Sub(p.at) > o.Timeout {
+					delete(pending, s)
+					if err := emit(Result{Round: p.round, Hop: p.hop, Kind: Timeout}); err != nil {
+						return err
+					}
+				}
+			}
+			continue
+		}
+		if err := emit(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -1,0 +1,103 @@
+package telemetry
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"fmt"
+	"net"
+	"time"
+
+	"github.com/jvoss/axion/internal/logs"
+)
+
+// Transports of syslog.
+const (
+	UDP = "udp"
+	TCP = "tcp"
+	TLS = "tls"
+)
+
+const sendTimeout = 15 * time.Second
+
+// Syslog sends messages in the format of RFC 5424.
+type Syslog struct {
+	Name, Hostname string
+	Address        string // host:port
+	Transport      string
+	Selection
+}
+
+type syslogConn struct {
+	Syslog
+	conn net.Conn
+}
+
+func (s *syslogConn) close() {
+	if s.conn != nil {
+		_ = s.conn.Close()
+		s.conn = nil
+	}
+}
+
+func (s *syslogConn) dial(ctx context.Context) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	if s.Transport == TLS {
+		return (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", s.Address)
+	}
+	return (&net.Dialer{}).DialContext(ctx, s.Transport, s.Address)
+}
+
+func (s *syslogConn) send(ctx context.Context, entries []logs.Entry) (err error) {
+	if s.conn != nil && s.Transport != UDP && s.dead() {
+		s.close()
+	}
+	if s.conn == nil {
+		if s.conn, err = s.dial(ctx); err != nil {
+			s.conn = nil
+			return err
+		}
+	}
+	defer func() {
+		if err != nil {
+			s.close()
+		}
+	}()
+	if err := s.conn.SetDeadline(time.Now().Add(sendTimeout)); err != nil {
+		return err
+	}
+	var stream bytes.Buffer
+	for i := range entries {
+		m := s.format(&entries[i])
+		if s.Transport == UDP {
+			if _, err := s.conn.Write(m); err != nil {
+				return err
+			}
+			continue
+		}
+		fmt.Fprintf(&stream, "%d %s", len(m), m) // octet counting, RFC 6587 and 5425
+	}
+	if stream.Len() > 0 {
+		_, err = s.conn.Write(stream.Bytes())
+	}
+	return err
+}
+
+// dead tells whether the other end has closed the connection. Writing to it
+// would seem to succeed once.
+func (s *syslogConn) dead() bool {
+	_ = s.conn.SetReadDeadline(time.Now().Add(time.Millisecond))
+	_, err := s.conn.Read(make([]byte, 1))
+	ne, ok := err.(net.Error) //nolint:errorlint // connections return it as it is
+	return err != nil && (!ok || !ne.Timeout())
+}
+
+func (s *Syslog) format(e *logs.Entry) []byte {
+	facility := 3 // daemon
+	if e.Source == logs.Kernel || e.Source == logs.Firewall {
+		facility = 0
+	}
+	return fmt.Appendf(nil, "<%d>1 %s %s %s - - - %s", facility<<3|int(e.Level),
+		e.Time.UTC().Format("2006-01-02T15:04:05.000000Z"), s.Hostname, e.Source, e.Message)
+}

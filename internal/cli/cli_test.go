@@ -277,7 +277,7 @@ func TestCompletion(t *testing.T) {
 	r.run("configure", "edit protocols bgp group G")
 	tab("set neighbor 192.0.2.1 pa", "set neighbor 192.0.2.1 passive ")
 	tab("set type ", "set type ", "external", "internal")
-	tab("set p", "set p", "peer-as", "passive")
+	tab("set p", "set p", "peer-as", "port", "passive")
 	tab("run show b", "run show bgp ")
 	tab("commit con", "commit confirmed ")
 	tab("commit confirmed ", "commit confirmed ", "<minutes>")
