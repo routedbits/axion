@@ -62,6 +62,7 @@ const (
 	minPassword = 8
 	sessionLife = 12 * time.Hour
 	maxSessions = 256
+	maxPerUser  = 64 // of them, more than SSH needs
 	minRSA      = 3072
 )
 
@@ -280,15 +281,26 @@ func (a *Authenticator) Open(name string, c Credential) (token string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.Now()
-	var oldest string
+	var oldest, own string
+	count := 0
 	for k, s := range a.sessions {
 		if now.After(s.expires) {
 			delete(a.sessions, k)
-		} else if oldest == "" || s.expires.Before(a.sessions[oldest].expires) {
+			continue
+		}
+		if oldest == "" || s.expires.Before(a.sessions[oldest].expires) {
 			oldest = k
 		}
+		if s.user == name {
+			if count++; own == "" || s.expires.Before(a.sessions[own].expires) {
+				own = k
+			}
+		}
 	}
-	if len(a.sessions) >= maxSessions {
+	switch {
+	case count >= maxPerUser:
+		delete(a.sessions, own)
+	case len(a.sessions) >= maxSessions:
 		delete(a.sessions, oldest)
 	}
 	a.sessions[HashToken(token)] = session{name, c, now.Add(sessionLife)}

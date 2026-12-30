@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ const (
 	// Those who have logged in, and those who have not, do not take places
 	// from each other.
 	maxConnections = 32
+	maxPerUser     = 8
 	maxPending     = 32
 	maxPerSource   = 8 // of the latter
 	keepalive      = 30 * time.Second
@@ -85,8 +87,9 @@ type Server struct {
 	listeners api.Sockets
 	mu        sync.Mutex
 	options   system.SSHOptions
-	active    int
-	pending   []*pending // the oldest first
+	active    map[string]int // connections of each user
+	places    int            // all of them
+	pending   []*pending     // the oldest first
 }
 
 // pending is a client that has not logged in yet.
@@ -156,21 +159,28 @@ func (s *Server) admit(c net.Conn) *pending {
 
 // enter ends the login of a client. It tells whether the client has a place
 // now, which must be returned with leave, or had to go.
-func (s *Server) enter(p *pending, ok bool) (entered, evicted bool) {
+func (s *Server) enter(p *pending, user string, ok bool) (entered, evicted bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending = slices.DeleteFunc(s.pending, func(o *pending) bool { return o == p })
-	if p.evicted || !ok || s.active >= maxConnections {
+	if p.evicted || !ok || s.places >= maxConnections || s.active[user] >= maxPerUser {
 		return false, p.evicted
 	}
-	s.active++
+	if s.active == nil {
+		s.active = map[string]int{}
+	}
+	s.places++
+	s.active[user]++
 	return true, false
 }
 
-func (s *Server) leave() {
+func (s *Server) leave(user string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.active--
+	s.places--
+	if s.active[user]--; s.active[user] == 0 {
+		delete(s.active, user)
+	}
 }
 
 // config returns the settings for a new connection. It notes the last user that
@@ -235,7 +245,7 @@ func (s *Server) connection(c *pending) {
 	var credential auth.Credential
 	config := s.config(c, &user, &guessed, &credential)
 	conn, channels, requests, err := ssh.NewServerConn(c, config)
-	entered, evicted := s.enter(c, err == nil)
+	entered, evicted := s.enter(c, user, err == nil)
 	if evicted {
 		s.Log.Warn("SSH login given up for newer ones", "from", c.RemoteAddr().String())
 		return
@@ -252,9 +262,9 @@ func (s *Server) connection(c *pending) {
 		s.Log.Warn("too many SSH connections", "user", conn.User(), "from", c.RemoteAddr().String())
 		return
 	}
-	defer s.leave()
+	defer s.leave(user)
 	_ = c.SetDeadline(time.Time{})
-	s.Auth.Record(c.RemoteAddr().String(), auth.Attempt{Service: auth.SSH}, true)
+	s.Auth.Record(c.RemoteAddr().String(), auth.Attempt{Service: auth.SSH, User: user}, true)
 	log := s.Log.With("user", conn.User(), "from", c.RemoteAddr().String())
 	log.Info("SSH login")
 	defer log.Info("SSH logout")
@@ -324,6 +334,17 @@ func (s *Server) probe(ctx context.Context, conn ssh.Conn, credential auth.Crede
 	}
 }
 
+// serve runs a session. A bug in a command must not end the daemon.
+func (s *Server) serve(ctx context.Context, sess *Session) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.Log.Error("a command failed", "user", sess.User, "panic", p, "stack", string(debug.Stack()))
+			err = errors.New("internal error, see the log")
+		}
+	}()
+	return s.Serve(ctx, sess)
+}
+
 func (s *Server) session(ctx context.Context, user string, credential auth.Credential, ch ssh.Channel, reqs <-chan *ssh.Request) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -335,7 +356,7 @@ func (s *Server) session(ctx context.Context, user string, credential auth.Crede
 		go func() {
 			defer close(done)
 			status := struct{ Status uint32 }{}
-			if err := s.Serve(ctx, sess); err != nil {
+			if err := s.serve(ctx, sess); err != nil {
 				_, _ = fmt.Fprintf(sess.Errors, "error: %v\r\n", err)
 				status.Status = 1
 			}

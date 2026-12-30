@@ -314,7 +314,7 @@ func TestIdleClients(t *testing.T) {
 // limit for them, too.
 func TestTooManyConnections(t *testing.T) {
 	r := start(t, func(context.Context, *Session) error { return nil })
-	for range maxConnections {
+	for range maxPerUser {
 		r.must(nil)
 	}
 	c, err := r.dial(nil)
@@ -322,6 +322,52 @@ func TestTooManyConnections(t *testing.T) {
 		defer func() { _ = c.Close() }()
 		if _, err = c.NewSession(); err == nil {
 			t.Error("one more")
+		}
+	}
+}
+
+// One user cannot take all places, and there is a limit for all together.
+func TestPlacesForEachUser(t *testing.T) {
+	s := &Server{}
+	enter := func(user string) bool {
+		entered, _ := s.enter(&pending{}, user, true)
+		return entered
+	}
+	for i := range maxConnections + 10 {
+		if enter("jo") != (i < maxPerUser) {
+			t.Fatalf("connection %d", i+1)
+		}
+	}
+	others := 0
+	for i := range maxConnections {
+		if enter(fmt.Sprint("user", i)) {
+			others++
+		}
+	}
+	if others != maxConnections-maxPerUser {
+		t.Errorf("%d places for others", others)
+	}
+	s.leave("jo")
+	if !enter("jo") {
+		t.Error("a place is not given back")
+	}
+}
+
+func TestPanicEndsOnlyTheSession(t *testing.T) {
+	r := start(t, func(_ context.Context, s *Session) error {
+		if s.Command == "bad" {
+			panic("a bug")
+		}
+		return nil
+	})
+	c := r.must(nil)
+	for command, want := range map[string]string{"bad": "error: internal error, see the log\r\n", "good": ""} {
+		s, err := c.NewSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := s.CombinedOutput(command); string(out) != want {
+			t.Errorf("%s: %q", command, out)
 		}
 	}
 }

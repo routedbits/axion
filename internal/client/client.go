@@ -53,6 +53,9 @@ func Unix(socket string) *Client {
 	}}}
 }
 
+// At returns a client for a base URL.
+func At(base string) *Client { return &Client{base: base, http: &http.Client{}} }
+
 // Remote returns a client for a router at host:port. Its own certificate must
 // have the given SHA-256 fingerprint. Without one, the router needs a
 // certificate from an authority that this machine trusts.
@@ -87,6 +90,9 @@ func fingerprintOf(c *x509.Certificate) string {
 	sum := sha256.Sum256(c.Raw)
 	return hex.EncodeToString(sum[:])
 }
+
+// HasToken tells whether there is one, be it valid or not.
+func (c *Client) HasToken() bool { return c.token != "" }
 
 // SetToken sets the session or API token to use.
 func (c *Client) SetToken(t string) { c.token = t }
@@ -135,7 +141,7 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		var e api.Error
-		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e) != nil || e.Message == "" {
+		if json.NewDecoder(printable(io.LimitReader(resp.Body, 1<<20))).Decode(&e) != nil || e.Message == "" {
 			e.Message = resp.Status
 		}
 		return &Error{resp.StatusCode, e.Message}
@@ -151,7 +157,7 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 		*out = string(b)
 		return err
 	default:
-		return json.NewDecoder(resp.Body).Decode(out)
+		return json.NewDecoder(printable(resp.Body)).Decode(out)
 	}
 }
 
@@ -161,7 +167,7 @@ func Stream[T any](ctx context.Context, c *Client, method, path string, q url.Va
 	r, w := io.Pipe()
 	go func() { _ = w.CloseWithError(c.Do(ctx, method, path, q, in, io.Writer(w))) }()
 	defer func() { _ = r.Close() }()
-	d := json.NewDecoder(r)
+	d := json.NewDecoder(printable(r))
 	for {
 		var raw json.RawMessage
 		err := d.Decode(&raw)
@@ -204,6 +210,13 @@ func (c *Client) Login(ctx context.Context, user, password string) (api.Session,
 		c.token = s.Token
 	}
 	return s, err
+}
+
+// Logout ends the session.
+func (c *Client) Logout(ctx context.Context) error {
+	err := c.Do(ctx, http.MethodPost, "/v1/logout", nil, nil, nil)
+	c.token = ""
+	return err
 }
 
 // Edit changes the candidate.

@@ -41,6 +41,7 @@ func (e LockedOutError) Error() string {
 type failures struct {
 	count int
 	last  time.Time
+	mixed bool // for more than one user
 	Attempt
 }
 
@@ -124,7 +125,8 @@ func (a *Authenticator) Admit(remote string) error {
 	return nil
 }
 
-// Record counts a failed login, or forgets the failures after a good one. It
+// Record counts a failed login. A good one makes up for the failures of the same
+// user, but not for attempts at others. It
 // tells whether this failure has locked the source out.
 func (a *Authenticator) Record(remote string, what Attempt, ok bool) (lockedOut bool) {
 	p, counts := SourceOf(remote)
@@ -135,20 +137,22 @@ func (a *Authenticator) Record(remote string, what Attempt, ok bool) (lockedOut 
 	now := a.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	what.User = printable(what.User)
+	f := a.failed[p]
 	if ok {
-		delete(a.failed, p)
+		if !f.mixed && f.User == what.User {
+			delete(a.failed, p)
+		}
 		return false
 	}
 	a.failures++
-	f := a.failed[p]
 	if now.After(f.last.Add(d)) {
-		f.count = 0
+		f.count, f.mixed = 0, false
 	}
 	if len(a.failed) >= maxSources && f.last.IsZero() {
 		a.forgetOldest(now.Add(-d))
 	}
-	what.User = printable(what.User)
-	f = failures{f.count + 1, now, what}
+	f = failures{f.count + 1, now, f.mixed || f.count > 0 && f.User != what.User, what}
 	a.failed[p] = f
 	return f.count == attempts && !isExempt(p, exempt)
 }

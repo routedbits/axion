@@ -94,7 +94,8 @@ system {
 ```
 
 * With IPv6, the whole /64 counts as one address.
-* The time runs from the last failed login. A good login resets the count.
+* The time runs from the last failed login. A good login resets the
+  count, unless there were attempts at other users.
 * Each wrong password counts, also if a client tries several on one connection.
 * Sessions that are open, API tokens and the console are never affected, and
   neither is anything but the login: BGP with the same address goes on.

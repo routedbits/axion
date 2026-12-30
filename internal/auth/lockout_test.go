@@ -69,7 +69,14 @@ func TestLockout(t *testing.T) {
 			t.Errorf("%q: %v", from, err)
 		}
 	}
-	// A good login forgets the failures before.
+	// A good login forgets the failures before, but not those of others: a user
+	// must not get more attempts at the password of somebody else.
+	a.Record("198.51.100.4:1", Attempt{API, "admin"}, false)
+	a.Record("198.51.100.4:1", Attempt{API, "jo"}, false)
+	a.Record("198.51.100.4:1", Attempt{API, "jo"}, true)
+	if !a.Record("198.51.100.4:1", Attempt{API, "admin"}, false) {
+		t.Error("the login of a user made room for more attempts at another one")
+	}
 	for range 3 {
 		_ = try("198.51.100.3:1", "wrong")
 		_ = try("198.51.100.3:1", "wrong")

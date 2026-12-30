@@ -26,6 +26,7 @@ type keys struct {
 	changed   sync.Cond
 	queue     []byte
 	err       error
+	closed    bool        // nobody will read any more
 	reading   bool        // someone waits for input
 	typing    bool        // something was typed on the current line
 	interrupt func()      // the running command, if any
@@ -54,10 +55,12 @@ func (k *keys) pump(r io.Reader) {
 				default: // nobody types that fast
 				}
 			default:
-				for len(k.queue) >= maxTypeAhead {
+				for len(k.queue) >= maxTypeAhead && !k.closed {
 					k.changed.Wait()
 				}
-				k.queue = append(k.queue, b)
+				if !k.closed {
+					k.queue = append(k.queue, b)
+				}
 			}
 		}
 		if err != nil {
@@ -73,6 +76,15 @@ func (k *keys) pump(r io.Reader) {
 			return
 		}
 	}
+}
+
+// close ends the use of the keys. Reading goes on until there is no more, but
+// nothing is kept.
+func (k *keys) close() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.closed, k.queue = true, nil
+	k.changed.Broadcast()
 }
 
 // during sets what Ctrl-C calls while a command runs. nil ends that.
@@ -101,6 +113,11 @@ func (k *keys) set(c chan<- byte) {
 }
 
 func (k *keys) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		// The line editor does this, again and again, when an escape sequence
+		// has filled its buffer.
+		return 0, io.ErrShortBuffer
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.reading = true

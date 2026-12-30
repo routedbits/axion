@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,8 +102,13 @@ func lookup(cmds []*command, word string) (*command, error) {
 	return nil, fmt.Errorf("%s is ambiguous: %s", word, strings.Join(names, ", "))
 }
 
+var errMissing = errors.New("missing command")
+
 // resolve walks the command tree and returns the command with its arguments.
 func resolve(cmds []*command, words []string) (*command, []string, error) {
+	if len(words) == 0 {
+		return nil, nil, errMissing
+	}
 	c, err := lookup(cmds, words[0])
 	if err != nil {
 		return nil, nil, err
@@ -159,6 +165,9 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 			if err == nil && s.configuring && c.name == "run" {
 				c, plain, err = resolve(operationalCommands, plain)
 			}
+			if errors.Is(err, errMissing) {
+				return err
+			}
 			if err == nil && c.data {
 				s.json = true
 				defer func() { s.json = false }()
@@ -194,9 +203,6 @@ func seconds(args []string, def int) (time.Duration, error) {
 }
 
 func (s *Shell) exec(ctx context.Context, words []string) error {
-	if len(words) == 0 {
-		return errors.New("missing command")
-	}
 	c, args, err := resolve(s.commands(), words)
 	if err != nil {
 		return err
@@ -211,16 +217,38 @@ func (s *Shell) match(ctx context.Context, words, pattern []string) error {
 	}
 	out := s.Out
 	defer func() { s.Out = out }()
-	var buf strings.Builder
-	s.Out, s.plain = &buf, true
+	m := &matcher{out: out, text: strings.ToLower(pattern[0])}
+	defer m.end()
+	s.Out, s.plain = m, true
 	defer func() { s.plain = false }()
-	err := s.pipe(ctx, words)
-	for l := range strings.Lines(buf.String()) {
-		if strings.Contains(strings.ToLower(l), strings.ToLower(pattern[0])) {
-			_, _ = io.WriteString(out, l)
+	return s.pipe(ctx, words)
+}
+
+const maxLine = 64 << 10
+
+// matcher passes on lines that contain a text, in lower case.
+type matcher struct {
+	out  io.Writer
+	text string
+	line []byte // so far
+}
+
+func (m *matcher) Write(b []byte) (int, error) {
+	for l := range bytes.Lines(b) {
+		m.line = append(m.line, l...)
+		if l[len(l)-1] == '\n' || len(m.line) > maxLine {
+			m.end()
 		}
 	}
-	return err
+	return len(b), nil
+}
+
+// end decides about what is there of the last line.
+func (m *matcher) end() {
+	if len(m.line) > 0 && strings.Contains(strings.ToLower(string(m.line)), m.text) {
+		_, _ = m.out.Write(m.line)
+	}
+	m.line = m.line[:0]
 }
 
 func (s *Shell) printf(format string, a ...any) { _, _ = fmt.Fprintf(s.Out, format, a...) }

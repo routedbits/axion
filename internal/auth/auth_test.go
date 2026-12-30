@@ -153,6 +153,20 @@ func TestSessionsAreBounded(t *testing.T) {
 	if _, ok := a.sessions["0"]; ok {
 		t.Error("the oldest session was kept")
 	}
+
+	// A user who opens many ends only the own ones.
+	clear(a.sessions)
+	admin := a.Open("admin", Credential{})
+	first := a.Open("jo", Credential{})
+	for range maxSessions {
+		a.Open("jo", Credential{})
+	}
+	if _, ok := a.sessions[HashToken(admin)]; !ok {
+		t.Error("somebody else lost a session")
+	}
+	if _, ok := a.sessions[HashToken(first)]; ok || len(a.sessions) != maxPerUser+1 {
+		t.Errorf("%d sessions", len(a.sessions))
+	}
 }
 
 func TestAPIToken(t *testing.T) {

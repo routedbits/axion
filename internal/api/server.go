@@ -31,8 +31,9 @@ import (
 )
 
 const (
-	maxJSON          = 1 << 20
-	maxConfig        = 8 << 20
+	maxJSON = 1 << 20
+	// MaxConfig is the size of the largest configuration that is accepted.
+	MaxConfig        = 8 << 20
 	defaultRoutes    = 1000
 	maxConfirm       = 24 * 60 // minutes
 	uploadTimeout    = 30 * time.Minute
@@ -142,9 +143,10 @@ func bearer(r *http.Request) string {
 	return t
 }
 
-// Whoever has the console before the first user exists owns the system.
+// Whoever has the console before the first user exists owns the system. That is
+// not for logins that have become invalid: SSH sessions use the socket, too.
 func (s *Server) authenticate(r *http.Request) (auth.Identity, error) {
-	if r.Context().Value(localKey) != nil && !s.Auth.HasUsers() {
+	if r.Context().Value(localKey) != nil && bearer(r) == "" && !s.Auth.HasUsers() {
 		return auth.Identity{User: "root", Class: auth.SuperUser}, nil
 	}
 	return s.Auth.Token(bearer(r))
@@ -434,7 +436,7 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request) (any, error) {
 }
 
 func (s *Server) load(w http.ResponseWriter, r *http.Request) (any, error) {
-	in, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfig))
+	in, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxConfig))
 	if err != nil {
 		return nil, err
 	}

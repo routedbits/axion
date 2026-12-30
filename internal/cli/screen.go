@@ -117,6 +117,9 @@ const barGlyphs = "▏▎▍▌▋▊▉█"
 
 // bar draws a horizontal bar that is filled to a share from 0 to 1.
 func (s *Shell) bar(share float64, columns int) string {
+	if columns <= 0 {
+		return ""
+	}
 	share = min(max(share, 0), 1)
 	color := green
 	switch {

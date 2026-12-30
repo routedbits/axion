@@ -53,6 +53,7 @@ func Command(ctx context.Context, c *client.Client, rw Terminal, line string, op
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	k := newKeys(rw)
+	defer k.close()
 	k.during(cancel)
 	s := &Shell{Client: c, Out: crlf{rw}, Open: open, Confirm: func(string) bool { return true }, screen: &screen{rw, k}}
 	return s.Run(ctx, line)
@@ -62,6 +63,7 @@ func Command(ctx context.Context, c *client.Client, rw Terminal, line string, op
 // images.
 func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) error {
 	k := newKeys(rw)
+	defer k.close()
 	t := term.NewTerminal(k, "")
 	s := &Shell{Client: c, Out: t, Open: open, screen: &screen{rw, k}}
 	session, err := login(ctx, c, t)
@@ -90,7 +92,9 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 			if err != nil && !errors.Is(err, term.ErrPasteIndicator) {
 				return "", err
 			}
-			b.WriteString(l + "\n")
+			if b.WriteString(l + "\n"); b.Len() > api.MaxConfig {
+				return "", errTooLong
+			}
 		}
 	}
 	reading := false // keys mean something else while a command asks questions
@@ -131,12 +135,12 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 			if errors.Is(err, io.EOF) {
 				err = nil
 			}
-			return errors.Join(err, c.Do(ctx, "POST", "/v1/logout", nil, nil, nil))
+			return errors.Join(err, c.Logout(ctx))
 		default:
 			err = run(line)
 		}
 		if errors.Is(err, ErrExit) {
-			return c.Do(ctx, "POST", "/v1/logout", nil, nil, nil)
+			return c.Logout(ctx)
 		}
 		if err != nil {
 			s.printf("error: %v\n", err)
@@ -149,6 +153,9 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 
 func login(ctx context.Context, c *client.Client, t *term.Terminal) (api.Session, error) {
 	s, err := client.Get[api.Session](ctx, c, "/v1/session", nil)
+	if c.HasToken() {
+		return s, err
+	}
 	if client.IsUnauthorized(err) {
 		if b, berr := client.Get[api.Banner](ctx, c, "/v1/banner", nil); berr == nil {
 			_, _ = io.WriteString(t, b.Text)

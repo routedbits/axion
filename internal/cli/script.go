@@ -7,7 +7,11 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/jvoss/axion/internal/api"
 )
+
+var errTooLong = errors.New("the configuration is too long")
 
 // Script runs the commands in r, one per line, until one of them fails. Lines
 // after "load" up to one with a single dot, or to the end, are what is loaded.
@@ -23,7 +27,9 @@ func (s *Shell) Script(ctx context.Context, r io.Reader) error {
 			if in.Text() == "." {
 				break
 			}
-			b.WriteString(in.Text() + "\n")
+			if b.WriteString(in.Text() + "\n"); b.Len() > api.MaxConfig {
+				return "", errTooLong
+			}
 		}
 		return b.String(), in.Err()
 	}
