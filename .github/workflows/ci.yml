@@ -1,3 +1,7 @@
+# Our own runners, in containers with 2 CPUs and 3 GB. Several clusters can have
+# them, all with this label; the name of the runner tells which one it was.
+# They are privileged: never let them run changes of strangers. If this
+# repository becomes public, use those of GitHub (ubuntu-24.04).
 name: CI
 on:
   push:
@@ -5,21 +9,35 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: routedbits-dind
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # Tests that need these modules load them from the host.
-      - run: sudo modprobe -a wireguard vrf sch_cake 8021q || sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe -a wireguard vrf sch_cake 8021q
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Tests use wireguard, vrf, 8021q and sch_cake of the node, which has
+      # loaded them before the runner started.
       - run: make lint
       - run: make test coverage
       - run: make container container-test
   image:
-    runs-on: ubuntu-24.04
+    runs-on: routedbits-dind
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: sudo chmod 666 /dev/kvm
       # Signed with a key that exists for this run only: not for real routers.
       - run: make image
-      - run: make e2e
+      # Without KVM, the processor is emulated, which takes much longer. Only
+      # Docker can tell, as the runner itself does not see the device.
+      - run: |
+          if docker run --rm --device /dev/kvm hello-world >/dev/null; then
+            make e2e KVM="--device /dev/kvm"
+          else
+            make e2e
+          fi
