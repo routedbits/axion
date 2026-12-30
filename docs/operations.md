@@ -118,8 +118,11 @@ ssh admin@edge1 monitor traffic eth0 pcap | wireshark -k -i -
 A watchdog checks the management daemon and BIRD. A process that ends is
 started again within seconds; one that does not answer and does nothing for a
 minute is replaced. A busy process is left alone: loading a full table may take
-BIRD minutes on a small machine. If the whole system hangs, the kernel watchdog
-restarts it, if the VM has one.
+BIRD minutes on a small machine.
+
+If the whole system hangs for a minute, it restarts by itself. A watchdog in the
+hardware does that, or one that the hypervisor offers (`i6300esb` or iTCO). Without one,
+the kernel does it with a timer, which works as long as the kernel itself is alive.
 
 After a restart, BIRD gets its configuration again, and interfaces, routes and
 filters are compared with the configuration and repaired.

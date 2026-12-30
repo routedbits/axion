@@ -291,13 +291,13 @@ func (m *Monitor) openWatchdog() watchdog {
 	}
 	f, err := os.OpenFile(m.Watchdog, os.O_WRONLY, 0)
 	if err != nil {
-		m.Log.Info("no hardware watchdog", "error", err)
+		m.Log.Warn("there is no watchdog, nothing restarts a machine that hangs", "error", err)
 		return watchdog{}
 	}
 	if err := unix.IoctlSetPointerInt(int(f.Fd()), unix.WDIOC_SETTIMEOUT, watchdogTimeout); err != nil {
 		m.Log.Warn("the watchdog keeps its default timeout", "error", err)
 	}
-	m.Log.Info("hardware watchdog is active", "seconds", watchdogTimeout)
+	m.Log.Info("watchdog is active", "seconds", watchdogTimeout)
 	return watchdog{f}
 }
 
