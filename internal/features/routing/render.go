@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/vrf"
 )
 
@@ -31,6 +33,7 @@ func Render(c *config.Node) string {
 	w.line("timeformat route \"%%FT%%TZ\";")
 	w.line("protocol device { }")
 	renderRPKI(w, opts.Get("rpki").Entries("server"))
+	renderBMP(w, c)
 	pc, protocols := newCompiler(c), &writer{}
 	// Tables come first, because instances may import from each other.
 	for _, i := range instances(c) {
@@ -113,10 +116,28 @@ func renderKernel(w *writer, i instance, pc *compiler) {
 		}
 		// The kernel has its own routes for connected networks. Those that come
 		// from other instances it does not have.
-		w.line("protocol kernel %s {%s%s scan time %d; ipv%s { table %s; import none; export filter { if proto = %q then reject; %s%saccept; }; }; }",
-			i.name("kernel"+f), number, merge, kernelScan, f, i.table(v4), i.name("direct1"), source, policies)
+		learnOption, learn := "", "none"
+		if learns(i, v4) {
+			// Multihop sessions need to know the way to their neighbor.
+			learnOption, learn = " learn;", fmt.Sprintf("where krt_source ~ [ %d, %d ]", netif.RouteDHCP, netif.RouteRA)
+		}
+		w.line("protocol kernel %s {%s%s%s scan time %d; ipv%s { table %s; import %s; export filter { if proto = %q then reject; %s%saccept; }; }; }",
+			i.name("kernel"+f), number, merge, learnOption, kernelScan, f, i.table(v4), learn, i.name("direct1"), source, policies)
 	}
 }
+
+// learns tells whether interfaces of the instance get routes from outside.
+func learns(i instance, v4 bool) bool {
+	for _, x := range i.root.Entries("interfaces") {
+		f := x.Entry("family", map[bool]string{true: "inet", false: "inet6"}[v4])
+		if learned(f) && vrf.Of(i.root, x.Key) == i.Name {
+			return true
+		}
+	}
+	return false
+}
+
+func learned(family *config.Node) bool { return family.Has("dhcp") || family.Has("autoconf") }
 
 // kernelScan is how often BIRD compares the kernel with its own table, in
 // seconds. That walks through all routes, which is expensive with a full
@@ -129,8 +150,48 @@ func renderRPKI(w *writer, servers []*config.Node) {
 	}
 	w.line("roa4 table rpki4;\nroa6 table rpki6;")
 	for _, s := range servers {
-		w.line("protocol rpki %s {\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
-			symbol("rpki_", s.Key), s.Str("address"), s.Int("port", 323))
+		w.line("protocol rpki %s {\n\tdescription \"%s\";\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
+			symbol("rpki_", s.Key), s.Key, s.Str("address"), s.Int("port", 323))
+	}
+}
+
+const (
+	bmpPort    = 11019 // assigned by IANA
+	prePolicy  = "pre-policy"
+	postPolicy = "post-policy"
+)
+
+// beforePolicy tells whether a collector wants the routes as they were
+// received. BIRD has to keep a copy of them for that.
+func beforePolicy(root *config.Node) bool {
+	for _, s := range root.Get("routing-options", "bmp").Entries("station") {
+		if slices.Contains(s.Strs("monitor"), prePolicy) {
+			return true
+		}
+	}
+	return false
+}
+
+func renderBMP(w *writer, root *config.Node) {
+	from := instance{Instance: vrf.Instance{Name: root.Get("system").Str("management-instance")}}
+	for _, s := range root.Get("routing-options", "bmp").Entries("station") {
+		w.line("protocol bmp %s {\n\tdescription \"%s\";\n\t%s", symbol("bmp_", s.Key), s.Key, from.vrf())
+		if a := s.Str("local-address"); a != "" {
+			w.line("\tlocal address %s;", a)
+		}
+		w.line("\tstation address ip %s port %d;", s.Str("address"), s.Int("port", bmpPort))
+		w.line("\tsystem name \"%s\";\n\tsystem description \"axion\";", cmp.Or(root.Get("system").Str("host-name"), "axion"))
+		monitor := s.Strs("monitor")
+		if len(monitor) == 0 {
+			monitor = []string{postPolicy}
+		}
+		for _, m := range monitor {
+			w.line("\tmonitoring rib in %s;", strings.ReplaceAll(m, "-", "_"))
+		}
+		if l := s.Str("buffer-limit"); l != "" {
+			w.line("\ttx buffer limit %s;", l)
+		}
+		w.line("}")
 	}
 }
 
@@ -249,6 +310,9 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 	for _, f := range names {
 		w.line("\t%s {", map[string]string{"inet": "ipv4", "inet6": "ipv6"}[f])
 		w.line("\t\ttable %s;", s.table(f == "inet"))
+		if beforePolicy(s.root) {
+			w.line("\t\timport table on;")
+		}
 		w.line("\t\timport %s;", chain("import", "all"))
 		w.line("\t\texport %s;", chain("export", "where source = RTS_BGP"))
 		set := settings[f]

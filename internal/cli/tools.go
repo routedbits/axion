@@ -68,6 +68,9 @@ func ping(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	stats := &probe.Stats{}
+	if s.json {
+		return s.pingData(ctx, r)
+	}
 	err = client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, func(e api.ProbeEvent) error {
 		switch {
 		case e.Target != nil:
@@ -88,6 +91,37 @@ func ping(s *Shell, ctx context.Context, args []string) error {
 		s.printf("\n")
 	}
 	return err
+}
+
+// pingData prints everything at the end, for programs.
+func (s *Shell) pingData(ctx context.Context, r api.ProbeRequest) error {
+	var out struct {
+		Target   netip.Addr     `json:"target"`
+		Sent     int            `json:"sent"`
+		Received int            `json:"received"`
+		Loss     float64        `json:"loss_percent"`
+		Min      float64        `json:"min_ms"`
+		Avg      float64        `json:"avg_ms"`
+		Max      float64        `json:"max_ms"`
+		Results  []probe.Result `json:"results"`
+	}
+	r.Count = cmp.Or(r.Count, 5)
+	stats := &probe.Stats{}
+	err := client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, func(e api.ProbeEvent) error {
+		if e.Target != nil {
+			out.Target = *e.Target
+		}
+		if e.Result != nil {
+			stats.Add(*e.Result)
+			out.Results = append(out.Results, *e.Result)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	out.Sent, out.Received, out.Loss, out.Min, out.Avg, out.Max = stats.Sent, stats.Received, stats.Loss(), stats.Best, stats.Avg, stats.Worst
+	return s.show(out, nil)
 }
 
 func hostLine(h api.Host) string {
@@ -151,6 +185,42 @@ func (p *path) add(e api.ProbeEvent) error {
 	return nil
 }
 
+// hopData is a line of a trace, for programs.
+type hopData struct {
+	Hop      int        `json:"hop"`
+	Hosts    []api.Host `json:"hosts"` // the latest one last
+	Sent     int        `json:"sent"`
+	Received int        `json:"received"`
+	Loss     float64    `json:"loss_percent"`
+	Last     float64    `json:"last_ms"`
+	Avg      float64    `json:"avg_ms"`
+	Best     float64    `json:"best_ms"`
+	Worst    float64    `json:"worst_ms"`
+	Jitter   float64    `json:"jitter_ms"`
+	MPLS     []int      `json:"mpls_labels,omitempty"`
+	Detail   string     `json:"detail,omitempty"`
+}
+
+func (p *path) data() any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	hops := []hopData{}
+	for _, h := range p.path.Hops() {
+		d := hopData{h.Hop, []api.Host{}, h.Sent, h.Received, h.Loss(), h.Last, h.Avg, h.Best, h.Worst, h.Jitter, h.MPLS, h.Detail}
+		for _, a := range h.From {
+			x := p.hosts[a]
+			x.Address = a
+			d.Hosts = append(d.Hosts, x)
+		}
+		hops = append(hops, d)
+	}
+	return struct {
+		Target  string    `json:"target"`
+		Reached bool      `json:"reached"`
+		Hops    []hopData `json:"hops"`
+	}{p.target, p.path.Reached(), hops}
+}
+
 func (s *Shell) printPath(p *path, history bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -209,10 +279,10 @@ func traceroute(s *Shell, ctx context.Context, args []string) error {
 	}
 	p := &path{hosts: map[netip.Addr]api.Host{}}
 	err = client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, p.add)
-	if p.rounds > 0 {
-		s.printPath(p, false)
+	if p.rounds == 0 {
+		return err
 	}
-	return err
+	return errors.Join(err, s.show(p.data(), func() { s.printPath(p, false) }))
 }
 
 func mtr(s *Shell, ctx context.Context, args []string) error {
@@ -221,13 +291,15 @@ func mtr(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	p := &path{hosts: map[netip.Addr]api.Host{}}
-	if s.screen == nil {
+	if s.screen == nil || s.json {
 		if r.Count == 0 {
 			r.Count = 10
 		}
 		err := client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, p.add)
-		s.printPath(p, false)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.show(p.data(), func() { s.printPath(p, false) })
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

@@ -12,6 +12,7 @@ import (
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/features/interfaces"
+	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/testutil"
 	"github.com/jvoss/axion/internal/vrf"
 )
@@ -271,7 +272,7 @@ routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address
 		"protocol kernel kernel4 { merge paths on limit 4; scan time 900; ipv4 { table master4; import none; export filter { if proto = \"direct1\" then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",
 		"krt_prefsrc = 2001:db8::1; policy_FIB_1();", "{0,22}",
 		"(net.type = NET_IP4 && roa_check(rpki4, net, bgp_path.last) = ROA_INVALID)",
-		"protocol rpki rpki_a_m1 {", "remote 192.0.2.9 port 3323;", "remote 2001:db8::9 port 323;",
+		"protocol rpki rpki_a_m1 {\n\tdescription \"a-1\";", "remote 192.0.2.9 port 3323;", "remote 2001:db8::9 port 323;",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -382,4 +383,37 @@ func TestRealBird(t *testing.T) {
 	if err := d.Check(context.Background(), "bogus"); err == nil || !strings.Contains(err.Error(), "syntax error") {
 		t.Errorf("err = %v", err)
 	}
+}
+
+func TestRenderBMP(t *testing.T) {
+	c := testutil.Config(t, append(Feature{}.Schema(), &schema.Node{Name: "system", Help: "h", Children: []*schema.Node{
+		{Name: "management-instance", Help: "h", Kind: schema.Leaf, Type: schema.Text}, {Name: "host-name", Help: "h", Kind: schema.Leaf, Type: schema.Text}}}),
+		`system { host-name r1; management-instance mgmt; }
+protocols { bgp { group g { type internal; neighbor 192.0.2.9; } } }
+routing-options { router-id 1.1.1.1; autonomous-system 65000; bmp { station a-1 { address 2001:db8::1; } station b { address 192.0.2.1; port 1790; local-address 192.0.2.2; monitor [ pre-policy post-policy ]; buffer-limit 64; } } }`)
+	got := Render(c)
+	for _, want := range []string{
+		"protocol bmp bmp_a_m1 {\n\tdescription \"a-1\";\n\tvrf \"vrf-mgmt\";\n\tstation address ip 2001:db8::1 port 11019;\n\tsystem name \"r1\";\n\tsystem description \"axion\";\n\tmonitoring rib in post_policy;\n}",
+		"\t\timport table on;", "\tlocal address 192.0.2.2;\n\tstation address ip 192.0.2.1 port 1790;", "\tmonitoring rib in pre_policy;\n\tmonitoring rib in post_policy;\n\ttx buffer limit 64;\n}",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkWithBird(t, got)
+}
+
+func TestLearnedRoutesStayPrivate(t *testing.T) {
+	c := testutil.Config(t, append(Feature{}.Schema(), interfaces.Feature{}.Schema()...), `interfaces { eth0 { family inet { dhcp; } } }
+policy-options { policy-statement ALL { term all { then accept; } } }
+routing-options { router-id 1.1.1.1; autonomous-system 65000; }
+protocols { bgp { group g { type external; peer-as 65001; export ALL; neighbor 192.0.2.1; } } }`)
+	got := Render(c)
+	for _, want := range []string{"kernel4 { learn; scan time 900; ipv4 { table master4; import where krt_source ~ [ 16, 9 ];", "kernel6 { scan time 900; ipv6 { table master6; import none;",
+		"export filter { if source = RTS_INHERIT then reject; policy_ALL"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkWithBird(t, got)
 }

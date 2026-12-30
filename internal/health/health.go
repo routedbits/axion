@@ -32,10 +32,10 @@ const (
 	// A process that works hard may have no time to answer: loading a full
 	// table on a slow machine takes minutes. Ending it would only make it
 	// start all over again.
-	maxBusy   = 90   // failures in a row
-	busyShare = 0.05 // of the time of one CPU
-	killAfter     = 10 * time.Second
-	ticksPerSec   = 100 // USER_HZ, the same on all platforms
+	maxBusy     = 90   // failures in a row
+	busyShare   = 0.05 // of the time of one CPU
+	killAfter   = 10 * time.Second
+	ticksPerSec = 100 // USER_HZ, the same on all platforms
 
 	// The processes are of no use without each other, and there is nothing
 	// else that could be ended to free memory.

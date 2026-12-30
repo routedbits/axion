@@ -73,6 +73,9 @@ func (Kernel) Links() ([]Link, error) {
 		}
 		for _, ad := range addrs {
 			link.Addresses = append(link.Addresses, toPrefix(*ad.IPNet))
+			if dynamic(ad) {
+				link.Dynamic = append(link.Dynamic, toPrefix(*ad.IPNet))
+			}
 		}
 		out = append(out, link)
 	}

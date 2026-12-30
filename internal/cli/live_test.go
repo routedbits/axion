@@ -143,21 +143,27 @@ func TestPingShowsFailures(t *testing.T) {
 func TestShowState(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
-		"show log level error":                {"error   kernel   TWO"},
-		"show log source bird last 5":         {"bird     one"},
-		"show log match ^t":                   {"TWO", "three"},
-		"show metrics":                        {"axion_bgp_session_up{", "axion_service_healthy{service=\"bird\"} 1"},
-		"show neighbors":                      {"192.0.2.2  02:00:00:00:00:02  eth0       default   reachable"},
-		"show route summary":                  {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
-		"show system services":                {"bird     healthy      7  1h1m", "axion    no answer"},
-		"show interfaces optics":              {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
-		"show interfaces optics eth1":         {"No transceiver"},
-		"show firewall":                       {"Tracked connections: 12 of 1000"},
-		"show firewall rules":                 {"table inet axion"},
-		"show system":                         {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
-		"show bgp 192.0.2.2":                  {"192.0.2.2, AS 65001, Established", "Accepted"},
-		"clear bgp 192.0.2.2 soft":            {""},
-		"request system service restart bird": {""},
+		"show log level error":                       {"error   kernel   TWO"},
+		"show log source bird last 5":                {"bird     one"},
+		"show log match ^t":                          {"TWO", "three"},
+		"show metrics":                               {"axion_bgp_session_up{", "axion_service_healthy{service=\"bird\"} 1"},
+		"show neighbors":                             {"192.0.2.2  02:00:00:00:00:02  eth0       default   reachable"},
+		"show route advertised neighbor 192.0.2.2":   {"10.0.0.0/8"},
+		"show route filtered 192.0.2.1": {"None. Rejected routes are only remembered"},
+		"show instances":                             {"default   1/2  1,000,000    0            eth0 dum0", "red       0/0  0            1"},
+		"show rpki":                                  {"cache  up Established"},
+		"show bmp":                                   {"collector  start"},
+		"show dhcp":                                  {"eth0       default   192.0.2.1/24  192.0.2.254  192.0.2.53    192.0.2.254  1h0m"},
+		"show route summary":                         {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
+		"show system services":                       {"bird     healthy      7  1h1m", "axion    no answer"},
+		"show interfaces optics":                     {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
+		"show interfaces optics eth1":                {"No transceiver"},
+		"show firewall":                              {"Tracked connections: 12 of 1000"},
+		"show firewall rules":                        {"table inet axion"},
+		"show system":                                {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
+		"show bgp 192.0.2.2":                         {"192.0.2.2, AS 65001, Established", "Accepted"},
+		"clear bgp 192.0.2.2 soft":                   {""},
+		"request system service restart bird":        {""},
 	} {
 		r.contains(r.run(line), want...)
 	}
@@ -179,7 +185,7 @@ func TestShowState(t *testing.T) {
 		"show bgp 192.0.2.77": "no neighbor", "clear bgp": "usage", "clear bgp 192.0.2.9": "no neighbor", "show log level loud": "one of",
 		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
 		"show route instance x": "no routing instance", "request system service restart": "usage", "request system service restart x": "no such service",
-		"show interfaces optics a b": "usage", "monitor interfaces a b": "usage", "show bgp a b": "unexpected",
+		"show interfaces optics a b": "usage", "monitor interfaces a b": "usage", "show bgp a b": "unexpected", "show route advertised": "usage",
 	} {
 		r.fails(line, want)
 	}
@@ -248,4 +254,48 @@ func TestStreamReportsErrors(t *testing.T) {
 	if err == nil || err.Error() != "it broke" || len(got) != 1 {
 		t.Errorf("got %q, %v", got, err)
 	}
+}
+
+// TestJSON checks that every command that shows data can give it to programs.
+func TestJSON(t *testing.T) {
+	r := newRig(t)
+	args := map[string]string{"ping": " 192.0.2.9", "traceroute": " 192.0.2.9", "mtr": " 192.0.2.9", "advertised": " neighbor 192.0.2.2"}
+	tested := 0
+	var visit func(prefix string, cmds []*command)
+	visit = func(prefix string, cmds []*command) {
+		for _, c := range cmds {
+			visit(prefix+c.name+" ", c.sub)
+			line := prefix + c.name + args[c.name]
+			if !c.data {
+				if c.run != nil && strings.HasPrefix(line, "show ") && c.name != "configuration" && c.name != "metrics" && c.name != "rules" {
+					t.Errorf("%s cannot print JSON", line)
+				}
+				continue
+			}
+			if line == "monitor log" {
+				continue // does not end
+			}
+			tested++
+			if out := r.run(line + " | display json"); !json.Valid([]byte(out)) {
+				t.Errorf("%s: not JSON:\n%s", line, out)
+			}
+		}
+	}
+	visit("", operationalCommands)
+	if tested < 20 {
+		t.Errorf("only %d commands", tested)
+	}
+	r.contains(r.run("show bgp 192.0.2.2 | display json"), `"neighbor": "192.0.2.2"`)
+	if out := r.run("show interfaces dum0 | display json"); strings.Contains(out, "eth0") {
+		t.Errorf("not filtered: %s", out)
+	}
+	r.contains(r.run("traceroute 192.0.2.9 | display json"), `"reached": true`, `"as": "65001"`)
+	if out := r.run("show bgp | display json | match state"); strings.Count(out, "\n") != 2 {
+		t.Errorf("got %q", out)
+	}
+	if out := r.run("show bgp"); strings.Contains(out, "{") {
+		t.Error("JSON outlives its command")
+	}
+	r.fails("clear bgp 192.0.2.2 | display json", "unexpected")
+	r.fails("show firewall rules | display json", "unexpected")
 }

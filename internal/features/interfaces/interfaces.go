@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/vrf"
@@ -26,6 +27,8 @@ type Feature struct {
 	// then left alone, except those in the map: the feature notes there which
 	// ones it configured before.
 	Shared map[string]bool
+	// SetDHCP selects the interfaces that use DHCP.
+	SetDHCP func([]dhcp.Client) error
 }
 
 // Name implements engine.Feature.
@@ -95,6 +98,8 @@ func (Feature) Schema() []*schema.Node {
 				Name: "family", Help: "Protocol family", Kind: schema.List, Type: schema.Enum("inet", "inet6"),
 				Children: []*schema.Node{
 					{Name: "address", Help: "Interface address", Kind: schema.List, Type: schema.InterfaceAddress},
+					{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN only)", Kind: schema.Flag},
+					{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN and inet6 only)", Kind: schema.Flag},
 				},
 			},
 			{Name: "wireguard", Help: "WireGuard tunnel (wgN only)", Children: []*schema.Node{
@@ -137,6 +142,12 @@ func (Feature) Validate(c *config.Node) []error {
 					fail("address %s is already used on %s", a, o)
 				}
 				owner[a] = i.Key
+			}
+			if kindOf(i.Key) != netif.Ethernet && (f.Has("dhcp") || f.Has("autoconf")) {
+				fail("dhcp and autoconf are only possible on ethN interfaces")
+			}
+			if f.Key == "inet" && f.Has("autoconf") {
+				fail("autoconf is only possible for family inet6, use dhcp")
 			}
 			if f.Key == "inet6" && len(f.Children) > 0 && i.Int("mtu", 1500) < 1280 {
 				fail("IPv6 needs an mtu of at least 1280")
@@ -249,7 +260,20 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	for _, i := range c.Entries("interfaces") {
 		note(i.Key, f.configure(i, find(links, i.Key), vrf.Of(c, i.Key)))
 	}
+	note("dhcp", f.SetDHCP(Clients(c)))
 	return errors.Join(errs...)
+}
+
+// Clients lists the interfaces that use DHCP.
+func Clients(c *config.Node) (out []dhcp.Client) {
+	for _, i := range c.Entries("interfaces") {
+		for _, fam := range i.Entries("family") {
+			if fam.Has("dhcp") && !i.Has("disable") {
+				out = append(out, dhcp.Client{Interface: i.Key, Instance: vrf.Of(c, i.Key), V6: fam.Key == "inet6"})
+			}
+		}
+	}
+	return out
 }
 
 // setCard sets what belongs to the card itself. Whatever is not configured
@@ -283,7 +307,7 @@ func (f Feature) setCard(l netif.Link, mac, speed, duplex string) error {
 }
 
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.setCard(l, "", "", ""), f.syncAddresses(l.Name, l.Addresses, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l.Name, l.Addresses, nil)}
 	if l.Instance != "" {
 		errs = append(errs, f.Net.SetInstance(l.Name, ""))
 	}
@@ -337,6 +361,12 @@ func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error
 			return fmt.Errorf("mtu %d: %w", mtu, err)
 		}
 	}
+	v6 := i.Entry("family", "inet6")
+	if kind == netif.Ethernet {
+		if err := f.Net.SetAdvertised(i.Key, v6.Has("autoconf") || v6.Has("dhcp"), v6.Has("autoconf")); err != nil {
+			return fmt.Errorf("router advertisements: %w", err)
+		}
+	}
 	// Up comes first: the kernel drops IPv6 addresses when a link goes down.
 	if up := !i.Has("disable"); up != l.Up {
 		if err := f.Net.SetUp(i.Key, up); err != nil {
@@ -347,6 +377,15 @@ func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error
 	for _, fam := range i.Entries("family") {
 		for _, a := range fam.Entries("address") {
 			want = append(want, netip.MustParsePrefix(a.Key))
+		}
+	}
+	// Dynamic addresses belong to those who got them.
+	for _, a := range l.Dynamic {
+		if i.Has("disable") {
+			break
+		}
+		if a.Addr().Is4() && i.Entry("family", "inet").Has("dhcp") || a.Addr().Is6() && (v6.Has("dhcp") || v6.Has("autoconf")) {
+			want = append(want, a)
 		}
 	}
 	return f.syncAddresses(i.Key, l.Addresses, want)

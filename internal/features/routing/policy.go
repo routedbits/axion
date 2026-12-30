@@ -300,6 +300,13 @@ func (c *compiler) chain(s session, dir, internalDefault string, env map[string]
 		return "none"
 	}
 	out := "filter { "
+	if dir == "export" && slices.ContainsFunc(c.root.Entries("interfaces"), func(i *config.Node) bool {
+		return slices.ContainsFunc(i.Entries("family"), learned)
+	}) {
+		// The way to the provider is nothing to tell others about, not even
+		// for a policy that accepts everything.
+		out += "if source = RTS_INHERIT then reject; "
+	}
 	if dir == "export" && s.has("remove-private-as") {
 		out += "bgp_path.delete([ 64512..65534, 4200000000..4294967294 ]); " // RFC 6996
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/prefixlist"
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
@@ -83,6 +84,12 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 	// Connections of the router's own, such as downloads. Dropped packets
 	// leave no trace in the connection table, so a flood cannot fill it.
 	rule("meta l4proto { tcp, udp } ct state established accept")
+	for _, c := range interfaces.Clients(root) {
+		if c.V6 { // the answer to a multicast request does not count as established
+			rule("udp sport 547 udp dport 546 accept")
+			break
+		}
+	}
 	drop("tcp dport 179", "bgp-unknown-neighbor")
 	drop(bfd, "bfd-unknown-neighbor")
 	police("icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }", "neighbor-discovery", neighborRate)

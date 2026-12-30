@@ -3,6 +3,7 @@ package interfaces
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/testutil"
@@ -24,6 +26,16 @@ type fakeNet struct {
 	log     []string
 	fail    string // operation that fails
 	listErr error
+	clients []dhcp.Client
+}
+
+func (f *fakeNet) setDHCP(c []dhcp.Client) error { f.clients = c; return nil }
+
+func (f *fakeNet) SetAdvertised(n string, routes, addresses bool) error {
+	if !routes && !addresses {
+		return nil // the default
+	}
+	return f.do(fmt.Sprintf("advertised routes=%v addresses=%v", routes, addresses), n, func(*netif.Link) {})
 }
 
 func (f *fakeNet) do(op string, name string, change func(l *netif.Link)) error {
@@ -126,7 +138,7 @@ func parse(t *testing.T, text string) *config.Node {
 
 func apply(t *testing.T, n *fakeNet, text string) error {
 	t.Helper()
-	return Feature{Net: n}.Apply(context.Background(), parse(t, text))
+	return Feature{Net: n, SetDHCP: n.setDHCP}.Apply(context.Background(), parse(t, text))
 }
 
 func TestApplyReachesDesiredState(t *testing.T) {
@@ -248,7 +260,7 @@ func TestSharedCards(t *testing.T) {
 		{Name: "eth0", Kind: netif.Ethernet, MTU: 1500, Up: true, Addresses: prefixes("172.20.20.2/24")},
 		{Name: "eth1", Kind: netif.Ethernet, MTU: 1500},
 	}}
-	f := Feature{Net: n, Shared: map[string]bool{}}
+	f := Feature{Net: n, SetDHCP: n.setDHCP, Shared: map[string]bool{}}
 	step := func(text string, eth0, eth1 []netip.Prefix) {
 		t.Helper()
 		if err := f.Apply(context.Background(), parse(t, text)); err != nil {
@@ -342,7 +354,7 @@ func TestInstances(t *testing.T) {
 	apply := func(text string) {
 		t.Helper()
 		f.log = nil
-		if err := (Feature{Net: f}).Apply(context.Background(), testutil.Config(t, append(Feature{}.Schema(), node), text)); err != nil {
+		if err := (Feature{Net: f, SetDHCP: f.setDHCP}).Apply(context.Background(), testutil.Config(t, append(Feature{}.Schema(), node), text)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -363,4 +375,39 @@ func TestInstances(t *testing.T) {
 	if find(f.links, "vrf-red") != nil || find(f.links, "eth0").Instance != "" {
 		t.Errorf("devices %+v", f.links)
 	}
+}
+
+func TestDynamicAddresses(t *testing.T) {
+	v4, v6 := netip.MustParsePrefix("192.0.2.7/24"), netip.MustParsePrefix("2001:db8::7/64")
+	n := &fakeNet{links: []netif.Link{{Name: "eth0", Kind: netif.Ethernet, Up: true, MTU: 1500, Addresses: []netip.Prefix{v4, v6}, Dynamic: []netip.Prefix{v4, v6}}}}
+	f := Feature{Net: n, SetDHCP: n.setDHCP}
+	apply := func(text string) []netip.Prefix {
+		t.Helper()
+		root := testutil.Config(t, append(f.Schema(), &schema.Node{Name: "routing-instances", Help: "h", Kind: schema.List, Type: vrf.NameType,
+			Children: []*schema.Node{{Name: "interface", Help: "h", Kind: schema.LeafList, Type: NameType}}}), text)
+		if err := f.Apply(context.Background(), root); err != nil {
+			t.Fatal(err)
+		}
+		return n.links[0].Addresses
+	}
+	if got := apply("interfaces { eth0 { family inet { dhcp; address 198.51.100.1/24; } family inet6 { autoconf; } } }"); len(got) != 3 {
+		t.Errorf("addresses %v", got)
+	}
+	if !slices.Contains(n.log, "advertised routes=true addresses=true eth0") {
+		t.Errorf("log %q", n.log)
+	}
+	if want := []dhcp.Client{{Interface: "eth0"}}; !reflect.DeepEqual(n.clients, want) {
+		t.Errorf("clients %v", n.clients)
+	}
+	if got := apply("interfaces { eth0 { family inet6 { dhcp; } } }"); !slices.Equal(got, []netip.Prefix{v6}) {
+		t.Errorf("addresses %v, the IPv4 lease is not wanted anymore", got)
+	}
+	if want := []dhcp.Client{{Interface: "eth0", V6: true}}; !reflect.DeepEqual(n.clients, want) || !slices.Contains(n.log, "advertised routes=true addresses=false eth0") {
+		t.Errorf("clients %v, log %q", n.clients, n.log)
+	}
+	if got := apply("interfaces { eth0 { disable; family inet { dhcp; } } }"); len(got) != 0 || len(n.clients) != 0 {
+		t.Errorf("disabled: addresses %v, clients %v", got, n.clients)
+	}
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, "interfaces { dum0 { family inet { dhcp; } } eth0 { family inet { autoconf; } } }")),
+		"dum0: dhcp and autoconf are only", "eth0: autoconf is only possible for family inet6")
 }

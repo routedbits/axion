@@ -1,0 +1,162 @@
+package netif
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/vishvananda/netlink"
+	"golang.org/x/net/icmp"
+	"golang.org/x/net/ipv6"
+	"golang.org/x/sys/unix"
+
+	"github.com/jvoss/axion/internal/dhcp"
+	"github.com/jvoss/axion/internal/vrf"
+)
+
+// TestMain lets the test program be what the DHCP clients start.
+func TestMain(m *testing.M) {
+	if done, err := dhcp.Report(os.Args, os.Environ()); done {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// cable connects two cards of this machine.
+func cable(t *testing.T, a, b string) {
+	t.Helper()
+	attrs := netlink.NewLinkAttrs()
+	attrs.Name = a
+	must(t, netlink.LinkAdd(&netlink.Veth{LinkAttrs: attrs, PeerName: b}))
+	t.Cleanup(func() { _ = Kernel{}.Delete(a) })
+	must(t, Kernel{}.SetUp(a, true))
+	must(t, Kernel{}.SetUp(b, true))
+}
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for range 200 {
+		if f() {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("timeout: %s", what)
+}
+
+// defaultRoute returns the gateway that was learned, or "".
+func defaultRoute(t *testing.T, family, table, protocol int) string {
+	t.Helper()
+	routes, err := netlink.RouteListFiltered(family, &netlink.Route{Table: table, Protocol: netlink.RouteProtocol(protocol)}, netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+	must(t, err)
+	for _, r := range routes {
+		if r.Dst == nil || toPrefix(*r.Dst).Bits() == 0 {
+			return r.Gw.String()
+		}
+	}
+	return ""
+}
+
+// TestRealDHCP uses the client of BusyBox and its server.
+func TestRealDHCP(t *testing.T) {
+	k := requireNamespace(t)
+	cable(t, "veth-c", "veth-s")
+	must(t, k.CreateInstance("dhcp"))
+	t.Cleanup(func() { _ = k.Delete("vrf-dhcp") })
+	must(t, k.SetInstance("veth-c", "dhcp"))
+	must(t, k.AddAddress("veth-s", netip.MustParsePrefix("10.66.0.1/24")))
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "udhcpd.conf")
+	must(t, os.WriteFile(filepath.Join(dir, "leases"), nil, 0o600))
+	must(t, os.WriteFile(conf, []byte("start 10.66.0.10\nend 10.66.0.10\ninterface veth-s\nlease_file "+dir+"/leases\noption subnet 255.255.255.255\noption router 10.66.0.1\noption dns 10.66.0.53\noption lease 120\n"), 0o600))
+	server := exec.Command("udhcpd", "-f", conf)
+	must(t, server.Start())
+	t.Cleanup(func() { _ = server.Process.Kill(); _ = server.Wait() })
+
+	m := &dhcp.Manager{Net: k, Socket: filepath.Join(dir, "s"), Log: slog.New(slog.DiscardHandler)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = m.Run(ctx) }()
+	eventually(t, "socket", func() bool { _, err := os.Stat(m.Socket); return err == nil })
+	// Left over from before.
+	must(t, k.SetLease(dhcp.Lease{Interface: "veth-c", Instance: "dhcp", Address: netip.MustParsePrefix("10.66.0.99/24"), Expires: time.Now().Add(time.Hour)}))
+	must(t, m.Set([]dhcp.Client{{Interface: "veth-c", Instance: "dhcp"}}))
+	defer func() { _ = m.Set(nil) }()
+	eventually(t, "lease", func() bool { return len(m.Leases()) == 1 })
+
+	want := []netip.Prefix{netip.MustParsePrefix("10.66.0.10/32")}
+	if l := link(t, k, "veth-c"); !slices.Equal(l.Dynamic, want) {
+		t.Errorf("addresses %v, want %v", l.Dynamic, want)
+	}
+	// The gateway is outside of the network, which is usual at providers.
+	if gw := defaultRoute(t, netlink.FAMILY_V4, vrf.Table("dhcp"), RouteDHCP); gw != "10.66.0.1" {
+		t.Errorf("gateway %q", gw)
+	}
+	if got := m.DNS("dhcp"); !slices.Equal(got, []string{"10.66.0.53"}) {
+		t.Errorf("name servers %v", got)
+	}
+	must(t, m.Set(nil))
+	if l := link(t, k, "veth-c"); len(l.Dynamic) != 0 {
+		t.Errorf("addresses %v after the end", l.Dynamic)
+	}
+	if gw := defaultRoute(t, netlink.FAMILY_V4, vrf.Table("dhcp"), RouteDHCP); gw != "" {
+		t.Errorf("the route is still there")
+	}
+}
+
+// advertise sends what an IPv6 router sends, for 2001:db8:66::/64.
+func advertise(t *testing.T, name string) {
+	t.Helper()
+	ifi, err := net.InterfaceByName(name)
+	must(t, err)
+	c, err := icmp.ListenPacket("ip6:ipv6-icmp", "::")
+	must(t, err)
+	defer func() { _ = c.Close() }()
+	b := []byte{64, 0, 0x07, 0x08, 0, 0, 0, 0, 0, 0, 0, 0} // hop limit, lifetime of the route
+	b = append(b, 3, 4, 64, 0xc0)                          // prefix: on the link, for addresses
+	b = binary.BigEndian.AppendUint32(b, 3600)
+	b = binary.BigEndian.AppendUint32(b, 1800)
+	b = append(b, 0, 0, 0, 0)
+	b = append(b, netip.MustParseAddr("2001:db8:66::").AsSlice()...)
+	m, err := (&icmp.Message{Type: ipv6.ICMPTypeRouterAdvertisement, Body: &icmp.RawBody{Data: b}}).Marshal(nil)
+	must(t, err)
+	_, _ = c.IPv6PacketConn().WriteTo(m, &ipv6.ControlMessage{HopLimit: 255, IfIndex: ifi.Index}, &net.IPAddr{IP: net.ParseIP("ff02::1"), Zone: name}) // not before its address is ready
+}
+
+func TestRouterAdvertisements(t *testing.T) {
+	k := requireNamespace(t)
+	cable(t, "veth-c", "veth-s")
+	if err := k.SetAdvertised("veth-c", true, true); err != nil {
+		t.Skipf("the kernel settings are read-only here: %v", err)
+	}
+	learned := func() []netip.Prefix {
+		p, err := k.Dynamic("veth-c")
+		must(t, err)
+		return p
+	}
+	eventually(t, "address", func() bool { advertise(t, "veth-s"); return len(learned()) == 1 })
+	if a := learned()[0]; !netip.MustParsePrefix("2001:db8:66::/64").Contains(a.Addr()) || a.Bits() != 64 {
+		t.Errorf("address %v", a)
+	}
+	if gw := defaultRoute(t, netlink.FAMILY_V6, unix.RT_TABLE_MAIN, RouteRA); gw == "" {
+		t.Error("no default route")
+	}
+	must(t, k.SetAdvertised("veth-c", false, false))
+	if gw := defaultRoute(t, netlink.FAMILY_V6, unix.RT_TABLE_MAIN, RouteRA); gw != "" {
+		t.Errorf("default route by %s is still there", gw)
+	}
+	must(t, k.SetAdvertised("veth-c", false, false)) // changes nothing
+}

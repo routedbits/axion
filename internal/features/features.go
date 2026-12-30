@@ -2,6 +2,7 @@
 package features
 
 import (
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/interfaces"
@@ -13,9 +14,11 @@ import (
 
 // Backends connect the features to the machine.
 type Backends struct {
-	Net       netif.Backend
-	Shared    bool // the network cards, see interfaces.Feature
-	Router    routing.Daemon
+	Net    netif.Backend
+	Shared bool // the network cards, see interfaces.Feature
+	Router routing.Daemon
+	// DHCP runs the clients of the interfaces.
+	DHCP      *dhcp.Manager
 	System    system.Feature
 	Telemetry telemetry.Feature
 }
@@ -27,6 +30,8 @@ func All(b Backends, fw *firewall.Feature) []engine.Feature {
 	if b.Shared {
 		ifs.Shared = map[string]bool{}
 	}
+	ifs.SetDHCP = b.DHCP.Set
+	b.System.LearnedDNS = b.DHCP.DNS
 	return []engine.Feature{
 		fw,
 		ifs,

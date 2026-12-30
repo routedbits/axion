@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/cli"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/image"
@@ -152,7 +154,9 @@ func TestOperations(t *testing.T) {
 
 	t.Run("management in an instance", func(t *testing.T) {
 		check(t, c.Load(ctx, "text", "merge", strings.NewReader(`routing-instances { mgmt { interface eth0; routing-options { static { 0.0.0.0/0 { next-hop 10.0.2.2; } } } } } system { management-instance mgmt; }`)))
-		check(t, c.Commit(ctx, api.CommitRequest{ConfirmMinutes: 2}))
+		short, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		_ = c.Commit(short, api.CommitRequest{ConfirmMinutes: 3}) // the answer cannot arrive
 		c = remote(t, "18571")
 		check(t, c.Do(ctx, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil))
 		ssh.eventually(t, "show bgp 192.0.2.2", "Established")
@@ -183,4 +187,39 @@ func TestOperations(t *testing.T) {
 			t.Errorf("%v\n%s", err, out)
 		}
 	})
+}
+
+// TestProviderMachine is the usual case: a single card, for everything, whose
+// address comes from the provider.
+func TestProviderMachine(t *testing.T) {
+	const port = "18581"
+	v := boot(t, args(drive(installed(t)), nic(port))...)
+	v.configure(strings.Replace(management("vps1"), "family inet { address 10.0.2.15/24; }", "family inet { dhcp; } family inet6 { autoconf; }", 1))
+	c := remote(t, port)
+	shell := func(command, want string) {
+		t.Helper()
+		var b strings.Builder
+		for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+			b.Reset()
+			sh := &cli.Shell{Client: c, Out: &b}
+			if err := sh.Run(ctx, command); err != nil {
+				b.WriteString(err.Error())
+			}
+			if strings.Contains(b.String(), want) {
+				return
+			}
+		}
+		t.Errorf("%s: no %q in\n%s", command, want, b.String())
+	}
+	shell("show dhcp", "10.0.2.15/24")
+	shell("show interfaces eth0", "fec0::")
+	shell("show route 192.0.2.1", "10.0.2.2 on eth0") // the gateway of the provider, known to BGP
+	shell("show route 2001:db8::1", "on eth0")
+	shell("show system services", "healthy")
+	// A restart of the management must not take the address away.
+	check(t, c.Do(ctx, "POST", "/v1/services/axion/restart", nil, nil, nil))
+	time.Sleep(3 * time.Second)
+	c = remote(t, port)
+	shell("show dhcp", "10.0.2.15/24")
+	shell("show log source axion match DHCP", "DHCP lease")
 }

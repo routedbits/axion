@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/image"
@@ -24,41 +25,47 @@ var operationalCommands []*command
 func init() { // breaks the initialization cycle between commands and Shell
 	operationalCommands = []*command{
 		{name: "show", help: "Show information", sub: []*command{
-			{name: "bgp", help: "BGP sessions", run: showBGP, complete: bgpOptions.completer(completeNeighbor)},
+			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, complete: bgpOptions.completer(completeNeighbor)},
 			{name: "configuration", help: "Active configuration", run: showConfiguration,
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 					return s.completePath(ctx, nil, args)
 				}},
-			{name: "firewall", help: "Firewall counters", run: noArgs(showFirewall), sub: []*command{
+			{name: "bmp", help: "Connections to BMP collectors", run: noArgs(showConnections(bird.BMP)), data: true},
+			{name: "rpki", help: "Connections to RPKI caches", run: noArgs(showConnections(bird.RPKI)), data: true},
+			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true},
+			{name: "firewall", help: "Firewall counters", run: noArgs(showFirewall), data: true, sub: []*command{
 				{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))},
 			}},
-			{name: "interfaces", help: "Interface state", run: showInterfaces, complete: completeInterface, sub: []*command{
-				{name: "optics", help: "Light levels of transceivers", run: showOptics, complete: completeCard},
+			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
+			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
+				{name: "optics", help: "Light levels of transceivers", run: showOptics, data: true, complete: completeCard},
 			}},
-			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, complete: logOptions.completer(nil)},
+			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, complete: logOptions.completer(nil)},
 			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
-			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors)},
-			{name: "route", help: "Routing table", run: showRoute, complete: routeOptions.completer(completeRoute), sub: []*command{
-				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary)},
+			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
+			{name: "route", help: "Routing table", run: showRoute(""), data: true, complete: routeOptions.completer(completeRoute), sub: []*command{
+				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), data: true, complete: routeOptions.completer(completeRoute)},
+				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered), data: true, complete: routeOptions.completer(completeRoute)},
+				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
-			{name: "system", help: "System information", run: noArgs(showSystem), sub: []*command{
-				{name: "commit", help: "Commit history", run: noArgs(showCommits)},
-				{name: "services", help: "Processes and their health", run: noArgs(showServices)},
-				{name: "disks", help: "Installation targets", run: noArgs(showDisks)},
-				{name: "software", help: "Installed system images", run: noArgs(showSoftware)},
+			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
+				{name: "commit", help: "Commit history", run: noArgs(showCommits), data: true},
+				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
+				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
+				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
 			}},
-			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard)},
+			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard), data: true},
 		}},
 		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{
 			{name: "bgp", help: "Sessions and update rates", run: noArgs(monitorBGP)},
 			{name: "firewall", help: "Packet rates of the terms", run: noArgs(monitorFirewall)},
 			{name: "interfaces", help: "Bandwidth", run: monitorInterfaces, complete: completeCard},
-			{name: "log", help: "Messages as they arrive", run: monitorLog, complete: logOptions.completer(nil)},
+			{name: "log", help: "Messages as they arrive", run: monitorLog, data: true, complete: logOptions.completer(nil)},
 			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, complete: trafficOptions.after(completeCard)},
 		}},
-		{name: "ping", help: "Check whether a host answers", run: ping, complete: pingOptions.after(hint("<host>", "Name or address"))},
-		{name: "traceroute", help: "Show the path to a host", run: traceroute, complete: traceOptions.after(hint("<host>", "Name or address"))},
-		{name: "mtr", help: "Watch the path to a host", run: mtr, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "ping", help: "Check whether a host answers", run: ping, data: true, complete: pingOptions.after(hint("<host>", "Name or address"))},
+		{name: "traceroute", help: "Show the path to a host", run: traceroute, data: true, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "mtr", help: "Watch the path to a host", run: mtr, data: true, complete: traceOptions.after(hint("<host>", "Name or address"))},
 		{name: "clear", help: "Reset something", sub: []*command{
 			{name: "bgp", help: "Restart a BGP session", run: clearBGP, complete: clearOptions.after(completeNeighbor)},
 		}},
@@ -67,7 +74,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			return nil
 		})},
 		{name: "request", help: "Perform an action", sub: []*command{
-			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken)},
+			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
 			{name: "system", help: "System actions", sub: []*command{
 				{name: "install", help: "Install the system to a disk", run: requestInstall, complete: completeDisk},
 				{name: "poweroff", help: "Turn the machine off", run: noArgs(func(s *Shell, ctx context.Context) error {
@@ -86,7 +93,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				}},
 			}},
 			{name: "wireguard", help: "WireGuard helpers", sub: []*command{
-				{name: "generate-keypair", help: "Generate a key pair", run: noArgs(requestKeyPair)},
+				{name: "generate-keypair", help: "Generate a key pair", run: noArgs(requestKeyPair), data: true},
 			}},
 		}},
 		{name: "exit", help: "Log out", run: noArgs(func(*Shell, context.Context) error { return ErrExit })},
@@ -152,24 +159,25 @@ func showSystem(s *Shell, ctx context.Context) error {
 	case i.Container:
 		from = "container image"
 	}
-	s.table(func(row func(...any)) {
-		row("Host name:", i.Hostname)
-		row("Version:", i.Version)
-		row("Kernel:", i.Kernel)
-		row("Running from:", from)
-		row("Uptime:", time.Duration(i.Uptime)*time.Second)
-		row("CPU:", fmt.Sprintf("%d, %.0f%% busy, load %.2f", i.CPUs, i.CPUPercent, i.Load))
-		row("Memory:", fmt.Sprintf("%d MiB, %d MiB available", i.MemoryTotal>>20, i.MemoryFree>>20))
-		if i.SwapTotal > 0 {
-			row("Compressed swap:", fmt.Sprintf("%d MiB, %d MiB used", i.SwapTotal>>20, (i.SwapTotal-i.SwapFree)>>20))
-		}
-		row("TLS fingerprint:", i.TLSFingerprint)
-		row("SSH host key:", i.SSHFingerprint)
-		if !i.CommitDeadline.IsZero() {
-			row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
-		}
+	return s.show(i, func() {
+		s.table(func(row func(...any)) {
+			row("Host name:", i.Hostname)
+			row("Version:", i.Version)
+			row("Kernel:", i.Kernel)
+			row("Running from:", from)
+			row("Uptime:", time.Duration(i.Uptime)*time.Second)
+			row("CPU:", fmt.Sprintf("%d, %.0f%% busy, load %.2f", i.CPUs, i.CPUPercent, i.Load))
+			row("Memory:", fmt.Sprintf("%d MiB, %d MiB available", i.MemoryTotal>>20, i.MemoryFree>>20))
+			if i.SwapTotal > 0 {
+				row("Compressed swap:", fmt.Sprintf("%d MiB, %d MiB used", i.SwapTotal>>20, (i.SwapTotal-i.SwapFree)>>20))
+			}
+			row("TLS fingerprint:", i.TLSFingerprint)
+			row("SSH host key:", i.SSHFingerprint)
+			if !i.CommitDeadline.IsZero() {
+				row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
+			}
+		})
 	})
-	return nil
 }
 
 func showCommits(s *Shell, ctx context.Context) error {
@@ -177,12 +185,13 @@ func showCommits(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.table(func(row func(...any)) {
-		for _, c := range l {
-			row(c.ID, c.Time.Format(time.DateTime), c.User, c.Comment)
-		}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			for _, c := range l {
+				row(c.ID, c.Time.Format(time.DateTime), c.User, c.Comment)
+			}
+		})
 	})
-	return nil
 }
 
 func showDisks(s *Shell, ctx context.Context) error {
@@ -190,13 +199,14 @@ func showDisks(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.table(func(row func(...any)) {
-		row("Disk", "Size", "Model")
-		for _, d := range l {
-			row(d.Name, fmt.Sprintf("%d MiB", d.Size>>20), d.Model)
-		}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Disk", "Size", "Model")
+			for _, d := range l {
+				row(d.Name, fmt.Sprintf("%d MiB", d.Size>>20), d.Model)
+			}
+		})
 	})
-	return nil
 }
 
 func showSoftware(s *Shell, ctx context.Context) error {
@@ -204,30 +214,31 @@ func showSoftware(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(l) == 0 {
+	if len(l) == 0 && !s.json {
 		s.printf("No system image is installed on this machine.\n")
 		return nil
 	}
-	s.table(func(row func(...any)) {
-		row("Slot", "Version", "Built", "State")
-		for _, x := range l {
-			version, built := "-", "-"
-			if x.Manifest != nil {
-				version, built = x.Manifest.Version, x.Manifest.Built.Format(time.DateTime)
-			}
-			var state []string
-			for _, f := range []struct {
-				on   bool
-				name string
-			}{{x.Running, "running"}, {x.Default, "default"}, {x.Next, "next boot"}, {x.Error != "", x.Error}} {
-				if f.on {
-					state = append(state, f.name)
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Slot", "Version", "Built", "State")
+			for _, x := range l {
+				version, built := "-", "-"
+				if x.Manifest != nil {
+					version, built = x.Manifest.Version, x.Manifest.Built.Format(time.DateTime)
 				}
+				var state []string
+				for _, f := range []struct {
+					on   bool
+					name string
+				}{{x.Running, "running"}, {x.Default, "default"}, {x.Next, "next boot"}, {x.Error != "", x.Error}} {
+					if f.on {
+						state = append(state, f.name)
+					}
+				}
+				row(x.Name, version, built, strings.Join(state, ", "))
 			}
-			row(x.Name, version, built, strings.Join(state, ", "))
-		}
+		})
 	})
-	return nil
 }
 
 func showWireGuard(s *Shell, ctx context.Context) error {
@@ -235,18 +246,19 @@ func showWireGuard(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, t := range l {
-		s.printf("%s: port %d, public key %s\n", t.Name, t.ListenPort, t.PublicKey)
-		for _, p := range t.Peers {
-			seen := "never"
-			if !p.LastHandshake.IsZero() {
-				seen = p.LastHandshake.Format(time.DateTime)
+	return s.show(l, func() {
+		for _, t := range l {
+			s.printf("%s: port %d, public key %s\n", t.Name, t.ListenPort, t.PublicKey)
+			for _, p := range t.Peers {
+				seen := "never"
+				if !p.LastHandshake.IsZero() {
+					seen = p.LastHandshake.Format(time.DateTime)
+				}
+				s.printf("  peer %s\n    endpoint %s, last handshake %s, received %d bytes, sent %d bytes\n    allowed IPs %v\n",
+					p.PublicKey, p.Endpoint, seen, p.RxBytes, p.TxBytes, p.AllowedIPs)
 			}
-			s.printf("  peer %s\n    endpoint %s, last handshake %s, received %d bytes, sent %d bytes\n    allowed IPs %v\n",
-				p.PublicKey, p.Endpoint, seen, p.RxBytes, p.TxBytes, p.AllowedIPs)
 		}
-	}
-	return nil
+	})
 }
 
 func requestToken(s *Shell, ctx context.Context) error {
@@ -254,8 +266,9 @@ func requestToken(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.printf("Token (shown only now): %s\nTo enable it:\n  set system services api token <name> class <class>\n  set system services api token <name> hash %s\n", t.Token, t.Hash)
-	return nil
+	return s.show(t, func() {
+		s.printf("Token (shown only now): %s\nTo enable it:\n  set system services api token <name> class <class>\n  set system services api token <name> hash %s\n", t.Token, t.Hash)
+	})
 }
 
 func requestKeyPair(s *Shell, ctx context.Context) error {
@@ -263,8 +276,9 @@ func requestKeyPair(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.printf("Private key: %s\nPublic key:  %s\n", k.PrivateKey, k.PublicKey)
-	return nil
+	return s.show(k, func() {
+		s.printf("Private key: %s\nPublic key:  %s\n", k.PrivateKey, k.PublicKey)
+	})
 }
 
 func (s *Shell) confirmed(ctx context.Context, question, path string) error {

@@ -316,6 +316,44 @@ func (f *Family) detail(key, val string) {
 	}
 }
 
+// Kinds of connections besides BGP.
+const (
+	RPKI = "rpki"
+	BMP  = "bmp"
+)
+
+// Connection is a connection to a server that is not a neighbor.
+type Connection struct {
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	Up    bool   `json:"up"`
+	State string `json:"state"`
+	Since string `json:"since"` // RFC 3339
+}
+
+// Connections lists the connections to RPKI caches and BMP collectors.
+func (d Daemon) Connections(ctx context.Context) ([]*Connection, error) {
+	out := []*Connection{}
+	var cur *Connection
+	err := d.command(ctx, "show protocols all", func(l line) bool {
+		text := strings.TrimSpace(l.text)
+		if l.code == codeProtocol {
+			cur = nil
+			f := strings.Fields(text)
+			if kind := strings.ToLower(append(f, "", "")[1]); len(f) >= 5 && (kind == RPKI || kind == BMP) {
+				cur = &Connection{Kind: kind, State: strings.Join(append([]string{f[3]}, f[5:]...), " "), Since: f[4], Up: strings.EqualFold(strings.Join(f[5:], " "), "established")}
+				out = append(out, cur)
+			}
+			return true
+		}
+		if key, val, _ := strings.Cut(text, ":"); cur != nil && key == "Description" {
+			cur.Name = strings.TrimSpace(val)
+		}
+		return true
+	})
+	return out, err
+}
+
 // Clear restarts the session with a neighbor. If soft is set, both sides only
 // send their routes again and the session stays up.
 func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool) error {
@@ -464,11 +502,23 @@ type RouteQuery struct {
 	Instance string
 	// Table is a table other than those of the instance.
 	Table string
+	// View is empty for the routes that take part in the selection, or one of
+	// the constants below.
+	View string
 	// Limit is the maximum number of paths returned.
 	Limit int
 
 	protocol string // of Neighbor, if known
 }
+
+// Views of the routes.
+const (
+	// Filtered are routes that an import policy has rejected. BIRD only knows
+	// them if it is configured to keep them.
+	Filtered = "filtered"
+	// Advertised are the routes that are sent to the neighbor.
+	Advertised = "advertised"
+)
 
 var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+))?\]( \*)?.*?\((\d+)`)
 
@@ -490,12 +540,28 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 			return nil, false, fmt.Errorf("%w: %q is not an address or prefix", ErrQuery, q.For)
 		}
 	}
+	switch q.View {
+	case "":
+	case Filtered:
+		cmd += " filtered"
+	case Advertised:
+		if q.Neighbor == "" {
+			return nil, false, fmt.Errorf("%w: a neighbor is needed", ErrQuery)
+		}
+	default:
+		return nil, false, fmt.Errorf("%w: unknown view %q", ErrQuery, q.View)
+	}
 	if q.Neighbor != "" {
 		a, err := netip.ParseAddr(q.Neighbor)
 		if err != nil {
 			return nil, false, fmt.Errorf("%w: %q is not an address", ErrQuery, q.Neighbor)
 		}
-		cmd += " protocol " + cmp.Or(q.protocol, ProtocolName(q.Instance, a))
+		if q.View == Advertised {
+			cmd += " export "
+		} else {
+			cmd += " protocol "
+		}
+		cmd += cmp.Or(q.protocol, ProtocolName(q.Instance, a))
 	}
 	if q.Table != "" {
 		cmd += " table " + q.Table

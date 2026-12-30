@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -42,6 +43,7 @@ type Shell struct {
 
 	screen *screen // nil without a terminal
 	plain  bool    // no colors
+	json   bool    // data instead of text
 
 	configuring bool
 	path        []string // edit level
@@ -52,6 +54,8 @@ type command struct {
 	name, help string
 	sub        []*command
 	run        func(s *Shell, ctx context.Context, args []string) error
+	// data means that the command can print JSON. It does so with Shell.show.
+	data bool
 	// complete lists candidates for the word after args.
 	complete func(s *Shell, ctx context.Context, args []string) []config.Candidate
 }
@@ -123,17 +127,52 @@ func (s *Shell) Run(ctx context.Context, line string) error {
 	if len(words) == 0 {
 		return nil
 	}
-	if i := slices.Index(words, "|"); i >= 0 && slices.Index(words[i:], "match") == 1 {
-		return s.match(ctx, words[:i], words[i+2:])
+	return s.pipe(ctx, words)
+}
+
+// pipe runs a command with everything behind it, the last part first.
+func (s *Shell) pipe(ctx context.Context, words []string) error {
+	last := -1
+	for i, w := range words {
+		if w == "|" {
+			last = i
+		}
 	}
-	if i := slices.Index(words, "|"); i >= 0 && slices.Index(words[i:], "refresh") == 1 {
-		interval, err := seconds(words[i+2:], 2)
+	if last < 0 || last+1 == len(words) {
+		return s.exec(ctx, words)
+	}
+	command, args := words[:last], words[last+2:]
+	switch words[last+1] {
+	case "match":
+		return s.match(ctx, command, args)
+	case "refresh":
+		interval, err := seconds(args, 2)
 		if err != nil {
 			return err
 		}
-		return s.live(ctx, interval, func(ctx context.Context) error { return s.exec(ctx, words[:i]) }, nil)
+		return s.live(ctx, interval, func(ctx context.Context) error { return s.pipe(ctx, command) }, nil)
+	case "display":
+		if len(args) == 1 && args[0] == "json" {
+			if c, plain, err := resolve(s.commands(), command); err == nil && c.data {
+				s.json = true
+				defer func() { s.json = false }()
+				return c.run(s, ctx, plain)
+			}
+		}
 	}
 	return s.exec(ctx, words)
+}
+
+// show prints data as JSON if the user wants that, and as text otherwise.
+func (s *Shell) show(data any, text func()) error {
+	if !s.json {
+		text()
+		return nil
+	}
+	e := json.NewEncoder(s.Out)
+	e.SetIndent("", "  ")
+	e.SetEscapeHTML(false)
+	return e.Encode(data)
 }
 
 // seconds parses an optional refresh interval.
@@ -169,7 +208,7 @@ func (s *Shell) match(ctx context.Context, words, pattern []string) error {
 	var buf strings.Builder
 	s.Out, s.plain = &buf, true
 	defer func() { s.plain = false }()
-	err := s.exec(ctx, words)
+	err := s.pipe(ctx, words)
 	for l := range strings.Lines(buf.String()) {
 		if strings.Contains(strings.ToLower(l), strings.ToLower(pattern[0])) {
 			_, _ = io.WriteString(out, l)

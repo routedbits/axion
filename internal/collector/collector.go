@@ -197,8 +197,12 @@ func (s Sources) routes(ctx context.Context, m *metrics.Set) error {
 		m.Add("axion_routes_paths", metrics.Gauge, "Routes in the routing table", float64(t.Routes), labels...)
 		m.Add("axion_routes_installed", metrics.Gauge, "Routes in the kernel", float64(t.Installed), labels...)
 	}
+	l, err := s.Routing.Connections(ctx)
+	for _, c := range l {
+		m.Add("axion_routing_connection_up", metrics.Gauge, "Whether an RPKI cache or BMP collector is connected", boolean(c.Up), "kind", c.Kind, "name", c.Name)
+	}
 	m.Add("axion_routes_memory_bytes", metrics.Gauge, "Memory used by the routing daemon", float64(x.Memory))
-	return nil
+	return err
 }
 
 func (s Sources) firewall(ctx context.Context, m *metrics.Set) error {

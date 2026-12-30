@@ -22,6 +22,7 @@ import (
 	"github.com/jvoss/axion/internal/cli"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/collector"
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/features"
 	"github.com/jvoss/axion/internal/features/firewall"
@@ -119,14 +120,26 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	shell := &sshd.Server{Key: hostKey, Log: log}
 
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
+	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
+	server.DHCP = leases
 	e, err := engine.New(store, log, features.All(features.Backends{
-		Net: netif.Kernel{}, Shared: container, Router: router,
+		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router,
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw)...)
 	if err != nil {
 		return err
 	}
+	leases.Changed = func() {
+		if err := e.Reapply(ctx); err != nil {
+			log.Error("cannot use the name servers from DHCP", "error", err)
+		}
+	}
+	go func() {
+		if err := leases.Run(ctx); err != nil {
+			log.Error("DHCP will not work", "error", err)
+		}
+	}()
 	server.Engine, server.Auth = e, auth.New(e.Running)
 	shell.Auth, shell.Serve = server.Auth, commandLine(server.Auth)
 	handler := server.Handler()

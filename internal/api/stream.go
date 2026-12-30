@@ -347,12 +347,16 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /v1/capture", auth.Operator, s.capture)
 	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
 	s.route(mux, "GET /v1/optics", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Optics() })
+	s.route(mux, "GET /v1/dhcp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCP.Leases(), nil })
 	s.route(mux, "GET /v1/services", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Health.Services() })
 	s.route(mux, "POST /v1/services/{name}/restart", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Health.Restart(r.PathValue("name"))
 	})
 	s.route(mux, "GET /v1/routes/summary", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Routing.Summary(r.Context())
+	})
+	s.route(mux, "GET /v1/routes/connections", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Routing.Connections(r.Context())
 	})
 	s.route(mux, "POST /v1/bgp/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		req, err := body[ClearRequest](w, r)

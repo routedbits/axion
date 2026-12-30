@@ -1,0 +1,204 @@
+package netif
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/vishvananda/netlink"
+	"golang.org/x/net/icmp"
+	"golang.org/x/net/ipv6"
+	"golang.org/x/sys/unix"
+
+	"github.com/jvoss/axion/internal/dhcp"
+	"github.com/jvoss/axion/internal/vrf"
+)
+
+const (
+	// RouteDHCP and RouteRA are the origins of routes that are not from BIRD.
+	RouteDHCP = unix.RTPROT_DHCP
+	RouteRA   = unix.RTPROT_RA
+	// learnedMetric makes routes of BIRD win. The kernel uses the same for
+	// routes from router advertisements.
+	learnedMetric = 1024
+)
+
+func table(instance string) int {
+	if instance == "" {
+		return unix.RT_TABLE_MAIN
+	}
+	return vrf.Table(instance)
+}
+
+// Dynamic implements dhcp.Net.
+func (Kernel) Dynamic(name string) (out []netip.Prefix, err error) {
+	err = withLink(name, func(l netlink.Link) error {
+		addrs, err := netlink.AddrList(l, netlink.FAMILY_ALL)
+		for _, a := range addrs {
+			if dynamic(a) {
+				out = append(out, toPrefix(*a.IPNet))
+			}
+		}
+		return err
+	})
+	return out, err
+}
+
+// dynamic tells whether an address has a limited lifetime.
+func dynamic(a netlink.Addr) bool { return a.Flags&unix.IFA_F_PERMANENT == 0 }
+
+// SetLease implements dhcp.Net.
+func (k Kernel) SetLease(d dhcp.Lease) error {
+	return withLink(d.Interface, func(l netlink.Link) error {
+		n := toIPNet(d.Address)
+		seconds := max(int(time.Until(d.Expires).Seconds()), 1)
+		addr := &netlink.Addr{IPNet: &n, ValidLft: seconds, PreferedLft: seconds}
+		if d.Address.Addr().Is6() {
+			addr.Flags = unix.IFA_F_NODAD
+		}
+		if err := netlink.AddrReplace(l, addr); err != nil {
+			return fmt.Errorf("address %s: %w", d.Address, err)
+		}
+		// Left behind by an earlier run of this program.
+		if d.Address.Addr().Is4() {
+			old, err := k.Dynamic(d.Interface)
+			if err != nil {
+				return err
+			}
+			for _, p := range old {
+				if p.Addr().Is4() && p != d.Address {
+					if err := k.DelAddress(d.Interface, p); err != nil {
+						return err
+					}
+				}
+			}
+			if err := dropRoutes(l, d.Instance, netlink.FAMILY_V4, RouteDHCP, d.Routes); err != nil {
+				return err
+			}
+		}
+		var errs []error
+		for _, r := range d.Routes {
+			dst := toIPNet(r.Destination)
+			route := &netlink.Route{LinkIndex: l.Attrs().Index, Dst: &dst, Table: table(d.Instance), Protocol: RouteDHCP, Priority: learnedMetric, Src: d.Address.Addr().AsSlice()}
+			if r.Gateway.IsValid() {
+				route.Gw = r.Gateway.AsSlice()
+				// Many providers assign a single address, and a gateway that
+				// is not in the same network.
+				if !d.Address.Contains(r.Gateway) {
+					route.Flags = int(netlink.FLAG_ONLINK)
+				}
+			} else {
+				route.Scope = netlink.SCOPE_LINK
+			}
+			if err := netlink.RouteReplace(route); err != nil {
+				errs = append(errs, fmt.Errorf("route to %s: %w", r.Destination, err))
+			}
+		}
+		return errors.Join(errs...)
+	})
+}
+
+// dropRoutes removes the routes of an origin, except those to keep.
+func dropRoutes(l netlink.Link, instance string, family, protocol int, keep []dhcp.Route) error {
+	routes, err := netlink.RouteListFiltered(family,
+		&netlink.Route{LinkIndex: l.Attrs().Index, Table: table(instance), Protocol: netlink.RouteProtocol(protocol)},
+		netlink.RT_FILTER_OIF|netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, r := range routes {
+		if r.Dst != nil && slices.ContainsFunc(keep, func(k dhcp.Route) bool { return k.Destination == toPrefix(*r.Dst) }) {
+			continue
+		}
+		if err := netlink.RouteDel(&r); err != nil && !errors.Is(err, unix.ESRCH) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// DropLease implements dhcp.Net.
+func (k Kernel) DropLease(d dhcp.Lease) error {
+	err := withLink(d.Interface, func(l netlink.Link) error {
+		if d.Address.Addr().Is4() {
+			return dropRoutes(l, d.Instance, netlink.FAMILY_V4, RouteDHCP, nil)
+		}
+		return nil
+	})
+	if errors.As(err, &netlink.LinkNotFoundError{}) {
+		return nil
+	}
+	return errors.Join(err, k.DelAddress(d.Interface, d.Address))
+}
+
+// SetAdvertised implements Backend.
+func (k Kernel) SetAdvertised(name string, routes, addresses bool) error {
+	value := func(on bool, yes string) string {
+		if on {
+			return yes
+		}
+		return "0"
+	}
+	changed := false
+	// 2 accepts advertisements although this is a router itself.
+	for _, s := range [][2]string{{"accept_ra", value(routes, "2")}, {"autoconf", value(addresses, "1")}} {
+		file := filepath.Join("/proc/sys/net/ipv6/conf", name, s[0])
+		if readLine(file) == s[1] {
+			continue
+		}
+		if err := os.WriteFile(file, []byte(s[1]), 0o644); err != nil { //nolint:gosec // a kernel setting
+			if !routes && errors.Is(err, os.ErrNotExist) {
+				return nil // without IPv6 there is nothing to refuse
+			}
+			return err
+		}
+		changed = true
+	}
+	switch {
+	case !changed:
+		return nil
+	case routes:
+		return solicit(name)
+	}
+	return withLink(name, func(l netlink.Link) error {
+		instance := ""
+		if m := l.Attrs().MasterIndex; m != 0 {
+			master, err := netlink.LinkByIndex(m)
+			if err != nil {
+				return err
+			}
+			instance = vrf.FromDevice(master.Attrs().Name)
+		}
+		return dropRoutes(l, instance, netlink.FAMILY_V6, RouteRA, nil)
+	})
+}
+
+// solicit asks for an advertisement. The kernel only does so when an interface
+// comes up, and routers may otherwise take minutes.
+func solicit(name string) error {
+	ifi, err := net.InterfaceByName(name)
+	if err != nil {
+		return err
+	}
+	c, err := icmp.ListenPacket("ip6:ipv6-icmp", "::")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = c.Close() }()
+	b, err := (&icmp.Message{Type: ipv6.ICMPTypeRouterSolicitation, Body: &icmp.RawBody{Data: make([]byte, 4)}}).Marshal(nil)
+	if err != nil {
+		return err
+	}
+	p := c.IPv6PacketConn()
+	_, err = p.WriteTo(b, &ipv6.ControlMessage{HopLimit: 255, IfIndex: ifi.Index}, &net.IPAddr{IP: net.ParseIP("ff02::2"), Zone: name})
+	if errors.Is(err, unix.ENETDOWN) || errors.Is(err, unix.EADDRNOTAVAIL) || errors.Is(err, unix.ENETUNREACH) {
+		return nil // it is not up yet, so the kernel will do it
+	}
+	return err
+}

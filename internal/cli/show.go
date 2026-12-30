@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/logs"
@@ -92,23 +94,24 @@ func showBGP(s *Shell, ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	var l []*bird.Session
+	l := []*bird.Session{}
 	for _, b := range all {
 		if _, limited := o["instance"]; (!limited || b.Instance == o["instance"]) && (len(neighbor) == 0 || sameAddress(b.Neighbor, neighbor[0])) {
 			l = append(l, b)
 		}
 	}
-	if len(neighbor) == 0 {
-		s.bgpTable(l)
-		return nil
-	}
-	if len(l) == 0 {
+	if len(neighbor) > 0 && len(l) == 0 {
 		return fmt.Errorf("there is no neighbor %s", neighbor[0])
 	}
-	for _, b := range l {
-		s.bgpDetail(b)
-	}
-	return nil
+	return s.show(l, func() {
+		if len(neighbor) == 0 {
+			s.bgpTable(l)
+			return
+		}
+		for _, b := range l {
+			s.bgpDetail(b)
+		}
+	})
 }
 
 func sameAddress(neighbor, address string) bool {
@@ -202,33 +205,47 @@ var routeOptions = options{{name: "neighbor", value: "<address>", help: "Routes 
 
 var completeRoute = hint("<address|prefix>", "Best match for an address, or an exact prefix")
 
-func showRoute(s *Shell, ctx context.Context, args []string) error {
-	o, dest, err := routeOptions.parse(args, 1)
-	if err != nil {
-		return err
+func showRoute(view string) func(*Shell, context.Context, []string) error {
+	return func(s *Shell, ctx context.Context, args []string) error {
+		o, dest, err := routeOptions.parse(args, 1)
+		if err != nil {
+			return err
+		}
+		if view == bird.Advertised && o["neighbor"] == "" {
+			return errors.New("usage: show route advertised [<address|prefix>] neighbor <address> [instance <instance>]")
+		}
+		r, err := s.Client.Routes(ctx, bird.RouteQuery{View: view, Instance: o["instance"], For: strings.Join(dest, ""), Neighbor: o["neighbor"]})
+		if err != nil {
+			return err
+		}
+		if view == bird.Filtered && len(r.Routes) == 0 && !s.json {
+			s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
+			return nil
+		}
+		return s.routes(r)
 	}
-	r, err := s.Client.Routes(ctx, o["instance"], strings.Join(dest, ""), o["neighbor"], 0)
-	if err != nil {
-		return err
-	}
-	s.table(func(row func(...any)) {
-		row("", "Prefix", "Protocol", "Pref", "Next hop", "LocPref", "MED", "AS path")
-		for _, x := range r.Routes {
-			mark := ""
-			if x.Active {
-				mark = s.paint(green, "*")
+}
+
+func (s *Shell) routes(r api.Routes) error {
+	return s.show(r, func() {
+		s.table(func(row func(...any)) {
+			row("", "Prefix", "Protocol", "Pref", "Next hop", "LocPref", "MED", "AS path")
+			for _, x := range r.Routes {
+				mark := ""
+				if x.Active {
+					mark = s.paint(green, "*")
+				}
+				hops := x.NextHops
+				if x.Type != "unicast" {
+					hops = []string{x.Type}
+				}
+				row(mark, x.Prefix, x.Protocol, x.Preference, strings.Join(hops, ", "), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
 			}
-			hops := x.NextHops
-			if x.Type != "unicast" {
-				hops = []string{x.Type}
-			}
-			row(mark, x.Prefix, x.Protocol, x.Preference, strings.Join(hops, ", "), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
+		})
+		if r.Truncated {
+			s.printf("Only the first %d routes are shown.\n", len(r.Routes))
 		}
 	})
-	if r.Truncated {
-		s.printf("Only the first %d routes are shown.\n", len(r.Routes))
-	}
-	return nil
 }
 
 func showRouteSummary(s *Shell, ctx context.Context) error {
@@ -236,14 +253,97 @@ func showRouteSummary(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.table(func(row func(...any)) {
-		row("Instance", "Family", "Destinations", "Routes", "In the kernel")
-		for _, t := range x.Tables {
-			row(cmp.Or(t.Instance, "default"), t.Family, count(t.Networks), count(t.Routes), count(t.Installed))
-		}
+	return s.show(x, func() {
+		s.table(func(row func(...any)) {
+			row("Instance", "Family", "Destinations", "Routes", "In the kernel")
+			for _, t := range x.Tables {
+				row(cmp.Or(t.Instance, "default"), t.Family, count(t.Networks), count(t.Routes), count(t.Installed))
+			}
+		})
+		s.printf("Memory of the routing daemon: %s\n", mebibytes(int64(x.Memory)))
 	})
-	s.printf("Memory of the routing daemon: %s\n", mebibytes(int64(x.Memory)))
-	return nil
+}
+
+// instanceData sums up a routing instance.
+type instanceData struct {
+	Name        string   `json:"name"`
+	Interfaces  []string `json:"interfaces"`
+	Sessions    int      `json:"bgp_sessions"`
+	Established int      `json:"bgp_established"`
+	IPv4        uint64   `json:"inet_destinations"`
+	IPv6        uint64   `json:"inet6_destinations"`
+}
+
+func showInstances(s *Shell, ctx context.Context) error {
+	summary, err := client.Get[bird.Summary](ctx, s.Client, "/v1/routes/summary", nil)
+	if err != nil {
+		return err
+	}
+	interfaces, err := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
+	if err != nil {
+		return err
+	}
+	sessions, err := s.sessions(ctx)
+	if err != nil {
+		return err
+	}
+	l := []*instanceData{}
+	find := func(name string) *instanceData {
+		name = cmp.Or(name, "default")
+		for _, i := range l {
+			if i.Name == name {
+				return i
+			}
+		}
+		l = append(l, &instanceData{Name: name, Interfaces: []string{}})
+		return l[len(l)-1]
+	}
+	find("")
+	for _, t := range summary.Tables {
+		switch t.Family {
+		case "inet":
+			find(t.Instance).IPv4 = t.Networks
+		case "inet6":
+			find(t.Instance).IPv6 = t.Networks
+		}
+	}
+	for _, i := range interfaces {
+		x := find(i.Instance)
+		x.Interfaces = append(x.Interfaces, i.Name)
+	}
+	for _, b := range sessions {
+		x := find(b.Instance)
+		x.Sessions++
+		if b.State == established {
+			x.Established++
+		}
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Instance", "BGP", "IPv4 routes", "IPv6 routes", "Interfaces")
+			for _, i := range l {
+				row(i.Name, fmt.Sprintf("%d/%d", i.Established, i.Sessions), count(i.IPv4), count(i.IPv6), strings.Join(i.Interfaces, " "))
+			}
+		})
+	})
+}
+
+func showConnections(kind string) func(*Shell, context.Context) error {
+	return func(s *Shell, ctx context.Context) error {
+		l, err := client.Get[[]bird.Connection](ctx, s.Client, "/v1/routes/connections", nil)
+		if err != nil {
+			return err
+		}
+		l = slices.DeleteFunc(l, func(c bird.Connection) bool { return c.Kind != kind })
+		return s.show(l, func() {
+			s.table(func(row func(...any)) {
+				row("Name", "State", "For")
+				for _, x := range l {
+					row(x.Name, s.paint(map[bool]string{true: green, false: red}[x.Up], x.State), age(x.Since))
+				}
+			})
+		})
+	}
 }
 
 func showNeighbors(s *Shell, ctx context.Context) error {
@@ -251,13 +351,38 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.table(func(row func(...any)) {
-		row("Address", "MAC address", "Interface", "Instance", "State")
-		for _, n := range l {
-			row(n.Address, cmp.Or(n.MAC, "-"), n.Interface, cmp.Or(n.Instance, "default"), n.State)
-		}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Address", "MAC address", "Interface", "Instance", "State")
+			for _, n := range l {
+				row(n.Address, cmp.Or(n.MAC, "-"), n.Interface, cmp.Or(n.Instance, "default"), n.State)
+			}
+		})
 	})
-	return nil
+}
+
+func showDHCP(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]dhcp.Lease](ctx, s.Client, "/v1/dhcp", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Interface", "Instance", "Address", "Gateway", "Name servers", "Server", "Expires in")
+			for _, x := range l {
+				gateway, dns := "-", []string{}
+				for _, r := range x.Routes {
+					if r.Destination.Bits() == 0 {
+						gateway = r.Gateway.String()
+					}
+				}
+				for _, a := range x.DNS {
+					dns = append(dns, a.String())
+				}
+				row(x.Interface, cmp.Or(x.Instance, "default"), x.Address, gateway, cmp.Or(strings.Join(dns, " "), "-"), cmp.Or(x.Server, "-"), duration(time.Until(x.Expires)))
+			}
+		})
+	})
 }
 
 func showServices(s *Shell, ctx context.Context) error {
@@ -265,17 +390,18 @@ func showServices(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.table(func(row func(...any)) {
-		row("Service", "State", "PID", "Uptime", "Restarts", "Memory", "Swapped", "CPU time")
-		for _, x := range l {
-			state := s.paint(green, "healthy")
-			if !x.Healthy {
-				state = s.paint(red, cmp.Or(x.Problem, "not running"))
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Service", "State", "PID", "Uptime", "Restarts", "Memory", "Swapped", "CPU time")
+			for _, x := range l {
+				state := s.paint(green, "healthy")
+				if !x.Healthy {
+					state = s.paint(red, cmp.Or(x.Problem, "not running"))
+				}
+				row(x.Name, state, x.PID, duration(time.Duration(x.Uptime)*time.Second), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
 			}
-			row(x.Name, state, x.PID, duration(time.Duration(x.Uptime)*time.Second), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
-		}
+		})
 	})
-	return nil
 }
 
 func completeService(s *Shell, _ context.Context, args []string) []config.Candidate {
@@ -297,16 +423,17 @@ func showFirewall(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.table(func(row func(...any)) {
-		row("Filter", "Term", "Packets", "Bytes")
-		for _, c := range l {
-			row(c.Filter, c.Term, c.Packets, c.Bytes)
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Filter", "Term", "Packets", "Bytes")
+			for _, c := range l {
+				row(c.Filter, c.Term, c.Packets, c.Bytes)
+			}
+		})
+		if i, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil); err == nil && i.ConnectionsMax > 0 {
+			s.printf("Tracked connections: %d of %d\n", i.Connections, i.ConnectionsMax)
 		}
 	})
-	if i, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil); err == nil && i.ConnectionsMax > 0 {
-		s.printf("Tracked connections: %d of %d\n", i.Connections, i.ConnectionsMax)
-	}
-	return nil
 }
 
 // showText prints an answer as it is.
@@ -335,48 +462,45 @@ func showOptics(s *Shell, ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	shown := false
-	for _, o := range l {
-		if len(args) > 0 && args[0] != o.Interface {
-			continue
-		}
-		shown = true
-		s.printf("%s: %s %s %s, serial number %s", s.paint(bold, o.Interface), o.Type, o.Vendor, o.Part, o.Serial)
-		if o.Wavelength > 0 {
-			s.printf(", %g nm", o.Wavelength)
-		}
-		s.printf("\n")
-		s.table(func(row func(...any)) {
-			row("  ", "Value", "State", "Low alarm", "Low warning", "High warning", "High alarm")
-			reading := func(name, unit string, r netif.Reading) {
-				state := map[string]string{"ok": s.paint(green, "ok"), "warning": s.paint(yellow, "warning"), "alarm": s.paint(red, "ALARM")}[r.State()]
-				cells := []any{"  " + name, fmt.Sprintf("%g %s", r.Value, unit), state}
-				if m := r.Limits; m != nil {
-					cells = append(cells, m.LowAlarm, m.LowWarning, m.HighWarning, m.HighAlarm)
+	l = slices.DeleteFunc(l, func(o netif.Optics) bool { return len(args) > 0 && args[0] != o.Interface })
+	return s.show(l, func() {
+		for _, o := range l {
+			s.printf("%s: %s %s %s, serial number %s", s.paint(bold, o.Interface), o.Type, o.Vendor, o.Part, o.Serial)
+			if o.Wavelength > 0 {
+				s.printf(", %g nm", o.Wavelength)
+			}
+			s.printf("\n")
+			s.table(func(row func(...any)) {
+				row("  ", "Value", "State", "Low alarm", "Low warning", "High warning", "High alarm")
+				reading := func(name, unit string, r netif.Reading) {
+					state := map[string]string{"ok": s.paint(green, "ok"), "warning": s.paint(yellow, "warning"), "alarm": s.paint(red, "ALARM")}[r.State()]
+					cells := []any{"  " + name, fmt.Sprintf("%g %s", r.Value, unit), state}
+					if m := r.Limits; m != nil {
+						cells = append(cells, m.LowAlarm, m.LowWarning, m.HighWarning, m.HighAlarm)
+					}
+					row(cells...)
 				}
-				row(cells...)
-			}
-			if o.Temperature != nil {
-				reading("Temperature", "°C", *o.Temperature)
-			}
-			if o.Voltage != nil {
-				reading("Voltage", "V", *o.Voltage)
-			}
-			for i, x := range o.Lanes {
-				lane := ""
-				if len(o.Lanes) > 1 {
-					lane = fmt.Sprintf(" %d", i+1)
+				if o.Temperature != nil {
+					reading("Temperature", "°C", *o.Temperature)
 				}
-				reading("Received power"+lane, "dBm", x.RxPower)
-				reading("Transmitted power"+lane, "dBm", x.TxPower)
-				reading("Laser bias"+lane, "mA", x.Bias)
-			}
-		})
-	}
-	if !shown {
-		s.printf("No transceiver with readable data was found.\n")
-	}
-	return nil
+				if o.Voltage != nil {
+					reading("Voltage", "V", *o.Voltage)
+				}
+				for i, x := range o.Lanes {
+					lane := ""
+					if len(o.Lanes) > 1 {
+						lane = fmt.Sprintf(" %d", i+1)
+					}
+					reading("Received power"+lane, "dBm", x.RxPower)
+					reading("Transmitted power"+lane, "dBm", x.TxPower)
+					reading("Laser bias"+lane, "mA", x.Bias)
+				}
+			})
+		}
+		if len(l) == 0 {
+			s.printf("No transceiver with readable data was found.\n")
+		}
+	})
 }
 
 var logOptions = options{
@@ -428,10 +552,14 @@ func showLog(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	l, err := client.Get[[]logs.Entry](ctx, s.Client, "/v1/logs", q)
-	for _, e := range l {
-		s.logLine(e)
+	if err != nil {
+		return err
 	}
-	return err
+	return s.show(l, func() {
+		for _, e := range l {
+			s.logLine(e)
+		}
+	})
 }
 
 func monitorLog(s *Shell, ctx context.Context, args []string) error {
@@ -440,5 +568,7 @@ func monitorLog(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	q.Set("follow", "1")
-	return client.Stream(ctx, s.Client, "GET", "/v1/logs", q, nil, func(e logs.Entry) error { s.logLine(e); return nil })
+	return client.Stream(ctx, s.Client, "GET", "/v1/logs", q, nil, func(e logs.Entry) error {
+		return s.show(e, func() { s.logLine(e) })
+	})
 }

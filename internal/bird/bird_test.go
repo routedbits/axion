@@ -3,15 +3,21 @@ package bird
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jvoss/axion/test/feed"
 )
 
 // serve answers every command with the same reply and records the commands.
@@ -155,6 +161,11 @@ func TestRouteQueries(t *testing.T) {
 		{RouteQuery{For: "192.0.2.1/24"}, "show route 192.0.2.0/24 all"},
 		{RouteQuery{Neighbor: "2001:db8::1"}, "show route all protocol bgp_2001_db8__1"},
 		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route all protocol bgp_fe80__1"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised}, "show route all export bgp_192_0_2_1"},
+		{RouteQuery{For: "192.0.2.1", View: Filtered}, "show route for 192.0.2.1 all filtered"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Filtered, Instance: "a"}, "show route all filtered protocol vrf_a__bgp_192_0_2_1 table vrf_a__master4 table vrf_a__master6"},
+		{RouteQuery{View: Advertised}, ""},
+		{RouteQuery{View: "x; down"}, ""},
 		{RouteQuery{For: "x\nconfigure"}, ""},
 		{RouteQuery{For: "fe80::1%x\ny"}, ""},
 		{RouteQuery{Neighbor: "bogus"}, ""},
@@ -317,20 +328,10 @@ func TestDynamicNeighbor(t *testing.T) {
 		t.Skip("needs BIRD (make test)")
 	}
 	name := RangeName("", netip.MustParsePrefix("127.0.0.0/8"))
-	start := func(conf string) Daemon {
-		dir := t.TempDir()
-		d := Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf")}
-		_ = d.Configure(context.Background(), conf) // only writes the file
-		cmd := exec.Command("bird", "-f", "-c", d.Config, "-s", d.Socket, "-P", filepath.Join(dir, "pid"))
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-		return d
-	}
-	d := start(`router id 1.1.1.1; protocol device {} protocol bgp ` + name + ` { local 127.0.0.1 port 17901 as 65001;
-  neighbor range 127.0.0.0/8 external; multihop; dynamic name "` + name + `_"; ipv4 { import all; export none; }; }`)
-	start(`router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; }
+	d := start(t, `router id 1.1.1.1; protocol device {} protocol bgp `+name+` { local 127.0.0.1 port 17901 as 65001;
+  neighbor range 127.0.0.0/8 external; multihop; dynamic name "`+name+`_"; ipv4 { import keep filtered on; import where net != 11.0.0.0/8; export all; }; }
+protocol static { ipv4; route 12.0.0.0/8 blackhole; }`)
+	start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; route 11.0.0.0/8 blackhole; }
 protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 65001; multihop; connect delay time 1; ipv4 { import none; export all; }; }`)
 	ctx := context.Background()
 	routes := func() []*Route {
@@ -345,6 +346,11 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 	if r := routes(); len(r) != 1 || r[0].Prefix != "10.0.0.0/8" {
 		t.Fatalf("routes: %+v", r)
 	}
+	for view, want := range map[string]string{Filtered: "11.0.0.0/8", Advertised: "12.0.0.0/8"} {
+		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view}); err != nil || len(r) != 1 || r[0].Prefix != want {
+			t.Errorf("%s: %+v, %v, want %s", view, r, err, want)
+		}
+	}
 	if err := d.Clear(ctx, "", "127.0.0.2", true); err != nil {
 		t.Errorf("soft clear: %v", err)
 	}
@@ -353,5 +359,92 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 	}
 	if err := d.Clear(ctx, "", "127.0.0.3", false); !errors.Is(err, ErrQuery) {
 		t.Errorf("unknown neighbor: %v", err)
+	}
+}
+
+// start runs an actual BIRD.
+func start(t *testing.T, conf string) Daemon {
+	t.Helper()
+	dir := t.TempDir()
+	d := Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf")}
+	_ = d.Configure(context.Background(), conf) // only writes the file
+	cmd := exec.Command("bird", "-f", "-c", d.Config, "-s", d.Socket, "-P", filepath.Join(dir, "pid"))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	return d
+}
+
+// bmpMessages counts the messages of a BMP session by type. Reports about
+// routes are told apart by whether policies were applied to them.
+func bmpMessages(r io.Reader, count func(kind string)) {
+	h := make([]byte, 6)
+	for {
+		if _, err := io.ReadFull(r, h); err != nil {
+			return
+		}
+		body := make([]byte, binary.BigEndian.Uint32(h[1:])-6)
+		if _, err := io.ReadFull(r, body); err != nil {
+			return
+		}
+		kind := map[byte]string{0: "routes before", 3: "peer up", 4: "hello"}[h[5]]
+		if h[5] == 0 && body[1]&0x40 != 0 {
+			kind = "routes after"
+		}
+		count(kind)
+	}
+}
+
+// TestBMP has a real BIRD report the routes of a neighbor to a collector.
+func TestBMP(t *testing.T) {
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("needs BIRD (make test)")
+	}
+	listen := func(address string) (net.Listener, int) {
+		l, err := net.Listen("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		return l, l.Addr().(*net.TCPAddr).Port
+	}
+	neighbor, neighborPort := listen("127.0.0.2:0")
+	go feed.Table{AS: 65002, IPv4: 100, IPv6: 50, Paths: 10, Seed: 1, Router: [4]byte{127, 0, 0, 2}}.Serve(neighbor)
+	collector, collectorPort := listen("127.0.0.1:0")
+	var mu sync.Mutex
+	seen := map[string]int{}
+	go func() {
+		for {
+			c, err := collector.Accept()
+			if err != nil {
+				return
+			}
+			bmpMessages(c, func(kind string) { mu.Lock(); seen[kind]++; mu.Unlock() })
+		}
+	}()
+	d := start(t, fmt.Sprintf(`router id 1.1.1.1; protocol device {}
+protocol bmp bmp_x { description "x"; vrf default; station address ip 127.0.0.1 port %d; monitoring rib in pre_policy; monitoring rib in post_policy; }
+protocol bgp b { local 127.0.0.1 as 65001; neighbor 127.0.0.2 port %d as 65002; multihop; connect delay time 1; ipv4 { import table on; import all; export none; }; ipv6 { import table on; import all; export none; }; }`,
+		collectorPort, neighborPort))
+	complete := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return seen["hello"] > 0 && seen["peer up"] > 0 && seen["routes before"] > 0 && seen["routes after"] > 0
+	}
+	for i := 0; i < 200 && !complete(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !complete() {
+		mu.Lock()
+		t.Errorf("the collector got %v", seen)
+		mu.Unlock()
+	}
+	l, err := d.Connections(context.Background())
+	if err != nil || len(l) != 1 || l[0].Kind != BMP || l[0].Name != "x" || !l[0].Up {
+		t.Errorf("connections %+v, %v", l, err)
+		for _, x := range l {
+			t.Logf("%+v", x)
+		}
 	}
 }

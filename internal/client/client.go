@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/bird"
 )
 
 // Client calls the API of one router.
@@ -217,10 +218,10 @@ func (c *Client) Rollback(ctx context.Context, id int) error {
 }
 
 // Routes queries the routing table.
-func (c *Client) Routes(ctx context.Context, instance, dest, neighbor string, limit int) (api.Routes, error) {
-	q := url.Values{"instance": {instance}, "for": {dest}, "neighbor": {neighbor}}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
+func (c *Client) Routes(ctx context.Context, r bird.RouteQuery) (api.Routes, error) {
+	q := url.Values{"instance": {r.Instance}, "for": {r.For}, "neighbor": {r.Neighbor}, "view": {r.View}}
+	if r.Limit > 0 {
+		q.Set("limit", strconv.Itoa(r.Limit))
 	}
 	return Get[api.Routes](ctx, c, "/v1/routes", q)
 }

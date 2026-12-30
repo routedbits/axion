@@ -19,6 +19,7 @@ import (
 	"github.com/jvoss/axion/internal/cli"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/daemon"
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/features/system"
 )
 
@@ -35,6 +36,14 @@ local router is managed.
 `
 
 func main() {
+	// A DHCP client calls this program when something happens.
+	if done, err := dhcp.Report(os.Args, os.Environ()); done {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "axion:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
 	var err error

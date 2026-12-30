@@ -37,6 +37,7 @@ func TestCollect(t *testing.T) {
 		`axion_optics_rx_power_dbm{interface="eth0",lane="1"} -19`,
 		`axion_bgp_session_up{neighbor="192.0.2.3",as="65002",instance="default"} 0`,
 		`axion_bgp_routes_accepted{neighbor="192.0.2.2",as="65001",instance="default",family="inet"} 3`,
+		`axion_routing_connection_up{kind="bmp",name="collector"} 0`,
 		`axion_routes_destinations{instance="red",family="inet6"} 1`,
 		`axion_firewall_packets_total{filter="F",term="T"} 1`,
 		`axion_wireguard_last_handshake_seconds{`,

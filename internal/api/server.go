@@ -44,6 +44,7 @@ type Server struct {
 	Firewall Firewall
 	Platform Platform
 	Health   Health
+	DHCP     DHCP
 	Log      *slog.Logger
 	Logs     *logs.Buffer
 	// Probe examines the path to a destination, see package probe.
@@ -450,7 +451,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {
 
 func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), Limit: defaultRoutes}
+	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Limit: defaultRoutes}
 	if err := s.instance(query.Instance); err != nil {
 		return nil, badRequest(err)
 	}

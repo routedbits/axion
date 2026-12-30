@@ -218,7 +218,7 @@ func TestRequests(t *testing.T) {
 func TestUsageErrors(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string]string{
-		"bogus": "unknown command", "re": "incomplete", "show": "incomplete", "show i x": "no interface x", "show i x y": "usage",
+		"bogus": "unknown command", "re": "incomplete", "show": "incomplete", "show inte x": "no interface x", "show inte x y": "usage",
 		"show \"x": "not closed", "show configuration | frob": "supported here", "| match x": "missing command",
 		"show log | match": "usage", "show route a b c": "unexpected argument", "request system install": "usage",
 		"request system software add": "usage", "show system bogus": "unexpected argument",
@@ -254,13 +254,13 @@ func TestCompletion(t *testing.T) {
 		}
 	}
 	tab("sh", "show ")
-	tab("show in", "show interfaces ")
+	tab("show inte", "show interfaces ")
 	tab("show interfaces e", "show interfaces eth0 ")
 	tab("show configuration sys", "show configuration system ")
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system re", "request system reboot ")
-	tab("show route ", "show route ", "summary", "<address|prefix>", "neighbor", "instance")
+	tab("show route ", "show route ", "advertised", "filtered", "summary", "<address|prefix>", "neighbor", "instance")
 	tab("show route neighbor ", "show route neighbor 192.0.2.")
 	tab("show route 10.0.0.0/8 i", "show route 10.0.0.0/8 instance ")
 	tab("request system software add ", "request system software add ", "<url|file|->")
@@ -277,7 +277,7 @@ func TestCompletion(t *testing.T) {
 	tab("set neighbor 192.0.2.1 pa", "set neighbor 192.0.2.1 passive ")
 	tab("set type ", "set type ", "external", "internal")
 	tab("set p", "set p", "peer-as", "port", "passive")
-	tab("run show b", "run show bgp ")
+	tab("run show bg", "run show bgp ")
 	tab("commit con", "commit confirmed ")
 	tab("commit confirmed ", "commit confirmed ", "<minutes>")
 	tab("commit comment ", "commit comment ", "<text>")

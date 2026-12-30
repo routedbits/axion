@@ -20,6 +20,7 @@ import (
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/collector"
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/routing"
@@ -84,6 +85,9 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) ([]*bird.Route, b
 	m.mu.Lock()
 	m.Query = q
 	m.mu.Unlock()
+	if q.View == bird.Filtered {
+		return []*bird.Route{}, false, nil
+	}
 	if q.For == "bogus" {
 		return nil, false, bird.ErrQuery
 	}
@@ -127,9 +131,20 @@ func (m *Machine) Restart(name string) error {
 	return m.call("restart " + name)
 }
 
+// Leases implements api.DHCP.
+func (*Machine) Leases() []dhcp.Lease {
+	return []dhcp.Lease{{Interface: "eth0", Address: netip.MustParsePrefix("192.0.2.1/24"), Server: "192.0.2.254", Expires: time.Now().Add(time.Hour + time.Second),
+		Routes: []dhcp.Route{{Destination: netip.MustParsePrefix("0.0.0.0/0"), Gateway: netip.MustParseAddr("192.0.2.254")}}, DNS: []netip.Addr{netip.MustParseAddr("192.0.2.53")}}}
+}
+
 // Summary implements api.Routing.
 func (*Machine) Summary(context.Context) (bird.Summary, error) {
 	return bird.Summary{Memory: 100 << 20, Tables: []*bird.Table{{Family: "inet", Networks: 1000000, Routes: 2000000, Installed: 5}, {Instance: "red", Family: "inet6", Networks: 1}}}, nil
+}
+
+// Connections implements api.Routing.
+func (*Machine) Connections(context.Context) ([]*bird.Connection, error) {
+	return []*bird.Connection{{Kind: bird.RPKI, Name: "cache", Up: true, State: "up Established"}, {Kind: bird.BMP, Name: "collector", State: "start"}}, nil
 }
 
 // Clear implements api.Routing.
@@ -262,7 +277,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	dir := t.TempDir()
 	e, err := engine.New(engine.DirStore{Dir: filepath.Join(dir, "commits"), Keep: 50}, log,
 		routing.Feature{Daemon: m},
-		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetDevice: func(string) {}})
+		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetDevice: func(string) {}, LearnedDNS: func(string) []string { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +287,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, DHCP: m, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
 		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Log: log}.Collect}, m
 }

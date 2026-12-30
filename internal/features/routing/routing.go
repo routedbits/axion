@@ -134,8 +134,15 @@ func (Feature) Schema() []*schema.Node {
 		list("server", "RPKI cache, reached with the RTR protocol", schema.Name,
 			&schema.Node{Name: "address", Help: "Address of the server", Kind: schema.Leaf, Type: schema.Address, Required: true},
 			leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535))))
+	bmp := box("bmp", "Reports about BGP sessions and their routes (RFC 7854)",
+		list("station", "Collector", schema.Name,
+			&schema.Node{Name: "address", Help: "Address of the collector", Kind: schema.Leaf, Type: schema.Address, Required: true},
+			leaf("port", fmt.Sprintf("TCP port (default: %d)", bmpPort), schema.Uint(1, 65535)),
+			leaf("local-address", "Address of this router to use", schema.Address),
+			leafList("monitor", "Routes to report: as received, which needs memory for a copy, or after the import policies (default: post-policy)", schema.Enum(prePolicy, postPolicy)),
+			leaf("buffer-limit", "MiB to keep for a slow collector before the connection is closed (default: 1024)", schema.Uint(1, 4096))))
 	return []*schema.Node{
-		options(rpki),
+		options(rpki, bmp),
 		policy,
 		protocols(),
 		{Name: "routing-instances", Help: "Separate routing tables (VRF)", Kind: schema.List, Type: vrf.NameType, Grouped: true, Children: []*schema.Node{

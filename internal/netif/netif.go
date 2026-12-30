@@ -24,6 +24,9 @@ type Link struct {
 	MTU       int            `json:"mtu"`
 	MAC       string         `json:"mac,omitempty"`
 	Addresses []netip.Prefix `json:"addresses"`
+	// Dynamic are the addresses with a limited lifetime, from DHCP or router
+	// advertisements.
+	Dynamic []netip.Prefix `json:"dynamic_addresses,omitempty"`
 	// Instance is the routing instance, empty for the default one.
 	Instance string `json:"instance,omitempty"`
 	Counters
@@ -124,6 +127,9 @@ type Backend interface {
 	CreateInstance(name string) error
 	// SetInstance moves an interface to a routing instance.
 	SetInstance(name, instance string) error
+	// SetAdvertised makes an interface take routes and addresses from IPv6
+	// router advertisements, or not.
+	SetAdvertised(name string, routes, addresses bool) error
 	SetMTU(name string, mtu int) error
 	SetUp(name string, up bool) error
 	SetMAC(name, mac string) error

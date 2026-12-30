@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,24 +34,25 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(args) == 0 {
-		s.interfaceTable(l)
-		return nil
+	name := strings.Join(args, "")
+	if name != "" && name != "detail" {
+		l = slices.DeleteFunc(l, func(i api.Interface) bool { return i.Name != name })
+		if len(l) == 0 {
+			return fmt.Errorf("there is no interface %s", name)
+		}
 	}
-	found := false
-	for _, i := range l {
-		if args[0] == "detail" || args[0] == i.Name {
-			if found {
+	return s.show(l, func() {
+		if name == "" {
+			s.interfaceTable(l)
+			return
+		}
+		for n, i := range l {
+			if n > 0 {
 				s.printf("\n")
 			}
 			s.interfaceDetail(i)
-			found = true
 		}
-	}
-	if !found && args[0] != "detail" {
-		return fmt.Errorf("there is no interface %s", args[0])
-	}
-	return nil
+	})
 }
 
 func upDown(b bool) string {

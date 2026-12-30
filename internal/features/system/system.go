@@ -37,6 +37,8 @@ type Feature struct {
 	SSH         SSH
 	// SetDevice selects the device for all connections of the router itself.
 	SetDevice func(string)
+	// LearnedDNS returns the name servers that an instance got from DHCP.
+	LearnedDNS func(instance string) []string
 }
 
 // DefaultSSHPort is where SSH clients connect.
@@ -142,7 +144,11 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		name = DefaultHostname
 	}
 	var resolv strings.Builder
-	for _, s := range sys.Strs("name-server") {
+	servers := sys.Strs("name-server")
+	if len(servers) == 0 {
+		servers = f.LearnedDNS(sys.Str("management-instance"))
+	}
+	for _, s := range servers {
 		fmt.Fprintf(&resolv, "nameserver %s\n", s)
 	}
 	ssh := sys.Get("services", "ssh")

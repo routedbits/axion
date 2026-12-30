@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/image"
@@ -18,6 +19,7 @@ type Routing interface {
 	Sessions(ctx context.Context) ([]*bird.Session, error)
 	Routes(ctx context.Context, q bird.RouteQuery) ([]*bird.Route, bool, error)
 	Summary(ctx context.Context) (bird.Summary, error)
+	Connections(ctx context.Context) ([]*bird.Connection, error)
 	Clear(ctx context.Context, instance, neighbor string, soft bool) error
 }
 
@@ -49,6 +51,9 @@ type Health interface {
 	Services() ([]health.Service, error)
 	Restart(name string) error
 }
+
+// DHCP knows the addresses that servers have assigned.
+type DHCP interface{ Leases() []dhcp.Lease }
 
 // ClearRequest restarts a BGP session.
 type ClearRequest struct {

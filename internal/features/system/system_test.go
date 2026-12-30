@@ -34,7 +34,7 @@ func TestApply(t *testing.T) {
 	l := &fakeListener{}
 	f := Feature{
 		SetHostname: func(h string) error { host = h; return nil },
-		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l, SSH: &fakeSSH{}, SetDevice: func(string) {},
+		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l, SSH: &fakeSSH{}, SetDevice: func(string) {}, LearnedDNS: learned,
 	}
 	tests := []struct {
 		in, host, resolv string
@@ -80,7 +80,7 @@ const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPKSUnyqMYPyoQ3ZZ0fYyCnYzSlcEH
 
 func TestSSH(t *testing.T) {
 	ssh := &fakeSSH{}
-	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: ssh, SetDevice: func(string) {}}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: ssh, SetDevice: func(string) {}, LearnedDNS: learned}
 	const user = `login { user jo { class super-user; authentication { plain-text-password "long enough"; ssh-key "` + key + `"; } } }`
 	for _, tt := range []struct {
 		services string
@@ -106,7 +106,7 @@ func TestSSH(t *testing.T) {
 func TestLoginTextsAndManagementInstance(t *testing.T) {
 	var device string
 	ssh := &fakeSSH{}
-	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: ssh, SetDevice: func(d string) { device = d }}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: ssh, SetDevice: func(d string) { device = d }, LearnedDNS: learned}
 	c := parse(t, `system { management-instance mgmt; login { banner "one\ntwo"; message hello; } }`)
 	if err := f.Apply(context.Background(), c); err != nil {
 		t.Fatal(err)
@@ -116,5 +116,29 @@ func TestLoginTextsAndManagementInstance(t *testing.T) {
 	}
 	if err := f.Apply(context.Background(), parse(t, "")); err != nil || device != "" || ssh.Banner != "" {
 		t.Errorf("not reset: device %q, banner %q, %v", device, ssh.Banner, err)
+	}
+}
+
+// learned stands for an instance whose DHCP server names a resolver.
+func learned(instance string) []string {
+	if instance == "mgmt" {
+		return []string{"192.0.2.99"}
+	}
+	return nil
+}
+
+func TestNameServersFromDHCP(t *testing.T) {
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: &fakeSSH{}, SetDevice: func(string) {}, LearnedDNS: learned}
+	for in, want := range map[string]string{
+		"system { management-instance mgmt; }":                        "nameserver 192.0.2.99\n",
+		"system { management-instance mgmt; name-server 192.0.2.1; }": "nameserver 192.0.2.1\n",
+		"": "",
+	} {
+		if err := f.Apply(context.Background(), parse(t, in)); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(f.ResolvConf); string(b) != want {
+			t.Errorf("%q: %q, want %q", in, b, want)
+		}
 	}
 }
