@@ -12,6 +12,11 @@ ixgbevf
 iavf
 virtio_rng
 virtio_balloon
+# Channel for the guest agent
+virtio_console
+# Power button, also the one that hypervisors press
+button
+evdev
 # Interfaces
 dummy
 wireguard

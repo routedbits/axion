@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jvoss/axion/internal/clock"
+	"github.com/jvoss/axion/internal/guest"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/packages"
@@ -74,6 +75,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
 				{name: "clock", help: "Time, and how well it follows the NTP servers", run: noArgs(showClock), data: true},
+				{name: "guest-agent", help: "What the host of this virtual machine may do, and has asked for", run: noArgs(showGuest), data: true},
 				{name: "memory", help: "Memory, and what was done to protect it", run: noArgs(showMemory), data: true},
 				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
@@ -258,6 +260,59 @@ func showClock(s *Shell, ctx context.Context) error {
 					continue
 				}
 				row(mark, x.Name, x.Address, x.Stratum, x.Offset.Round(time.Microsecond), x.Delay.Round(time.Microsecond), "-")
+			}
+		})
+	})
+}
+
+func showGuest(s *Shell, ctx context.Context) error {
+	g, err := client.Get[guest.Status](ctx, s.Client, "/v1/system/guest-agent", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(g, func() {
+		if g.Machine != "" {
+			s.printf("Machine  %s%s\n", g.Machine, map[bool]string{true: ", virtual"}[g.Virtual])
+		}
+		state := s.paint(green, "ready")
+		switch {
+		case g.Problem != "":
+			state = s.paint(yellow, g.Problem)
+		case !g.Enabled:
+			state = "disabled"
+		case !g.Offered:
+			state = "not in use, the host does not offer it"
+		}
+		s.printf("Agent    %s\n", state)
+		if !g.Enabled {
+			return
+		}
+		s.printf("\n")
+		s.table(func(row func(...any)) {
+			row("The host may", "")
+			for _, p := range []struct {
+				what    string
+				allowed bool
+			}{
+				{"see host name and version", g.Allowed.Identity}, {"see interfaces and addresses", g.Allowed.Addresses},
+				{"turn off and restart", g.Allowed.Shutdown}, {"stop writing to the disk for backups", g.Allowed.Freeze},
+				{"run commands, read files, set passwords", false},
+			} {
+				row(p.what, map[bool]string{true: "yes", false: "no"}[p.allowed])
+			}
+		})
+		if len(g.Requests) == 0 {
+			return
+		}
+		s.printf("\n")
+		s.table(func(row func(...any)) {
+			row("Request", "Times", "Last", "")
+			for _, r := range g.Requests {
+				note := ""
+				if r.Refused {
+					note = s.paint(yellow, "refused")
+				}
+				row(r.Name, r.Count, duration(time.Since(r.Last))+" ago", note)
 			}
 		})
 	})

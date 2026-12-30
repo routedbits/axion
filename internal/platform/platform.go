@@ -61,6 +61,10 @@ type System interface {
 	Reboot() error
 	PowerOff() error
 	SetHostname(name string) error
+	// Freeze stops writing to the disk until Thaw, or for guest.FreezeLimit.
+	// They return the number of file systems.
+	Freeze() (int, error)
+	Thaw() (int, error)
 }
 
 // Root implements System. It must run as root.
@@ -74,6 +78,10 @@ type Root struct {
 	SlotSet *image.Slots
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
+
+	freezing   sync.Mutex
+	thaw       *time.Timer                         // while frozen
+	freezeFunc func(dir string, frozen bool) error // in tests
 }
 
 // DefaultHostname is used when none is configured.
@@ -209,6 +217,7 @@ func (m *Root) leave(command string) error {
 		time.AfterFunc(time.Second, m.Stop)
 		return nil
 	}
+	_, _ = m.Thaw() // or the end would wait for it
 	return later(command)
 }
 

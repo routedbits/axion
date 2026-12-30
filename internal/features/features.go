@@ -7,11 +7,13 @@ import (
 	"github.com/jvoss/axion/internal/engine"
 	backupfeature "github.com/jvoss/axion/internal/features/backup"
 	"github.com/jvoss/axion/internal/features/firewall"
+	guestfeature "github.com/jvoss/axion/internal/features/guest"
 	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/nat"
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/features/telemetry"
+	"github.com/jvoss/axion/internal/guest"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/relay"
 )
@@ -33,6 +35,8 @@ type Backends struct {
 	// Backup pushes configurations to git repositories.
 	Backup    *backup.Manager
 	Telemetry telemetry.Feature
+	// Guest sets what the host of a virtual machine may do.
+	Guest func(guest.Options)
 }
 
 // All returns the features in the order in which they are applied. The
@@ -52,5 +56,6 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},
+		guestfeature.Feature{Configure: b.Guest},
 	}
 }

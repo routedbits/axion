@@ -125,6 +125,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/system/api-token` | super-user | Generate a token |
 | `GET /v1/system/packages` | read-only | Software in the image, with versions |
 | `GET /v1/system/clock` | read-only | Time, and state of the NTP servers |
+| `GET /v1/system/guest-agent` | read-only | What the host of the virtual machine may do, and has asked for |
 | `POST /v1/system/clock` | super-user | `time`, such as `2026-12-30T14:05:00Z` |
 | `GET /v1/system/memory` | read-only | State of the memory protection |
 | `POST /v1/system/memory/resume` | operator | Let BGP start again now |

@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/jvoss/axion/internal/guest"
 	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/platform"
@@ -75,6 +76,16 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 		return err
 	}
 	id.Groups = []uint32{bird.Gid}
+	system, err := rootSystem(stop)
+	if err != nil {
+		return err
+	}
+	if !container {
+		// If this process has ended while the disk was frozen.
+		if _, err := system.Thaw(); err != nil {
+			log.Warn("the disk may not be writable", "error", err)
+		}
+	}
 	if err := prepare(id, container); err != nil {
 		return err
 	}
@@ -84,10 +95,6 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 	}
 	_ = os.WriteFile("/proc/self/oom_score_adj", []byte(oomScore), 0o644) // inherited; not allowed in containers
 
-	system, err := rootSystem(stop)
-	if err != nil {
-		return err
-	}
 	l, err := listenRoot(id)
 	if err != nil {
 		return err
@@ -155,7 +162,11 @@ func prepare(id *syscall.Credential, container bool) error {
 	if container {
 		errs = append(errs, copyStartup(uid, gid))
 	} else {
-		for _, dev := range []string{"/dev/kmsg", "/dev/watchdog", "/dev/rtc0"} {
+		devices := append([]string{"/dev/kmsg", "/dev/watchdog", "/dev/rtc0"}, guest.Buttons("/sys", "/dev")...)
+		if c := guest.Channel("/sys", "/dev"); c != "" {
+			devices = append(devices, c)
+		}
+		for _, dev := range devices {
 			if err := os.Chown(dev, uid, gid); !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 			}

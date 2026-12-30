@@ -153,6 +153,7 @@ func TestShowState(t *testing.T) {
 		"show instances":                           {"default   1/2  1,000,000    0            eth0 eth0.200 dum0", "red       0/0  0            1"},
 		"show system packages":                     {"bird", "3.4.1-r0", "GPL-2.0-or-later", "stdlib"},
 		"show system clock":                        {"synchronized, 1.5ms off", "ntp.example.net", "192.0.2.123", "no answer"},
+		"show system guest-agent":                  {"QEMU Standard PC, virtual", "ready", "turn off and restart                     no", "run commands, read files, set passwords  no", "guest-exec      1  0s ago  refused"},
 		"show system memory":                       {"64 of 128 MiB", "BGP is stopped until", "request system resume-bgp", "nothing could run"},
 		"request system resume-bgp":                {},
 		"show system lockout":                      {"No failed logins lately"},

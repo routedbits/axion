@@ -62,6 +62,8 @@ func Handler(s platform.System) http.Handler {
 	handle("reboot", func(request) (any, error) { return nil, s.Reboot() })
 	handle("poweroff", func(request) (any, error) { return nil, s.PowerOff() })
 	handle("hostname", func(r request) (any, error) { return nil, s.SetHostname(r.Name) })
+	handle("freeze", func(request) (any, error) { return s.Freeze() })
+	handle("thaw", func(request) (any, error) { return s.Thaw() })
 	mux.HandleFunc("POST /upgrade", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		stage, err := strconv.ParseBool(q.Get("stage"))
@@ -189,3 +191,9 @@ func (c *Client) PowerOff() error { return c.do("poweroff", request{}) }
 
 // SetHostname implements platform.System.
 func (c *Client) SetHostname(name string) error { return c.do("hostname", request{Name: name}) }
+
+// Freeze implements platform.System.
+func (c *Client) Freeze() (int, error) { return call[int](c, "freeze", request{}) }
+
+// Thaw implements platform.System.
+func (c *Client) Thaw() (int, error) { return call[int](c, "thaw", request{}) }

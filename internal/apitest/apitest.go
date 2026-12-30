@@ -32,6 +32,7 @@ import (
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/guest"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/logs"
@@ -372,7 +373,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
 		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
 }
@@ -406,6 +407,15 @@ func (Clock) Status() clock.Status {
 
 // Set implements api.Clock.
 func (c Clock) Set(t time.Time) error { return c.call("clock " + t.UTC().Format(time.DateTime)) }
+
+// Guest implements api.Guest, with a host that asks for too much.
+type Guest struct{}
+
+// Status implements api.Guest.
+func (Guest) Status() guest.Status {
+	return guest.Status{Virtual: true, Machine: "QEMU Standard PC", Offered: true, Enabled: true, Allowed: guest.Permissions{Identity: true, Addresses: true, Freeze: true},
+		Requests: []guest.Request{{Name: "guest-exec", Count: 1, Last: time.Now(), Refused: true}, {Name: "guest-ping", Count: 12, Last: time.Now()}}}
+}
 
 // NAT implements api.NAT.
 type NAT struct{}

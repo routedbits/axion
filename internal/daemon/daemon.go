@@ -37,6 +37,7 @@ import (
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/features/telemetry"
+	"github.com/jvoss/axion/internal/guest"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/memguard"
@@ -141,6 +142,16 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	if container {
 		ntp.Unavailable = "a container has the clock of its host"
 	}
+	host := &guest.Agent{Sys: "/sys", Dev: "/dev", Proc: "/proc", Log: log, Machine: guest.Machine{
+		Identity: func() (guest.Identity, error) {
+			i, err := machine.Info()
+			return guest.Identity{Hostname: i.Hostname, Version: i.Version, Kernel: i.Kernel}, err
+		},
+		Links: monitor.Links, Reboot: machine.Reboot, PowerOff: machine.PowerOff, Freeze: machine.Freeze, Thaw: machine.Thaw,
+	}}
+	if container {
+		host.Unavailable = "a container is not a virtual machine"
+	}
 	var logins *auth.Authenticator // follows
 	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, NAT: translation, Platform: machine, Health: watch, Memory: guard, Clock: ntp, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
@@ -149,7 +160,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	remote := &api.Listeners{Log: log, TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
 
 	remote.Certificates, scrape.Certificates = certificates.Get, certificates.Get
-	server.Certificates, server.Backups, server.Memory, server.Clock = certificates, backups, guard, ntp
+	server.Certificates, server.Backups, server.Memory, server.Clock, server.Guest = certificates, backups, guard, ntp, host
 
 	hostKey, err := sshd.HostKey(filepath.Join(configDir, "ssh_host_key"))
 	if err != nil {
@@ -167,7 +178,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
-		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups,
+		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups, Guest: host.Configure,
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: machine.SetHostname, SetDevice: outbound.SetDevice, SetNameServers: nameServers, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
@@ -266,6 +277,16 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		guard.Unavailable("a container has the memory that its host gives it")
 	} else {
 		go guard.Run(ctx)
+	}
+	if !container {
+		go host.Run(ctx)
+		for _, dev := range guest.Buttons("/sys", "/dev") {
+			go func() {
+				if err := guest.WatchButton(ctx, dev, log, machine.PowerOff); err != nil {
+					log.Warn("the power button does nothing", "error", err)
+				}
+			}()
+		}
 	}
 	go certificates.Run(ctx)
 	go backups.Run(ctx)

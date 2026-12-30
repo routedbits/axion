@@ -56,6 +56,7 @@ type Server struct {
 	Health      Health
 	Memory      Memory
 	Clock       Clock
+	Guest       Guest
 	DHCP        DHCP
 	Log         *slog.Logger
 	Logs        *logs.Buffer

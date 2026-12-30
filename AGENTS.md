@@ -1,6 +1,6 @@
 # Working on axion
 
-An immutable BGP router: Alpine + BIRD + one Go binary (`cmd/axion`), which is
+A small, immutable software router: Alpine + BIRD + one Go binary (`cmd/axion`), which is
 the daemon and the command line. Read [docs/architecture.md](docs/architecture.md)
 before a change that crosses packages.
 
@@ -17,7 +17,7 @@ before a change that crosses packages.
 | `make e2e` | Boots them in QEMU. `E2E="-run TestTwoRouters"` selects; slow without `/dev/kvm` |
 | `make container container-test` | Container image and its test |
 | `make audit` | Known vulnerabilities and newer versions of what ships |
-| `make release VERSION=1.2.3` | Tests and builds everything, then tags it. What users notice goes to [docs/releases.md](docs/releases.md) |
+| `make release VERSION=1.2.3` | Tests and builds everything as that version. Releases themselves are made on GitHub, see [docs/maintenance.md](docs/maintenance.md#release) |
 | `make update` | Moves all locked versions, see [docs/maintenance.md](docs/maintenance.md) |
 
 ## Where things are
@@ -31,6 +31,7 @@ before a change that crosses packages.
 | `internal/bird`, `netif`, `dhcp`, `vrf` | Talk to BIRD, the kernel, DHCP clients |
 | `internal/logs`, `telemetry`, `collector`, `metrics` | Logs and metrics |
 | `internal/health`, `platform`, `image` | Watchdog, machine, A/B images |
+| `internal/guest` | Guest agent and power button of virtual machines |
 | `internal/privileged` | The few operations that run as root, for the daemon that does not |
 | `internal/memguard` | Stops BGP before the machine hangs for want of memory |
 | `internal/clock` | NTP client |

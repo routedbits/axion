@@ -16,6 +16,7 @@ import (
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/features/firewall"
+	"github.com/jvoss/axion/internal/guest"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/netif"
@@ -265,6 +266,9 @@ type Clock interface {
 	Status() clock.Status
 	Set(t time.Time) error
 }
+
+// Guest is what the host of a virtual machine talks to.
+type Guest interface{ Status() guest.Status }
 
 // ClockRequest sets the clock.
 type ClockRequest struct {

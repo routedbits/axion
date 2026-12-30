@@ -49,6 +49,8 @@ func (s *system) Install(_ context.Context, d string) (*image.Manifest, error) {
 }
 func (s *system) Reboot() error              { return s.call("reboot") }
 func (s *system) PowerOff() error            { return s.call("poweroff") }
+func (s *system) Freeze() (int, error)       { return 1, s.call("freeze") }
+func (s *system) Thaw() (int, error)         { return 1, s.call("thaw") }
 func (s *system) SetHostname(n string) error { return s.call("hostname " + n) }
 
 func newClient(t *testing.T) (*Client, *system) {
@@ -82,12 +84,17 @@ func TestEverythingArrives(t *testing.T) {
 	if ok, err := c.Confirmed(); !ok || err != nil {
 		t.Error(ok, err)
 	}
+	for _, f := range []func() (int, error){c.Freeze, c.Thaw} {
+		if n, err := f(); n != 1 || err != nil {
+			t.Error(n, err)
+		}
+	}
 	for _, err := range []error{c.Confirm(), c.Reboot(), c.PowerOff(), c.SetHostname("r1")} {
 		if err != nil {
 			t.Error(err)
 		}
 	}
-	if want := []string{"slots", "boot b", "rollback", "install vda", "confirmed", "confirm", "reboot", "poweroff", "hostname r1"}; !reflect.DeepEqual(s.calls, want) {
+	if want := []string{"slots", "boot b", "rollback", "install vda", "confirmed", "freeze", "thaw", "confirm", "reboot", "poweroff", "hostname r1"}; !reflect.DeepEqual(s.calls, want) {
 		t.Errorf("calls %q", s.calls)
 	}
 	image := strings.Repeat("image", 1<<20)
