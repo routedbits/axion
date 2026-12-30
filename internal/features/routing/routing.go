@@ -214,7 +214,7 @@ func (Feature) Validate(c *config.Node) []error {
 					fail("%sinterface %s: is already in instance %s", where, name, o)
 				}
 				owner[name] = i.Name
-				if c.Entry("interfaces", name) == nil {
+				if interfaces.Find(c, name) == nil {
 					fail("%sinterface %s: is not configured", where, name)
 				}
 			}
@@ -454,7 +454,7 @@ func (s session) source() string {
 			return ""
 		}
 		family := map[bool]string{true: "inet", false: "inet6"}[s.addr().Is4()]
-		for _, e := range s.root.Entry("interfaces", name).Entry("family", family).Entries("address") {
+		for _, e := range interfaces.Find(s.root, name).Entry("family", family).Entries("address") {
 			if a := netip.MustParsePrefix(e.Key).Addr(); !a.IsLinkLocalUnicast() || s.addr().IsLinkLocalUnicast() {
 				return a.String()
 			}

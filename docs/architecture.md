@@ -100,5 +100,6 @@ The same userland is built in three ways:
 
 ## Deliberately not included
 
-dm-verity, and routing protocols other than BGP. Linux interface names are used
-directly, without units (`unit 0`) for addresses without a VLAN. TCP-AO needs a kernel option that Alpine does not set.
+dm-verity, and routing protocols other than BGP. Units are for
+VLANs only: addresses without a tag are on the interface itself, not in a
+`unit 0`. TCP-AO needs a kernel option that Alpine does not set.

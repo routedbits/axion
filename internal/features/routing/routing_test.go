@@ -414,18 +414,20 @@ routing-options { router-id 1.1.1.1; autonomous-system 65000; rpki { server x { 
 }
 
 func TestLearnedRoutesStayPrivate(t *testing.T) {
-	c := testutil.Config(t, append(Feature{}.Schema(), interfaces.Feature{}.Schema()...), `interfaces { eth0 { family inet { dhcp; } } }
+	for _, where := range []string{"family inet { dhcp; }", "unit 7 { vlan-id 7; family inet { dhcp; } }"} {
+		c := testutil.Config(t, append(Feature{}.Schema(), interfaces.Feature{}.Schema()...), `interfaces { eth0 { `+where+` } }
 policy-options { policy-statement ALL { term all { then accept; } } }
 routing-options { router-id 1.1.1.1; autonomous-system 65000; }
 protocols { bgp { group g { type external; peer-as 65001; export ALL; neighbor 192.0.2.1; } } }`)
-	got := Render(c)
-	for _, want := range []string{"kernel4 { learn; scan time 900; ipv4 { table master4; import where krt_source ~ [ 16, 9 ];", "kernel6 { scan time 900; ipv6 { table master6; import none;",
-		"export filter { if source = RTS_INHERIT then reject; policy_ALL"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("missing %q in\n%s", want, got)
+		got := Render(c)
+		for _, want := range []string{"kernel4 { learn; scan time 900; ipv4 { table master4; import where krt_source ~ [ 16, 9 ];", "kernel6 { scan time 900; ipv6 { table master6; import none;",
+			"export filter { if source = RTS_INHERIT then reject; policy_ALL"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q in\n%s", want, got)
+			}
 		}
+		checkWithBird(t, got)
 	}
-	checkWithBird(t, got)
 }
 
 // TestNoTransitByAccident: a session without policies must not leak routes.
@@ -444,13 +446,13 @@ protocols { bgp { group up { type external; peer-as 65001; neighbor 192.0.2.1; }
 }
 
 func TestSourceInterfaceAndRareOptions(t *testing.T) {
-	const base = `interfaces { dum0 { family inet { address 10.0.0.1/32; } family inet6 { address fe80::9/64; address 2001:db8::1/128; } } dum1 { family inet { address 10.0.0.9/32; } } }
+	const base = `interfaces { dum0 { family inet { address 10.0.0.1/32; } family inet6 { address fe80::9/64; address 2001:db8::1/128; } } eth5 { unit 7 { vlan-id 7; family inet { address 10.0.0.9/32; } } } }
 routing-options { router-id 10.0.0.1; autonomous-system 65000; }
 `
 	got := Render(parse(t, base+`protocols { bgp {
   group core { type internal; local-interface dum0; route-reflector-client; cluster-id 1.2.3.4; bfd; long-lived-graceful-restart-time 3600;
     neighbor 10.0.0.2; neighbor 2001:db8::2; neighbor 10.0.0.3 { local-address 10.0.0.8; } }
-  group rs { type external; peer-as 65001; next-hop-unchanged; multihop 3; local-interface dum0; neighbor 10.0.0.4 { local-interface dum1; family inet { advertise-limit 10; } } }
+  group rs { type external; peer-as 65001; next-hop-unchanged; multihop 3; local-interface dum0; neighbor 10.0.0.4 { local-interface eth5.7; family inet { advertise-limit 10; } } }
 } }`))
 	for _, want := range []string{
 		"local 10.0.0.1 as 65000;\n\tneighbor 10.0.0.2 as", "local 2001:db8::1 as 65000;\n\tneighbor 2001:db8::2 as",
@@ -465,7 +467,7 @@ routing-options { router-id 10.0.0.1; autonomous-system 65000; }
 	checkWithBird(t, got)
 
 	for _, tt := range []struct{ bgp, want string }{
-		{"group g { type internal; local-interface dum1; neighbor 2001:db8::2; }", "no fitting address"},
+		{"group g { type internal; local-interface eth5.7; neighbor 2001:db8::2; }", "no fitting address"},
 		{"group g { type internal; local-interface dum7; neighbor 10.0.0.2; }", "no fitting address"},
 		{"group g { type internal; local-interface dum0; local-address 10.0.0.1; neighbor 10.0.0.2; }", "exclude each other"},
 		{"group g { type internal; cluster-id 1.1.1.1; neighbor 10.0.0.2; }", "needs route-reflector-client"},

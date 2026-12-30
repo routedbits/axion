@@ -3,8 +3,7 @@
 | Name | Kind |
 |---|---|
 | `eth0`, `eth1`, ... | Network cards |
-| `eth0.1`, ... | [VLANs](#vlans) on `eth0` |
-| `eth0.1.1`, ... | VLANs inside of the VLAN `eth0.1` (QinQ) |
+| `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks) |
 | `wg0`, ... | WireGuard tunnels |
 
@@ -89,66 +88,60 @@ It works in [routing instances](vrf.md) too.
 
 ## VLANs
 
-`eth1.1` is a part of `eth1`, and its `vlan` section says which tag belongs to
-it. For two tags (QinQ), `eth1.2.1` is a part of `eth1.2` in the same way: each
-of them has its own tag.
+Packets with a VLAN tag belong to a `unit` of the card. `vlan-id` is for one tag,
+`vlan-tags` for two of them (QinQ).
 
 ```axion
 interfaces {
     eth1 {
         description "Trunk";
-    }
-    eth1.1 {
-        description "Internet exchange";
-        vlan {
-            id 100;
+        unit 100 {
+            description "Internet exchange";
+            vlan-id 100;
+            family inet {
+                address 198.51.100.7/24;
+            }
+            family inet6 {
+                address 2001:db8:100::7/64;
+            }
         }
-        family inet {
-            address 198.51.100.7/24;
-        }
-        family inet6 {
-            address 2001:db8:100::7/64;
-        }
-    }
-    eth1.2 {
-        description "Carrier";
-        vlan {
-            id 200;
-            protocol 802.1ad;
-        }
-    }
-    eth1.2.1 {
-        description "Customer 100 at the carrier";
-        vlan {
-            id 100;
-        }
-        family inet {
-            address 203.0.113.1/30;
+        unit 200 {
+            description "Customer at the carrier";
+            vlan-tags {
+                outer 0x88a8.200;
+                inner 100;
+            }
+            family inet {
+                address 203.0.113.1/30;
+            }
         }
     }
 }
 routing-instances {
     customer {
-        interface eth1.2.1;
+        interface eth1.200;
     }
 }
 ```
 
-* The numbers in the name are yours to choose, from 0 to 9999. They can be the
-  same as the tag, but mean nothing: a customer who moves to another tag keeps
-  the interface, and with it filters, BGP sessions and instances that refer to it.
-* What a VLAN is a part of must be configured too, even if it is empty. If it is
-  disabled, its VLANs are down.
-* A VLAN can do what a card can, except for `mac-address`, `speed` and `duplex`:
-  addresses, DHCP, shaping, filters, BGP. It can be in another
-  [routing instance](vrf.md) than its card. Packets without a tag belong to the card.
-* `protocol` is the kind of tag. The default `802.1q` is what switches use.
-  For two tags, many carriers want `802.1ad` for the outer one; ask them. A
-  change of the protocol or the ID interrupts the VLAN and those inside.
+* Everywhere else, `unit 200` of `eth1` is the interface `eth1.200`: in filters,
+  NAT, BGP, routing instances and commands.
+* The number of a unit is yours to choose, from 0 to 9999. It is customary to use
+  the VLAN ID, but it means nothing: a customer who moves to another VLAN keeps the unit,
+  and all that refers to it.
+* `outer` can have a TPID in front of the VLAN ID, the kind of tag. Without one it
+  is `0x8100` (802.1q). Many carriers want `0x88a8` (802.1ad); ask them. For a single tag of
+  that kind, leave out `inner`.
+* A VLAN ID with units for its inner tags cannot also have a unit of its own.
+* A unit has its own addresses, DHCP, shaping and description, and can be in another
+  [routing instance](vrf.md) than its card. What it shares with the card is
+  `mac-address`, `speed` and `duplex`, and if the card is disabled, its units are down.
+* Packets without a tag belong to the card itself: its addresses are outside of
+  units, there is no `unit 0` for them.
 * The MTU is that of the card unless configured, and cannot be larger. It does
   not count the tags, 4 bytes each. If large packets get lost with two tags, a
   switch or the hypervisor on the way does not allow for them: set `mtu 1496`.
-* Names have up to 15 characters.
+* A change of the tags interrupts the unit.
 * The virtual network of most providers drops packets with tags. VLANs are for
   hosts where you decide about the network, and for real hardware.
 

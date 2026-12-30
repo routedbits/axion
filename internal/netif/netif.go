@@ -3,7 +3,7 @@ package netif
 
 import (
 	"net/netip"
-	"strings"
+	"strconv"
 	"time"
 )
 
@@ -12,7 +12,7 @@ const (
 	Ethernet  = "ethernet"
 	Dummy     = "dummy"
 	WireGuard = "wireguard"
-	// VLAN is a part of a network card, or of another VLAN (QinQ).
+	// VLAN is a part of a network card.
 	VLAN = "vlan"
 	// VRF is the device of a routing instance.
 	VRF = "vrf"
@@ -48,6 +48,15 @@ type VLANTag struct {
 	Parent   string `json:"parent"`
 	ID       int    `json:"id"`
 	Protocol string `json:"protocol"` // Dot1Q or Dot1AD
+	// Outer is the tag around this one, if there are two. A Backend does not
+	// set it: for the kernel, the parent is then the device of the outer tag.
+	Outer *OuterTag `json:"outer,omitempty"`
+}
+
+// OuterTag is the first of two tags (QinQ).
+type OuterTag struct {
+	ID       int    `json:"id"`
+	Protocol string `json:"protocol"`
 }
 
 // Kinds of tags.
@@ -56,14 +65,41 @@ const (
 	Dot1AD = "802.1ad" // the outer one of two, for providers
 )
 
-// ParentOf returns what a VLAN interface is a part of: eth0 for eth0.1, and
-// eth0.1 for eth0.1.7. The numbers are names, not the tags.
-func ParentOf(name string) (parent string, ok bool) {
-	i := strings.LastIndexByte(name, '.')
-	if i < 0 {
-		return "", false
+// OuterDevice returns the name of the device for the outer one of two tags,
+// such as eth0.s200. All interfaces with this outer tag share it.
+func OuterDevice(card string, tag OuterTag) string {
+	kind := "q"
+	if tag.Protocol == Dot1AD {
+		kind = "s"
 	}
-	return name[:i], true
+	return card + "." + kind + strconv.Itoa(tag.ID)
+}
+
+func isOuterDevice(l Link) bool {
+	return l.VLAN != nil && l.Name == OuterDevice(l.VLAN.Parent, OuterTag{l.VLAN.ID, l.VLAN.Protocol})
+}
+
+// present shows VLANs as they are configured: with both of their tags, and
+// without the devices for the outer ones.
+func present(links []Link) (out []Link) {
+	outer := map[string]VLANTag{}
+	for _, l := range links {
+		if isOuterDevice(l) {
+			outer[l.Name] = *l.VLAN
+		}
+	}
+	for _, l := range links {
+		if isOuterDevice(l) {
+			continue
+		}
+		if l.VLAN != nil {
+			if o, ok := outer[l.VLAN.Parent]; ok {
+				l.VLAN = &VLANTag{Parent: o.Parent, ID: l.VLAN.ID, Protocol: l.VLAN.Protocol, Outer: &OuterTag{o.ID, o.Protocol}}
+			}
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 // Counters count since the interface exists.

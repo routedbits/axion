@@ -12,7 +12,8 @@ const (
 )
 
 // Monitor adds what needs observation over time to the links of a Backend:
-// rates and the time of the last carrier change.
+// rates and the time of the last carrier change. Its links are for users: VLANs
+// have all of their tags.
 type Monitor struct {
 	Backend
 	now func() time.Time // replaced in tests
@@ -81,6 +82,7 @@ func (m *Monitor) Links() ([]Link, error) {
 	if err != nil {
 		return nil, err
 	}
+	links = present(links)
 	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()

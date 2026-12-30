@@ -20,6 +20,7 @@ import (
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/engine"
+	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/logs"
@@ -240,7 +241,7 @@ func (s *Server) Handler() http.Handler {
 		out := make([]Interface, 0, len(links))
 		for _, l := range visible(links) {
 			i := Interface{Link: l}
-			if c := s.Engine.Running().Entry("interfaces", l.Name); c != nil {
+			if c := interfaces.Find(s.Engine.Running(), l.Name); c != nil {
 				i.Description = c.Str("description")
 			}
 			out = append(out, i)

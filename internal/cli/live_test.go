@@ -166,7 +166,7 @@ func TestShowState(t *testing.T) {
 		"show dhcp":                                {"eth0       default   192.0.2.1/24  192.0.2.254  192.0.2.53    192.0.2.254  1h0m"},
 		"show route summary":                       {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
 		"show system services":                     {"bird     healthy      7  1h1m", "axion    no answer"},
-		"show interfaces eth0.200":                 {"200 on eth0, 802.1ad"},
+		"show interfaces eth0.200":                 {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
 		"show interfaces optics":                   {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
 		"show interfaces optics eth1":              {"No transceiver"},
 		"show firewall":                            {"Tracked connections: 12 of 1000"},

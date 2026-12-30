@@ -73,3 +73,21 @@ func TestMonitor(t *testing.T) {
 		t.Error("error hidden")
 	}
 }
+
+// Users see what they have configured, not the device for the outer tag.
+func TestMonitorVLANs(t *testing.T) {
+	m := NewMonitor(&fakeBackend{links: []Link{
+		{Name: "eth0"},
+		{Name: "eth0.5", VLAN: &VLANTag{Parent: "eth0", ID: 5, Protocol: Dot1Q}},
+		{Name: "eth0.7", VLAN: &VLANTag{Parent: "eth0.s200", ID: 100, Protocol: Dot1Q}},
+		{Name: "eth0.s200", VLAN: &VLANTag{Parent: "eth0", ID: 200, Protocol: Dot1AD}},
+	}})
+	l, err := m.Links()
+	must(t, err)
+	if len(l) != 3 || l[1].VLAN.Outer != nil || l[1].VLAN.ID != 5 {
+		t.Fatalf("got %+v", l)
+	}
+	if v := l[2].VLAN; v.Parent != "eth0" || v.ID != 100 || v.Outer == nil || *v.Outer != (OuterTag{200, Dot1AD}) {
+		t.Errorf("got %+v", v)
+	}
+}

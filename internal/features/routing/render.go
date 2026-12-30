@@ -9,6 +9,7 @@ import (
 
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/relay"
 	"github.com/jvoss/axion/internal/vrf"
@@ -134,9 +135,9 @@ func renderKernel(w *writer, i instance, pc *compiler) {
 
 // learns tells whether interfaces of the instance get routes from outside.
 func learns(i instance, v4 bool) bool {
-	for _, x := range i.root.Entries("interfaces") {
+	for _, x := range interfaces.List(i.root) {
 		f := x.Entry("family", map[bool]string{true: "inet", false: "inet6"}[v4])
-		if learned(f) && vrf.Of(i.root, x.Key) == i.Name {
+		if learned(f) && vrf.Of(i.root, x.Name) == i.Name {
 			return true
 		}
 	}

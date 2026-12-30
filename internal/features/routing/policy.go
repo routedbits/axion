@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/prefixlist"
 	"github.com/jvoss/axion/internal/schema"
 )
@@ -300,7 +301,7 @@ func (c *compiler) chain(s session, dir, internalDefault string, env map[string]
 		return "none"
 	}
 	out := "filter { "
-	if dir == "export" && slices.ContainsFunc(c.root.Entries("interfaces"), func(i *config.Node) bool {
+	if dir == "export" && slices.ContainsFunc(interfaces.List(c.root), func(i interfaces.Interface) bool {
 		return slices.ContainsFunc(i.Entries("family"), learned)
 	}) {
 		// The way to the provider is nothing to tell others about, not even

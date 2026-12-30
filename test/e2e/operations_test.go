@@ -29,10 +29,11 @@ import (
 
 const customerConfig = `
 interfaces {
-  eth1 { family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; } }
-  eth1.30 { vlan { id 30; } family inet { address 198.18.30.%[1]d/24; } }
-  eth1.2 { vlan { id 200; protocol 802.1ad; } }
-  eth1.2.1 { vlan { id 100; } family inet { address 198.18.100.%[1]d/24; } family inet6 { address 2001:db8:100::%[1]d/64; } }
+  eth1 {
+    family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; }
+    unit 30 { vlan-id 30; family inet { address 198.18.30.%[1]d/24; } }
+    unit 2 { vlan-tags { outer 0x88a8.200; inner 100; } family inet { address 198.18.100.%[1]d/24; } family inet6 { address 2001:db8:100::%[1]d/64; } }
+  }
 }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
 policy-options { policy-statement ALL { term all { then accept; } } }
@@ -48,8 +49,10 @@ routing-instances { red {
 // each other. Everything is in routing instances and on VLANs.
 var natConfig = []string{`
 interfaces {
-  eth1.301 { vlan { id 301; } family inet { address 10.77.0.1/24; } }
-  eth1.302 { vlan { id 302; } family inet { address 198.51.100.1/24; address 198.51.100.50/32; } }
+  eth1 {
+    unit 301 { vlan-id 301; family inet { address 10.77.0.1/24; } }
+    unit 302 { vlan-id 302; family inet { address 198.51.100.1/24; address 198.51.100.50/32; } }
+  }
 }
 routing-instances { edge { interface [ eth1.301 eth1.302 ]; } }
 nat {
@@ -57,8 +60,10 @@ nat {
   destination { rule ONE { from destination-address 198.51.100.50/32; then address 10.77.0.2; } }
 }`, `
 interfaces {
-  eth1.301 { vlan { id 301; } family inet { address 10.77.0.2/24; } }
-  eth1.302 { vlan { id 302; } family inet { address 198.51.100.2/24; } }
+  eth1 {
+    unit 301 { vlan-id 301; family inet { address 10.77.0.2/24; } }
+    unit 302 { vlan-id 302; family inet { address 198.51.100.2/24; } }
+  }
 }
 routing-instances {
   lan { interface eth1.301; routing-options { static { 0.0.0.0/0 { next-hop 10.77.0.1; } } } }
@@ -137,8 +142,7 @@ func TestOperations(t *testing.T) {
 		"ping 198.18.30.2 count 2":              "2 received", // VLANs are not in the instance of their card
 		"ping 198.18.100.2 count 2 size 1472":   "2 received",
 		"ping 2001:db8:100::2 count 2":          "2 received",
-		"show interfaces eth1.2.1":              "100 on eth1.2, 802.1q",
-		"show interfaces eth1.2":                "200 on eth1, 802.1ad",
+		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
 		"show system services":                  "healthy",

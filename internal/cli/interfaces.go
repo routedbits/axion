@@ -102,7 +102,11 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 		}
 		row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
 		if v := i.VLAN; v != nil {
-			row("  VLAN:", fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol))
+			tag := fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol)
+			if o := v.Outer; o != nil {
+				tag = fmt.Sprintf("outer %d (%s), inner %d (%s) on %s", o.ID, o.Protocol, v.ID, v.Protocol, v.Parent)
+			}
+			row("  VLAN:", tag)
 		}
 		mac := i.MAC
 		if h := i.Hardware; h != nil {
