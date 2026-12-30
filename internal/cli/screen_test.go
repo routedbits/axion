@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jvoss/axion/internal/client"
 )
 
 // console is a terminal whose user types when told to.
@@ -185,5 +189,19 @@ func TestDrawing(t *testing.T) {
 	})
 	if got, want := b.String(), "Name  Count  Text\n\x1b[32ma\x1b[0m         5  x\nb     12345  y\n"; got != want {
 		t.Errorf("table\n%q\n%q", got, want)
+	}
+}
+
+// TestDashboardWithoutAnswers must not show a router full of zeros.
+func TestDashboardWithoutAnswers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":"authentication required"}`)
+	}))
+	defer srv.Close()
+	done := make(chan error, 1)
+	go func() { done <- Command(context.Background(), client.At(srv.URL), newConsole(), "monitor", nil) }()
+	if err := within(t, done); err == nil || !strings.Contains(err.Error(), "authentication required") {
+		t.Errorf("err = %v", err)
 	}
 }

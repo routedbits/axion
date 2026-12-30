@@ -351,6 +351,9 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 			t.Errorf("%s: %+v, %v, want %s", view, r, err, want)
 		}
 	}
+	if _, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.3", View: Advertised}); !errors.Is(err, ErrQuery) || !strings.Contains(err.Error(), "127.0.0.3") {
+		t.Errorf("routes of an unknown neighbor: %v", err)
+	}
 	if err := d.Clear(ctx, "", "127.0.0.2", true); err != nil {
 		t.Errorf("soft clear: %v", err)
 	}

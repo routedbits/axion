@@ -260,12 +260,14 @@ type dashboard struct {
 	counters   []firewall.Counter
 	optics     []netif.Optics
 	commits    []api.Commit
+	asked      int
 	errs       []error
 }
 
 func (s *Shell) dashboard(ctx context.Context) dashboard {
 	var d dashboard
 	get := func(path string, out any) {
+		d.asked++
 		if err := s.Client.Do(ctx, "GET", path, nil, nil, out); err != nil {
 			d.errs = append(d.errs, err)
 		}
@@ -393,7 +395,7 @@ func monitorAll(s *Shell, ctx context.Context) error {
 	m := newMeter()
 	return s.live(ctx, refresh, func(ctx context.Context) error {
 		d := s.dashboard(ctx)
-		if len(d.errs) == 8 {
+		if len(d.errs) == d.asked {
 			return d.errs[0]
 		}
 		s.drawDashboard(m, d)

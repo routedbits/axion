@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jvoss/axion/internal/client"
 )
 
 // Colors.
@@ -193,6 +195,9 @@ func (s *Shell) live(ctx context.Context, interval time.Duration, draw func(ctx 
 			err := draw(ctx)
 			if ctx.Err() != nil {
 				return nil
+			}
+			if client.IsUnauthorized(err) {
+				return err
 			}
 			if err != nil { // the daemon may be restarting, keep trying
 				fmt.Fprintf(&b, "\n%s\n", s.paint(red, "error: "+err.Error()))

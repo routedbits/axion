@@ -605,6 +605,7 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 			if q.protocol, ok = d.find(ctx, q.Instance, a); ok {
 				return d.Routes(ctx, q)
 			}
+			return nil, false, fmt.Errorf("%w: there is no neighbor %s", ErrQuery, q.Neighbor)
 		}
 	}
 	return routes, more, err
