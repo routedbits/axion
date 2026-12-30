@@ -61,6 +61,19 @@ The candidate is shared. To notice changes by others, send the `Axion-Revision`
 header of `GET /v1/config?source=candidate` as `revision` in the commit; it
 fails with status 409 if someone else was faster.
 
+To keep everybody else out meanwhile, lock it. The lock lasts as long as the request
+that takes it, so that no program can leave it behind. Its first line has the `id` that
+your changes need:
+
+```sh
+curl -sN -X POST $AXION/v1/config/lock ... &       # {"id": "...", "user": "ci", ...}
+api -X PATCH -H "Axion-Lock: $ID" $AXION/v1/config/candidate -d '...'
+api -X POST -H "Axion-Lock: $ID" $AXION/v1/config/commit -d '{}'
+kill %1                                            # unlocks it
+```
+
+Others get status 423 for changes. You get 409 if somebody has cleared your lock.
+
 ## Requests
 
 | Request | Class | |
@@ -77,6 +90,9 @@ fails with status 409 if someone else was faster.
 | `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after` |
 | `PUT /v1/config/candidate` | super-user | A whole configuration, `mode`, `format` |
 | `POST /v1/config/check` | super-user | Check the candidate |
+| `GET /v1/config/lock` | read-only | Who has locked the configuration, or `null` |
+| `POST /v1/config/lock` | super-user | Lock it for as long as this request lasts, see above |
+| `DELETE /v1/config/lock` | super-user | End your own lock with the header `Axion-Lock`, without it that of anybody |
 | `POST /v1/config/commit` | super-user | `comment`, `confirm_minutes`, `revision` |
 | `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
 | `GET /v1/interfaces` | read-only | State, counters, rates |
@@ -87,7 +103,7 @@ fails with status 409 if someone else was faster.
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |
 | `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
-| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `view=filtered\|advertised`, `limit` |
+| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `view=received\|filtered\|advertised`, `active=true`, `limit` |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
 | `GET /v1/firewall/counters` | read-only | Packets per term |

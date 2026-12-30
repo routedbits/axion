@@ -107,6 +107,7 @@ func statusOf(err error) int {
 	var f failure
 	var tooLarge *http.MaxBytesError
 	var lockedOut auth.LockedOutError
+	var locked engine.LockedError
 	switch {
 	case errors.As(err, &tooLarge):
 		return http.StatusRequestEntityTooLarge
@@ -116,7 +117,9 @@ func statusOf(err error) int {
 		return http.StatusTooManyRequests
 	case errors.Is(err, auth.ErrDenied):
 		return http.StatusUnauthorized
-	case errors.Is(err, engine.ErrConflict):
+	case errors.As(err, &locked):
+		return http.StatusLocked
+	case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrLockLost), errors.Is(err, engine.ErrPending), errors.Is(err, engine.ErrNoLock):
 		return http.StatusConflict
 	case errors.Is(err, engine.ErrInvalid):
 		return http.StatusUnprocessableEntity
@@ -257,13 +260,16 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "POST /v1/config/check", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Engine.Check(r.Context())
 	})
+	s.route(mux, "GET /v1/config/lock", auth.ReadOnly, s.lockStatus)
+	s.route(mux, "POST /v1/config/lock", auth.SuperUser, s.lock)
+	s.route(mux, "DELETE /v1/config/lock", auth.SuperUser, s.unlock)
 	s.route(mux, "POST /v1/config/commit", auth.SuperUser, s.commit)
 	s.route(mux, "POST /v1/config/rollback", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		req, err := body[RollbackRequest](w, r)
 		if err != nil {
 			return nil, err
 		}
-		return nil, s.Engine.Rollback(req.ID)
+		return nil, s.Engine.Rollback(r.Header.Get(lockHeader), req.ID)
 	})
 
 	s.route(mux, "GET /v1/interfaces", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
@@ -463,7 +469,7 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.Engine.Edit(func(c *config.Node) error {
+	err = s.Engine.Edit(r.Header.Get(lockHeader), func(c *config.Node) error {
 		for _, op := range req.Operations {
 			var err error
 			switch op.Op {
@@ -491,7 +497,7 @@ func (s *Server) load(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	q := r.URL.Query()
-	return nil, s.Engine.Edit(func(c *config.Node) error {
+	return nil, s.Engine.Edit(r.Header.Get(lockHeader), func(c *config.Node) error {
 		switch q.Get("mode") {
 		case "merge":
 		case "", "replace":
@@ -515,7 +521,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, badRequest(fmt.Errorf("confirm_minutes must be from 0 to %d", maxConfirm))
 	}
 	return nil, s.Engine.Commit(r.Context(), engine.CommitOptions{
-		User: identity(r).User, Comment: req.Comment, Revision: req.Revision,
+		User: identity(r).User, Comment: req.Comment, Revision: req.Revision, Lock: r.Header.Get(lockHeader),
 		Confirm: time.Duration(req.ConfirmMinutes) * time.Minute,
 	})
 }
@@ -557,7 +563,7 @@ func (s *Server) translations(_ http.ResponseWriter, r *http.Request) (any, erro
 
 func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view")}
+	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Active: q.Get("active") == "true"}
 	if err := s.instance(query.Instance); err != nil {
 		return nil, badRequest(err)
 	}

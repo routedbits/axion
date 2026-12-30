@@ -77,7 +77,7 @@ func setup(t *testing.T) *fixture { return newFixture(t, DirStore{t.TempDir(), 5
 
 func (f *fixture) set(name, value string) {
 	f.t.Helper()
-	if err := f.Edit(func(c *config.Node) error { return c.Set([]string{name, value}) }); err != nil {
+	if err := f.Edit("", func(c *config.Node) error { return c.Set([]string{name, value}) }); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -236,21 +236,21 @@ func TestCommitDetectsForeignChanges(t *testing.T) {
 
 func TestRollback(t *testing.T) {
 	f := setup(t)
-	if err := f.Rollback(0); err != nil {
+	if err := f.Rollback("", 0); err != nil {
 		t.Errorf("rollback 0 on a fresh system: %v", err)
 	}
 	for _, v := range []string{"1", "2", "3"} {
 		f.set("a", v)
 		f.commit(CommitOptions{})
 	}
-	if err := f.Rollback(2); err != nil {
+	if err := f.Rollback("", 2); err != nil {
 		t.Fatal(err)
 	}
 	f.wantState("3", "") // not before the commit
 	f.commit(CommitOptions{})
 	f.wantState("1", "")
 	for _, n := range []int{-1, 99} {
-		if err := f.Rollback(n); !errors.Is(err, ErrNoCommit) {
+		if err := f.Rollback("", n); !errors.Is(err, ErrNoCommit) {
 			t.Errorf("rollback %d: %v", n, err)
 		}
 	}
@@ -259,7 +259,7 @@ func TestRollback(t *testing.T) {
 func TestFailedEditLeavesCandidate(t *testing.T) {
 	f := setup(t)
 	_, before := f.Candidate()
-	err := f.Edit(func(c *config.Node) error {
+	err := f.Edit("", func(c *config.Node) error {
 		return errors.Join(c.Set([]string{"a", "half"}), c.Set([]string{"bogus"}))
 	})
 	c, after := f.Candidate()
@@ -330,7 +330,7 @@ func TestRecoveryIgnoresTheConfigurationButKeepsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wantState("", "")
-	if err := f.Rollback(0); err != nil {
+	if err := f.Rollback("", 0); err != nil {
 		t.Fatal(err)
 	}
 	if c, _ := f.Candidate(); c.Str("a") != "locked out" {

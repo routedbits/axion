@@ -43,12 +43,14 @@ const revokeInterval = 5 * time.Second
 type stream struct {
 	contentType string
 	run         func(ctx context.Context, w io.Writer) error
+	// end, if set, is called in any case, even if run is not.
+	end func()
 }
 
 // lines is a stream of JSON values, one on each line. An error after the first
 // one is sent as the last line.
 func lines(run func(ctx context.Context, emit func(any) error) error) stream {
-	return stream{contentTypeLines, func(ctx context.Context, w io.Writer) error {
+	return stream{contentType: contentTypeLines, run: func(ctx context.Context, w io.Writer) error {
 		e := json.NewEncoder(w)
 		err := run(ctx, func(v any) error { return e.Encode(v) })
 		if err != nil && ctx.Err() == nil {
@@ -75,6 +77,9 @@ func (f flusher) Write(b []byte) (int, error) {
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, v stream) {
+	if v.end != nil {
+		defer v.end()
+	}
 	user := identity(r).User
 	if !s.streams.take(user) {
 		reply(w, http.StatusServiceUnavailable, Error{"too many streams are open"})
@@ -338,7 +343,7 @@ func (s *Server) capture(_ http.ResponseWriter, r *http.Request) (any, error) {
 			if o.Pcap {
 				kind = contentTypePcap
 			}
-			return stream{kind, func(ctx context.Context, w io.Writer) error { return s.Platform.Capture(ctx, o, w) }}, nil
+			return stream{contentType: kind, run: func(ctx context.Context, w io.Writer) error { return s.Platform.Capture(ctx, o, w) }}, nil
 		}
 	}
 	return nil, badRequest(fmt.Errorf("there is no interface %q", o.Interface))
@@ -448,7 +453,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		return text{contentTypePlain, out}, err
 	})
 	s.route(mux, "GET /v1/metrics", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return stream{contentTypePlain, func(ctx context.Context, w io.Writer) error { return s.Collect(ctx).WriteText(w) }}, nil
+		return stream{contentType: contentTypePlain, run: func(ctx context.Context, w io.Writer) error { return s.Collect(ctx).WriteText(w) }}, nil
 	})
 	s.route(mux, "POST /v1/system/software/fetch", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		req, err := body[FetchRequest](w, r)

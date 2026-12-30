@@ -237,6 +237,10 @@ func TestRouteQueries(t *testing.T) {
 		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised}, "show route all export bgp_192_0_2_1"},
 		{RouteQuery{For: "192.0.2.1", View: Filtered}, "show route for 192.0.2.1 all filtered"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Filtered, Instance: "a"}, "show route all filtered protocol vrf_a__bgp_192_0_2_1 table vrf_a__master4 table vrf_a__master6"},
+		{RouteQuery{Neighbor: "192.0.2.1", Active: true}, "show route all primary protocol bgp_192_0_2_1"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Received, For: "10.0.0.1"}, "show route for 10.0.0.1 all import table bgp_192_0_2_1.ipv4"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Received, Active: true}, ""},
+		{RouteQuery{View: Received}, ""},
 		{RouteQuery{View: Advertised}, ""},
 		{RouteQuery{View: "x; down"}, ""},
 		{RouteQuery{For: "x\nconfigure"}, ""},
@@ -402,9 +406,9 @@ func TestDynamicNeighbor(t *testing.T) {
 	}
 	name := RangeName("", netip.MustParsePrefix("127.0.0.0/8"))
 	d := start(t, `router id 1.1.1.1; protocol device {} protocol bgp `+name+` { local 127.0.0.1 port 17901 as 65001;
-  neighbor range 127.0.0.0/8 external; multihop; dynamic name "`+name+`_"; ipv4 { import keep filtered on; import where net != 11.0.0.0/8; export all; }; }
+  neighbor range 127.0.0.0/8 external; multihop; dynamic name "`+name+`_"; ipv4 { import keep filtered on; import filter { if net = 11.0.0.0/8 then reject; bgp_local_pref = 777; accept; }; export all; }; }
 protocol static { ipv4; route 12.0.0.0/8 blackhole; }`)
-	start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; route 11.0.0.0/8 blackhole; }
+	other := start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; route 11.0.0.0/8 blackhole; }
 protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 65001; multihop; connect delay time 1; ipv4 { import none; export all; }; }`)
 	ctx := context.Background()
 	routes := func() []*Route {
@@ -423,6 +427,24 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view}); err != nil || len(r) != 1 || r[0].Prefix != want {
 			t.Errorf("%s: %+v, %v, want %s", view, r, err, want)
 		}
+	}
+	// What the policy rejected and changed is as it came. There is no IPv6.
+	r, more, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received})
+	slices.SortFunc(r, func(a, b *Route) int { return strings.Compare(a.Prefix, b.Prefix) })
+	if err != nil || more || len(r) != 2 || r[0].Prefix != "10.0.0.0/8" || r[1].Prefix != "11.0.0.0/8" || r[0].LocalPref != "100" || r[0].Type != "unicast" || !slices.Equal(r[0].NextHops, []string{"127.0.0.2"}) {
+		t.Errorf("received: %+v, %v, %v", r, more, err)
+	}
+	if r, more, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received, Limit: 1}); err != nil || !more || len(r) != 1 {
+		t.Errorf("received, limited: %+v, %v, %v", r, more, err)
+	}
+	if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received, For: "11.1.2.3"}); err != nil || len(r) != 1 || r[0].Prefix != "11.0.0.0/8" {
+		t.Errorf("received, for an address: %+v, %v", r, err)
+	}
+	if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", Active: true}); err != nil || len(r) != 1 || r[0].LocalPref != "777" {
+		t.Errorf("active: %+v, %v", r, err)
+	}
+	if _, _, err := other.Routes(ctx, RouteQuery{Neighbor: "127.0.0.1", View: Received}); !errors.Is(err, ErrNotKept) {
+		t.Errorf("received, but not kept: %v", err)
 	}
 	if _, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.3", View: Advertised}); !errors.Is(err, ErrQuery) || !strings.Contains(err.Error(), "127.0.0.3") {
 		t.Errorf("routes of an unknown neighbor: %v", err)

@@ -175,6 +175,14 @@ func (s *Shell) bgpSummary(x bgpSummary) {
 }
 
 func showNeighbor(s *Shell, ctx context.Context, args []string) error {
+	if view, ok := neighborView(args); ok {
+		o, dest, err := neighborRouteOptions.parse(args[2:], 1)
+		if err != nil {
+			return err
+		}
+		o["neighbor"] = args[0]
+		return s.routesOf(ctx, view, o, dest)
+	}
 	o, neighbor, err := neighborOptions.parse(args, 1)
 	if err != nil {
 		return err
@@ -187,6 +195,34 @@ func showNeighbor(s *Shell, ctx context.Context, args []string) error {
 			s.bgpDetail(b, o["detail"] != "")
 		}
 	})
+}
+
+// neighborViews are the routes of a neighbor, by the word after its address.
+var neighborViews = options{
+	{name: "routes", help: "Routes from it in the routing table, after the import policy"},
+	{name: "received-routes", help: "Routes as it sent them, before the import policy (needs keep-filtered)"},
+	{name: "advertised-routes", help: "Routes that are sent to it"},
+}
+
+func neighborView(args []string) (view string, ok bool) {
+	if len(args) < 2 {
+		return "", false
+	}
+	x, err := neighborViews.find(args[1])
+	return map[string]string{"received-routes": bird.Received, "advertised-routes": bird.Advertised}[x.name], err == nil
+}
+
+func completeShowNeighbor(s *Shell, ctx context.Context, args []string) []config.Candidate {
+	if _, ok := neighborView(args); ok {
+		return neighborRouteOptions.completer(completeRoute)(s, ctx, args[2:])
+	}
+	out := neighborOptions.completer(completeNeighbor)(s, ctx, args)
+	if len(args) == 1 && neighborOptions.isValue(args[0]) {
+		for _, v := range neighborViews {
+			out = append(out, config.Candidate{Word: v.name, Help: v.help})
+		}
+	}
+	return out
 }
 
 // bgp shows the sessions of an instance, or those with a neighbor.
@@ -370,7 +406,10 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 	return s.Client.Do(ctx, "POST", "/v1/bgp/clear", nil, api.ClearRequest{Instance: o["instance"], Neighbor: neighbor[0], Soft: soft}, nil)
 }
 
-var routeOptions = options{{name: "detail", help: "Everything that is known about each route"}, {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption}
+// neighborRouteOptions are for a command that has the neighbor already.
+var neighborRouteOptions = options{{name: "detail", help: "Everything that is known about each route"}, {name: "active", help: "Only routes that are used, the best of each prefix"}, instanceOption}
+
+var routeOptions = options{neighborRouteOptions[0], neighborRouteOptions[1], {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption}
 
 var completeRoute = hint("<address|prefix>", "Best match for an address, or an exact prefix")
 
@@ -380,30 +419,34 @@ func showRoute(view string) func(*Shell, context.Context, []string) error {
 		if err != nil {
 			return err
 		}
-		if view == bird.Advertised && o["neighbor"] == "" {
-			return errors.New("usage: show route advertised [<address|prefix>] neighbor <address> [instance <instance>]")
+		if (view == bird.Advertised || view == bird.Received) && o["neighbor"] == "" {
+			return fmt.Errorf("usage: show route %s [<address|prefix>] neighbor <address> [instance <instance>]", view)
 		}
-		r, err := s.Client.Routes(ctx, bird.RouteQuery{View: view, Instance: o["instance"], For: strings.Join(dest, ""), Neighbor: o["neighbor"]})
-		if err != nil {
-			return err
-		}
-		if view == bird.Filtered && len(r.Routes) == 0 && !s.json {
-			s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
-			return nil
-		}
-		if o["detail"] != "" {
-			return s.show(r, func() {
-				for i, x := range r.Routes {
-					if i > 0 {
-						s.printf("\n")
-					}
-					s.routeDetail(x)
-				}
-				s.truncated(r)
-			})
-		}
-		return s.routes(r)
+		return s.routesOf(ctx, view, o, dest)
 	}
+}
+
+func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, dest []string) error {
+	r, err := s.Client.Routes(ctx, bird.RouteQuery{View: view, Instance: o["instance"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != ""})
+	if err != nil {
+		return err
+	}
+	if view == bird.Filtered && len(r.Routes) == 0 && !s.json {
+		s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
+		return nil
+	}
+	if o["detail"] != "" {
+		return s.show(r, func() {
+			for i, x := range r.Routes {
+				if i > 0 {
+					s.printf("\n")
+				}
+				s.routeDetail(x)
+			}
+			s.truncated(r)
+		})
+	}
+	return s.routes(r)
 }
 
 func (s *Shell) truncated(r api.Routes) {

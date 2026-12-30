@@ -29,11 +29,13 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show route` | Routing table | yes |
 | `show route advertised` | Routes that are sent to a neighbor | yes |
 | `show route filtered` | Routes that an import policy has rejected (needs keep-filtered) | yes |
+| `show route received` | Routes as a neighbor sent them, before any policy (needs keep-filtered) | yes |
 | `show route summary` | Size of the routing tables | yes |
 | `show system` | System information | yes |
 | `show system certificates` | Certificates and how long they are valid | yes |
 | `show system backup` | Copies of the configuration in git repositories | yes |
 | `show system commit` | Commit history, or what one commit changed | yes |
+| `show system configuration-lock` | Who has locked the configuration | yes |
 | `show system lockout` | Failed logins, and which addresses may not try for a while | yes |
 | `show system rollback` | What would change with an earlier configuration, or between two | yes |
 | `show system clock` | Time, and how well it follows the NTP servers | yes |
@@ -54,8 +56,10 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute` | Show the path to a host | yes |
 | `mtr` | Watch the path to a host | yes |
 | `clear bgp neighbor` | Restart the session with a neighbor |  |
+| `clear system configuration-lock` | Let others change the configuration again, whoever has locked it |  |
 | `clear system lockout` | Let an address log in again, or all without one |  |
 | `configure` | Enter configuration mode |  |
+| `configure exclusive` | Lock the configuration, so that nobody else can change it meanwhile |  |
 | `request api-token` | Generate an API token | yes |
 | `request system backup push` | Push to a git repository now |  |
 | `request system certificate renew` | Obtain a certificate now |  |
@@ -101,9 +105,13 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show bgp, show bgp summary` | `instance <instance>` | Routing instance (VRF) |
 | `show bgp neighbor` | `detail` | Everything that is known about the session |
 | `show bgp neighbor` | `instance <instance>` | Routing instance (VRF) |
-| `show route, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
-| `show route, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
-| `show route, show route filtered, show route advertised` | `instance <instance>` | Routing instance (VRF) |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `detail` | Everything that is known about each route |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `active` | Only routes that are used, the best of each prefix |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `instance <instance>` | Routing instance (VRF) |
+| `show route, show route received, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
+| `show route, show route received, show route filtered, show route advertised` | `active` | Only routes that are used, the best of each prefix |
+| `show route, show route received, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
+| `show route, show route received, show route filtered, show route advertised` | `instance <instance>` | Routing instance (VRF) |
 | `show log, monitor log` | `last <count>` | Number of messages (default: 200) |
 | `show log, monitor log` | `source <source>` | Only messages from kernel, firewall, bird, axion, ... |
 | `show log, monitor log` | `level <level>` | This level and more severe ones |

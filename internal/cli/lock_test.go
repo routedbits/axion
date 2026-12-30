@@ -1,0 +1,106 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jvoss/axion/internal/client"
+)
+
+func TestExclusive(t *testing.T) {
+	r := newRig(t)
+	var out strings.Builder
+	c := *r.Client
+	other := &Shell{Client: &c, Out: &out, Confirm: func(string) bool { return true }}
+	run := func(line, wantErr string) string {
+		t.Helper()
+		out.Reset()
+		err := other.Run(context.Background(), line)
+		if wantErr == "" && err != nil || wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)) {
+			t.Errorf("%s: %v, want %q", line, err, wantErr)
+		}
+		return out.String()
+	}
+	r.contains(r.run("show system configuration-lock"), "Nobody")
+	r.fails("clear system configuration-lock", "nobody has locked")
+
+	r.contains(r.run("configure exclusive"), "Nobody else")
+	r.run("set system host-name mine")
+	r.contains(run("show system configuration-lock", ""), "root", "console or SSH")
+	if s := run("show system configuration-lock | display json", ""); strings.Contains(s, `"id"`) {
+		t.Errorf("the secret of the holder: %s", s)
+	}
+	run("configure exclusive", "locked by root")
+	r.contains(run("configure", ""), "has locked the configuration")
+	for _, l := range []string{"set system host-name theirs", "delete system", "commit", "rollback 0"} {
+		run(l, "locked by root")
+	}
+	r.contains(run("show", ""), "host-name mine") // looking is fine
+	r.run("commit", "exit")
+	run("set system host-name theirs", "") // free as soon as the holder has left
+
+	// Somebody clears it.
+	r.contains(r.run("configure exclusive"), "already has changes")
+	r.contains(run("run clear system configuration-lock", ""), "Cleared")
+	r.fails("commit", "exclusive access to the configuration has ended")
+	run("commit", "")
+	r.run("exit", "configure", "set system host-name again", "commit", "exit")
+}
+
+// TestLockEndsWithItsHolder: no session can leave a lock behind.
+func TestLockEndsWithItsHolder(t *testing.T) {
+	r := newRig(t)
+	free := func(name string) {
+		t.Helper()
+		for range 200 {
+			if strings.Contains(r.run("show system configuration-lock"), "Nobody") {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Errorf("%s: still locked", name)
+	}
+	c := *r.Client
+	s := &Shell{Client: &c, Out: io.Discard}
+	if err := s.Script(context.Background(), strings.NewReader("configure exclusive\nset system host-name x\n")); err != nil {
+		t.Fatal(err)
+	}
+	free("the end of a script")
+
+	// The connection is cut.
+	ctx, cancel := context.WithCancel(context.Background())
+	c = *r.Client
+	got := make(chan bool, 1)
+	go func() {
+		_ = client.Stream(ctx, &c, "POST", "/v1/config/lock", nil, nil, func(any) error { got <- true; return nil })
+	}()
+	<-got
+	r.contains(r.run("show system configuration-lock"), "root")
+	cancel()
+	free("a lost connection")
+}
+
+func TestRoutesOfNeighbor(t *testing.T) {
+	r := newRig(t)
+	for line, want := range map[string]string{
+		"show bgp neighbor 192.0.2.2 routes":                            " 192.0.2.2 false",
+		"show bgp neighbor 192.0.2.2 routes active":                     " 192.0.2.2 true",
+		"show route neighbor 192.0.2.2 active":                          " 192.0.2.2 true",
+		"show bgp neighbor 192.0.2.2 received-routes 10.0.0.0/8 detail": "received 192.0.2.2 false",
+		"show route received neighbor 192.0.2.2":                        "received 192.0.2.2 false",
+		"show bgp neighbor 192.0.2.2 advertised-routes | display json":  "advertised 192.0.2.2 false",
+	} {
+		r.contains(r.run(line), "10.0.0.0/8")
+		if q := r.Query; strings.TrimSpace(q.View+" "+q.Neighbor+" "+map[bool]string{true: "true", false: "false"}[q.Active]) != strings.TrimSpace(want) {
+			t.Errorf("%s: %+v", line, q)
+		}
+	}
+	if r.run("show bgp neighbor 192.0.2.2 received-routes 10.0.0.1"); r.Query.For != "10.0.0.1" {
+		t.Errorf("%+v", r.Query)
+	}
+	r.fails("show bgp neighbor 192.0.2.2 nonsense", "unexpected argument")
+	r.fails("show route received", "neighbor <address>")
+}

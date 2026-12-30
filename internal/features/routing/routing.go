@@ -135,7 +135,7 @@ func sessionNodes() []*schema.Node {
 		flag("remove-private-as", "Remove private AS numbers from advertised paths"),
 		flag("route-server-client", "Pass routes on without adding the own AS"),
 		flag("extended-messages", "Allow messages of up to 65535 bytes"),
-		flag("keep-filtered", "Remember rejected routes, for troubleshooting (needs more memory)"),
+		flag("keep-filtered", "Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory)"),
 		calls("import", "Policies for received routes, tried in order (external sessions accept nothing without)"),
 		calls("export", "Policies for advertised routes, tried in order (external sessions advertise nothing without)"),
 		flag("next-hop-self", "Advertise this router as next hop"),

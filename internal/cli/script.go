@@ -17,6 +17,7 @@ var errTooLong = errors.New("the configuration is too long")
 // after "load" up to one with a single dot, or to the end, are what is loaded.
 // Empty lines and those that start with # are ignored.
 func (s *Shell) Script(ctx context.Context, r io.Reader) error {
+	defer s.release(ctx)
 	in := bufio.NewScanner(r)
 	in.Buffer(nil, 1<<20)
 	n := 0

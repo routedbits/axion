@@ -28,6 +28,7 @@ type Client struct {
 	base  string
 	http  *http.Client
 	token string
+	lock  string
 	note  func(Request)
 }
 
@@ -118,6 +119,9 @@ func (c *Client) HasToken() bool { return c.token != "" }
 // SetToken sets the session or API token to use.
 func (c *Client) SetToken(t string) { c.token = t }
 
+// SetLock sets the ID of the lock on the configuration, "" for none.
+func (c *Client) SetLock(id string) { c.lock = id }
+
 // Do sends a request. in may be nil, an io.Reader that is sent as it is, or a
 // value that is encoded as JSON. out may be nil, a *string for the raw body, or
 // an io.Writer that gets the body while it arrives, or a pointer that the JSON
@@ -153,6 +157,9 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if c.lock != "" {
+		req.Header.Set("Axion-Lock", c.lock)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -281,6 +288,9 @@ func (c *Client) Rollback(ctx context.Context, id int) error {
 // Routes queries the routing table.
 func (c *Client) Routes(ctx context.Context, r bird.RouteQuery) (api.Routes, error) {
 	q := url.Values{"instance": {r.Instance}, "for": {r.For}, "neighbor": {r.Neighbor}, "view": {r.View}}
+	if r.Active {
+		q.Set("active", "true")
+	}
 	if r.Limit > 0 {
 		q.Set("limit", strconv.Itoa(r.Limit))
 	}

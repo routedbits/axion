@@ -56,6 +56,7 @@ func Command(ctx context.Context, c *client.Client, rw Terminal, line string, op
 	defer k.close()
 	k.during(cancel)
 	s := &Shell{Client: c, Out: crlf{rw}, Open: open, Confirm: func(string) bool { return true }, screen: &screen{rw, k}}
+	defer s.release(ctx)
 	return s.Run(ctx, line)
 }
 
@@ -66,6 +67,7 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 	defer k.close()
 	t := term.NewTerminal(k, "")
 	s := &Shell{Client: c, Out: t, Open: open, screen: &screen{rw, k}}
+	defer s.release(ctx)
 	session, err := login(ctx, c, t)
 	if err != nil {
 		return err

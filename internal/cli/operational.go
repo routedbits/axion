@@ -34,7 +34,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "show", help: "Show information", sub: []*command{
 			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(nil), sub: []*command{
 				{name: "summary", help: "One line for each neighbor, and totals", run: showBGPSummary, data: true, options: bgpOptions, complete: bgpOptions.completer(nil)},
-				{name: "neighbor", help: "Session with one neighbor, or with all of them", run: showNeighbor, data: true, options: neighborOptions, complete: neighborOptions.completer(completeNeighbor)},
+				{name: "neighbor", help: "Session with one neighbor, or with all of them", run: showNeighbor, data: true, options: neighborOptions, complete: completeShowNeighbor},
 			}},
 			{name: "configuration", help: "Active configuration", run: showConfiguration,
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
@@ -60,12 +60,14 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "route", help: "Routing table", run: showRoute(""), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
 				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
 				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
+				{name: "configuration-lock", help: "Who has locked the configuration", run: noArgs(showLock), data: true},
 				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
 				{name: "clock", help: "Time, and how well it follows the NTP servers", run: noArgs(showClock), data: true},
@@ -93,13 +95,13 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, ready: atLeast(1), options: clearOptions, complete: clearOptions.after(completeNeighbor)},
 			}},
 			{name: "system", help: "System state", sub: []*command{
+				{name: "configuration-lock", help: "Let others change the configuration again, whoever has locked it", run: noArgs(clearLock)},
 				{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},
 			}},
 		}},
-		{name: "configure", help: "Enter configuration mode", run: noArgs(func(s *Shell, _ context.Context) error {
-			s.configuring, s.path = true, nil
-			return nil
-		})},
+		{name: "configure", help: "Enter configuration mode", run: noArgs(runConfigure), sub: []*command{
+			{name: "exclusive", help: "Lock the configuration, so that nobody else can change it meanwhile", run: noArgs(runExclusive)},
+		}},
 		{name: "request", help: "Perform an action", sub: []*command{
 			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
 			{name: "system", help: "System actions", sub: []*command{

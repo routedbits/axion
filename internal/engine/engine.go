@@ -53,6 +53,7 @@ type Engine struct {
 	candidate *config.Node
 	revision  uint64
 	pending   *pending
+	lock      *Lock // nil if everybody may change the candidate
 }
 
 // pending is a commit that is rolled back unless it is confirmed.
@@ -167,10 +168,14 @@ func (e *Engine) Candidate() (*config.Node, uint64) {
 	return e.candidate.Clone(), e.revision
 }
 
-// Edit changes the candidate. If f fails the candidate stays as it was.
-func (e *Engine) Edit(f func(c *config.Node) error) error {
+// Edit changes the candidate. If f fails the candidate stays as it was. lock is
+// the ID of the lock that the caller has, or "".
+func (e *Engine) Edit(lock string, f func(c *config.Node) error) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := e.allowed(lock); err != nil {
+		return err
+	}
 	c := e.candidate.Clone()
 	if err := f(c); err != nil {
 		return err
@@ -198,13 +203,16 @@ func (e *Engine) At(n int) (*config.Node, error) {
 }
 
 // Rollback loads commit n into the candidate.
-func (e *Engine) Rollback(n int) error {
+func (e *Engine) Rollback(lock string, n int) error {
 	tree, err := e.At(n)
 	if err != nil {
 		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := e.allowed(lock); err != nil {
+		return err
+	}
 	e.resetCandidate(tree)
 	return nil
 }
@@ -248,6 +256,8 @@ type CommitOptions struct {
 	Confirm time.Duration
 	// Revision, if not zero, must match the candidate's revision.
 	Revision uint64
+	// Lock is the ID of the lock that the user has, or "".
+	Lock string
 }
 
 // Commit activates the candidate. Either all of it takes effect or, as far as
@@ -255,6 +265,9 @@ type CommitOptions struct {
 func (e *Engine) Commit(ctx context.Context, o CommitOptions) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := e.allowed(o.Lock); err != nil {
+		return err
+	}
 	if o.Revision != 0 && o.Revision != e.revision {
 		return ErrConflict
 	}

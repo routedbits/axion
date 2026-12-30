@@ -28,7 +28,7 @@ func TestLoginsDoNotBecomeRoot(t *testing.T) {
 	r := newRig(t)
 	r.withTokens()
 	r.want(200, r.do(r.local, "read-only", "GET", "/v1/session", ""), `"class":"read-only"`)
-	err := r.srv.Engine.Edit(func(c *config.Node) error { return c.Delete([]string{"system"}) })
+	err := r.srv.Engine.Edit("", func(c *config.Node) error { return c.Delete([]string{"system"}) })
 	if err == nil {
 		err = r.srv.Engine.Commit(context.Background(), engine.CommitOptions{})
 	}
@@ -216,7 +216,7 @@ func TestCandidateAndRevisionBelongTogether(t *testing.T) {
 			default:
 			}
 			_, rev := r.srv.Engine.Candidate()
-			_ = r.srv.Engine.Edit(func(c *config.Node) error { return c.Set([]string{"system", "host-name", name(rev + 1)}) })
+			_ = r.srv.Engine.Edit("", func(c *config.Node) error { return c.Set([]string{"system", "host-name", name(rev + 1)}) })
 		}
 	}()
 	time.Sleep(10 * time.Millisecond)

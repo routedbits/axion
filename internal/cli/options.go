@@ -50,6 +50,12 @@ func (o options) waits(word string) bool {
 	return err == nil && x.value != ""
 }
 
+// isValue tells whether a word is neither an option nor the start of one.
+func (o options) isValue(word string) bool {
+	_, err := o.find(word)
+	return err != nil
+}
+
 // parse separates options from the first arguments, of which there may be up
 // to a maximum. Keywords without value get themselves as value.
 func (o options) parse(args []string, maxPlain int) (values map[string]string, plain []string, err error) {

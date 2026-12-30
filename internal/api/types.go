@@ -269,3 +269,17 @@ type Translations struct {
 	// Truncated is set if there are more than were asked for.
 	Truncated bool `json:"truncated"`
 }
+
+// Lock tells who has the exclusive right to change the configuration.
+type Lock struct {
+	// ID proves it, in the header Axion-Lock. Only the holder gets it.
+	ID    string    `json:"id,omitempty"`
+	User  string    `json:"user"`
+	From  string    `json:"from"`
+	Since time.Time `json:"since"`
+}
+
+// LockStatus has the lock, or null.
+type LockStatus struct {
+	Lock *Lock `json:"lock"`
+}

@@ -328,18 +328,27 @@ protocols {
 There is no OSPF or IS-IS. Loopbacks must be reachable by static routes, or by
 external BGP between directly connected routers.
 
-## Seeing what policies reject
+## The routes of a neighbor
 
-`keep-filtered` on a group or neighbor remembers rejected routes. It is off by
+```
+show bgp neighbor 192.0.2.1 routes                in the routing table, after the import policy
+show bgp neighbor 192.0.2.1 routes active         only those that are used
+show bgp neighbor 192.0.2.1 received-routes       as it sent them, needs keep-filtered
+show bgp neighbor 192.0.2.1 advertised-routes     sent to it
+show route filtered neighbor 192.0.2.1            rejected, needs keep-filtered
+clear bgp neighbor 192.0.2.1 soft                 exchange the routes again
+```
+
+All but the last take an address or prefix, and `detail`. In the first one, `*` marks
+the routes that are used; the others lost against another neighbor.
+`show route neighbor 192.0.2.1` is the same.
+
+`received-routes` has everything that the neighbor sent, with the attributes before your
+policy changed them. Compare it with `routes` to see what the policy does.
+
+`keep-filtered` on a group or neighbor remembers these routes. It is off by
 default, as they need memory like accepted ones. `prefix-limit` does not count them, so
 set a `receive-limit` in the `family` as well.
-
-```
-show route neighbor 192.0.2.1                 accepted from this neighbor
-show route filtered neighbor 192.0.2.1        rejected, needs keep-filtered
-show route advertised neighbor 192.0.2.1      sent to this neighbor
-clear bgp neighbor 192.0.2.1 soft                      exchange the routes again
-```
 
 ## RPKI
 

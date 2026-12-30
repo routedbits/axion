@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/apitest"
@@ -34,6 +35,11 @@ func newRig(t *testing.T) *rig {
 func (r *rig) do(h http.Handler, token, method, path, body string) *httptest.ResponseRecorder {
 	r.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if method+path == "POST/v1/config/lock" { // lasts until the client leaves
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		req = req.WithContext(ctx)
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -52,7 +58,7 @@ func (r *rig) want(status int, w *httptest.ResponseRecorder, contains string) {
 // withTokens commits one API token per class, named after it.
 func (r *rig) withTokens() {
 	r.t.Helper()
-	err := r.srv.Engine.Edit(func(c *config.Node) error {
+	err := r.srv.Engine.Edit("", func(c *config.Node) error {
 		text := "system { login { user jo { class super-user; authentication { plain-text-password correct-horse; } } } services { api { enable; "
 		for _, class := range auth.ClassNames() {
 			text += "token " + class + " { class " + class + "; hash " + auth.HashToken(class) + "; } "
@@ -75,7 +81,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 	routes := map[string]string{
 		"POST /v1/logout": ro, "GET /v1/session": ro, "GET /v1/config": ro, "GET /v1/config/diff": ro, "GET /v1/config/history": ro,
 		"GET /v1/config/complete": ro, "GET /v1/config/schema": ro, "PATCH /v1/config/candidate": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
-		"POST /v1/config/commit": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
+		"POST /v1/config/commit": su, "GET /v1/config/lock": ro, "POST /v1/config/lock": su, "DELETE /v1/config/lock": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
 		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/counters": ro, "GET /v1/nat/rules": ro, "GET /v1/nat/translations": ro,
 		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "GET /v1/system/lockouts": ro, "GET /v1/system/memory": ro, "GET /v1/system/clock": ro, "POST /v1/system/clock": su, "GET /v1/system/packages": ro, "POST /v1/system/memory/resume": op, "POST /v1/system/lockouts/clear": op, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/pluggables": ro,
 		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/connections": ro, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro,
@@ -244,4 +250,28 @@ func TestGuessingIsStopped(t *testing.T) {
 	r.want(400, r.do(r.remote, "operator", "POST", "/v1/system/lockouts/clear", `{"source":"203.0.113.9"}`), "no failed logins from 203.0.113.9")
 	r.want(204, r.do(r.remote, "operator", "POST", "/v1/system/lockouts/clear", `{}`), "")
 	r.want(401, r.do(r.remote, "", "POST", "/v1/login", guess), "login incorrect")
+}
+
+func TestLock(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	const path = "/v1/config/lock"
+	r.want(200, r.do(r.remote, "read-only", "GET", path, ""), `{"lock":null}`)
+	r.want(409, r.do(r.remote, "super-user", "DELETE", path, ""), "nobody has locked")
+	r.want(200, r.do(r.remote, "super-user", "POST", path, ""), `"id":"`)
+	r.want(200, r.do(r.remote, "read-only", "GET", path, ""), `{"lock":null}`) // it ended with the request
+
+	l, err := r.srv.Engine.Lock("ann", "192.0.2.7:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := r.do(r.remote, "read-only", "GET", path, "")
+	if r.want(200, w, `"user":"ann","from":"192.0.2.7:1"`); strings.Contains(w.Body.String(), l.ID) {
+		t.Error("everybody can see the ID")
+	}
+	for _, x := range [][3]string{{"POST", path, ""}, {"PATCH", "/v1/config/candidate", "{}"}, {"PUT", "/v1/config/candidate", ""}, {"POST", "/v1/config/commit", "{}"}, {"POST", "/v1/config/rollback", "{}"}} {
+		r.want(423, r.do(r.remote, "super-user", x[0], x[1], x[2]), "locked by ann (192.0.2.7:1)")
+	}
+	r.want(204, r.do(r.remote, "super-user", "DELETE", path, ""), "")
+	r.want(204, r.do(r.remote, "super-user", "PATCH", "/v1/config/candidate", "{}"), "")
 }

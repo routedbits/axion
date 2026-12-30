@@ -112,6 +112,7 @@ func (s *Shell) leave(ctx context.Context) error {
 	if err == nil && diff != "" {
 		s.printf("The candidate has changes that are not committed. They are kept.\n")
 	}
+	s.release(ctx)
 	s.configuring, s.path = false, nil
 	return err
 }

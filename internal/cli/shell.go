@@ -50,6 +50,7 @@ type Shell struct {
 	configuring bool
 	deadline    time.Time // of a commit that is not confirmed yet
 	path        []string  // edit level
+	unlock      func()    // ends the lock on the configuration, nil without one
 }
 
 // command is a node of the command tree.

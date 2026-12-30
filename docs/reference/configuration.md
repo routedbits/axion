@@ -246,7 +246,7 @@ Routing protocols.
 | `bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
 | `bgp group <name> route-server-client` | Pass routes on without adding the own AS |
 | `bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `bgp group <name> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
 | `bgp group <name> next-hop-self` | Advertise this router as next hop |
@@ -289,7 +289,7 @@ Routing protocols.
 | `bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
 | `bgp group <name> neighbor <address[%interface]> route-server-client` | Pass routes on without adding the own AS |
 | `bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
 | `bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
@@ -331,7 +331,7 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
 | `bgp group <name> listen-range <prefix/length> route-server-client` | Pass routes on without adding the own AS |
 | `bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> listen-range <prefix/length> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `bgp group <name> listen-range <prefix/length> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
 | `bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |
@@ -397,7 +397,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
 | `routing-instances <instance> protocols bgp group <name> route-server-client` | Pass routes on without adding the own AS |
 | `routing-instances <instance> protocols bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `routing-instances <instance> protocols bgp group <name> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `routing-instances <instance> protocols bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `routing-instances <instance> protocols bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
 | `routing-instances <instance> protocols bgp group <name> next-hop-self` | Advertise this router as next hop |
@@ -440,7 +440,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-server-client` | Pass routes on without adding the own AS |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
@@ -482,7 +482,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-server-client` | Pass routes on without adding the own AS |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |

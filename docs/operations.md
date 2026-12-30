@@ -44,6 +44,27 @@ EOF
 
 A line with a single dot ends what follows `load`.
 
+## More than one administrator
+
+The candidate is shared: everybody edits the same one, and a `commit` activates the
+changes of all. To work alone:
+
+```
+configure exclusive
+```
+
+Others can look at the configuration, but neither change nor commit it, until you leave
+configuration mode. The lock also ends with your session, however that ends; if the
+network fails, after a few minutes. Changes that you did not commit stay in the candidate.
+
+```
+show system configuration-lock      who has it, and since when
+clear system configuration-lock     take it away, as a super-user
+```
+
+Whoever lost it gets an error at the next change, and nothing is committed by accident.
+It cannot be locked while a `commit confirmed` waits, as nobody else could confirm it.
+
 ## A look at the router
 
 ```
