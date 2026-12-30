@@ -22,6 +22,8 @@ docker exec -it r1 axion
     with them.
 
   A machine that boots axion has none of this until you configure it.
+* The prompt, the API and exported logs use the configured `system host-name`.
+  Without one, the prompt shows the name that Docker gave the container.
 * With more than one network, Docker may swap the interfaces when it restarts a
   container. Give them names (Docker 28 or later):
   `docker network connect --driver-opt com.docker.network.endpoint.ifname=eth1 NETWORK r1`.

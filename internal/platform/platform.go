@@ -2,6 +2,7 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -45,6 +46,7 @@ type Machine struct {
 
 	mu     sync.Mutex
 	sample cpuSample
+	name   string // that is configured, or ""
 }
 
 // System is what only root can do. Whoever may ask for it can neither run
@@ -76,6 +78,9 @@ type Root struct {
 	Stop func()
 }
 
+// DefaultHostname is used when none is configured.
+const DefaultHostname = "axion"
+
 // ErrContainer is returned for what only a machine can do.
 var ErrContainer = errors.New("not possible in a container")
 
@@ -103,9 +108,32 @@ func Key(file string) (ed25519.PublicKey, error) {
 	return k, nil
 }
 
+// SetHostname names the router. A container without a name of its own keeps the
+// one that it was given.
+func (m *Machine) SetHostname(name string) error {
+	m.mu.Lock()
+	m.name = name
+	m.mu.Unlock()
+	if name == "" && m.Container {
+		return nil
+	}
+	return m.System.SetHostname(cmp.Or(name, DefaultHostname))
+}
+
+// hostname prefers the configured name, as the runtime of a container may not
+// let us tell it to the kernel.
+func (m *Machine) hostname() (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.name != "" {
+		return m.name, nil
+	}
+	return os.Hostname()
+}
+
 // Info implements api.Platform.
 func (m *Machine) Info() (api.Info, error) {
-	host, err := os.Hostname()
+	host, err := m.hostname()
 	kernel, err2 := os.ReadFile(filepath.Join(m.Proc, "sys/kernel/osrelease"))
 	uptime, err3 := os.ReadFile(filepath.Join(m.Proc, "uptime"))
 	mem, err4 := m.memory()

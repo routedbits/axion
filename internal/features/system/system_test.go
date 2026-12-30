@@ -48,12 +48,12 @@ func TestApply(t *testing.T) {
 		in, host, resolv string
 		addrs            []string
 	}{
-		{"", "axion", "", nil},
+		{"", "", "", nil},
 		{"system { host-name r1; name-server [ 192.0.2.53 2001:db8::53 ]; services { api { enable; } } }", "r1",
 			"nameserver 192.0.2.53\nnameserver 2001:db8::53\n", []string{":8443"}},
-		{"system { services { api { enable; port 443; listen-address [ 192.0.2.1 2001:db8::1 ]; } } }", "axion", "",
+		{"system { services { api { enable; port 443; listen-address [ 192.0.2.1 2001:db8::1 ]; } } }", "", "",
 			[]string{"192.0.2.1:443", "[2001:db8::1]:443"}},
-		{"system { services { api { port 443; } } }", "axion", "", nil}, // not enabled
+		{"system { services { api { port 443; } } }", "", "", nil}, // not enabled
 	}
 	for _, tt := range tests {
 		if err := f.Apply(context.Background(), parse(t, tt.in)); err != nil {

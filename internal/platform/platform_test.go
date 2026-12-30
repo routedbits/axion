@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,5 +169,35 @@ func TestContainerLeavesTheHostAlone(t *testing.T) {
 			t.Error(err)
 		}
 		<-stopped
+	}
+}
+
+// denied is a container whose runtime does not let it change its name.
+type denied struct {
+	System
+	asked *[]string
+}
+
+func (d denied) SetHostname(name string) error { *d.asked = append(*d.asked, name); return nil }
+
+func TestHostname(t *testing.T) {
+	var asked []string
+	m, r := machine(t)
+	m.System, m.Container = denied{r, &asked}, true
+	given, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ set, want string }{{"edge1", "edge1"}, {"", given}} {
+		if err := m.SetHostname(tt.set); err != nil {
+			t.Fatal(err)
+		}
+		if i, err := m.Info(); err != nil || i.Hostname != tt.want {
+			t.Errorf("after %q: %q, %v; want %q", tt.set, i.Hostname, err, tt.want)
+		}
+	}
+	m.Container = false
+	if err := m.SetHostname(""); err != nil || !slices.Equal(asked, []string{"edge1", DefaultHostname}) {
+		t.Errorf("the kernel was told %q, %v", asked, err)
 	}
 }

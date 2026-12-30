@@ -168,7 +168,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
 		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups,
-		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(machine), SetDevice: outbound.SetDevice, SetNameServers: nameServers, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
+		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: machine.SetHostname, SetDevice: outbound.SetDevice, SetNameServers: nameServers, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
 	if err != nil {
@@ -345,15 +345,6 @@ func collectSyslog(ctx context.Context, buffer *logs.Buffer, log *slog.Logger) {
 			log.Error("messages of other programs will be missing", "error", err)
 		}
 	}()
-}
-
-func hostname(m *platform.Machine) func(string) error {
-	return func(name string) error {
-		if m.Container && name == system.DefaultHostname {
-			return nil // keep the name that the container was given
-		}
-		return m.SetHostname(name)
-	}
 }
 
 // nameCards must run before any interface is configured.

@@ -25,9 +25,6 @@ import (
 // DefaultPort is where the API listens.
 const DefaultPort = 8443
 
-// DefaultHostname is used when none is configured.
-const DefaultHostname = "axion"
-
 // Listener is the remote API endpoint.
 type Listener interface {
 	// Listen replaces the set of addresses that the API is reachable on.
@@ -36,6 +33,7 @@ type Listener interface {
 
 // Feature implements engine.Feature.
 type Feature struct {
+	// SetHostname names the router, "" if no name is configured.
 	SetHostname func(string) error
 	ResolvConf  string // path
 	API         SecureListener
@@ -240,10 +238,6 @@ func (Feature) Check(context.Context, *config.Node) error { return nil }
 // Apply implements engine.Feature.
 func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	sys := c.Get("system")
-	name := sys.Str("host-name")
-	if name == "" {
-		name = DefaultHostname
-	}
 	var resolv strings.Builder
 	servers := sys.Strs("name-server")
 	if len(servers) == 0 {
@@ -270,7 +264,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	}
 	f.API.UseCertificate(sys.Get("services", "api").Str("certificate"))
 	return errors.Join(
-		f.SetHostname(name),
+		f.SetHostname(sys.Str("host-name")),
 		engine.WriteFileAtomic(f.ResolvConf, []byte(resolv.String()), 0o644),
 		f.API.Listen(listenAddrs(sys.Get("services", "api"), DefaultPort)),
 		f.SSH.Listen(listenAddrs(ssh, DefaultSSHPort)),

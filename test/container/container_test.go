@@ -303,6 +303,7 @@ func TestRights(t *testing.T) {
 	r := start(t, "rights", network(t, "rights", "10.98.9.0/24"), "10.98.9.10", "-v", conf+":/config/startup.conf:ro", image)
 	eventually(t, r, "show system services", "axion    healthy  axion")
 	eventually(t, r, "show configuration", "host-name r1")
+	eventually(t, r, "show system", "Host name:        r1") // Docker does not let us set it
 	status := func(name string) (pid, uid, caps string) {
 		out := docker(t, "exec", r, "sh", "-c", `for d in /proc/[0-9]*; do tr '\0' ' ' <$d/cmdline | grep -q "`+name+`" && [ "$d" != "/proc/$$" ] && echo "pid ${d#/proc/}" && cat $d/status && break; done; true`)
 		for l := range strings.Lines(out) {
