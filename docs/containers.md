@@ -19,6 +19,9 @@ docker exec -it r1 axion
 * The log also goes to `docker logs`.
 * WireGuard and routing instances need the modules `wireguard` and `vrf` of the
   host.
+* The files in `/config` belong to the user `axion` of the container, except
+  `startup.conf`. Only a small process in it runs as root, see
+  [Architecture](architecture.md#who-runs-as-root).
 * Upgrades are done with a new container image.
 
 ## containerlab

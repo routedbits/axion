@@ -30,6 +30,7 @@ before a change that crosses packages.
 | `internal/bird`, `netif`, `dhcp`, `vrf` | Talk to BIRD, the kernel, DHCP clients |
 | `internal/logs`, `telemetry`, `collector`, `metrics` | Logs and metrics |
 | `internal/health`, `platform`, `image` | Watchdog, machine, A/B images |
+| `internal/privileged` | The few operations that run as root, for the daemon that does not |
 | `internal/memguard` | Stops BGP before the machine hangs for want of memory |
 | `internal/clock` | NTP client |
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
@@ -50,6 +51,8 @@ before a change that crosses packages.
   `Shell.show`, so that they have JSON; a test enforces it.
 * Defaults are safe: nothing is exposed, leaked or accepted because somebody
   forgot a statement.
+* **The daemon is not root.** What needs root is an operation in
+  `internal/privileged` that is harmless whoever asks for it.
 * **Memory counts.** No data per route in the daemon, no walks through whole
   tables, no dependency without a reason that is worth its size.
 * User input that reaches BIRD, nft or a shell is typed in the schema, so that

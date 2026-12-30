@@ -145,6 +145,9 @@ request system reboot
 | `http://... sha256 <checksum>` | Only with a checksum |
 | `-` | Standard input: `ssh admin@edge1 request system software add - < axion.img`; `sha256 <checksum>` is possible |
 
+Only super-users can change images. Downloads from the router itself and from link-local
+addresses are refused.
+
 However it arrives, an image is only accepted with a valid signature of the key
 this system was built with. What is installed on the disk is read back and
 checked again.

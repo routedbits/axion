@@ -4,6 +4,7 @@
 package container
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +17,8 @@ import (
 )
 
 const prefix = "axion-test-"
+
+var image = cmp.Or(os.Getenv("AXION_IMAGE"), "axion:latest")
 
 func docker(t *testing.T, args ...string) string {
 	t.Helper()
@@ -94,7 +97,7 @@ func router(t *testing.T, conf, left, leftAddress, right, rightAddress string) s
 	if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := start(t, "fw", left, leftAddress, "--sysctl", "net.ipv4.ip_forward=1", "-v", file+":/config/startup.conf:ro", "axion:latest")
+	r := start(t, "fw", left, leftAddress, "--sysctl", "net.ipv4.ip_forward=1", "-v", file+":/config/startup.conf:ro", image)
 	docker(t, "network", "connect", "--ip", rightAddress, right, r)
 	return r
 }
@@ -102,7 +105,7 @@ func router(t *testing.T, conf, left, leftAddress, right, rightAddress string) s
 // host starts something that is not a router.
 func host(t *testing.T, name, network, address string) string {
 	t.Helper()
-	return start(t, name, network, address, "--entrypoint", "sleep", "axion:latest", "600")
+	return start(t, name, network, address, "--entrypoint", "sleep", image, "600")
 }
 
 // TestNAT: a network behind the router whose addresses nobody else knows.
@@ -255,7 +258,7 @@ func TestLab(t *testing.T) {
 		})
 		docker(t, "run", "-d", "--name", name,
 			"--network", fmt.Sprintf("name=%s,ip=10.98.1.1%d,driver-opt=com.docker.network.endpoint.ifname=eth0", management, i),
-			"--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST", "-v", conf+":/config/startup.conf:ro", "axion:latest")
+			"--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST", "-v", conf+":/config/startup.conf:ro", image)
 	}
 	eventually(t, names[0], "show system", "container image")
 	time.Sleep(2 * time.Second)
@@ -283,5 +286,59 @@ func TestLab(t *testing.T) {
 	for range 5 {
 		docker(t, "restart", names[1])
 		eventually(t, names[1], "show bgp", "Established")
+	}
+}
+
+// TestRights checks what the processes may do.
+func TestRights(t *testing.T) {
+	conf := filepath.Join(t.TempDir(), "startup.conf")
+	if err := os.WriteFile(conf, []byte("system { host-name r1; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := start(t, "rights", network(t, "rights", "10.98.9.0/24"), "10.98.9.10", "-v", conf+":/config/startup.conf:ro", image)
+	eventually(t, r, "show system services", "axion    healthy  axion")
+	eventually(t, r, "show configuration", "host-name r1")
+	status := func(name string) (pid, uid, caps string) {
+		out := docker(t, "exec", r, "sh", "-c", `for d in /proc/[0-9]*; do tr '\0' ' ' <$d/cmdline | grep -q "`+name+`" && [ "$d" != "/proc/$$" ] && echo "pid ${d#/proc/}" && cat $d/status && break; done; true`)
+		for l := range strings.Lines(out) {
+			f := strings.Fields(l)
+			switch {
+			case len(f) > 1 && f[0] == "pid":
+				pid = f[1]
+			case len(f) > 1 && f[0] == "Uid:":
+				uid = strings.Join(f[1:], " ")
+			case len(f) > 1 && f[0] == "CapEff:":
+				caps = f[1]
+			}
+		}
+		return pid, uid, caps
+	}
+	pid, uid, caps := status("axion [u]nprivileged")
+	n, err := strconv.ParseUint(caps, 16, 64)
+	// KILL, NET_BIND_SERVICE, NET_ADMIN, NET_RAW, SYS_TIME, SYSLOG
+	if allowed := uint64(1<<5 | 1<<10 | 1<<12 | 1<<13 | 1<<25 | 1<<34); err != nil || pid == "" || strings.HasPrefix(uid, "0") || strings.Contains(uid, " 0") || n&^allowed != 0 || n&(1<<12) == 0 {
+		t.Errorf("the daemon has PID %q, users %q, capabilities %q", pid, uid, caps)
+	}
+	if out := docker(t, "exec", r, "sh", "-c", "find /config /run/axion ! -user axion ! -name startup.conf"); out != "" {
+		t.Errorf("not of the daemon: %s", out)
+	}
+	if out := docker(t, "exec", r, "stat", "-c", "%U %a", "/run/axion-system/root.sock", "/run/axion/api.sock", "/run/axion-system"); out != "axion 600\naxion 600\nroot 711" {
+		t.Errorf("sockets: %s", out)
+	}
+	// Restarting BIRD, which has another user, and capturing need the rights.
+	eventually(t, r, "request system service restart bird", "")
+	eventually(t, r, "show log source bird", "Started")
+	docker(t, "exec", "-d", r, "ping", "-c", "20", "10.98.9.1")
+	if out := docker(t, "exec", r, "axion", "monitor", "traffic", "eth0", "count", "1"); !strings.Contains(out, "IP") {
+		t.Errorf("capture: %s", out)
+	}
+	docker(t, "exec", r, "axion", "request", "system", "reboot") // ends the container
+	for end := time.Now().Add(15 * time.Second); docker(t, "inspect", "-f", "{{.State.Running}}", r) == "true"; time.Sleep(time.Second) {
+		if time.Now().After(end) {
+			t.Fatal("still running")
+		}
+	}
+	if code := docker(t, "inspect", "-f", "{{.State.ExitCode}}", r); code != "0" {
+		t.Errorf("exit code %s", code)
 	}
 }

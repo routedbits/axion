@@ -14,7 +14,8 @@ RUN go run ./cmd/axtool sbom /sbom.json "$VERSION" /axion container
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY build/install-packages.sh build/packages.lock /build/
-RUN --mount=type=bind,source=cache/apk,target=/cache CACHE=/cache /build/install-packages.sh "container" && rm -r /build
+RUN --mount=type=bind,source=cache/apk,target=/cache CACHE=/cache /build/install-packages.sh "container" && rm -r /build && \
+	addgroup -S axion && adduser -S -D -H -h / -s /sbin/nologin -G axion axion
 COPY build/image/rootfs/etc/sysctl.d/network.conf /etc/sysctl.d/network.conf
 COPY --from=build /axion /usr/bin/axion
 COPY --from=build /sbom.json /usr/share/axion/sbom.json

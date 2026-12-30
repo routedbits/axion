@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/jvoss/axion/internal/packages"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -28,25 +29,51 @@ import (
 	"github.com/jvoss/axion/internal/image"
 )
 
-// Machine is the running system. The paths are variable for tests.
+// Machine is the running system, as far as it takes no special rights. The
+// paths are variable for tests.
 type Machine struct {
-	Version string
-	Proc    string // /proc
-	Sys     string // /sys
-	Dev     string // /dev
-	Assets  string // boot loader images and key
-	Bundle  string // the system image on the ISO, when booted from it
-	Config  string // configuration partition
-	Work    string // for temporary mounts
-	SlotSet *image.Slots
-	// Stop, if set, means that the system is a container: its images and the
-	// disks belong to the host. It ends the container.
-	Stop func()
+	// System does what needs root.
+	System
+	Version   string
+	Slot      string // that is running, or ""
+	Container bool   // its images and the disks belong to the host
+	Proc      string // /proc
+	Sys       string // /sys
+	Assets    string // see Root
 
 	dial func(ctx context.Context, network, address string) (net.Conn, error) // in tests
 
 	mu     sync.Mutex
 	sample cpuSample
+}
+
+// System is what only root can do. Whoever may ask for it can neither run
+// programs nor write files of their choice: images are only accepted with
+// their signature.
+type System interface {
+	Slots() ([]image.Slot, error)
+	Upgrade(r io.Reader, o api.UpgradeOptions) (*image.Manifest, error)
+	BootSlot(slot string) (*image.Manifest, error)
+	RollbackSoftware() (*image.Manifest, error)
+	Confirmed() (bool, error)
+	Confirm() error
+	Install(ctx context.Context, disk string) (*image.Manifest, error)
+	Reboot() error
+	PowerOff() error
+	SetHostname(name string) error
+}
+
+// Root implements System. It must run as root.
+type Root struct {
+	Sys     string // /sys
+	Dev     string // /dev
+	Assets  string // boot loader images
+	Bundle  string // the system image on the ISO, when booted from it
+	Config  string // configuration partition
+	Work    string // for temporary mounts; nobody else may write there
+	SlotSet *image.Slots
+	// Stop, if set, means that the system is a container. It ends it.
+	Stop func()
 }
 
 // ErrContainer is returned for what only a machine can do.
@@ -93,8 +120,8 @@ func (m *Machine) Info() (api.Info, error) {
 	seconds, _, _ := strings.Cut(string(uptime), ".")
 	up, _ := strconv.ParseInt(seconds, 10, 64)
 	return api.Info{
-		Hostname: host, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.SlotSet.Running,
-		Container: m.Stop != nil, Uptime: up, MemoryTotal: mem["MemTotal:"], MemoryFree: mem["MemAvailable:"],
+		Hostname: host, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.Slot,
+		Container: m.Container, Uptime: up, MemoryTotal: mem["MemTotal:"], MemoryFree: mem["MemAvailable:"],
 		SwapTotal: mem["SwapTotal:"], SwapFree: mem["SwapFree:"], CPUs: runtime.NumCPU(), CPUPercent: m.cpu(), Load: load1,
 		Connections: number("nf_conntrack_count"), ConnectionsMax: number("nf_conntrack_max"),
 	}, errors.Join(err, err2, err3, err4)
@@ -158,13 +185,13 @@ func later(name string) error {
 	return nil
 }
 
-// Reboot implements api.Platform.
-func (m *Machine) Reboot() error { return m.leave("reboot") }
+// Reboot implements System.
+func (m *Root) Reboot() error { return m.leave("reboot") }
 
-// PowerOff implements api.Platform.
-func (m *Machine) PowerOff() error { return m.leave("poweroff") }
+// PowerOff implements System.
+func (m *Root) PowerOff() error { return m.leave("poweroff") }
 
-func (m *Machine) leave(command string) error {
+func (m *Root) leave(command string) error {
 	if m.Stop != nil {
 		time.AfterFunc(time.Second, m.Stop)
 		return nil
@@ -174,33 +201,37 @@ func (m *Machine) leave(command string) error {
 
 var notDisks = regexp.MustCompile(`^(loop|ram|zram|sr|fd|dm-|md|nbd)`)
 
-func (m *Machine) readSys(parts ...string) string {
-	b, _ := os.ReadFile(filepath.Join(append([]string{m.Sys, "block"}, parts...)...)) // not all disks have all files
+func readBlock(sys string, parts ...string) string {
+	b, _ := os.ReadFile(filepath.Join(append([]string{sys, "block"}, parts...)...)) // not all disks have all files
 	return strings.TrimSpace(string(b))
 }
 
 // Disks implements api.Platform.
 func (m *Machine) Disks() ([]api.Disk, error) {
-	if m.Stop != nil {
+	if m.Container {
 		return []api.Disk{}, nil
 	}
-	entries, err := os.ReadDir(filepath.Join(m.Sys, "block"))
+	return disks(m.Sys)
+}
+
+func disks(sys string) ([]api.Disk, error) {
+	entries, err := os.ReadDir(filepath.Join(sys, "block"))
 	if err != nil {
 		return nil, err
 	}
 	out := []api.Disk{}
 	for _, e := range entries {
-		sectors, _ := strconv.ParseInt(m.readSys(e.Name(), "size"), 10, 64)
-		if notDisks.MatchString(e.Name()) || sectors == 0 || m.readSys(e.Name(), "ro") == "1" {
+		sectors, _ := strconv.ParseInt(readBlock(sys, e.Name(), "size"), 10, 64)
+		if notDisks.MatchString(e.Name()) || sectors == 0 || readBlock(sys, e.Name(), "ro") == "1" {
 			continue
 		}
-		out = append(out, api.Disk{Name: e.Name(), Size: sectors * 512, Model: m.readSys(e.Name(), "device/model")})
+		out = append(out, api.Disk{Name: e.Name(), Size: sectors * 512, Model: readBlock(sys, e.Name(), "device/model")})
 	}
 	return out, nil
 }
 
 // partition finds a partition of a disk by its label.
-func (m *Machine) partition(disk, label string) (string, error) {
+func (m *Root) partition(disk, label string) (string, error) {
 	files, _ := filepath.Glob(filepath.Join(m.Sys, "block", disk, disk+"*", "uevent")) // the pattern is valid
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -212,7 +243,7 @@ func (m *Machine) partition(disk, label string) (string, error) {
 }
 
 // SystemDisk returns the disk that holds the running slot.
-func (m *Machine) SystemDisk() (string, error) {
+func (m *Root) SystemDisk() (string, error) {
 	root, err := os.ReadFile(filepath.Join(m.Work, "root-device")) // written by the initramfs
 	if err != nil {
 		return "", err
@@ -224,11 +255,11 @@ func (m *Machine) SystemDisk() (string, error) {
 	return filepath.Base(filepath.Dir(filepath.Dir(files[0]))), nil
 }
 
-// Slots implements api.Platform.
-func (m *Machine) Slots() ([]image.Slot, error) { return m.SlotSet.List() }
+// Slots implements System.
+func (m *Root) Slots() ([]image.Slot, error) { return m.SlotSet.List() }
 
-// Upgrade implements api.Platform.
-func (m *Machine) Upgrade(r io.Reader, o api.UpgradeOptions) (*image.Manifest, error) {
+// Upgrade implements System.
+func (m *Root) Upgrade(r io.Reader, o api.UpgradeOptions) (*image.Manifest, error) {
 	want, err := checksum(o.SHA256)
 	if err != nil {
 		return nil, err
@@ -236,14 +267,29 @@ func (m *Machine) Upgrade(r io.Reader, o api.UpgradeOptions) (*image.Manifest, e
 	return m.SlotSet.Upgrade(&verified{r, sha256.New(), want}, o.Stage)
 }
 
-// RollbackSoftware implements api.Platform.
-func (m *Machine) RollbackSoftware() (*image.Manifest, error) { return m.SlotSet.Rollback() }
+// RollbackSoftware implements System.
+func (m *Root) RollbackSoftware() (*image.Manifest, error) { return m.SlotSet.Rollback() }
 
-// BootSlot implements api.Platform.
-func (m *Machine) BootSlot(slot string) (*image.Manifest, error) { return m.SlotSet.Boot(slot) }
+// BootSlot implements System.
+func (m *Root) BootSlot(slot string) (*image.Manifest, error) { return m.SlotSet.Boot(slot) }
+
+// Confirmed implements System.
+func (m *Root) Confirmed() (bool, error) { return m.SlotSet.Confirmed() }
+
+// Confirm implements System.
+func (m *Root) Confirm() error { return m.SlotSet.Confirm() }
+
+// SetHostname implements System.
+func (m *Root) SetHostname(name string) error {
+	err := unix.Sethostname([]byte(name))
+	if m.Stop != nil && errors.Is(err, unix.EPERM) {
+		return nil // decided by the runtime
+	}
+	return err
+}
 
 // OpenSlot opens a partition of the system disk.
-func (m *Machine) OpenSlot(label string, write bool) (image.Partition, error) {
+func (m *Root) OpenSlot(label string, write bool) (image.Partition, error) {
 	disk, err := m.SystemDisk()
 	if err != nil {
 		return nil, err
@@ -270,7 +316,7 @@ func (d device) Sync() error {
 }
 
 // mounted runs f with a file system mounted.
-func (m *Machine) mounted(dev, fstype string, f func(dir string) error) error {
+func (m *Root) mounted(dev, fstype string, f func(dir string) error) error {
 	dir := filepath.Join(m.Work, "mnt")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -282,7 +328,7 @@ func (m *Machine) mounted(dev, fstype string, f func(dir string) error) error {
 }
 
 // Env gives access to the GRUB environment on the EFI system partition.
-type Env struct{ Machine *Machine }
+type Env struct{ Machine *Root }
 
 func (e Env) with(f func(file string) error) error {
 	disk, err := e.Machine.SystemDisk()
@@ -325,20 +371,20 @@ func (e Env) Save(env image.Env) error {
 	})
 }
 
-// Install implements api.Platform.
-func (m *Machine) Install(_ context.Context, disk string) (*image.Manifest, error) {
+// Install implements System.
+func (m *Root) Install(_ context.Context, disk string) (*image.Manifest, error) {
 	if m.Stop != nil {
 		return nil, ErrContainer
 	}
 	if m.SlotSet.Running != "" {
 		return nil, errors.New("the system is already installed; boot the ISO to install it to another disk")
 	}
-	disks, err := m.Disks()
+	all, err := disks(m.Sys)
 	if err != nil {
 		return nil, err
 	}
 	var size int64
-	for _, d := range disks {
+	for _, d := range all {
 		if d.Name == disk {
 			size = d.Size
 		}
@@ -370,7 +416,7 @@ func (m *Machine) Install(_ context.Context, disk string) (*image.Manifest, erro
 }
 
 // copyConfig takes the configuration, the TLS key and the interface names along to the installed system.
-func (m *Machine) copyConfig(disk string) error {
+func (m *Root) copyConfig(disk string) error {
 	var dev string
 	var err error
 	for range 50 { // the kernel announces new partitions asynchronously
@@ -391,20 +437,31 @@ func (m *Machine) copyConfig(disk string) error {
 	})
 }
 
-// copyPrivate copies a directory with keys and passwords, for root only.
+// copyPrivate copies a directory with keys and passwords. Others can write to
+// it, so nothing that it links to outside is followed.
 func copyPrivate(from, to string) error {
-	entries, err := os.ReadDir(from)
-	errs := []error{err}
-	for _, e := range entries {
-		from, to := filepath.Join(from, e.Name()), filepath.Join(to, e.Name())
-		if e.IsDir() {
-			errs = append(errs, os.MkdirAll(to, 0o700), copyPrivate(from, to))
-			continue
-		}
-		b, err := os.ReadFile(from)
-		errs = append(errs, err, os.WriteFile(to, b, 0o600))
+	r, err := os.OpenRoot(from)
+	if err != nil {
+		return err
 	}
-	return errors.Join(errs...)
+	defer func() { _ = r.Close() }()
+	return fs.WalkDir(r.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(to, name)
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(target, 0o700)
+		case !d.Type().IsRegular():
+			return nil
+		}
+		b, err := r.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0o600)
+	})
 }
 
 // Packages implements api.Platform.

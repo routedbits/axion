@@ -16,7 +16,7 @@ import (
 )
 
 // machine creates /proc, /sys and /dev of a VM with an installed and an empty disk.
-func machine(t *testing.T) *Machine {
+func machine(t *testing.T) (*Machine, *Root) {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
@@ -49,11 +49,12 @@ func machine(t *testing.T) *Machine {
 		}
 	}
 	j := func(s string) string { return filepath.Join(dir, s) }
-	return &Machine{Version: "1", Proc: j("proc"), Sys: j("sys"), Dev: j("dev"), Work: j("run"), Bundle: j("none"), SlotSet: &image.Slots{Running: "a"}}
+	r := &Root{Sys: j("sys"), Dev: j("dev"), Work: j("run"), Bundle: j("none"), SlotSet: &image.Slots{Running: "a"}}
+	return &Machine{System: r, Version: "1", Slot: "a", Proc: j("proc"), Sys: j("sys")}, r
 }
 
 func TestInfo(t *testing.T) {
-	m := machine(t)
+	m, _ := machine(t)
 	i, err := m.Info()
 	if err != nil || i.Kernel != "7.3.11-0-virt" || i.Uptime != 61 || i.MemoryTotal != 123456<<10 || i.MemoryFree != 65432<<10 || i.Slot != "a" {
 		t.Errorf("%+v, %v", i, err)
@@ -71,7 +72,7 @@ func TestInfo(t *testing.T) {
 }
 
 func TestDisksListsOnlyTargets(t *testing.T) {
-	m := machine(t)
+	m, _ := machine(t)
 	got, err := m.Disks()
 	want := []api.Disk{{Name: "vda", Size: 1 << 30, Model: "QEMU HARDDISK"}, {Name: "vdb", Size: 2 << 30}}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -84,8 +85,8 @@ func TestDisksListsOnlyTargets(t *testing.T) {
 }
 
 func TestOpenSlotStaysOnTheSystemDisk(t *testing.T) {
-	m := machine(t)
-	p, err := m.OpenSlot("axion-b", true)
+	_, r := machine(t)
+	p, err := r.OpenSlot("axion-b", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,33 +97,33 @@ func TestOpenSlotStaysOnTheSystemDisk(t *testing.T) {
 	if err := p.Sync(); err != nil {
 		t.Error(err)
 	}
-	if d, err := m.partition("vdb", "axion-a"); err != nil || filepath.Base(d) != "vdb3" {
+	if d, err := r.partition("vdb", "axion-a"); err != nil || filepath.Base(d) != "vdb3" {
 		t.Errorf("%s, %v", d, err)
 	}
-	if _, err := m.OpenSlot("axion-config", false); err == nil {
+	if _, err := r.OpenSlot("axion-config", false); err == nil {
 		t.Error("found a partition that is not there")
 	}
-	if err := os.Remove(filepath.Join(m.Work, "root-device")); err != nil {
+	if err := os.Remove(filepath.Join(r.Work, "root-device")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.OpenSlot("axion-b", false); err == nil {
+	if _, err := r.OpenSlot("axion-b", false); err == nil {
 		t.Error("guessed the system disk")
 	}
-	if _, err := (Env{m}).Load(); err == nil {
+	if _, err := (Env{r}).Load(); err == nil {
 		t.Error("read an environment from nowhere")
 	}
 }
 
 func TestInstallRefusals(t *testing.T) {
-	m := machine(t)
+	_, r := machine(t)
 	install := func(disk, want string) {
 		t.Helper()
-		if _, err := m.Install(context.Background(), disk); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := r.Install(context.Background(), disk); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", disk, err, want)
 		}
 	}
 	install("vdb", "already installed")
-	m.SlotSet.Running = ""
+	r.SlotSet.Running = ""
 	install("sr0", "no disk")
 	install("../vda", "no disk")
 	install("vdb", "no such file") // no bundle
@@ -149,10 +150,10 @@ func TestKey(t *testing.T) {
 }
 
 func TestContainerLeavesTheHostAlone(t *testing.T) {
-	m := machine(t)
-	m.SlotSet.Running = ""
+	m, r := machine(t)
+	r.SlotSet.Running, m.Container = "", true
 	stopped := make(chan bool, 2)
-	m.Stop = func() { stopped <- true }
+	r.Stop = func() { stopped <- true }
 	if i, err := m.Info(); err != nil || !i.Container {
 		t.Errorf("%+v, %v", i, err)
 	}

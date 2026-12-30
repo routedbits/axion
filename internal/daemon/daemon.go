@@ -17,10 +17,10 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
-	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/sys/unix"
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/auth"
@@ -38,12 +38,12 @@ import (
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/features/telemetry"
 	"github.com/jvoss/axion/internal/health"
-	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/outbound"
 	"github.com/jvoss/axion/internal/platform"
+	"github.com/jvoss/axion/internal/privileged"
 	"github.com/jvoss/axion/internal/probe"
 	"github.com/jvoss/axion/internal/relay"
 	"github.com/jvoss/axion/internal/sshd"
@@ -60,29 +60,35 @@ const (
 	birdDir    = "/run/bird"
 	resolvConf = "/run/resolv/resolv.conf"
 	liveBundle = "/run/live/axion.img"
-	configLost = "/run/axion/config-lost" // created by the initramfs
+	syslogFile = runDir + "/log"
+
+	// rootDir belongs to root. The initramfs writes there what it has found.
+	rootDir    = "/run/axion-system"
+	rootSocket = rootDir + "/root.sock"
+	configLost = rootDir + "/config-lost"
 
 	keepCommits   = 50
 	confirmPeriod = 2 * time.Minute
 	memoryLimit   = 64 << 20 // soft: the garbage collector works harder beyond
 )
 
-// Run runs the daemon until ctx ends or it fails.
-func Run(ctx context.Context, version string) error {
+// Run runs the daemon until ctx ends or it fails. It needs no root.
+func Run(ctx context.Context, version string, container bool) error {
+	unix.Umask(0o077)
 	buffer := logs.NewBuffer(logs.DefaultSize)
+	if container {
+		return run(ctx, version, buffer, slog.New(logs.Handler(buffer, os.Stdout)), true)
+	}
 	log := slog.New(logs.Handler(buffer, nil))
 	go func() {
 		if err := logs.ReadKernel(ctx, "/dev/kmsg", buffer); err != nil {
 			log.Error("kernel messages will be missing", "error", err)
 		}
 	}()
-	return run(ctx, version, buffer, log, nil)
+	return run(ctx, version, buffer, log, false)
 }
 
-// run also serves containers, where stop ends the container. On a machine it
-// is nil.
-func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Logger, stop func()) error {
-	container := stop != nil
+func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Logger, container bool) error {
 	ctx, exit := context.WithCancel(ctx)
 	defer exit()
 	collectSyslog(ctx, buffer, log)
@@ -92,16 +98,9 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	debug.SetGCPercent(30)
 	debug.SetMemoryLimit(memoryLimit)
 
-	key, err := platform.Key(filepath.Join(assetsDir, "release.pub"))
-	if err != nil && !container { // containers have no system images to check
-		return err
-	}
 	machine := &platform.Machine{
-		Version: version, Proc: "/proc", Sys: "/sys", Dev: "/dev", Work: runDir,
-		Assets: filepath.Join(assetsDir, "boot"), Bundle: liveBundle, Config: configDir, Stop: stop,
-	}
-	machine.SlotSet = &image.Slots{
-		Running: platform.Cmdline("/proc", "axion.slot"), Key: key, Open: machine.OpenSlot, Env: platform.Env{Machine: machine},
+		System: privileged.Dial(rootSocket), Version: version, Slot: slot(container), Container: container, Proc: "/proc", Sys: "/sys",
+		Assets: filepath.Join(assetsDir, "boot"),
 	}
 
 	cert, fingerprint, err := api.Certificate(filepath.Join(configDir, "tls.pem"))
@@ -162,7 +161,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
 		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups,
-		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
+		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(machine), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
 	if err != nil {
@@ -255,12 +254,12 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	}
 	go certificates.Run(ctx)
 	go backups.Run(ctx)
-	log.Info("ready", "version", version, "slot", machine.SlotSet.Running)
+	log.Info("ready", "version", version, "slot", machine.Slot)
 
 	if !recovery {
 		go func() {
 			healthy := func(ctx context.Context) error { return errors.Join(bootErr, router.Ping(ctx)) }
-			if !settle(ctx, machine.SlotSet, healthy, confirmPeriod, log) {
+			if !settle(ctx, machine, healthy, confirmPeriod, log) {
 				if err := machine.Reboot(); err != nil {
 					log.Error("reboot failed", "error", err)
 				}
@@ -327,22 +326,18 @@ func answers(c *client.Client) func(context.Context) error {
 // collectSyslog receives the messages of other programs, first of all BIRD.
 func collectSyslog(ctx context.Context, buffer *logs.Buffer, log *slog.Logger) {
 	go func() {
-		if err := logs.ListenSyslog(ctx, "/dev/log", buffer); err != nil {
+		if err := logs.ListenSyslog(ctx, syslogFile, buffer); err != nil {
 			log.Error("messages of other programs will be missing", "error", err)
 		}
 	}()
 }
 
-func hostname(container bool) func(string) error {
+func hostname(m *platform.Machine) func(string) error {
 	return func(name string) error {
-		if container && name == system.DefaultHostname {
+		if m.Container && name == system.DefaultHostname {
 			return nil // keep the name that the container was given
 		}
-		err := syscall.Sethostname([]byte(name))
-		if container && errors.Is(err, syscall.EPERM) {
-			return nil // decided by the runtime
-		}
-		return err
+		return m.SetHostname(name)
 	}
 }
 
@@ -362,8 +357,7 @@ func listenLocal() (net.Listener, error) {
 	if err := os.Remove(Socket); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	// The directory is only accessible to root, so there is no window before
-	// the chmod.
+	// The umask leaves no window before the chmod.
 	l, err := net.Listen("unix", Socket)
 	if err != nil {
 		return nil, err

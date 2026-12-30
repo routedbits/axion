@@ -74,8 +74,31 @@ the API follow from the schema.
 BusyBox init starts BIRD, the daemon and the console, and restarts them if they
 exit. The daemon's watchdog restarts services that run but do not answer.
 
+### Who runs as root
+
+| Process | User | Rights |
+|---|---|---|
+| `axion daemon` | root | Starts the next one, and offers it a short list of operations |
+| `axion unprivileged` | `axion` | API, SSH, command line, everything else. Network administration, raw sockets, low ports, signals, clock, kernel messages |
+| `bird` | `bird` | Its own few network rights |
+| console | `axion` | None; it is a client of the API |
+
+The operations of root are in `internal/privileged`: write a system image, select a
+slot, install to a disk, restart, set the host name. Root checks the signature of an
+image itself. So a weakness in what strangers can reach does not lead to root, to
+another kernel, or to a system that is still infected after a restart. No process can
+gain rights with another program (`no_new_privs`).
+
+What this does not prevent: the daemon owns the configuration. Whoever controls it can
+change routes, the firewall and users. A separate process for SSH and TLS would not
+help much, as it would have to vouch for who has logged in.
+
+A feature that needs root adds an operation there. It must be safe even if the daemon
+asks for it with bad intentions.
+
 | Package | Task |
 |---|---|
+| `internal/privileged` | Connects the daemon to the process that has root |
 | `internal/sshd` | SSH server in the daemon; its sessions are the same command line |
 | `internal/dhcp` | Supervises the BusyBox DHCP clients and applies their leases |
 | `internal/certs` | Certificates from ACME servers; checks over HTTP, with port 80 open only meanwhile, or DNS |

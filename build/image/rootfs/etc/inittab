@@ -1,5 +1,5 @@
 ::sysinit:/usr/lib/axion/start
-::respawn:/usr/sbin/bird -f -u bird -g bird -c /run/bird/bird.conf -s /run/bird/bird.ctl -P /run/bird/bird.pid
+::respawn:/usr/lib/axion/bird
 ::respawn:/usr/lib/axion/daemon
 ttyS0::askfirst:/usr/bin/axion
 tty1::askfirst:/usr/bin/axion

@@ -50,9 +50,13 @@ func main() {
 	var err error
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == "daemon":
-		err = daemon.Run(ctx, version)
+		err = daemon.Root(ctx)
+	case len(os.Args) == 2 && os.Args[1] == daemon.Unprivileged:
+		err = daemon.Run(ctx, version, false)
+	case len(os.Args) == 2 && os.Args[1] == daemon.UnprivilegedContainer:
+		err = daemon.Run(ctx, version, true)
 	case len(os.Args) == 2 && os.Args[1] == "container":
-		err = daemon.Container(ctx, version)
+		err = daemon.Container(ctx)
 	default:
 		err = shell(ctx)
 	}
@@ -80,8 +84,6 @@ func shell(ctx context.Context) error {
 			addr = net.JoinHostPort(strings.Trim(addr, "[]"), strconv.Itoa(system.DefaultPort))
 		}
 		c = client.Remote(addr, *fingerprint)
-	} else if err := waitReady(ctx, c); err != nil {
-		return err
 	}
 	if *tokenFile != "" {
 		b, err := os.ReadFile(*tokenFile)
@@ -89,6 +91,15 @@ func shell(ctx context.Context) error {
 			return err
 		}
 		c.SetToken(strings.TrimSpace(string(b)))
+	}
+
+	if *router == "" {
+		if err := daemon.DropRoot(); err != nil {
+			return err
+		}
+		if err := waitReady(ctx, c); err != nil {
+			return err
+		}
 	}
 
 	fd := int(os.Stdin.Fd())

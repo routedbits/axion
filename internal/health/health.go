@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
@@ -36,10 +37,6 @@ const (
 	busyShare   = 0.05 // of the time of one CPU
 	killAfter   = 10 * time.Second
 	ticksPerSec = 100 // USER_HZ, the same on all platforms
-
-	// The processes are of no use without each other, and there is nothing
-	// else that could be ended to free memory.
-	oomScore = "-900"
 )
 
 // ErrUnknown is returned for services that do not exist.
@@ -49,6 +46,7 @@ var ErrUnknown = errors.New("there is no such service")
 type Service struct {
 	Name     string  `json:"name"`
 	PID      int     `json:"pid"` // 0 if it does not run
+	User     string  `json:"user,omitempty"`
 	Healthy  bool    `json:"healthy"`
 	Problem  string  `json:"problem,omitempty"`
 	Uptime   int64   `json:"uptime_seconds"`
@@ -97,7 +95,7 @@ func (m *Monitor) pid(name string) int {
 	}
 	b, _ := os.ReadFile(m.PIDFile) // no file, no process
 	pid, _ := strconv.Atoi(string(bytes.TrimSpace(b)))
-	if pid < 1 || unix.Kill(pid, 0) != nil {
+	if pid < 1 || errors.Is(unix.Kill(pid, 0), unix.ESRCH) {
 		return 0
 	}
 	return pid
@@ -157,7 +155,6 @@ func (m *Monitor) check(ctx context.Context) {
 			m.state[name] = s
 		}
 		if pid != s.pid && pid != 0 {
-			_ = os.WriteFile(filepath.Join(m.Proc, strconv.Itoa(pid), "oom_score_adj"), []byte(oomScore), 0o644) // not allowed in containers
 			if s.pid != 0 {
 				s.restarts++
 				m.Log.Warn("service was restarted", "service", name, "pid", pid)
@@ -258,6 +255,13 @@ func (m *Monitor) usage(s *Service) {
 		key, val, _ := strings.Cut(l, ":")
 		kib, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimSpace(val), " kB"), 10, 64)
 		switch key {
+		case "Uid":
+			id, _, _ := strings.Cut(strings.TrimSpace(val), "\t")
+			if s.User = id; id != "" {
+				if u, err := user.LookupId(id); err == nil {
+					s.User = u.Username
+				}
+			}
 		case "VmRSS":
 			s.Memory = kib << 10
 		case "VmSwap":

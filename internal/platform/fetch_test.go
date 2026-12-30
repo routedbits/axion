@@ -49,7 +49,7 @@ func TestFetch(t *testing.T) {
 	dial := (&net.Dialer{}).DialContext // all are on this machine
 	fetch := func(url, sum string) (string, error) {
 		s := &slot{}
-		m := &Machine{dial: dial, SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
+		m := &Machine{dial: dial, System: &Root{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}}
 		_, err := m.Fetch(context.Background(), url, api.UpgradeOptions{SHA256: sum})
 		return s.String(), err
 	}
@@ -85,7 +85,7 @@ func TestFetch(t *testing.T) {
 	}
 	// The same for an upload.
 	s := &slot{}
-	m := &Machine{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
+	m := &Root{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
 	for sum, want := range map[string]string{strings.Repeat("00", 32): "the image has the checksum " + good, "abcd": "not a SHA-256", good: "read system image"} {
 		if _, err := m.Upgrade(strings.NewReader(content), api.UpgradeOptions{SHA256: sum}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("upload with checksum %s: %v, want %q", sum, err, want)
@@ -120,7 +120,7 @@ func TestCapture(t *testing.T) {
 }
 
 func TestLoad(t *testing.T) {
-	m := machine(t)
+	m, _ := machine(t)
 	for name, content := range map[string]string{"loadavg": "0.75 0.5 0.1 1/100 5\n", "stat": "cpu  100 0 100 700 100 0 0 0 50 0\ncpu0 1\n",
 		"sys/net/netfilter/nf_conntrack_count": "7\n", "sys/net/netfilter/nf_conntrack_max": "1000\n"} {
 		p := filepath.Join(m.Proc, name)

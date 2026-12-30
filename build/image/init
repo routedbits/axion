@@ -50,15 +50,16 @@ until if [ -n "$slot" ]; then mount_slot; else mount_live; fi; do
 done
 
 mount -t tmpfs -o nosuid,nodev,noexec,size=25%,mode=755 run /newroot/run
-mkdir -m 700 /newroot/run/axion
+# Of root, as the image that is written depends on it. The daemon has its own.
+mkdir -m 700 /newroot/run/axion-system
 lost=
 if [ -n "$slot" ]; then
-	echo "$root" >/newroot/run/axion/root-device
+	echo "$root" >/newroot/run/axion-system/root-device
 	disk=$(basename "$(dirname "$(readlink -f "/sys/class/block/$root")")")
 	config=$(partition axion-config "" "$disk")
 	if ! mount -t ext4 -o nosuid,nodev,noexec "/dev/$config" /newroot/config; then
 		echo "axion: cannot mount the configuration partition"
-		: >/newroot/run/axion/config-lost
+		: >/newroot/run/axion-system/config-lost
 		lost=1
 	fi
 else

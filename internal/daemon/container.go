@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	// startupConf is the first configuration of a container.
+	// startupConf is the first configuration of a container. The daemon may
+	// not be able to read it, so it gets a copy.
 	startupConf = configDir + "/startup.conf"
+	startupCopy = runDir + "/startup.conf"
 	// networkSysctls holds the settings that belong to the network namespace.
 	// All others belong to the host and must not be touched.
 	networkSysctls = "/etc/sysctl.d/network.conf"
@@ -29,31 +31,27 @@ const (
 
 // Container runs the whole router as the first process of a container: what
 // init does on a machine, and the daemon.
-func Container(ctx context.Context, version string) error {
+func Container(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
 	var services sync.WaitGroup
 	defer services.Wait()
 	defer stop()
 
-	buffer := logs.NewBuffer(logs.DefaultSize)
-	log := slog.New(logs.Handler(buffer, os.Stdout))
-	start := func(name string, args ...string) {
-		services.Go(func() { supervise(ctx, log, time.Second, name, args...) })
-	}
+	log := slog.New(logs.Handler(logs.NewBuffer(4<<10), os.Stdout))
 	if out, err := exec.CommandContext(ctx, "sysctl", "-q", "-p", networkSysctls).CombinedOutput(); err != nil {
 		log.Warn("cannot change all network settings, the container needs more privileges to forward packets", "output", string(out))
 	}
 	if err := prepareBird(); err != nil {
 		return err
 	}
-	for _, dir := range []string{runDir, filepath.Dir(resolvConf)} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(rootDir, 0o700); err != nil {
+		return err
 	}
-	start("bird", "-f", "-u", "bird", "-g", "bird", "-c", filepath.Join(birdDir, "bird.conf"),
-		"-s", filepath.Join(birdDir, "bird.ctl"), "-P", filepath.Join(birdDir, "bird.pid"))
-	return run(ctx, version, buffer, log, stop)
+	services.Go(func() {
+		supervise(ctx, log, time.Second, "bird", "-f", "-u", "bird", "-g", "bird", "-c", filepath.Join(birdDir, "bird.conf"),
+			"-s", filepath.Join(birdDir, "bird.ctl"), "-P", filepath.Join(birdDir, "bird.pid"))
+	})
+	return root(ctx, log, stop)
 }
 
 // prepareBird creates the directory that BIRD shares with the daemon.
@@ -94,7 +92,7 @@ func supervise(ctx context.Context, log *slog.Logger, pause time.Duration, name 
 }
 
 func seed(e *engine.Engine) error {
-	b, err := os.ReadFile(startupConf)
+	b, err := os.ReadFile(startupCopy)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

@@ -393,13 +393,13 @@ func showServices(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Service", "State", "PID", "Uptime", "Restarts", "Memory", "Swapped", "CPU time")
+			row("Service", "State", "User", "PID", "Uptime", "Restarts", "Memory", "Swapped", "CPU time")
 			for _, x := range l {
 				state := s.paint(green, "healthy")
 				if !x.Healthy {
 					state = s.paint(red, cmp.Or(x.Problem, "not running"))
 				}
-				row(x.Name, state, x.PID, duration(time.Duration(x.Uptime)*time.Second), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
+				row(x.Name, state, cmp.Or(x.User, "-"), x.PID, duration(time.Duration(x.Uptime)*time.Second), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
 			}
 		})
 	})
