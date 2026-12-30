@@ -187,7 +187,7 @@ routing-options { router-id 1.1.1.1; autonomous-system 65000; }
 protocols { bgp { group g { type external; peer-as 65001;
   neighbor 192.0.2.1; neighbor 198.51.100.7; neighbor 2001:db8::1; listen-range 192.0.2.0/24; } } }
 routing-instances { red { interface eth1; protocols { bgp { group g { type internal; neighbor 10.0.0.1; } } } } }
-firewall { clamp-mss wg0; control-plane { icmp-rate 7; }
+firewall { clamp-mss [ wg0 eth1 ]; control-plane { icmp-rate 7; }
   input IN; filter IN { term a { from { state established; } then accept; } term b { from { interface [ wg0 eth1 ]; } then accept; } } }`
 
 func TestControlPlane(t *testing.T) {
@@ -202,7 +202,9 @@ func TestControlPlane(t *testing.T) {
 		"meta l4proto { icmp, icmpv6 } limit rate 7/second burst 7 packets accept",
 		"ct state established accept\n\t\ttcp dport 179 counter",
 		"udp dport { 51820 } accept", "tcp dport { 9443 } tcp flags",
-		"oifname { wg0 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
+		"\t\tiifname { wg0 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
+		"\t\tmeta sdifname { eth1 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
+		"\t\toifname { wg0, eth1 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
 		"notrack",
 	} {
 		if !strings.Contains(got, want) {

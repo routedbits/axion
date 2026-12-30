@@ -122,8 +122,8 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	fw := root.Get("firewall")
 	if v := fw.Strs("clamp-mss"); len(v) > 0 {
 		fmt.Fprintf(chains, "\tchain clamp_mss {\n\t\ttype filter hook forward priority mangle; policy accept;\n")
-		for _, dir := range []string{"iifname", "oifname"} {
-			fmt.Fprintf(chains, "\t\t%s %s tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu\n", dir, set(v))
+		for _, match := range append(incoming(root, v), "oifname "+set(v)) {
+			fmt.Fprintf(chains, "\t\t%s tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu\n", match)
 		}
 		chains.WriteString("\t}\n")
 	}

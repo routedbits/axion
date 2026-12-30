@@ -244,26 +244,34 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 			common = append(common, verdict[a])
 		}
 	}
-	// Packets on interfaces of an instance seem to come from its device. The
-	// real one is known as well, but under another name.
+	tail := strings.Join(common, " ")
+	if !from.Has("interface") {
+		return addressRules(root, from, tail)
+	}
+	var out []string
+	for _, match := range incoming(root, from.Strs("interface")) {
+		out = append(out, addressRules(root, from, match+" "+tail)...)
+	}
+	return out
+}
+
+// incoming matches packets that arrived on one of the interfaces, for the
+// hooks behind the routing decision. Those of an instance seem to come from
+// its device there. The real interface is known as well, but under another name.
+func incoming(root *config.Node, names []string) (out []string) {
 	var plain, enslaved []string
-	for _, name := range from.Strs("interface") {
+	for _, name := range names {
 		if vrf.Of(root, name) == "" {
 			plain = append(plain, name)
 		} else {
 			enslaved = append(enslaved, name)
 		}
 	}
-	tail := strings.Join(common, " ")
-	if !from.Has("interface") {
-		return addressRules(root, from, tail)
-	}
-	var out []string
 	if len(plain) > 0 {
-		out = addressRules(root, from, "iifname "+set(plain)+" "+tail)
+		out = append(out, "iifname "+set(plain))
 	}
 	if len(enslaved) > 0 {
-		out = append(out, addressRules(root, from, "meta sdifname "+set(enslaved)+" "+tail)...)
+		out = append(out, "meta sdifname "+set(enslaved))
 	}
 	return out
 }
