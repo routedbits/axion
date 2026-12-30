@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"runtime"
 	"strings"
@@ -45,6 +46,14 @@ type Limits struct {
 	LowWarning  float64 `json:"low_warning"`
 	HighWarning float64 `json:"high_warning"`
 	HighAlarm   float64 `json:"high_alarm"`
+}
+
+// All returns the limits by name, from the lowest to the highest.
+func (l Limits) All() iter.Seq2[string, float64] {
+	return func(yield func(string, float64) bool) {
+		_ = yield("low_alarm", l.LowAlarm) && yield("low_warning", l.LowWarning) &&
+			yield("high_warning", l.HighWarning) && yield("high_alarm", l.HighAlarm)
+	}
 }
 
 // State is "ok", "warning" or "alarm".

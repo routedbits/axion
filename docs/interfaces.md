@@ -212,4 +212,7 @@ show neighbors                   ARP and ND
 monitor interfaces [eth0]        live bandwidth
 ```
 
-Modules need real hardware whose driver can read them.
+Modules need real hardware whose driver can read them. Metrics have the same:
+`axion_pluggable_rx_power_dbm`, `tx_power_dbm` and `bias_milliamperes` for each lane,
+`temperature_celsius`, `voltage_volts`, and the limits of the vendor in
+`axion_pluggable_limit`.

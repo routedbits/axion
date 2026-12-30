@@ -437,6 +437,7 @@ telemetry {
 |---|---|
 | `axion_bgp_session_up == 0` | A session is down |
 | `rate(axion_interface_errors_total[5m]) > 0` | Errors on an interface |
+| `axion_pluggable_state > 0` | Light, bias, temperature or voltage of a module is beyond its limits: 1 warning, 2 alarm |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
 | `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
 | `axion_backup_success == 0` | The configuration cannot be pushed to git |

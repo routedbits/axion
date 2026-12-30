@@ -180,14 +180,31 @@ func (s Sources) backups(_ context.Context, m *metrics.Set) error {
 func (s Sources) pluggables(_ context.Context, m *metrics.Set) error {
 	l, err := s.Status.Pluggables()
 	for _, x := range l {
+		m.Add("axion_pluggable_info", metrics.Gauge, "Module in an interface, always 1", 1, "interface", x.Interface, "type", x.Type, "vendor", x.Vendor, "part", x.Part, "serial", x.Serial)
+		judge := func(name string, r netif.Reading, lane string) {
+			state := map[string]float64{"ok": 0, "warning": 1, "alarm": 2}[r.State()]
+			m.Add("axion_pluggable_state", metrics.Gauge, "Reading compared to the limits of the vendor: 0 ok, 1 warning, 2 alarm", state, "interface", x.Interface, "reading", name, "lane", lane)
+			if r.Limits == nil || lane != "" && lane != "1" { // all lanes have the same
+				return
+			}
+			for level, v := range r.Limits.All() {
+				m.Add("axion_pluggable_limit", metrics.Gauge, "Limits of the vendor, in the unit of the reading", v, "interface", x.Interface, "reading", name, "limit", level)
+			}
+		}
 		if x.Temperature != nil {
+			judge("temperature", *x.Temperature, "")
 			m.Add("axion_pluggable_temperature_celsius", metrics.Gauge, "Temperature of the module", x.Temperature.Value, "interface", x.Interface)
 		}
 		if x.Voltage != nil {
+			judge("voltage", *x.Voltage, "")
 			m.Add("axion_pluggable_voltage_volts", metrics.Gauge, "Supply voltage of the module", x.Voltage.Value, "interface", x.Interface)
 		}
 		for i, lane := range x.Lanes {
-			labels := []string{"interface", x.Interface, "lane", strconv.Itoa(i + 1)}
+			number := strconv.Itoa(i + 1)
+			labels := []string{"interface", x.Interface, "lane", number}
+			judge("rx_power", lane.RxPower, number)
+			judge("tx_power", lane.TxPower, number)
+			judge("bias", lane.Bias, number)
 			m.Add("axion_pluggable_rx_power_dbm", metrics.Gauge, "Received optical power", lane.RxPower.Value, labels...)
 			m.Add("axion_pluggable_tx_power_dbm", metrics.Gauge, "Transmitted optical power", lane.TxPower.Value, labels...)
 			m.Add("axion_pluggable_bias_milliamperes", metrics.Gauge, "Laser bias current", lane.Bias.Value, labels...)
