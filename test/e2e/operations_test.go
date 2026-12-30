@@ -131,8 +131,8 @@ func TestOperations(t *testing.T) {
 	c := routers[0]
 	ssh := sshUser{dir, "18522"}
 
-	ssh.eventually(t, "show bgp 192.0.2.2", "Established")
-	ssh.eventually(t, "show bgp 2001:db8::2", "Established")
+	ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established")
+	ssh.eventually(t, "show bgp neighbor 2001:db8::2", "Established")
 	ssh.eventually(t, "show route 10.2.3.4 instance red", "192.0.2.2 on eth1")
 	ssh.eventually(t, "show route 2001:db8:2::1 instance red", "on eth1")
 	if out, _ := ssh.run(nil, "show route 10.2.3.4"); strings.Contains(out, "192.0.2.2") {
@@ -208,12 +208,12 @@ func TestOperations(t *testing.T) {
 			t.Fatalf("%s: want %d restarts, got %+v", name, want, l)
 		}
 		restarted("bird", 1)
-		out := ssh.eventually(t, "show bgp 192.0.2.2", "Established")
+		out := ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established")
 		check(t, c.Do(ctx, "POST", "/v1/services/axion/restart", nil, nil, nil))
 		time.Sleep(3 * time.Second)
 		c = remote(t, "18571")
 		restarted("axion", 0) // it counts from its own start
-		if again := ssh.eventually(t, "show bgp 192.0.2.2", "Established"); strings.Contains(again, "Updates in") != strings.Contains(out, "Updates in") {
+		if again := ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established"); strings.Contains(again, "Updates in") != strings.Contains(out, "Updates in") {
 			t.Errorf("session changed:\n%s", again)
 		}
 		l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", nil)
@@ -230,7 +230,7 @@ func TestOperations(t *testing.T) {
 		_ = c.Commit(short, api.CommitRequest{ConfirmMinutes: 3}) // the answer cannot arrive
 		c = remote(t, "18571")
 		check(t, c.Do(ctx, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil))
-		ssh.eventually(t, "show bgp 192.0.2.2", "Established")
+		ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established")
 	})
 
 	t.Run("BMP from an instance", func(t *testing.T) {

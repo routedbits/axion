@@ -34,12 +34,13 @@ func Reference() string {
 		options options
 	}{
 		{"show bgp", bgpOptions},
+		{"show bgp neighbor", neighborOptions},
 		{"show route, show route filtered, show route advertised", routeOptions},
 		{"show log, monitor log", logOptions},
 		{"monitor traffic", trafficOptions},
 		{"ping", pingOptions},
 		{"traceroute, mtr", traceOptions},
-		{"clear bgp", clearOptions},
+		{"clear bgp neighbor", clearOptions},
 		{"request system software add", softwareOptions},
 	} {
 		for _, o := range x.options {

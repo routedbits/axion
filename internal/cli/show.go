@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,13 +85,41 @@ func completeNeighbor(s *Shell, ctx context.Context, _ []string) (out []config.C
 	return append(out, config.Candidate{Word: "<address>", Help: "Address of the neighbor"})
 }
 
-var bgpOptions = options{instanceOption}
+var (
+	bgpOptions      = options{instanceOption}
+	neighborOptions = options{{name: "detail", help: "Everything that is known about the session"}, instanceOption}
+)
 
 func showBGP(s *Shell, ctx context.Context, args []string) error {
-	o, neighbor, err := bgpOptions.parse(args, 1)
+	o, _, err := bgpOptions.parse(args, 0)
+	if err != nil {
+		if len(args) > 0 {
+			if _, notAddress := netip.ParseAddr(args[0]); notAddress == nil {
+				return errors.New("usage: show bgp neighbor <address>")
+			}
+		}
+		return err
+	}
+	return s.bgp(ctx, o, nil, s.bgpTable)
+}
+
+func showNeighbor(s *Shell, ctx context.Context, args []string) error {
+	o, neighbor, err := neighborOptions.parse(args, 1)
 	if err != nil {
 		return err
 	}
+	return s.bgp(ctx, o, neighbor, func(l []*bird.Session) {
+		for i, b := range l {
+			if i > 0 {
+				s.printf("\n")
+			}
+			s.bgpDetail(b, o["detail"] != "")
+		}
+	})
+}
+
+// bgp shows the sessions of an instance, or those with a neighbor.
+func (s *Shell) bgp(ctx context.Context, o map[string]string, neighbor []string, text func([]*bird.Session)) error {
 	all, err := s.sessions(ctx)
 	if err != nil {
 		return err
@@ -104,15 +133,7 @@ func showBGP(s *Shell, ctx context.Context, args []string) error {
 	if len(neighbor) > 0 && len(l) == 0 {
 		return fmt.Errorf("there is no neighbor %s", neighbor[0])
 	}
-	return s.show(l, func() {
-		if len(neighbor) == 0 {
-			s.bgpTable(l)
-			return
-		}
-		for _, b := range l {
-			s.bgpDetail(b)
-		}
-	})
+	return s.show(l, func() { text(l) })
 }
 
 func sameAddress(neighbor, address string) bool {
@@ -160,19 +181,27 @@ func (s *Shell) bgpTable(l []*bird.Session) {
 	}
 }
 
-func (s *Shell) bgpDetail(b *bird.Session) {
+func (s *Shell) bgpDetail(b *bird.Session, all bool) {
 	s.printf("%s, AS %d, %s for %s\n", s.paint(bold, b.Neighbor), b.PeerAS, s.state(b), age(b.Since))
-	s.table(func(row func(...any)) {
-		for _, x := range [][2]string{
-			{"Description", b.Description}, {"Instance", b.Instance}, {"Local address", b.LocalAddress}, {"Local AS", fmt.Sprint(b.LocalAS)},
-			{"Router ID", b.PeerID}, {"Session", b.Kind}, {"Hold timer", b.HoldTimer}, {"Keepalive timer", b.KeepaliveTimer},
-			{"Capabilities", strings.Join(b.Capabilities, ", ")}, {"Last error", b.LastError},
-		} {
-			if x[1] != "" {
-				row("  "+x[0]+":", x[1])
-			}
+	facts := [][2]string{
+		{"Description", b.Description}, {"Instance", b.Instance}, {"Local address", b.LocalAddress}, {"Local AS", fmt.Sprint(b.LocalAS)},
+		{"Router ID", b.PeerID}, {"Session", b.Kind}, {"Hold timer", b.HoldTimer}, {"Keepalive timer", b.KeepaliveTimer},
+	}
+	if all {
+		since := b.Since
+		if t, err := time.Parse(time.RFC3339, since); err == nil {
+			since = t.Local().Format(time.DateTime)
 		}
-	})
+		facts = append(facts, [][2]string{{"Send hold timer", b.SendHoldTimer}, {"Next attempt", b.ConnectDelay}, {"Waiting to be sent", b.Pending},
+			{"In this state since", since}, {"Also", strings.Join(b.Other, "; ")}}...)
+	} else {
+		var names []string
+		for _, c := range b.Capabilities {
+			names = append(names, c.Name)
+		}
+		facts = append(facts, [2]string{"Capabilities", strings.Join(names, ", ")})
+	}
+	s.facts(append(facts, [2]string{"Last error", b.LastError}))
 	s.table(func(row func(...any)) {
 		row("  Family", "Accepted", "Rejected", "Active", "Advertised", "Limit", "Updates in", "Withdraws in", "Updates out", "Withdraws out")
 		for _, f := range b.Families {
@@ -181,6 +210,75 @@ func (s *Shell) bgpDetail(b *bird.Session) {
 				limit = count(f.Limit)
 			}
 			row("  "+f.Name, f.Imported, f.Filtered, f.Active, f.Exported, limit, f.UpdatesReceived, f.WithdrawsReceived, f.UpdatesSent, f.WithdrawsSent)
+		}
+	})
+	if !all {
+		return
+	}
+	s.capabilities(b)
+	for _, f := range b.Families {
+		s.familyDetail(f)
+	}
+}
+
+// facts prints those that have a value.
+func (s *Shell) facts(l [][2]string) {
+	s.table(func(row func(...any)) {
+		for _, x := range l {
+			if x[1] != "" {
+				row("  "+x[0]+":", x[1])
+			}
+		}
+	})
+}
+
+// capabilities compares both sides: only what both have is in use.
+func (s *Shell) capabilities(b *bird.Session) {
+	if len(b.Capabilities)+len(b.LocalCapabilities) == 0 {
+		return
+	}
+	var names []string
+	sides := [2]map[string]string{{}, {}}
+	for i, l := range [][]*bird.Capability{b.LocalCapabilities, b.Capabilities} {
+		for _, c := range l {
+			if !slices.Contains(names, c.Name) {
+				names = append(names, c.Name)
+			}
+			sides[i][c.Name] = cmp.Or(strings.Join(c.Details, ", "), "yes")
+		}
+	}
+	s.printf("\n")
+	s.table(func(row func(...any)) {
+		row("  Capability", "This router", "Neighbor")
+		for _, n := range names {
+			row("  "+n, cmp.Or(sides[0][n], "-"), cmp.Or(sides[1][n], "-"))
+		}
+	})
+}
+
+func (s *Shell) familyDetail(f *bird.Family) {
+	s.printf("\n  %s\n", s.paint(bold, f.Name))
+	var limits []string
+	for _, l := range f.Limits {
+		text := fmt.Sprintf("%s %s, then %s", l.Name, count(l.Routes), cmp.Or(l.Action, "nothing"))
+		if l.Hit {
+			text += s.paint(red, " (reached)")
+		}
+		limits = append(limits, text)
+	}
+	preference := ""
+	if f.Preference > 0 {
+		preference = strconv.FormatUint(f.Preference, 10)
+	}
+	s.facts([][2]string{{"State", f.State}, {"Import", f.ImportState}, {"Export", f.ExportState}, {"Announced next hop", f.NextHop},
+		{"Preference", preference}, {"Limits", strings.Join(limits, "; ")}, {"Prefixes to be sent", strconv.FormatUint(f.Pending, 10)}})
+	if len(f.Changes) == 0 {
+		return
+	}
+	s.table(func(row func(...any)) {
+		row("  Changes", "Received", "Rejected", "Filtered", "Ignored", "Over limit", "Accepted")
+		for _, c := range f.Changes {
+			row("  "+c.Name, c.Received, c.Rejected, c.Filtered, c.Ignored, c.Limited, c.Accepted)
 		}
 	})
 }
@@ -193,7 +291,7 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	if len(neighbor) != 1 {
-		return errors.New("usage: clear bgp <neighbor> [soft] [instance <instance>]")
+		return errors.New("usage: clear bgp neighbor <address> [soft] [instance <instance>]")
 	}
 	soft := o["soft"] != ""
 	if !soft && !s.Confirm("This interrupts the session. Continue?") {
@@ -202,7 +300,7 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 	return s.Client.Do(ctx, "POST", "/v1/bgp/clear", nil, api.ClearRequest{Instance: o["instance"], Neighbor: neighbor[0], Soft: soft}, nil)
 }
 
-var routeOptions = options{{name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption}
+var routeOptions = options{{name: "detail", help: "Everything that is known about each route"}, {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption}
 
 var completeRoute = hint("<address|prefix>", "Best match for an address, or an exact prefix")
 
@@ -223,8 +321,63 @@ func showRoute(view string) func(*Shell, context.Context, []string) error {
 			s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
 			return nil
 		}
+		if o["detail"] != "" {
+			return s.show(r, func() {
+				for i, x := range r.Routes {
+					if i > 0 {
+						s.printf("\n")
+					}
+					s.routeDetail(x)
+				}
+				s.truncated(r)
+			})
+		}
 		return s.routes(r)
 	}
+}
+
+func (s *Shell) truncated(r api.Routes) {
+	if r.Truncated {
+		s.printf("Only the first %d routes are shown.\n", len(r.Routes))
+	}
+}
+
+// wellKnown are the names of communities with a meaning for all networks.
+var wellKnown = map[string]string{
+	"65535:0": "graceful-shutdown", "65535:1": "accept-own", "65535:6": "llgr-stale", "65535:7": "no-llgr", "65535:666": "blackhole",
+	"65535:65281": "no-export", "65535:65282": "no-advertise", "65535:65283": "no-export-subconfed", "65535:65284": "no-peer",
+}
+
+func (s *Shell) routeDetail(r *bird.Route) {
+	state := "not active"
+	if r.Active {
+		state = s.paint(green, "active")
+	}
+	s.printf("%s, %s, %s for %s\n", s.paint(bold, r.Prefix), state, r.Protocol, age(r.Age))
+	var communities []string
+	for _, c := range strings.Fields(r.Communities) {
+		if name := wellKnown[c]; name != "" {
+			c += " (" + name + ")"
+		}
+		communities = append(communities, c)
+	}
+	path, atomic := r.ASPath, ""
+	if n := len(strings.Fields(path)); n > 0 && !strings.ContainsAny(path, "{(") {
+		path = fmt.Sprintf("%s (length %d)", path, n)
+	} else if path == "" && r.Protocol == "BGP" {
+		path = "empty, from this AS"
+	}
+	if r.AtomicAggregate {
+		atomic = "yes"
+	}
+	s.facts([][2]string{
+		{"Type", r.Type}, {"Next hop", strings.Join(r.NextHops, ", ")}, {"Preference", strconv.Itoa(r.Preference)}, {"Received from", r.From},
+		{"BGP next hop", r.BGPNextHop}, {"Resolved via", r.ResolvedVia}, {"Metric to it", r.IGPMetric},
+		{"AS path", path}, {"Origin", r.Origin}, {"Local preference", r.LocalPref}, {"MED", r.MED},
+		{"Communities", strings.Join(communities, ", ")}, {"Extended communities", strings.Join(strings.Fields(r.ExtendedCommunities), ", ")},
+		{"Originator ID", r.OriginatorID}, {"Cluster list", r.ClusterList}, {"Aggregator", r.Aggregator}, {"Atomic aggregate", atomic},
+		{"Only to customer", r.OnlyToCustomer}, {"Accumulated IGP metric", r.AIGP}, {"Also", strings.Join(r.Other, "; ")},
+	})
 }
 
 func (s *Shell) routes(r api.Routes) error {
@@ -243,9 +396,7 @@ func (s *Shell) routes(r api.Routes) error {
 				row(mark, x.Prefix, x.Protocol, x.Preference, strings.Join(hops, ", "), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
 			}
 		})
-		if r.Truncated {
-			s.printf("Only the first %d routes are shown.\n", len(r.Routes))
-		}
+		s.truncated(r)
 	})
 }
 

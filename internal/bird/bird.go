@@ -172,15 +172,48 @@ type Session struct {
 	Families    []*Family `json:"families"`
 
 	// Known while the session is established.
-	PeerID         string   `json:"peer_id,omitempty"`
-	LocalAddress   string   `json:"local_address,omitempty"`
-	Kind           string   `json:"kind,omitempty"`       // such as "external multihop AS4"
-	HoldTimer      string   `json:"hold_timer,omitempty"` // remaining/total seconds
-	KeepaliveTimer string   `json:"keepalive_timer,omitempty"`
-	Capabilities   []string `json:"peer_capabilities,omitempty"`
+	PeerID            string        `json:"peer_id,omitempty"`
+	LocalAddress      string        `json:"local_address,omitempty"`
+	Kind              string        `json:"kind,omitempty"`       // such as "external multihop AS4"
+	HoldTimer         string        `json:"hold_timer,omitempty"` // remaining/total seconds
+	KeepaliveTimer    string        `json:"keepalive_timer,omitempty"`
+	SendHoldTimer     string        `json:"send_hold_timer,omitempty"`
+	Pending           string        `json:"pending,omitempty"` // not sent yet, such as "0 bytes"
+	Capabilities      []*Capability `json:"peer_capabilities,omitempty"`
+	LocalCapabilities []*Capability `json:"local_capabilities,omitempty"`
 
-	protocol           string
-	inPeerCapabilities bool
+	// ConnectDelay is known while it waits to connect: remaining/total seconds.
+	ConnectDelay string `json:"connect_delay,omitempty"`
+	// Other is what BIRD says beyond that.
+	Other []string `json:"other,omitempty"`
+
+	protocol     string
+	capabilities *[]*Capability // the list that is being read
+}
+
+// Capability is what a side of a session has announced.
+type Capability struct {
+	Name    string   `json:"name"`
+	Details []string `json:"details,omitempty"`
+}
+
+// Limit is a maximum number of routes of a session.
+type Limit struct {
+	Name   string `json:"name"` // receive, import or export
+	Routes uint64 `json:"routes"`
+	Action string `json:"action,omitempty"`
+	Hit    bool   `json:"hit"`
+}
+
+// Changes counts what happened to updates or withdraws.
+type Changes struct {
+	Name     string `json:"name"` // such as "import updates"
+	Received uint64 `json:"received"`
+	Rejected uint64 `json:"rejected"`
+	Filtered uint64 `json:"filtered"`
+	Ignored  uint64 `json:"ignored"`
+	Limited  uint64 `json:"limited"`
+	Accepted uint64 `json:"accepted"`
 }
 
 // Family is the state of an address family of a session.
@@ -197,6 +230,14 @@ type Family struct {
 	WithdrawsReceived uint64 `json:"withdraws_received"`
 	UpdatesSent       uint64 `json:"updates_sent"`
 	WithdrawsSent     uint64 `json:"withdraws_sent"`
+
+	ImportState string     `json:"import_state,omitempty"`
+	ExportState string     `json:"export_state,omitempty"`
+	Preference  uint64     `json:"preference,omitempty"`
+	NextHop     string     `json:"next_hop,omitempty"` // that is announced by default
+	Pending     uint64     `json:"pending_prefixes"`
+	Limits      []*Limit   `json:"limits,omitempty"`
+	Changes     []*Changes `json:"changes,omitempty"`
 }
 
 var families = map[string]string{"ipv4": "inet", "ipv6": "inet6"}
@@ -231,15 +272,28 @@ func (s *Session) detail(text string) {
 	}
 	key, val, isPair := strings.Cut(text, ":")
 	val = strings.TrimSpace(val)
-	switch {
-	case strings.HasSuffix(text, " capabilities"):
-		s.inPeerCapabilities = text == "Neighbor capabilities"
+	switch text {
+	case "Neighbor capabilities":
+		s.capabilities = &s.Capabilities
 		return
-	case !isPair && s.inPeerCapabilities:
-		s.Capabilities = append(s.Capabilities, text)
+	case "Local capabilities":
+		s.capabilities = &s.LocalCapabilities
 		return
-	case key == "Session":
-		s.inPeerCapabilities = false
+	}
+	if key == "Session" {
+		s.capabilities = nil
+	}
+	if l := s.capabilities; l != nil {
+		switch {
+		case !isPair:
+			*l = append(*l, &Capability{Name: text})
+		case key == "Hostname" || key == "Role": // they are not below another one
+			*l = append(*l, &Capability{Name: key, Details: []string{val}})
+		case len(*l) > 0 && val != "":
+			c := (*l)[len(*l)-1]
+			c.Details = append(c.Details, key+": "+val)
+		}
+		return
 	}
 	if len(s.Families) > 0 {
 		s.Families[len(s.Families)-1].detail(key, val)
@@ -271,10 +325,24 @@ func (s *Session) detail(text string) {
 		s.HoldTimer = val
 	case "Keepalive timer":
 		s.KeepaliveTimer = val
+	case "Send hold timer":
+		s.SendHoldTimer = val
+	case "TX pending":
+		s.Pending = val
+	case "Connect delay":
+		s.ConnectDelay = val
+	case "Created", "":
+	default:
+		s.Other = append(s.Other, text)
 	}
 }
 
 func (f *Family) detail(key, val string) {
+	if strings.HasPrefix(key, "Pending ") { // "0 attribute sets with total 0 prefixes to send"
+		_, n, _ := strings.Cut(key, " total ")
+		_, _ = fmt.Sscan(n, &f.Pending)
+		return
+	}
 	// Columns of statistics: received ... accepted
 	column := func(i int) uint64 {
 		c := strings.Fields(val)
@@ -284,11 +352,33 @@ func (f *Family) detail(key, val string) {
 		n, _ := strconv.ParseUint(c[(i+len(c))%len(c)], 10, 64)
 		return n
 	}
+	if strings.HasSuffix(key, " updates") || strings.HasSuffix(key, " withdraws") {
+		if len(strings.Fields(val)) == 7 {
+			f.Changes = append(f.Changes, &Changes{Name: strings.ToLower(key), Received: column(0), Rejected: column(1), Filtered: column(2),
+				Ignored: column(3), Limited: column(4) + column(5), Accepted: column(6)})
+		}
+	}
 	switch key {
 	case "State":
 		f.State = val
-	case "Import limit":
-		f.Limit = column(0)
+	case "Import state":
+		f.ImportState = val
+	case "Export state":
+		f.ExportState = val
+	case "Preference":
+		f.Preference = column(0)
+	case "BGP Next hop":
+		f.NextHop = val
+	case "Receive limit", "Import limit", "Export limit":
+		name, _, _ := strings.Cut(strings.ToLower(key), " ")
+		f.Limits = append(f.Limits, &Limit{Name: name, Routes: column(0), Hit: strings.Contains(val, "HIT")})
+		if name == "import" {
+			f.Limit = column(0)
+		}
+	case "Action":
+		if n := len(f.Limits); n > 0 {
+			f.Limits[n-1].Action = val
+		}
 	case "Import updates":
 		f.UpdatesReceived = column(0)
 	case "Import withdraws":
@@ -490,6 +580,19 @@ type Route struct {
 	LocalPref   string   `json:"local_preference,omitempty"`
 	MED         string   `json:"metric,omitempty"`
 	Communities string   `json:"communities,omitempty"`
+
+	ExtendedCommunities string `json:"extended_communities,omitempty"`
+	BGPNextHop          string `json:"bgp_next_hop,omitempty"` // as the neighbor sent it
+	ResolvedVia         string `json:"resolved_via,omitempty"`
+	IGPMetric           string `json:"igp_metric,omitempty"` // to the BGP next hop
+	OriginatorID        string `json:"originator_id,omitempty"`
+	ClusterList         string `json:"cluster_list,omitempty"`
+	Aggregator          string `json:"aggregator,omitempty"`
+	AtomicAggregate     bool   `json:"atomic_aggregate,omitempty"`
+	OnlyToCustomer      string `json:"only_to_customer,omitempty"` // RFC 9234
+	AIGP                string `json:"aigp,omitempty"`
+	// Other are attributes without a field above, as BIRD writes them.
+	Other []string `json:"other,omitempty"`
 }
 
 // RouteQuery selects routes.
@@ -620,7 +723,9 @@ func (r *Route) detail(text string) {
 		r.NextHops = append(r.NextHops, text)
 		return
 	}
-	key, val, _ := strings.Cut(text, ": ")
+	key, val, _ := strings.Cut(text, ":")
+	val = strings.TrimSpace(val)
+	communities := strings.NewReplacer(", ", ":", ",", ":", "(", "", ")", "")
 	switch key {
 	case "source":
 		r.Protocol = val
@@ -633,7 +738,31 @@ func (r *Route) detail(text string) {
 	case "bgp_med":
 		r.MED = val
 	case "bgp_community", "bgp_large_community":
-		r.Communities = strings.TrimSpace(r.Communities + " " + strings.NewReplacer(", ", ":", ",", ":", "(", "", ")", "").Replace(val))
+		r.Communities = strings.TrimSpace(r.Communities + " " + communities.Replace(val))
+	case "bgp_ext_community":
+		r.ExtendedCommunities = communities.Replace(val)
+	case "bgp_next_hop":
+		r.BGPNextHop = val
+	case "hostentry":
+		val, _, _ = strings.Cut(strings.TrimPrefix(val, "via "), " table ")
+		r.ResolvedVia = val
+	case "igp_metric", "local_metric":
+		r.IGPMetric = val
+	case "bgp_originator_id":
+		r.OriginatorID = val
+	case "bgp_cluster_list":
+		r.ClusterList = val
+	case "bgp_aggregator":
+		r.Aggregator = val
+	case "bgp_atomic_aggr":
+		r.AtomicAggregate = true
+	case "bgp_otc":
+		r.OnlyToCustomer = val
+	case "bgp_aigp":
+		r.AIGP = val
+	case "preference", "from", "Internal route handling values": // known, or of no use
+	default:
+		r.Other = append(r.Other, text)
 	}
 }
 

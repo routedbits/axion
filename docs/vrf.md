@@ -73,7 +73,7 @@ routing-instances {
 * `import-from` copies routes that a policy selects from another instance, or
   from `default`. The way back needs routes too.
 * Commands take `instance customer-a`: `show route`, `show bgp`, `ping`,
-  `traceroute`, `mtr`, `clear bgp`. `show instances` gives an overview.
+  `traceroute`, `mtr`, `clear bgp neighbor`. `show instances` gives an overview.
 * DHCP and `autoconf` put their routes into the instance of the interface.
 * Firewall filters are global. Match `from interface eth1` to tell instances
   apart.

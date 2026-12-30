@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -68,12 +69,23 @@ const sessions = `2002-Name       Proto      Table      State  Since         Inf
        Multiprotocol
          AF announced: ipv4 ipv6
        Graceful restart
+         Restart time: 120
+         AF preserved:
+       Hostname: r1
      Session:          external multihop AS4
      Source address:   127.0.0.1
      Hold timer:       212.551/240
      Keepalive timer:  65.973/80
+     TX pending:       12 bytes
+     Send hold timer:  161.947/180
+     BFD:              up
    Channel ipv4
      State:          UP
+     Import state:   UP
+     Export state:   READY
+     Preference:     100
+     Receive limit:  2000 [HIT]
+       Action:       disable
      Import limit:   1000
        Action:       restart
      Routes:         5 imported, 1 filtered, 4 exported, 2 preferred
@@ -82,6 +94,8 @@ const sessions = `2002-Name       Proto      Table      State  Since         Inf
        Import withdraws:            2          0        ---          0        ---        ---          0
        Export updates:              9          1          0          0        ---          0          7
        Export withdraws:            3        ---        ---          0        ---        ---          1
+     BGP Next hop:   127.0.0.1
+     Pending 3 attribute sets with total 7 prefixes to send
    Channel ipv6
      Routes:         0 imported, 0 exported, 0 preferred
  
@@ -102,10 +116,17 @@ func TestSessions(t *testing.T) {
 	want := []*Session{
 		{Neighbor: "127.0.0.2", PeerAS: 4200000001, LocalAS: 65000, Description: "ACME: east", State: "Established", Since: "00:49:01.933",
 			protocol: "bgp_a", PeerID: "2.2.2.2", LocalAddress: "127.0.0.1", Kind: "external multihop AS4", HoldTimer: "212.551/240", KeepaliveTimer: "65.973/80",
-			Capabilities: []string{"Multiprotocol", "Graceful restart"},
+			SendHoldTimer: "161.947/180", Pending: "12 bytes", Other: []string{"BFD:              up"},
+			LocalCapabilities: []*Capability{{Name: "Route refresh"}},
+			Capabilities: []*Capability{{Name: "Multiprotocol", Details: []string{"AF announced: ipv4 ipv6"}},
+				{Name: "Graceful restart", Details: []string{"Restart time: 120"}}, {Name: "Hostname", Details: []string{"r1"}}},
 			Families: []*Family{{
 				Name: "inet", Imported: 5, Filtered: 1, Exported: 4, Active: 2, State: "UP", Limit: 1000,
 				UpdatesReceived: 11, WithdrawsReceived: 2, UpdatesSent: 7, WithdrawsSent: 1,
+				ImportState: "UP", ExportState: "READY", Preference: 100, NextHop: "127.0.0.1", Pending: 7,
+				Limits: []*Limit{{Name: "receive", Routes: 2000, Action: "disable", Hit: true}, {Name: "import", Routes: 1000, Action: "restart"}},
+				Changes: []*Changes{{Name: "import updates", Received: 11, Filtered: 1, Accepted: 10}, {Name: "import withdraws", Received: 2},
+					{Name: "export updates", Received: 9, Rejected: 1, Accepted: 7}, {Name: "export withdraws", Received: 3, Accepted: 1}},
 			}, {Name: "inet6"}}},
 		{Neighbor: "fe80::2%eth0", State: "Active", Since: "00:48:58.002", LastError: "Socket: Connection refused", Families: []*Family{}, protocol: "bgp_c"},
 	}
@@ -148,6 +169,58 @@ func TestRoutes(t *testing.T) {
 	<-cmds
 	if got, more, err = d.Routes(context.Background(), RouteQuery{Limit: 1}); err != nil || !more || len(got) != 1 {
 		t.Errorf("limit: %d routes, more=%v, %v", len(got), more, err)
+	}
+}
+
+// TestRouteAttributes gets a route with about everything from a real neighbor.
+func TestRouteAttributes(t *testing.T) {
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("needs BIRD (make test)")
+	}
+	d := start(t, `router id 1.1.1.1; protocol device {} protocol bgp `+ProtocolName("", netip.MustParseAddr("127.0.0.2"))+` {
+  local 127.0.0.1 port 17903 as 65001; neighbor 127.0.0.2 port 17904 as 65001; multihop; ipv4 { import limit 10 action restart; import all; export none; }; }`)
+	start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4 { import filter {
+  bgp_path.prepend(65010); bgp_path.prepend(65009); bgp_origin = ORIGIN_EGP; bgp_med = 50; bgp_local_pref = 300;
+  bgp_community.add((65535,65281)); bgp_ext_community.add((rt,65001,5)); bgp_large_community.add((65001,1,2)); accept; }; }; route 10.0.0.0/8 blackhole; }
+protocol bgp b { local 127.0.0.2 port 17904 as 65001; neighbor 127.0.0.1 port 17903 as 65001; multihop; connect delay time 1; ipv4 { import none; export all; }; }`)
+	var l []*Route
+	for range 150 {
+		if l, _, _ = d.Routes(context.Background(), RouteQuery{Neighbor: "127.0.0.2"}); len(l) > 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(l) != 1 {
+		t.Fatalf("routes: %+v", l)
+	}
+	l[0].Age = ""
+	want := &Route{Prefix: "10.0.0.0/8", Type: "unreachable", Protocol: "BGP", Preference: 100, From: "127.0.0.2", NextHops: []string{}, ASPath: "65009 65010",
+		Origin: "EGP", LocalPref: "300", MED: "50", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", BGPNextHop: "127.0.0.2", ResolvedVia: "127.0.0.2"}
+	want.Active = l[0].Active
+	if !reflect.DeepEqual(l[0], want) {
+		t.Errorf("got  %+v\nwant %+v", l[0], want)
+	}
+	s, err := d.Sessions(context.Background())
+	if err != nil || len(s) != 1 || len(s[0].Other) > 0 || len(s[0].LocalCapabilities) == 0 || len(s[0].Capabilities) == 0 || s[0].SendHoldTimer == "" {
+		t.Fatalf("sessions: %+v, %v", s, err)
+	}
+	if f := s[0].Families[0]; len(f.Changes) != 4 || len(f.Limits) != 1 || f.Limits[0].Action != "restart" || f.ImportState != "UP" {
+		t.Errorf("family: %+v", f)
+	}
+}
+
+func TestRareRouteAttributes(t *testing.T) {
+	d, _ := serve(t, hello, "1007-Table master4:\n 10.0.0.0/8  unicast [bgp_b 00:49:01.933 from 192.0.2.1] * (100/10) [i]\n \tvia 192.0.2.1 on eth0\n"+
+		"1012-\tigp_metric: 10\n \tbgp_path: \n \tbgp_originator_id: 3.3.3.3\n \tbgp_cluster_list: 4.4.4.4 5.5.5.5\n \tbgp_aggregator: 6.6.6.6 AS65006\n"+
+		" \tbgp_atomic_aggr: \n \tbgp_otc: 65007\n \tbgp_aigp: 20\n \tbgp_unknown_99: 01 02\n0000 \n")
+	l, _, err := d.Routes(context.Background(), RouteQuery{})
+	if err != nil || len(l) != 1 {
+		t.Fatal(l, err)
+	}
+	r := l[0]
+	if r.ASPath != "" || r.IGPMetric != "10" || r.OriginatorID != "3.3.3.3" || r.ClusterList != "4.4.4.4 5.5.5.5" || r.Aggregator != "6.6.6.6 AS65006" ||
+		!r.AtomicAggregate || r.OnlyToCustomer != "65007" || r.AIGP != "20" || !slices.Equal(r.Other, []string{"bgp_unknown_99: 01 02"}) {
+		t.Errorf("%+v", r)
 	}
 }
 

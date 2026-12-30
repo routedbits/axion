@@ -87,7 +87,9 @@ func (*Machine) Tunnels() ([]netif.TunnelStatus, error) {
 // Sessions implements api.Routing.
 func (*Machine) Sessions(context.Context) ([]*bird.Session, error) {
 	return []*bird.Session{
-		{Neighbor: "192.0.2.2", PeerAS: 65001, State: "Established", Families: []*bird.Family{{Name: "inet", Imported: 3, Filtered: 1, Exported: 2, Active: 3}}},
+		{Neighbor: "192.0.2.2", PeerAS: 65001, State: "Established", Families: []*bird.Family{{Name: "inet", Imported: 3, Filtered: 1, Exported: 2, Active: 3, ImportState: "UP",
+			Limits: []*bird.Limit{{Name: "import", Routes: 1000, Action: "restart", Hit: true}}, Changes: []*bird.Changes{{Name: "import updates", Received: 9, Accepted: 8}}}},
+			LocalCapabilities: []*bird.Capability{{Name: "Route refresh"}, {Name: "Extended message"}}, Capabilities: []*bird.Capability{{Name: "Route refresh"}, {Name: "Hostname", Details: []string{"r2"}}}},
 		{Neighbor: "192.0.2.3", PeerAS: 65002, State: "Active", LastError: "Connection refused"},
 	}, nil
 }
@@ -104,7 +106,8 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) ([]*bird.Route, b
 		return nil, false, bird.ErrQuery
 	}
 	return []*bird.Route{
-		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP"},
+		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP",
+			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true},
 		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 200},
 	}, true, nil
 }

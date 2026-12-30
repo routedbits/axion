@@ -9,6 +9,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | Command | Purpose | JSON |
 |---|---|---|
 | `show bgp` | BGP sessions | yes |
+| `show bgp neighbor` | Session with one neighbor, or with all of them | yes |
 | `show configuration` | Active configuration |  |
 | `show bmp` | Connections to BMP collectors | yes |
 | `show rpki` | Connections to RPKI caches | yes |
@@ -50,7 +51,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `ping` | Check whether a host answers | yes |
 | `traceroute` | Show the path to a host | yes |
 | `mtr` | Watch the path to a host | yes |
-| `clear bgp` | Restart a BGP session |  |
+| `clear bgp neighbor` | Restart the session with a neighbor |  |
 | `clear system lockout` | Let an address log in again, or all without one |  |
 | `configure` | Enter configuration mode |  |
 | `request api-token` | Generate an API token | yes |
@@ -96,6 +97,9 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | Command | Option | Purpose |
 |---|---|---|
 | `show bgp` | `instance <instance>` | Routing instance (VRF) |
+| `show bgp neighbor` | `detail` | Everything that is known about the session |
+| `show bgp neighbor` | `instance <instance>` | Routing instance (VRF) |
+| `show route, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
 | `show route, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
 | `show route, show route filtered, show route advertised` | `instance <instance>` | Routing instance (VRF) |
 | `show log, monitor log` | `last <count>` | Number of messages (default: 200) |
@@ -122,7 +126,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute, mtr` | `family <family>` | Address family for names |
 | `traceroute, mtr` | `do-not-fragment` | Find out what fits through the path |
 | `traceroute, mtr` | `instance <instance>` | Routing instance (VRF) |
-| `clear bgp` | `soft` | Keep the session and only exchange the routes again |
-| `clear bgp` | `instance <instance>` | Routing instance (VRF) |
+| `clear bgp neighbor` | `soft` | Keep the session and only exchange the routes again |
+| `clear bgp neighbor` | `instance <instance>` | Routing instance (VRF) |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
 | `request system software add` | `stage` | Only install the image, do not boot it at the next start |

@@ -176,8 +176,11 @@ func TestShowState(t *testing.T) {
 		"show nat translations 10.0.0.0/8":         {"established  119h59m59s"},
 		"show firewall rules":                      {"table inet axion"},
 		"show system":                              {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
-		"show bgp 192.0.2.2":                       {"192.0.2.2, AS 65001, Established", "Accepted"},
-		"clear bgp 192.0.2.2 soft":                 {""},
+		"show bgp neighbor 192.0.2.2":              {"192.0.2.2, AS 65001, Established", "Accepted"},
+		"show bgp neighbor 192.0.2.2 detail":       {"Extended message  yes          -", "Hostname          -            r2", "import 1,000, then restart (reached)", "import updates         9"},
+		"show bgp neighbor":                        {"192.0.2.2, AS 65001", "192.0.2.3, AS 65002"},
+		"show route 10.1.1.1 detail":               {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "10.0.0.0/8, not active, static", "Only the first 2"},
+		"clear bgp neighbor 192.0.2.2 soft":        {""},
 		"request system service restart bird":      {""},
 	} {
 		r.contains(r.run(line), want...)
@@ -186,21 +189,21 @@ func TestShowState(t *testing.T) {
 		t.Errorf("not filtered: %s", out)
 	}
 	r.Calls = nil
-	r.run("clear bgp 192.0.2.2 soft", "clear bgp 192.0.2.2", "request system service restart axion")
+	r.run("clear bgp neighbor 192.0.2.2 soft", "clear bgp neighbor 192.0.2.2", "request system service restart axion")
 	if got := strings.Join(r.Calls, ","); got != `clear "" 192.0.2.2 true,clear "" 192.0.2.2 false,restart axion` {
 		t.Errorf("calls %s", got)
 	}
 	r.answer, r.Calls = false, nil
-	r.run("clear bgp 192.0.2.2", "request system service restart bird")
+	r.run("clear bgp neighbor 192.0.2.2", "request system service restart bird")
 	if len(r.Calls) > 0 {
 		t.Errorf("not confirmed, but did %v", r.Calls)
 	}
 	r.answer = true
 	for line, want := range map[string]string{
-		"show bgp 192.0.2.77": "no neighbor", "clear bgp": "usage", "clear bgp 192.0.2.9": "no neighbor", "show log level loud": "one of",
+		"show bgp neighbor 192.0.2.77": "no neighbor", "clear bgp neighbor": "usage", "show bgp 192.0.2.2": "show bgp neighbor", "clear bgp neighbor 192.0.2.9": "no neighbor", "show log level loud": "one of",
 		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
 		"show route instance x": "no routing instance", "request system service restart": "usage", "request system service restart x": "no such service",
-		"show interfaces eth0 x": "usage", "show interfaces detail pluggables": "usage", "show interfaces eth7 pluggables": "no interface eth7", "show interfaces pluggables x": "unexpected", "monitor interfaces a b": "usage", "show bgp a b": "unexpected", "show route advertised": "usage",
+		"show interfaces eth0 x": "usage", "show interfaces detail pluggables": "usage", "show interfaces eth7 pluggables": "no interface eth7", "show interfaces pluggables x": "unexpected", "monitor interfaces a b": "usage", "show bgp neighbor a b": "unexpected", "show route advertised": "usage",
 	} {
 		r.fails(line, want)
 	}
@@ -250,7 +253,7 @@ func TestDisplayRequest(t *testing.T) {
 		"show interfaces":                           "GET /v1/interfaces\n",
 		"sh int eth0 | match up":                    "GET /v1/interfaces\n",
 		"show route 10.0.0.0/8":                     "GET /v1/routes?for=10.0.0.0%2F8\n",
-		"clear bgp 192.0.2.2":                       "POST /v1/bgp/clear\n{\n",
+		"clear bgp neighbor 192.0.2.2":              "POST /v1/bgp/clear\n{\n",
 		"request system reboot":                     "POST /v1/system/reboot\n",
 		"request system software boot b":            "POST /v1/system/software/boot\n{\n  \"slot\": \"b\"\n}\n",
 		"request system software add - stage":       "PUT /v1/system/software?stage=true\n<the input as it is>\n",
@@ -359,18 +362,18 @@ func TestJSON(t *testing.T) {
 	if tested < 20 {
 		t.Errorf("only %d commands", tested)
 	}
-	r.contains(r.run("show bgp 192.0.2.2 | display json"), `"neighbor": "192.0.2.2"`)
+	r.contains(r.run("show bgp neighbor 192.0.2.2 | display json"), `"neighbor": "192.0.2.2"`)
 	if out := r.run("show interfaces dum0 | display json"); strings.Contains(out, "eth0") {
 		t.Errorf("not filtered: %s", out)
 	}
 	r.contains(r.run("traceroute 192.0.2.9 | display json"), `"reached": true`, `"as": "65001"`)
-	if out := r.run("show bgp | display json | match state"); strings.Count(out, "\n") != 2 {
+	if out := r.run("show bgp | display json | match peer_as"); strings.Count(out, "\n") != 2 {
 		t.Errorf("got %q", out)
 	}
 	if out := r.run("show bgp"); strings.Contains(out, "{") {
 		t.Error("JSON outlives its command")
 	}
-	r.fails("clear bgp 192.0.2.2 | display json", "unexpected")
+	r.fails("clear bgp neighbor 192.0.2.2 | display json", "unexpected")
 	r.fails("show firewall rules | display json", "unexpected")
 }
 

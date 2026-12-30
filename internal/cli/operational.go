@@ -32,7 +32,9 @@ var operationalCommands []*command
 func init() { // breaks the initialization cycle between commands and Shell
 	operationalCommands = []*command{
 		{name: "show", help: "Show information", sub: []*command{
-			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(completeNeighbor)},
+			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(nil), sub: []*command{
+				{name: "neighbor", help: "Session with one neighbor, or with all of them", run: showNeighbor, data: true, options: neighborOptions, complete: neighborOptions.completer(completeNeighbor)},
+			}},
 			{name: "configuration", help: "Active configuration", run: showConfiguration,
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 					return s.completePath(ctx, nil, args)
@@ -85,7 +87,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "traceroute", help: "Show the path to a host", run: traceroute, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
 		{name: "mtr", help: "Watch the path to a host", run: mtr, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
 		{name: "clear", help: "Reset something", sub: []*command{
-			{name: "bgp", help: "Restart a BGP session", run: clearBGP, options: clearOptions, complete: clearOptions.after(completeNeighbor)},
+			{name: "bgp", help: "BGP sessions", sub: []*command{
+				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, options: clearOptions, complete: clearOptions.after(completeNeighbor)},
+			}},
 			{name: "system", help: "System state", sub: []*command{
 				{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},
 			}},

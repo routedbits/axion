@@ -338,7 +338,7 @@ set a `receive-limit` in the `family` as well.
 show route neighbor 192.0.2.1                 accepted from this neighbor
 show route filtered neighbor 192.0.2.1        rejected, needs keep-filtered
 show route advertised neighbor 192.0.2.1      sent to this neighbor
-clear bgp 192.0.2.1 soft                      exchange the routes again
+clear bgp neighbor 192.0.2.1 soft                      exchange the routes again
 ```
 
 ## RPKI
@@ -384,8 +384,12 @@ routing-options {
 
 ```
 show bgp                       all sessions
-show bgp 192.0.2.1             one of them, with capabilities and counters
+show bgp neighbor 192.0.2.1    one of them, with timers and counters
+show bgp neighbor 192.0.2.1 detail
+                               also what both sides can do, limits, and what
+                               happened to all updates
 show route 1.1.1.1             best match, with all paths
+show route 1.1.1.1 detail      all attributes of these paths, such as communities
 show route summary             size of the tables, memory of BIRD
 monitor bgp                    sessions and update rates, live
 ```
