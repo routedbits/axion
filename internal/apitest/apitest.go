@@ -119,7 +119,7 @@ func (m *Machine) Info() (api.Info, error) {
 	if m.Live {
 		slot = ""
 	}
-	return api.Info{Hostname: "r1", Version: "1.0", Slot: slot, Uptime: 61, MemoryTotal: 128 << 20, MemoryFree: 64 << 20, CPUs: 2, CPUPercent: 42, Load: 0.5,
+	return api.Info{Hostname: "r1", Domain: "example.net", Version: "1.0", Slot: slot, Uptime: 61, MemoryTotal: 128 << 20, MemoryFree: 64 << 20, CPUs: 2, CPUPercent: 42, Load: 0.5,
 		SwapTotal: 100 << 20, SwapFree: 75 << 20, Connections: 12, ConnectionsMax: 1000}, nil
 }
 

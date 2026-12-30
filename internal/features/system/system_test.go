@@ -51,6 +51,7 @@ func TestApply(t *testing.T) {
 		{"", "", "", nil},
 		{"system { host-name r1; name-server [ 192.0.2.53 2001:db8::53 ]; services { api { enable; } } }", "r1",
 			"nameserver 192.0.2.53\nnameserver 2001:db8::53\n", []string{":8443"}},
+		{"system { domain-name Example.net; name-server 192.0.2.53; }", "", "search example.net\nnameserver 192.0.2.53\n", nil},
 		{"system { services { api { enable; port 443; listen-address [ 192.0.2.1 2001:db8::1 ]; } } }", "", "",
 			[]string{"192.0.2.1:443", "[2001:db8::1]:443"}},
 		{"system { services { api { port 443; } } }", "", "", nil}, // not enabled

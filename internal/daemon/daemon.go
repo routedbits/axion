@@ -179,7 +179,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
 		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups, Guest: host.Configure,
-		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: machine.SetHostname, SetDevice: outbound.SetDevice, SetNameServers: nameServers, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
+		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: machine.SetHostname, SetDomain: machine.SetDomain, SetDevice: outbound.SetDevice, SetNameServers: nameServers, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
 	if err != nil {

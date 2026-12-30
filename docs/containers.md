@@ -17,7 +17,8 @@ docker exec -it r1 axion
   internet: Docker gives it a default route and name servers.
   * The route is the last resort, behind every default route of the router.
     `show route` lists it as `container` while it is in use. It is never announced.
-  * The name servers are used until you configure `system name-server`.
+  * The name servers are used until you configure `system name-server`. Names without a
+    dot are completed as Docker says (`--dns-search`), not with `system domain-name`.
   * Configure the interface to take over its addresses. Docker's route goes away
     with them.
 

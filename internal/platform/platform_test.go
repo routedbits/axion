@@ -174,6 +174,10 @@ func TestHostname(t *testing.T) {
 			t.Errorf("after %q: %q, %v; want %q", tt.set, i.Hostname, err, tt.want)
 		}
 	}
+	m.SetDomain("example.net")
+	if i, err := m.Info(); err != nil || i.Domain != "example.net" {
+		t.Errorf("domain %q, %v", i.Domain, err)
+	}
 	m.Container = false
 	if err := m.SetHostname(""); err != nil || !slices.Equal(asked, []string{"edge1", DefaultHostname}) {
 		t.Errorf("the kernel was told %q, %v", asked, err)

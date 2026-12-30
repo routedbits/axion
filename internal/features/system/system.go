@@ -35,8 +35,10 @@ type Listener interface {
 type Feature struct {
 	// SetHostname names the router, "" if no name is configured.
 	SetHostname func(string) error
-	ResolvConf  string // path
-	API         SecureListener
+	// SetDomain, if set, is told the domain of the router, "" for none.
+	SetDomain  func(string)
+	ResolvConf string // path
+	API        SecureListener
 	// SetCertificates selects the certificates to obtain.
 	SetCertificates func([]certs.Request)
 	// SetMemoryProtection, if set, tells whether BGP is stopped before the
@@ -142,6 +144,7 @@ func (Feature) Schema() []*schema.Node {
 	return []*schema.Node{{Name: "system", Help: "Host settings", Children: []*schema.Node{
 		{Name: "host-name", Help: "Name of this router", Kind: schema.Leaf,
 			Type: schema.Match("<host-name>", `[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?`)},
+		{Name: "domain-name", Help: "Domain of this router, which completes names without a dot, too", Kind: schema.Leaf, Type: schema.Domain},
 		{Name: "ntp", Help: "Keep the clock right with NTP servers", Children: []*schema.Node{
 			{Name: "server", Help: "Names or addresses; three or more, so that a wrong one is noticed", Kind: schema.LeafList, Type: schema.Host},
 			vrf.Selector(),
@@ -239,6 +242,13 @@ func (Feature) Check(context.Context, *config.Node) error { return nil }
 func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	sys := c.Get("system")
 	var resolv strings.Builder
+	domain := sys.Str("domain-name")
+	if domain != "" {
+		fmt.Fprintf(&resolv, "search %s\n", domain)
+	}
+	if f.SetDomain != nil {
+		f.SetDomain(domain)
+	}
 	servers := sys.Strs("name-server")
 	if len(servers) == 0 {
 		servers = f.LearnedDNS(sys.Str("management-instance"))

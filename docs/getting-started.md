@@ -72,6 +72,7 @@ the text, then Ctrl-D. A complete one for a provider with a static address:
 ```axion
 system {
     host-name edge1;
+    domain-name example.net;
     name-server [ 9.9.9.9 2620:fe::fe ];
     ntp {
         server [ 0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org ];
@@ -116,6 +117,9 @@ routing-options {
 ```
 
 Passwords are stored as hashes; the plain text never reaches the disk.
+
+`domain-name` completes names without a dot, wherever a name is allowed: `ping cache1`
+asks for `cache1.example.net`.
 
 ## Commit and rollback
 

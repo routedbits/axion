@@ -201,7 +201,7 @@ func TestShowCommands(t *testing.T) {
 		"show wireguard":                         {"wg0: port 51820, public key PUB", "last handshake 1970", "never"},
 		"show firewall":                          {"F       T           1     60"},
 		"show route":                             {"*  10.0.0.0/8  BGP", "192.0.2.2 on eth0", "65001 IGP", "blackhole", "Only the first 2 routes"},
-		"show system":                            {"slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
+		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show system disks":                      {"vda", "1024 MiB"},
 		"show system software":                   {"9.9", "running, default", "next boot, not a system image", "a  c0ffee"},
 		"show log":                               {"info    bird     one\n", "error   kernel   TWO\n"},

@@ -511,6 +511,7 @@ Host settings.
 | Statement | Meaning |
 |---|---|
 | `host-name <host-name>` | Name of this router |
+| `domain-name <domain>` | Domain of this router, which completes names without a dot, too |
 | `ntp` | Keep the clock right with NTP servers |
 | `ntp server [ <name|address> ]` | Names or addresses; three or more, so that a wrong one is noticed |
 | `ntp routing-instance <instance>` | Routing instance to connect from (default: default) |

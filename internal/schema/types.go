@@ -239,4 +239,13 @@ var Host = Func("<name|address>", func(s string) (string, error) {
 	return s, nil
 })
 
+// Domain is the name of a DNS domain, which may have one part only.
+var Domain = Func("<domain>", func(s string) (string, error) {
+	s = strings.ToLower(s)
+	if len(s) > 253 || !hostName.MatchString(s) {
+		return "", fmt.Errorf("%q is not a domain, such as example.net", s)
+	}
+	return s, nil
+})
+
 var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)

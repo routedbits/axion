@@ -122,6 +122,7 @@ type BootRequest struct {
 // Info describes the system.
 type Info struct {
 	Hostname       string    `json:"hostname"`
+	Domain         string    `json:"domain,omitempty"`
 	Version        string    `json:"version"`
 	Kernel         string    `json:"kernel"`
 	Slot           string    `json:"slot"` // "" when running from the ISO

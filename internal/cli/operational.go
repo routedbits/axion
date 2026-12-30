@@ -213,7 +213,7 @@ func showSystem(s *Shell, ctx context.Context) error {
 	}
 	return s.show(i, func() {
 		s.table(func(row func(...any)) {
-			row("Host name:", i.Hostname)
+			row("Host name:", strings.TrimSuffix(i.Hostname+"."+i.Domain, "."))
 			row("Version:", i.Version)
 			row("Kernel:", i.Kernel)
 			row("Running from:", from)

@@ -45,6 +45,7 @@ type Machine struct {
 	mu     sync.Mutex
 	sample cpuSample
 	name   string // that is configured, or ""
+	domain string // the same
 }
 
 // System is what only root can do. Whoever may ask for it can neither run
@@ -113,6 +114,13 @@ func (m *Machine) SetHostname(name string) error {
 	return m.System.SetHostname(cmp.Or(name, DefaultHostname))
 }
 
+// SetDomain sets the domain of the router, "" for none.
+func (m *Machine) SetDomain(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.domain = name
+}
+
 // hostname prefers the configured name, as the runtime of a container may not
 // let us tell it to the kernel.
 func (m *Machine) hostname() (string, error) {
@@ -140,8 +148,11 @@ func (m *Machine) Info() (api.Info, error) {
 	_, _ = fmt.Sscan(string(load), &load1) // zero if unknown
 	seconds, _, _ := strings.Cut(string(uptime), ".")
 	up, _ := strconv.ParseInt(seconds, 10, 64)
+	m.mu.Lock()
+	domain := m.domain
+	m.mu.Unlock()
 	return api.Info{
-		Hostname: host, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.Slot,
+		Hostname: host, Domain: domain, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.Slot,
 		Container: m.Container, Uptime: up, MemoryTotal: mem["MemTotal:"], MemoryFree: mem["MemAvailable:"],
 		SwapTotal: mem["SwapTotal:"], SwapFree: mem["SwapFree:"], CPUs: runtime.NumCPU(), CPUPercent: m.cpu(), Load: load1,
 		Connections: number("nf_conntrack_count"), ConnectionsMax: number("nf_conntrack_max"),
