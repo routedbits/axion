@@ -55,6 +55,8 @@ zram
 # Hardware watchdogs, also emulated by hypervisors
 i6300esb
 iTCO_wdt
+# For machines without one
+softdog
 # EFI system partition
 vfat
 nls_cp437

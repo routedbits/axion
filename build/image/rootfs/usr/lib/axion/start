@@ -12,6 +12,10 @@ sysctl -q -p /etc/sysctl.d/network.conf
 sysctl -q -p /etc/sysctl.conf
 find /sys/devices -name modalias -exec cat {} + | sort -u | xargs modprobe -qa 2>/dev/null
 modprobe -qa button evdev 2>/dev/null # the first makes a device for the second
+# Without a watchdog in hardware, a timer of the kernel restarts a machine that
+# hangs. Nothing else would, as whatever could decide it hangs too.
+[ -e /dev/watchdog ] || modprobe softdog
+
 ip link set lo up
 
 # Huge pages waste memory with the small allocations of BIRD.
@@ -24,6 +28,10 @@ if modprobe zram 2>/dev/null; then
 	awk '/^MemTotal/ { print $2 * 1024 }' /proc/meminfo >/sys/block/zram0/disksize
 	mkswap /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0
 fi
+
+# With the newer way to select what is swapped out (MGLRU), everything pauses
+# longer when a large table begins to fill the memory. See docs/memory.md.
+echo n >/sys/kernel/mm/lru_gen/enabled
 
 # When memory runs short, the management daemon keeps what it has. Otherwise
 # nobody could log in to change anything.

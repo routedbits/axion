@@ -44,6 +44,10 @@ somewhat, and real VMs load much faster.
   written to a disk (zram). That is what makes 768 MB possible: without it, the
   same VM stopped answering while it loaded the table, and did not recover within
   25 minutes. It costs processor time, so it is no replacement for memory.
+* **Shorter pauses.** When a large table begins to fill the memory, a machine with one
+  processor stops for moments while the kernel looks for something to compress. The older of
+  its two methods is in use, because the newer one (MGLRU) stopped our emulated test VM with
+  448 MB for longer: 12 seconds in total on average, against 7.
 * **No copies.** The daemon never reads whole tables. Displays page through BIRD.
 * **A small system**: no systemd, one program besides BIRD.
 

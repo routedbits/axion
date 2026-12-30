@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +21,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
 )
 
@@ -102,6 +104,10 @@ func TestLifeCycle(t *testing.T) {
 	i, err = client.Get[api.Info](ctx, c, "/v1/system", nil)
 	check(t, err)
 	t.Logf("installed system: %d of %d MiB available", i.MemoryFree>>20, i.MemoryTotal>>20)
+	// QEMU has no watchdog unless told so.
+	if l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", url.Values{"match": {"watchdog is active"}}); err != nil || len(l) == 0 {
+		t.Errorf("no watchdog: %v, %v", l, err)
+	}
 	v.console() // asks for a login now
 	v.send("admin\r")
 	v.expect("Password: ")
