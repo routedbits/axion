@@ -3,13 +3,18 @@
 # from the Dockerfile next to it, see "make image".
 set -eu
 VERSION=$1
-KERNEL=${2:-virt} # virt for virtual machines, lts for real ones
+VARIANT=${2:-} # vm: smaller, for virtual machines only
 SRC=$PWD/build/image
 NAME=axion-$VERSION
+KERNEL=lts # what Alpine calls its kernel with all drivers
 OUT=$PWD/out
 LINKS=$OUT # short names for the newest build
 TO=.
-[ "$KERNEL" = virt ] || { NAME=$NAME-$KERNEL; LINKS=$OUT/$KERNEL; TO=..; }
+case $VARIANT in
+"") ;;
+vm) KERNEL=virt NAME=$NAME-vm LINKS=$OUT/vm TO=.. ;;
+*) echo "unknown variant $VARIANT" >&2; exit 1 ;;
+esac
 KEYS=$PWD/keys
 WORK=$(mktemp -d) # vanishes with the container
 PKG=$WORK/packages
@@ -58,7 +63,7 @@ depmod -b "$WORK/kernel" "$KVER" 2>/dev/null
 modules() {
 	mkdir -p "$2/lib/modules/$KVER"
 	lists=$1
-	[ ! -e "$1-$KERNEL" ] || lists="$1 $1-$KERNEL"
+	[ "$VARIANT" = vm ] || lists="$1 $1-hardware"
 	# shellcheck disable=SC2086
 	grep -hv '^#' $lists | while read -r m; do
 		modprobe -d "$WORK/kernel" -S "$KVER" --show-depends "$m" >"$WORK/deps" || { echo "no module $m" >"$WORK/failed"; continue; }
@@ -73,7 +78,7 @@ modules() {
 }
 modules "$SRC/modules-system" "$ROOT"
 for d in lib/firmware usr/lib/firmware; do
-	[ "$KERNEL" = virt ] || [ ! -d "$WORK/kernel/$d" ] || { mkdir -p "$ROOT/lib/firmware"; cp -r "$WORK/kernel/$d/." "$ROOT/lib/firmware/"; }
+	[ "$VARIANT" = vm ] || [ ! -d "$WORK/kernel/$d" ] || { mkdir -p "$ROOT/lib/firmware"; cp -r "$WORK/kernel/$d/." "$ROOT/lib/firmware/"; }
 done
 
 say "Initramfs"

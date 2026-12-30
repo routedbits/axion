@@ -37,12 +37,16 @@ lint: ## static analysis
 # 1.2.3 for a release, 1.2.3-4-gabcdef0 for the fourth commit after it.
 VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null | sed 's/^v//' | grep . || echo development)
 
-.PHONY: image
-KERNEL ?= virt
-image: ## system image, ISO and disk image: out/axion-<version>.iso and so on; KERNEL=lts for real hardware
+.PHONY: image image-vm
+image: KERNEL = lts
+image: ## system image, ISO and disk image for virtual and real machines: out/axion-<version>.iso and so on
+image-vm: KERNEL = virt
+image-vm: VARIANT = vm
+image-vm: ## the same without drivers for real hardware, a bit smaller: out/axion-<version>-vm.iso and so on
+image image-vm:
 	$(TOOL) go run ./cmd/axtool fetch build boot image kernel-$(KERNEL)
 	docker build -q -t axion-build -f build/image/Dockerfile . >/dev/null
-	docker run --rm -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-build build/image/build.sh $(VERSION) $(KERNEL)
+	docker run --rm -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-build build/image/build.sh $(VERSION) $(VARIANT)
 
 .PHONY: e2e
 KVM = $(if $(wildcard /dev/kvm),--device /dev/kvm)

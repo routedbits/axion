@@ -113,13 +113,16 @@ Swap is on compressed memory (zram), never on disk. See [Memory](memory.md).
 
 ## Variants
 
-The same userland is built in three ways:
+The same userland is built in two ways, and a third if you need it:
 
-* `make image`: kernel `linux-virt`, for virtual machines.
-* `make image KERNEL=lts`: kernel `linux-lts` with drivers and firmware for
-  common server network cards.
+* `make image`: for virtual machines and real ones. The kernel is Alpine's
+  `linux-lts`, with drivers and firmware for common server network cards. Drivers
+  without their hardware take space in the image, but are not loaded.
 * `make container`: no kernel, no boot loader, no slots. The runtime owns the
   interfaces that the configuration does not mention.
+* `make image-vm`: only for virtual machines, with the kernel `linux-virt`. It saves
+  about 6 MB of memory and 13 MB of download. It is not part of releases;
+  `AXION_OUT=/src/out/vm/ make e2e` tests it.
 
 ## Deliberately not included
 

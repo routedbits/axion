@@ -28,7 +28,8 @@ The first version with a number.
   lockout after failed logins, certificates from ACME servers or your own.
 * **Monitoring:** searchable logs, Loki, syslog, and Prometheus metrics by remote write.
 * **System:** signed read-only images in two slots with automatic fallback, a daemon
-  without root, protection when the memory runs out. ISO, disk image and container.
+  without root, protection when the memory runs out. ISO and disk image for
+  virtual machines and real servers, and a container.
 
 ### Before you upgrade
 
@@ -49,6 +50,7 @@ If you have scripts for an earlier build:
 
 * No OSPF, IS-IS or LACP.
 * It has been tested in virtual machines and containers, not yet with neighbors on the
-  internet, nor with real SFP modules.
+  internet, nor on real servers or
+  with real SFP modules.
 * RPKI data needs about 540 MB of memory. With a full table, take a VM with 2 GB.
 * In a container, WireGuard and routing instances need modules of the host.

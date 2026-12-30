@@ -17,7 +17,7 @@ to carry the full internet table on a cheap VM.
 * **Safe by default:** external BGP sessions exchange nothing without a policy.
   The router answers BGP only to configured neighbors and limits floods. SSH
   takes keys only and requires post-quantum key exchange.
-* **Immutable:** a signed, read-only image of about 26 MB. Two slots: an image
+* **Immutable:** a signed, read-only image of about 40 MB. Two slots: an image
   that does not start falls back to the one before.
 * **Observable:** live displays of bandwidth and sessions, ping, traceroute,
   mtr, packet capture, searchable logs. Logs go to Loki or syslog, metrics to
@@ -100,8 +100,7 @@ make image      # out/axion-<version>.iso, .qcow2 and .img
 make container  # axion:latest, and as a file next to them
 ```
 
-For real hardware, `make image KERNEL=lts` writes images with more drivers:
-`out/axion-<version>-lts.iso` and so on.
+The same image runs in virtual machines and on real hardware.
 
 This needs only Docker and make. Continue with
 [Getting started](docs/getting-started.md).

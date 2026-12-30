@@ -90,9 +90,8 @@ same key, to test the upgrade from it.
 | Minor | Something new |
 | Patch | Fixes, and updates of packages |
 
-All files have the version in their names, such as `out/axion-1.2.3.iso`,
-`axion-1.2.3-lts.iso` and `axion-1.2.3-container.tar.gz`, with their checksums in
-`axion-1.2.3.sha256`. Nothing deletes older builds. `out/axion.iso` and the like are links
+All files have the version in their names, such as `out/axion-1.2.3.iso` and
+`axion-1.2.3-container.tar.gz`, with their checksums in `axion-1.2.3.sha256`. Nothing deletes older builds. `out/axion.iso` and the like are links
 to the newest one.
 
 Builds in between are named after the last release, such as `1.2.3-4-gabcdef0`: four

@@ -27,7 +27,7 @@ const (
 	patience = 120 * time.Second // without KVM everything is slow
 )
 
-// out is where the images are, for other variants "../../out/lts/".
+// out is where the images are, for "make image-vm" "../../out/vm/".
 var out = cmp.Or(os.Getenv("AXION_OUT"), "../../out/")
 
 // vm is a virtual machine that is controlled through its serial console.

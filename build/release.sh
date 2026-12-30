@@ -17,9 +17,7 @@ commit=$(git rev-parse HEAD)
 make lint audit test coverage
 make container container-test "VERSION=$VERSION"
 make image "VERSION=$VERSION"
-make image KERNEL=lts "VERSION=$VERSION"
 make e2e
-AXION_OUT=/src/out/lts/ make e2e E2E="-run 'TestLifeCycle|TestClock|TestOperations'"
 [ -z "${OLD:-}" ] || make e2e "OLD=$OLD" E2E="-run TestUpgradeFromOlder"
 
 [ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain)" ] || fail "the source has changed meanwhile"
