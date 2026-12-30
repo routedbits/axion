@@ -27,6 +27,7 @@ type Routing interface {
 	Routes(ctx context.Context, q bird.RouteQuery) ([]*bird.Route, bool, error)
 	Summary(ctx context.Context) (bird.Summary, error)
 	Connections(ctx context.Context) ([]*bird.Connection, error)
+	Origins(ctx context.Context, q bird.OriginQuery) ([]*bird.Origin, bool, error)
 	Clear(ctx context.Context, instance, neighbor string, soft bool) error
 }
 
@@ -201,6 +202,13 @@ type Commit struct {
 type Routes struct {
 	Routes []*bird.Route `json:"routes"`
 	// Truncated is set if there are more routes than were asked for.
+	Truncated bool `json:"truncated"`
+}
+
+// Origins is a part of the validated origins.
+type Origins struct {
+	Prefixes []*bird.Origin `json:"prefixes"`
+	// Truncated is set if there are more than were asked for.
 	Truncated bool `json:"truncated"`
 }
 

@@ -419,6 +419,9 @@ type Connection struct {
 	Up    bool   `json:"up"`
 	State string `json:"state"`
 	Since string `json:"since"` // RFC 3339
+	RPKI  *Cache `json:"rpki,omitempty"`
+
+	protocol string
 }
 
 // Connections lists the connections to RPKI caches and BMP collectors.
@@ -431,13 +434,19 @@ func (d Daemon) Connections(ctx context.Context) ([]*Connection, error) {
 			cur = nil
 			f := strings.Fields(text)
 			if kind := strings.ToLower(append(f, "", "")[1]); len(f) >= 5 && (kind == RPKI || kind == BMP) {
-				cur = &Connection{Kind: kind, State: strings.Join(append([]string{f[3]}, f[5:]...), " "), Since: f[4], Up: strings.EqualFold(strings.Join(f[5:], " "), "established")}
+				cur = &Connection{Kind: kind, State: strings.Join(append([]string{f[3]}, f[5:]...), " "), Since: f[4], Up: strings.EqualFold(strings.Join(f[5:], " "), "established"), protocol: f[0]}
+				if kind == RPKI {
+					cur.RPKI = &Cache{}
+				}
 				out = append(out, cur)
 			}
 			return true
 		}
-		if key, val, _ := strings.Cut(text, ":"); cur != nil && key == "Description" {
-			cur.Name = strings.TrimSpace(val)
+		key, val, _ := strings.Cut(text, ":")
+		if key, val = strings.TrimSpace(key), strings.TrimSpace(val); cur != nil && key == "Description" {
+			cur.Name = val
+		} else if cur != nil && cur.RPKI != nil {
+			cur.RPKI.parse(key, val)
 		}
 		return true
 	})

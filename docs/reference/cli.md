@@ -14,6 +14,8 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show configuration` | Active configuration |  |
 | `show bmp` | Connections to BMP collectors | yes |
 | `show rpki` | Connections to RPKI caches | yes |
+| `show rpki prefixes` | Which AS may announce which prefixes, or only what counts for one address or prefix | yes |
+| `show rpki server` | Connection to one cache, or to all of them: timers, protocol, amount of data | yes |
 | `show dhcp` | Addresses from DHCP servers | yes |
 | `show firewall` | Firewall counters | yes |
 | `show firewall rules` | Rules in the kernel |  |

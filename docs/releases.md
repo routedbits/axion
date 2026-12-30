@@ -50,4 +50,5 @@ If you have scripts for an earlier build:
 * No OSPF, IS-IS or LACP.
 * It has been tested in virtual machines and containers, not yet with neighbors on the
   internet, nor with real SFP modules.
+* RPKI data needs about 360 MB of memory. With a full table, take a VM with 2 GB.
 * In a container, WireGuard and routing instances need modules of the host.

@@ -40,8 +40,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 					return s.completePath(ctx, nil, args)
 				}},
-			{name: "bmp", help: "Connections to BMP collectors", run: noArgs(showConnections(bird.BMP)), data: true},
-			{name: "rpki", help: "Connections to RPKI caches", run: noArgs(showConnections(bird.RPKI)), data: true},
+			{name: "bmp", help: "Connections to BMP collectors", run: noArgs(showBMP), data: true},
+			{name: "rpki", help: "Connections to RPKI caches", run: noArgs(showRPKI), data: true, sub: []*command{
+				{name: "prefixes", help: "Which AS may announce which prefixes, or only what counts for one address or prefix", run: showOrigins, data: true, options: originOptions, complete: originOptions.completer(completeOrigin)},
+				{name: "server", help: "Connection to one cache, or to all of them: timers, protocol, amount of data", run: showCache, data: true, complete: completeCache},
+			}},
 			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true},
 			{name: "firewall", help: "Firewall counters", run: noArgs(showFirewall), data: true, sub: []*command{
 				{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))},

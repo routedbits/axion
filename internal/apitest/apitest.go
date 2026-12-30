@@ -195,7 +195,24 @@ func (*Machine) Summary(context.Context) (bird.Summary, error) {
 
 // Connections implements api.Routing.
 func (*Machine) Connections(context.Context) ([]*bird.Connection, error) {
-	return []*bird.Connection{{Kind: bird.RPKI, Name: "cache", Up: true, State: "up Established"}, {Kind: bird.BMP, Name: "collector", State: "start"}}, nil
+	return []*bird.Connection{
+		{Kind: bird.RPKI, Name: "cache", Up: true, State: "up Established", RPKI: &bird.Cache{Address: "192.0.2.9", Port: 3323, Instance: "mgmt", Version: "2", Session: "7", Serial: "42",
+			Updated: number(75), Refresh: number(3525), RefreshInterval: 3600, Expire: number(7125), ExpireInterval: 7200, IPv4: 400000, IPv6: 100000}},
+		{Kind: bird.RPKI, Name: "lost", State: "down", RPKI: &bird.Cache{}},
+		{Kind: bird.BMP, Name: "collector", State: "start"}}, nil
+}
+
+func number(n int) *int { return &n }
+
+// Origins implements api.Routing.
+func (*Machine) Origins(_ context.Context, q bird.OriginQuery) ([]*bird.Origin, bool, error) {
+	if q.Server == "nobody" {
+		return nil, false, fmt.Errorf("%w: there is no RPKI server nobody", bird.ErrQuery)
+	}
+	if q.AS != nil && *q.AS != 65001 {
+		return []*bird.Origin{}, false, nil
+	}
+	return []*bird.Origin{{Prefix: "192.0.2.0/24", MaxLength: 25, AS: 65001, Servers: []string{"cache"}}}, q.Limit == 1, nil
 }
 
 // Clear implements api.Routing.

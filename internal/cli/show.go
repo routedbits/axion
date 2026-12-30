@@ -597,22 +597,28 @@ func showInstances(s *Shell, ctx context.Context) error {
 	})
 }
 
-func showConnections(kind string) func(*Shell, context.Context) error {
-	return func(s *Shell, ctx context.Context) error {
-		l, err := client.Get[[]bird.Connection](ctx, s.Client, "/v1/routes/connections", nil)
-		if err != nil {
-			return err
-		}
-		l = slices.DeleteFunc(l, func(c bird.Connection) bool { return c.Kind != kind })
-		return s.show(l, func() {
-			s.table(func(row func(...any)) {
-				row("Name", "State", "For")
-				for _, x := range l {
-					row(x.Name, s.paint(map[bool]string{true: green, false: red}[x.Up], x.State), age(x.Since))
-				}
-			})
-		})
+func (s *Shell) connections(ctx context.Context, kind string) ([]bird.Connection, error) {
+	l, err := client.Get[[]bird.Connection](ctx, s.Client, "/v1/routes/connections", nil)
+	return slices.DeleteFunc(l, func(c bird.Connection) bool { return c.Kind != kind }), err
+}
+
+func (s *Shell) connectionState(c bird.Connection) string {
+	return s.paint(map[bool]string{true: green, false: red}[c.Up], c.State)
+}
+
+func showBMP(s *Shell, ctx context.Context) error {
+	l, err := s.connections(ctx, bird.BMP)
+	if err != nil {
+		return err
 	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Name", "State", "For")
+			for _, x := range l {
+				row(x.Name, s.connectionState(x), age(x.Since))
+			}
+		})
+	})
 }
 
 func showNeighbors(s *Shell, ctx context.Context) error {

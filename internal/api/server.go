@@ -172,6 +172,7 @@ type text struct{ contentType, body string }
 // expensive are the requests that take much memory or time for a short question.
 var expensive = map[string]bool{
 	"GET /v1/routes":           true,
+	"GET /v1/rpki/prefixes":    true,
 	"GET /v1/nat/translations": true,
 	"GET /v1/system/software":  true,
 	"GET /v1/config/history":   true,
@@ -295,6 +296,7 @@ func (s *Server) Handler() http.Handler {
 		return s.Routing.Sessions(r.Context())
 	})
 	s.route(mux, "GET /v1/routes", auth.ReadOnly, s.routes)
+	s.route(mux, "GET /v1/rpki/prefixes", auth.ReadOnly, s.origins)
 	s.route(mux, "GET /v1/firewall/counters", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Firewall.Counters(r.Context())
 	})
@@ -598,4 +600,26 @@ func lastResorts(l []netif.DefaultRoute, query string, found bool) (out []*bird.
 		out = append(out, &bird.Route{Prefix: d.Prefix.String(), Active: true, Type: "unicast", Protocol: "container", NextHops: []string{hop}})
 	}
 	return out
+}
+
+func (s *Server) origins(_ http.ResponseWriter, r *http.Request) (any, error) {
+	v := r.URL.Query()
+	n, err := limit(v, defaultRoutes)
+	if err != nil {
+		return nil, err
+	}
+	q := bird.OriginQuery{For: v.Get("for"), Server: v.Get("server"), Limit: n}
+	if a := v.Get("as"); a != "" {
+		as, err := strconv.ParseUint(a, 10, 32)
+		if err != nil {
+			return nil, badRequest(errors.New("as must be the number of an AS"))
+		}
+		number := uint32(as)
+		q.AS = &number
+	}
+	l, more, err := s.Routing.Origins(r.Context(), q)
+	if errors.Is(err, bird.ErrQuery) {
+		err = badRequest(err)
+	}
+	return Origins{Prefixes: l, Truncated: more}, err
 }

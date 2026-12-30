@@ -297,6 +297,18 @@ func (c *Client) Routes(ctx context.Context, r bird.RouteQuery) (api.Routes, err
 	return Get[api.Routes](ctx, c, "/v1/routes", q)
 }
 
+// Origins queries which AS may announce which prefixes.
+func (c *Client) Origins(ctx context.Context, o bird.OriginQuery) (api.Origins, error) {
+	q := url.Values{"for": {o.For}, "server": {o.Server}}
+	if o.AS != nil {
+		q.Set("as", strconv.FormatUint(uint64(*o.AS), 10))
+	}
+	if o.Limit > 0 {
+		q.Set("limit", strconv.Itoa(o.Limit))
+	}
+	return Get[api.Origins](ctx, c, "/v1/rpki/prefixes", q)
+}
+
 // Upgrade uploads a system image.
 func (c *Client) Upgrade(ctx context.Context, r io.Reader, o api.UpgradeOptions, out any) error {
 	q := url.Values{}

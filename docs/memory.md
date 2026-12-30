@@ -13,7 +13,8 @@ prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 
 **Take 1 GB for one or two full tables**, and more if you can: tables grow, and
 an upgrade needs memory too. 768 MB work with one, but without any reserve.
-Without a full table, 128 MB are enough.
+Without a full table, 128 MB are enough. **RPKI comes on top**: with it and a full table,
+take 2 GB.
 
 These numbers come from a synthetic table with realistic lengths of prefixes, AS
 paths and communities, in VMs whose processor was emulated. Real tables differ
@@ -27,13 +28,14 @@ somewhat, and real VMs load much faster.
   send it.
 * **The rest**: less than 100 MB, of which the management daemon has 10 to 16 MB.
 
-`show system memory` tells how much is in use. Three statements cost memory:
+`show system memory` tells how much is in use. These statements cost memory:
 
 | Statement | Cost |
 |---|---|
 | `keep-filtered` | Routes that a policy rejects stay in memory |
 | BMP before the policy | Keeps what neighbors sent besides what became of it |
 | Each neighbor with a full table | 250 MB |
+| `rpki server` | About 360 MB for 600,000 prefixes, and 60 MB for a second server with the same. `show rpki` has the number of yours |
 
 ## How it is saved
 
