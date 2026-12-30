@@ -34,13 +34,13 @@ type Feature struct {
 // Name implements engine.Feature.
 func (Feature) Name() string { return "interfaces" }
 
-const vlanID = `([1-9][0-9]{0,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-4])`
-
 // maxName is the longest name of an interface in Linux.
 const maxName = 15
 
+const number = `(0|[1-9][0-9]{0,3})`
+
 // NameType accepts the names of configurable interfaces.
-var NameType = schema.Match("<ethN[.VLAN[.VLAN]]|dumN|wgN>", `eth(0|[1-9][0-9]{0,3})(\.`+vlanID+`){0,2}|(dum|wg)(0|[1-9][0-9]{0,3})`)
+var NameType = schema.Match("<ethN[.N[.N]]|dumN|wgN>", `eth`+number+`(\.`+number+`){0,2}|(dum|wg)`+number)
 
 // speeds in Mbit/s.
 var speeds = []struct {
@@ -97,7 +97,10 @@ func (Feature) Schema() []*schema.Node {
 		Children: []*schema.Node{
 			{Name: "description", Help: "Free text", Kind: schema.Leaf, Type: schema.Text},
 			{Name: "disable", Help: "Keep the interface down", Kind: schema.Flag},
-			{Name: "vlan-protocol", Help: "Kind of the tag (ethN.VLAN only, default: 802.1q); providers often use 802.1ad for the outer one of two", Kind: schema.Leaf, Type: schema.Enum(netif.Dot1Q, netif.Dot1AD)},
+			{Name: "vlan", Help: "Tag of the packets that belong to this part of a card, or of another VLAN (ethN.N and ethN.N.N only)", Children: []*schema.Node{
+				{Name: "id", Help: "VLAN ID", Kind: schema.Leaf, Type: schema.Uint(1, 4094), Required: true},
+				{Name: "protocol", Help: "Kind of the tag (default: 802.1q); providers often use 802.1ad for the outer one of two", Kind: schema.Leaf, Type: schema.Enum(netif.Dot1Q, netif.Dot1AD)},
+			}},
 			{Name: "mtu", Help: "Maximum packet size in bytes, without VLAN tags", Kind: schema.Leaf, Type: schema.Uint(576, 9216)},
 			{Name: "shaping-rate", Help: "Limit of what is sent, shared fairly between flows (not dumN)", Kind: schema.Leaf, Type: schema.Bandwidth},
 			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN only)", Kind: schema.Leaf, Type: macType},
@@ -130,6 +133,7 @@ func (Feature) Schema() []*schema.Node {
 func (Feature) Validate(c *config.Node) []error {
 	var errs []error
 	owner := map[netip.Addr]string{}
+	tags := map[netif.VLANTag]string{}
 	for _, i := range c.Entries("interfaces") {
 		fail := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("interfaces "+i.Key+": "+format, a...))
@@ -170,6 +174,13 @@ func (Feature) Validate(c *config.Node) []error {
 			}
 		}
 		validateVLAN(c, i, fail)
+		if kindOf(i.Key) == netif.VLAN && i.Get("vlan").Has("id") {
+			tag := tagOf(i)
+			if o, used := tags[tag]; used {
+				fail("vlan id %d is already used on %s", tag.ID, o)
+			}
+			tags[tag] = i.Key
+		}
 		if i.Has("shaping-rate") && kindOf(i.Key) == netif.Dummy {
 			fail("shaping-rate is not possible on dumN interfaces, they send nothing")
 		}
@@ -210,12 +221,15 @@ func (Feature) Validate(c *config.Node) []error {
 }
 
 func validateVLAN(c, i *config.Node, fail func(string, ...any)) {
-	parent, _, ok := netif.ParseVLAN(i.Key)
+	parent, ok := netif.ParentOf(i.Key)
 	if !ok {
-		if i.Has("vlan-protocol") {
-			fail("vlan-protocol is only possible for VLANs, such as %s.100", i.Key)
+		if i.Has("vlan") {
+			fail("a vlan section is only possible for parts of a card, such as eth0.5")
 		}
 		return
+	}
+	if !i.Has("vlan") {
+		fail("the vlan section is missing")
 	}
 	if len(i.Key) > maxName {
 		fail("the name is longer than %d characters", maxName)
@@ -241,7 +255,7 @@ func mtuOf(c, i *config.Node) int {
 	if kindOf(i.Key) == netif.WireGuard {
 		def = defaultTunnelMTU
 	}
-	if parent, _, ok := netif.ParseVLAN(i.Key); ok {
+	if parent, ok := netif.ParentOf(i.Key); ok {
 		if p := c.Entry("interfaces", parent); p != nil {
 			def = mtuOf(c, p)
 		}
@@ -254,7 +268,7 @@ func disabled(c, i *config.Node) bool {
 	if i.Has("disable") {
 		return true
 	}
-	parent, _, ok := netif.ParseVLAN(i.Key)
+	parent, ok := netif.ParentOf(i.Key)
 	if !ok {
 		return false
 	}
@@ -310,7 +324,13 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	// VLANs go before what they are a part of, and come after it.
 	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b.Name) - depth(a.Name) })
 	for _, l := range links {
-		if c.Entry("interfaces", l.Name) != nil {
+		if i := c.Entry("interfaces", l.Name); i != nil {
+			// The tag of an existing VLAN cannot change. It is created again
+			// below, and so are VLANs inside of it, which go with it. All go
+			// before the first comes back, as tags may be swapped.
+			if l.VLAN != nil && *l.VLAN != tagOf(i) {
+				note(l.Name, f.Net.Delete(l.Name))
+			}
 			continue
 		}
 		if l.Kind == netif.VRF {
@@ -412,8 +432,9 @@ func (f Feature) disable(l netif.Link) error {
 }
 
 func tagOf(i *config.Node) netif.VLANTag {
-	parent, id, _ := netif.ParseVLAN(i.Key)
-	return netif.VLANTag{Parent: parent, ID: id, Protocol: cmp.Or(i.Str("vlan-protocol"), netif.Dot1Q)}
+	parent, _ := netif.ParentOf(i.Key)
+	v := i.Get("vlan")
+	return netif.VLANTag{Parent: parent, ID: v.Int("id", 0), Protocol: cmp.Or(v.Str("protocol"), netif.Dot1Q)}
 }
 
 // create makes an interface that is not a card.
@@ -432,14 +453,6 @@ func (f Feature) configure(c, i *config.Node) error {
 		return err
 	}
 	l := find(links, i.Key)
-	// The tag of an existing VLAN cannot change. VLANs inside of it go with
-	// it, and are created again when it is their turn.
-	if kind == netif.VLAN && l != nil && l.VLAN != nil && *l.VLAN != tagOf(i) {
-		if err := f.Net.Delete(i.Key); err != nil {
-			return err
-		}
-		l = nil
-	}
 	if l == nil {
 		if kind == netif.Ethernet {
 			return errors.New("does not exist")

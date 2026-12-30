@@ -3,7 +3,6 @@ package netif
 
 import (
 	"net/netip"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -57,15 +56,14 @@ const (
 	Dot1AD = "802.1ad" // the outer one of two, for providers
 )
 
-// ParseVLAN splits the name of a VLAN interface, such as eth0.100, or
-// eth0.200.100 for VLAN 100 in VLAN 200.
-func ParseVLAN(name string) (parent string, id int, ok bool) {
+// ParentOf returns what a VLAN interface is a part of: eth0 for eth0.1, and
+// eth0.1 for eth0.1.7. The numbers are names, not the tags.
+func ParentOf(name string) (parent string, ok bool) {
 	i := strings.LastIndexByte(name, '.')
 	if i < 0 {
-		return "", 0, false
+		return "", false
 	}
-	id, err := strconv.Atoi(name[i+1:])
-	return name[:i], id, err == nil
+	return name[:i], true
 }
 
 // Counters count since the interface exists.
