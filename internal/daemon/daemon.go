@@ -159,11 +159,15 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	shell := &sshd.Server{Key: hostKey, Log: log}
 
 	servers := names.New(log, outbound.Resolver.LookupNetIP)
+	var nameServers func([]string)
+	if container {
+		nameServers = outbound.SetServers // its /etc/resolv.conf is not ours
+	}
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
 		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups,
-		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(machine), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
+		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(machine), SetDevice: outbound.SetDevice, SetNameServers: nameServers, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
 	if err != nil {

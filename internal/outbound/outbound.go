@@ -121,11 +121,32 @@ func elsewhere(address string) error {
 // Resolver looks up names.
 var Resolver = &net.Resolver{PreferGo: true}
 
+// servers replace those of /etc/resolv.conf, which belongs to the runtime in a
+// container.
+var servers atomic.Pointer[[]string]
+
+// next takes turns, so that an attempt after a failure asks another server.
+var next atomic.Uint32
+
+// SetServers selects the DNS servers by address. Without any, those of
+// /etc/resolv.conf are used.
+func SetServers(addresses []string) { servers.Store(&addresses) }
+
+func server(address string) string {
+	l := servers.Load()
+	if l == nil || len(*l) == 0 {
+		return address
+	}
+	return net.JoinHostPort((*l)[int(next.Add(1)-1)%len(*l)], "53")
+}
+
 // Install makes the standard library use this package.
 func Install() {
 	Resolver.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-		return Dialer().DialContext(ctx, network, address)
+		return Dialer().DialContext(ctx, network, server(address))
 	}
 	net.DefaultResolver = Resolver
-	http.DefaultTransport.(*http.Transport).DialContext = Resolver.Dial
+	http.DefaultTransport.(*http.Transport).DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return Dialer().DialContext(ctx, network, address)
+	}
 }

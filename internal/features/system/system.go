@@ -51,6 +51,8 @@ type Feature struct {
 	SetDevice func(string)
 	// LearnedDNS returns the name servers that an instance got from DHCP.
 	LearnedDNS func(instance string) []string
+	// SetNameServers, if set, is told about the DNS servers as well.
+	SetNameServers func([]string)
 }
 
 // SecureListener is a server that can use a certificate by name.
@@ -249,6 +251,9 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	}
 	for _, s := range servers {
 		fmt.Fprintf(&resolv, "nameserver %s\n", s)
+	}
+	if f.SetNameServers != nil {
+		f.SetNameServers(servers)
 	}
 	ssh := sys.Get("services", "ssh")
 	// All listeners and connections below depend on it.

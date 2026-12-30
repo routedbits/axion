@@ -388,3 +388,23 @@ protocols { bgp { group links {
 	docker(t, "exec", names[0], "axion", "clear bgp neighbor fe80::2%eth1 soft")
 	docker(t, "exec", names[0], "ping", "-c1", "-W5", "-I", "10.97.1.1", "10.97.2.1")
 }
+
+// TestNameServer: a configured server goes before the one of Docker.
+func TestNameServer(t *testing.T) {
+	n := network(t, "dns", "10.98.13.0/24")
+	dns := host(t, "dns1", n, "10.98.13.53")
+	seen := func() bool { return strings.TrimSpace(docker(t, "exec", dns, "sh", "-c", "wc -c </tmp/query")) != "0" }
+	docker(t, "exec", "-d", dns, "sh", "-c", "nc -u -l -p 53 >/tmp/query")
+	conf := filepath.Join(t.TempDir(), "startup.conf")
+	if err := os.WriteFile(conf, []byte("system { name-server 10.98.13.53; }\nrouting-options { rpki { server a { address cache.example.net; } } }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	start(t, "dns2", n, "10.98.13.10", "-v", conf+":/config/startup.conf:ro", image)
+	for range 30 {
+		if seen() {
+			return
+		}
+		time.Sleep(time.Second)
+	}
+	t.Error("the configured name server got no query")
+}

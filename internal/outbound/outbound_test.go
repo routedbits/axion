@@ -107,3 +107,23 @@ func TestElsewhere(t *testing.T) {
 		}
 	}
 }
+
+func TestServers(t *testing.T) {
+	Install()
+	const of = "192.0.2.1:53"
+	if got := server(of); got != of {
+		t.Errorf("without configuration: %s", got)
+	}
+	SetServers([]string{"192.0.2.2", "2001:db8::2"})
+	got := map[string]bool{}
+	for range 2 {
+		got[server(of)] = true
+	}
+	if !got["192.0.2.2:53"] || !got["[2001:db8::2]:53"] {
+		t.Errorf("configured: %v", got)
+	}
+	SetServers(nil)
+	if got := server(of); got != of {
+		t.Errorf("removed: %s", got)
+	}
+}
