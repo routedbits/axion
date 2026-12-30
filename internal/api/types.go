@@ -8,6 +8,7 @@ import (
 
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/features/firewall"
+	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/netif"
 )
@@ -16,24 +17,52 @@ import (
 type Routing interface {
 	Sessions(ctx context.Context) ([]*bird.Session, error)
 	Routes(ctx context.Context, q bird.RouteQuery) ([]*bird.Route, bool, error)
+	Summary(ctx context.Context) (bird.Summary, error)
+	Clear(ctx context.Context, instance, neighbor string, soft bool) error
 }
 
 // Firewall gives access to packet counters.
 type Firewall interface {
 	Counters(ctx context.Context) ([]firewall.Counter, error)
+	// Rules returns what the kernel uses, in the language of nftables.
+	Rules(ctx context.Context) (string, error)
 }
 
 // Platform is the machine and its installed software.
 type Platform interface {
 	Info() (Info, error)
-	Logs(ctx context.Context) (string, error)
 	Reboot() error
 	PowerOff() error
 	Disks() ([]Disk, error)
 	Install(ctx context.Context, disk string) (*image.Manifest, error)
 	Slots() ([]image.Slot, error)
 	Upgrade(r io.Reader) (*image.Manifest, error)
+	// Fetch downloads an image and installs it like Upgrade.
+	Fetch(ctx context.Context, url, sha256 string) (*image.Manifest, error)
+	// Capture writes packets until ctx ends.
+	Capture(ctx context.Context, o CaptureOptions, w io.Writer) error
 	RollbackSoftware() (*image.Manifest, error)
+}
+
+// Health watches the services of the router.
+type Health interface {
+	Services() ([]health.Service, error)
+	Restart(name string) error
+}
+
+// ClearRequest restarts a BGP session.
+type ClearRequest struct {
+	Instance string `json:"instance,omitempty"`
+	Neighbor string `json:"neighbor"`
+	// Soft only has the routes sent again and evaluated.
+	Soft bool `json:"soft,omitempty"`
+}
+
+// FetchRequest names a system image to download.
+type FetchRequest struct {
+	URL string `json:"url"`
+	// SHA256 is the checksum of the file. Without it, the URL must be https.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Info describes the system.
@@ -46,6 +75,13 @@ type Info struct {
 	Uptime         int64     `json:"uptime_seconds"`
 	MemoryTotal    int64     `json:"memory_total_bytes"`
 	MemoryFree     int64     `json:"memory_available_bytes"`
+	SwapTotal      int64     `json:"swap_total_bytes"` // compressed, in memory
+	SwapFree       int64     `json:"swap_free_bytes"`
+	CPUs           int       `json:"cpus"`
+	CPUPercent     float64   `json:"cpu_percent"` // of all CPUs, over the last seconds
+	Load           float64   `json:"load"`        // over the last minute
+	Connections    int64     `json:"connections"` // tracked for the firewall
+	ConnectionsMax int64     `json:"connections_max"`
 	TLSFingerprint string    `json:"tls_fingerprint,omitempty"`
 	SSHFingerprint string    `json:"ssh_fingerprint,omitempty"`
 	CommitDeadline time.Time `json:"commit_confirm_deadline,omitzero"`
@@ -69,6 +105,14 @@ type Session struct {
 	Token string `json:"token,omitempty"`
 	User  string `json:"user"`
 	Class string `json:"class"`
+	// For interactive sessions.
+	Message    string `json:"message,omitempty"`
+	HideStatus bool   `json:"hide_status,omitempty"`
+}
+
+// Banner is what everyone may see before the login.
+type Banner struct {
+	Text string `json:"text"`
 }
 
 // EditRequest changes the candidate. All operations succeed or none.
@@ -146,4 +190,6 @@ type Interface struct {
 type Status interface {
 	Links() ([]netif.Link, error)
 	Tunnels() ([]netif.TunnelStatus, error)
+	Neighbors() ([]netif.Neighbor, error)
+	Optics() ([]netif.Optics, error)
 }

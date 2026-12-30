@@ -1,0 +1,218 @@
+// Package collector describes the state of the router as metrics.
+package collector
+
+import (
+	"context"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/metrics"
+	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/vrf"
+)
+
+// Sources is where the state comes from.
+type Sources struct {
+	Status   api.Status
+	Routing  api.Routing
+	Firewall api.Firewall
+	Platform api.Platform
+	Health   api.Health
+	Logs     *logs.Buffer
+	Log      *slog.Logger
+}
+
+const timeout = 10 * time.Second
+
+func boolean(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func instance(name string) string {
+	if name == "" {
+		return vrf.Default
+	}
+	return name
+}
+
+// Collect gathers everything. What fails is missing from the result, so that
+// one broken component does not blind the monitoring.
+func (s Sources) Collect(ctx context.Context) *metrics.Set {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	m := &metrics.Set{}
+	for _, part := range []struct {
+		name string
+		f    func(context.Context, *metrics.Set) error
+	}{
+		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"optics", s.optics},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs},
+	} {
+		err := part.f(ctx, m)
+		if err != nil {
+			s.Log.Debug("metrics are incomplete", "part", part.name, "error", err)
+		}
+		m.Add("axion_collect_success", metrics.Gauge, "Whether this part of the metrics is complete", boolean(err == nil), "part", part.name)
+	}
+	return m
+}
+
+func (s Sources) system(_ context.Context, m *metrics.Set) error {
+	i, err := s.Platform.Info()
+	if err != nil {
+		return err
+	}
+	m.Add("axion_info", metrics.Gauge, "Version of the system", 1, "version", i.Version, "kernel", i.Kernel, "slot", i.Slot)
+	gauge := func(name, help string, v float64) { m.Add("axion_system_"+name, metrics.Gauge, help, v) }
+	gauge("uptime_seconds", "Time since the start", float64(i.Uptime))
+	gauge("memory_total_bytes", "Installed memory", float64(i.MemoryTotal))
+	gauge("memory_available_bytes", "Memory available to programs", float64(i.MemoryFree))
+	gauge("swap_total_bytes", "Size of the compressed swap in memory", float64(i.SwapTotal))
+	gauge("swap_free_bytes", "Unused part of the swap", float64(i.SwapFree))
+	gauge("cpu_percent", "Usage of all CPUs", i.CPUPercent)
+	gauge("load1", "Average load over one minute", i.Load)
+	return nil
+}
+
+func (s Sources) services(_ context.Context, m *metrics.Set) error {
+	l, err := s.Health.Services()
+	for _, x := range l {
+		m.Add("axion_service_healthy", metrics.Gauge, "Whether the service works", boolean(x.Healthy), "service", x.Name)
+		m.Add("axion_service_restarts_total", metrics.Counter, "Restarts since the management daemon started", float64(x.Restarts), "service", x.Name)
+		m.Add("axion_service_memory_bytes", metrics.Gauge, "Resident memory", float64(x.Memory), "service", x.Name)
+		m.Add("axion_service_swapped_bytes", metrics.Gauge, "Memory in the swap", float64(x.Swapped), "service", x.Name)
+		m.Add("axion_service_cpu_seconds_total", metrics.Counter, "Used CPU time", x.CPU, "service", x.Name)
+	}
+	return err
+}
+
+func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
+	l, err := s.Status.Links()
+	for _, x := range l {
+		if x.Kind == netif.VRF {
+			continue
+		}
+		labels := []string{"interface", x.Name, "instance", instance(x.Instance)}
+		m.Add("axion_interface_up", metrics.Gauge, "Whether the interface passes traffic", boolean(x.Up && x.Carrier), labels...)
+		if x.Hardware != nil && x.Hardware.Speed > 0 {
+			m.Add("axion_interface_speed_bits_per_second", metrics.Gauge, "Speed of the link", float64(x.Hardware.Speed)*1e6, labels...)
+		}
+		m.Add("axion_interface_carrier_changes_total", metrics.Counter, "How often the link went up or down", float64(x.CarrierChanges), labels...)
+		for _, c := range []struct {
+			name, help string
+			rx, tx     uint64
+		}{
+			{"bytes", "Transferred bytes", x.RxBytes, x.TxBytes}, {"packets", "Transferred packets", x.RxPackets, x.TxPackets},
+			{"errors", "Damaged packets", x.RxErrors, x.TxErrors}, {"drops", "Dropped packets", x.RxDropped, x.TxDropped},
+		} {
+			name := "axion_interface_" + c.name + "_total"
+			m.Add(name, metrics.Counter, c.help, float64(c.rx), append(labels, "direction", "in")...)
+			m.Add(name, metrics.Counter, c.help, float64(c.tx), append(labels, "direction", "out")...)
+		}
+	}
+	return err
+}
+
+func (s Sources) optics(_ context.Context, m *metrics.Set) error {
+	l, err := s.Status.Optics()
+	for _, x := range l {
+		if x.Temperature != nil {
+			m.Add("axion_optics_temperature_celsius", metrics.Gauge, "Temperature of the transceiver", x.Temperature.Value, "interface", x.Interface)
+		}
+		if x.Voltage != nil {
+			m.Add("axion_optics_voltage_volts", metrics.Gauge, "Supply voltage of the transceiver", x.Voltage.Value, "interface", x.Interface)
+		}
+		for i, lane := range x.Lanes {
+			labels := []string{"interface", x.Interface, "lane", strconv.Itoa(i + 1)}
+			m.Add("axion_optics_rx_power_dbm", metrics.Gauge, "Received optical power", lane.RxPower.Value, labels...)
+			m.Add("axion_optics_tx_power_dbm", metrics.Gauge, "Transmitted optical power", lane.TxPower.Value, labels...)
+			m.Add("axion_optics_bias_milliamperes", metrics.Gauge, "Laser bias current", lane.Bias.Value, labels...)
+		}
+	}
+	return err
+}
+
+func (s Sources) wireguard(_ context.Context, m *metrics.Set) error {
+	l, err := s.Status.Tunnels()
+	for _, t := range l {
+		for _, p := range t.Peers {
+			labels := []string{"interface", t.Name, "peer", p.PublicKey}
+			if !p.LastHandshake.IsZero() {
+				m.Add("axion_wireguard_last_handshake_seconds", metrics.Gauge, "Time of the last handshake", float64(p.LastHandshake.Unix()), labels...)
+			}
+			m.Add("axion_wireguard_bytes_total", metrics.Counter, "Transferred bytes", float64(p.RxBytes), append(labels, "direction", "in")...)
+			m.Add("axion_wireguard_bytes_total", metrics.Counter, "Transferred bytes", float64(p.TxBytes), append(labels, "direction", "out")...)
+		}
+	}
+	return err
+}
+
+func (s Sources) bgp(ctx context.Context, m *metrics.Set) error {
+	l, err := s.Routing.Sessions(ctx)
+	for _, x := range l {
+		if strings.Contains(x.Neighbor, "/") {
+			continue // waits for neighbors, which are listed on their own
+		}
+		labels := []string{"neighbor", x.Neighbor, "as", strconv.FormatUint(uint64(x.PeerAS), 10), "instance", instance(x.Instance), "description", x.Description}
+		m.Add("axion_bgp_session_up", metrics.Gauge, "Whether the session is established", boolean(x.State == "Established"), labels...)
+		if t, err := time.Parse(time.RFC3339, x.Since); err == nil {
+			m.Add("axion_bgp_session_state_change_seconds", metrics.Gauge, "Time of the last change", float64(t.Unix()), labels...)
+		}
+		for _, f := range x.Families {
+			labels := append(labels[:len(labels):len(labels)], "family", f.Name)
+			gauge := func(name, help string, v uint64) {
+				m.Add("axion_bgp_routes_"+name, metrics.Gauge, help, float64(v), labels...)
+			}
+			gauge("accepted", "Routes that passed the import policy", f.Imported)
+			gauge("rejected", "Routes that the import policy rejected, if they are kept", f.Filtered)
+			gauge("active", "Routes that are the best for their destination", f.Active)
+			gauge("advertised", "Routes sent to the neighbor", f.Exported)
+			if f.Limit > 0 {
+				gauge("limit", "Prefix limit", f.Limit)
+			}
+			m.Add("axion_bgp_updates_total", metrics.Counter, "Route updates", float64(f.UpdatesReceived), append(labels, "direction", "in")...)
+			m.Add("axion_bgp_updates_total", metrics.Counter, "Route updates", float64(f.UpdatesSent), append(labels, "direction", "out")...)
+			m.Add("axion_bgp_withdraws_total", metrics.Counter, "Withdrawn routes", float64(f.WithdrawsReceived), append(labels, "direction", "in")...)
+			m.Add("axion_bgp_withdraws_total", metrics.Counter, "Withdrawn routes", float64(f.WithdrawsSent), append(labels, "direction", "out")...)
+		}
+	}
+	return err
+}
+
+func (s Sources) routes(ctx context.Context, m *metrics.Set) error {
+	x, err := s.Routing.Summary(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range x.Tables {
+		labels := []string{"instance", instance(t.Instance), "family", t.Family}
+		m.Add("axion_routes_destinations", metrics.Gauge, "Destinations in the routing table", float64(t.Networks), labels...)
+		m.Add("axion_routes_paths", metrics.Gauge, "Routes in the routing table", float64(t.Routes), labels...)
+		m.Add("axion_routes_installed", metrics.Gauge, "Routes in the kernel", float64(t.Installed), labels...)
+	}
+	m.Add("axion_routes_memory_bytes", metrics.Gauge, "Memory used by the routing daemon", float64(x.Memory))
+	return nil
+}
+
+func (s Sources) firewall(ctx context.Context, m *metrics.Set) error {
+	l, err := s.Firewall.Counters(ctx)
+	for _, c := range l {
+		m.Add("axion_firewall_packets_total", metrics.Counter, "Packets that matched a term", float64(c.Packets), "filter", c.Filter, "term", c.Term)
+		m.Add("axion_firewall_bytes_total", metrics.Counter, "Bytes that matched a term", float64(c.Bytes), "filter", c.Filter, "term", c.Term)
+	}
+	return err
+}
+
+func (s Sources) logs(_ context.Context, m *metrics.Set) error {
+	for k, n := range s.Logs.Counts() {
+		m.Add("axion_log_messages_total", metrics.Counter, "Log messages", float64(n), "source", k.Source, "level", k.Level.String())
+	}
+	return nil
+}

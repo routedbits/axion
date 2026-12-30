@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -185,6 +186,9 @@ func (s *Server) config() *ssh.ServerConfig {
 			}
 			return nil, nil
 		},
+	}
+	if o.Banner != "" {
+		c.BannerCallback = func(ssh.ConnMetadata) string { return strings.ReplaceAll(o.Banner, "\n", "\r\n") }
 	}
 	if o.ClassicalKEX {
 		c.KeyExchanges = append(c.KeyExchanges, ssh.KeyExchangeCurve25519)

@@ -5,22 +5,30 @@ package apitest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/netip"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/collector"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/image"
+	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/probe"
 )
 
 // Machine simulates the system below the API and records what is asked of it.
@@ -29,7 +37,10 @@ type Machine struct {
 	Upgraded string
 	Query    bird.RouteQuery
 	Addrs    []string
+	mu       sync.Mutex
 	Live     bool
+	Probed   probe.Options
+	Log      *logs.Buffer
 }
 
 var manifest = &image.Manifest{Version: "9.9", Built: time.Unix(0, 0).UTC()}
@@ -70,7 +81,9 @@ func (*Machine) Sessions(context.Context) ([]*bird.Session, error) {
 
 // Routes implements api.Routing.
 func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) ([]*bird.Route, bool, error) {
+	m.mu.Lock()
 	m.Query = q
+	m.mu.Unlock()
 	if q.For == "bogus" {
 		return nil, false, bird.ErrQuery
 	}
@@ -86,11 +99,90 @@ func (m *Machine) Info() (api.Info, error) {
 	if m.Live {
 		slot = ""
 	}
-	return api.Info{Hostname: "r1", Version: "1.0", Slot: slot, Uptime: 61, MemoryTotal: 128 << 20, MemoryFree: 64 << 20}, nil
+	return api.Info{Hostname: "r1", Version: "1.0", Slot: slot, Uptime: 61, MemoryTotal: 128 << 20, MemoryFree: 64 << 20, CPUs: 2, CPUPercent: 42, Load: 0.5,
+		SwapTotal: 100 << 20, SwapFree: 75 << 20, Connections: 12, ConnectionsMax: 1000}, nil
 }
 
-// Logs implements api.Platform.
-func (*Machine) Logs(context.Context) (string, error) { return "one\nTWO\nthree\n", nil }
+// Fetch implements api.Platform.
+func (m *Machine) Fetch(_ context.Context, url, sum string) (*image.Manifest, error) {
+	return manifest, m.call(strings.TrimSpace("fetch " + url + " " + sum))
+}
+
+// Capture implements api.Platform.
+func (m *Machine) Capture(_ context.Context, o api.CaptureOptions, w io.Writer) error {
+	_, err := fmt.Fprintf(w, "%+v\n", o)
+	return err
+}
+
+// Services implements api.Health.
+func (*Machine) Services() ([]health.Service, error) {
+	return []health.Service{{Name: "bird", PID: 7, Healthy: true, Uptime: 3700, Memory: 5 << 20, CPU: 1.5}, {Name: "axion", Problem: "no answer", Restarts: 2}}, nil
+}
+
+// Restart implements api.Health.
+func (m *Machine) Restart(name string) error {
+	if name != "bird" && name != "axion" {
+		return health.ErrUnknown
+	}
+	return m.call("restart " + name)
+}
+
+// Summary implements api.Routing.
+func (*Machine) Summary(context.Context) (bird.Summary, error) {
+	return bird.Summary{Memory: 100 << 20, Tables: []*bird.Table{{Family: "inet", Networks: 1000000, Routes: 2000000, Installed: 5}, {Instance: "red", Family: "inet6", Networks: 1}}}, nil
+}
+
+// Clear implements api.Routing.
+func (m *Machine) Clear(_ context.Context, instance, neighbor string, soft bool) error {
+	if neighbor == "192.0.2.9" {
+		return fmt.Errorf("%w: there is no neighbor 192.0.2.9", bird.ErrQuery)
+	}
+	return m.call(fmt.Sprintf("clear %q %s %v", instance, neighbor, soft))
+}
+
+// Neighbors implements api.Status.
+func (*Machine) Neighbors() ([]netif.Neighbor, error) {
+	return []netif.Neighbor{{Address: netip.MustParseAddr("192.0.2.2"), MAC: "02:00:00:00:00:02", Interface: "eth0", State: "reachable"}}, nil
+}
+
+// Optics implements api.Status.
+func (*Machine) Optics() ([]netif.Optics, error) {
+	limits := &netif.Limits{LowAlarm: -20, LowWarning: -18, HighWarning: 1, HighAlarm: 3}
+	return []netif.Optics{{
+		Interface: "eth0", Type: "SFP", Vendor: "ACME", Part: "LR", Serial: "S1", Wavelength: 1310, Temperature: &netif.Reading{Value: 30}, Voltage: &netif.Reading{Value: 3.3},
+		Lanes: []netif.Lane{{Bias: netif.Reading{Value: 35}, TxPower: netif.Reading{Value: -2, Limits: limits}, RxPower: netif.Reading{Value: -19, Limits: limits}}},
+	}}, nil
+}
+
+// probe simulates a path with one silent hop.
+func (m *Machine) probe(ctx context.Context, o probe.Options, emit func(probe.Result) error) error {
+	m.Probed = o
+	round := func(n int) []probe.Result {
+		if o.Hops == 0 {
+			return []probe.Result{{Round: n, Kind: probe.Reply, From: o.Target, RTT: 1.5 * float64(n), TTL: 60, Bytes: 64}}
+		}
+		return []probe.Result{
+			{Round: n, Hop: 1, Kind: probe.Exceeded, From: netip.MustParseAddr("127.0.0.1"), RTT: 0.5},
+			{Round: n, Hop: 2, Kind: probe.Timeout},
+			{Round: n, Hop: 3, Kind: probe.Reply, From: o.Target, RTT: 12},
+		}
+	}
+	for n := 1; o.Count == 0 || n <= o.Count; n++ {
+		for _, r := range round(n) {
+			if err := emit(r); err != nil {
+				return err
+			}
+		}
+		if o.Count == 0 {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}
+	return nil
+}
 
 // Reboot implements api.Platform.
 func (m *Machine) Reboot() error { return m.call("reboot") }
@@ -134,6 +226,9 @@ func (*Machine) Counters(context.Context) ([]firewall.Counter, error) {
 	return []firewall.Counter{{Filter: "F", Term: "T", Packets: 1, Bytes: 60}}, nil
 }
 
+// Rules implements api.Firewall.
+func (*Machine) Rules(context.Context) (string, error) { return "table inet axion {\n}\n", nil }
+
 // Check implements routing.Daemon.
 func (*Machine) Check(context.Context, string) error { return nil }
 
@@ -158,12 +253,16 @@ func (s *SSH) Configure(o system.SSHOptions) { s.Options = o }
 // New returns a server for a machine with an empty configuration.
 func New(t testing.TB) (*api.Server, *Machine) {
 	t.Helper()
-	m := &Machine{}
+	m := &Machine{Log: logs.NewBuffer(1 << 20)}
+	for i, e := range []logs.Entry{{Level: logs.Info, Source: logs.Bird, Message: "one"}, {Level: logs.Error, Source: logs.Kernel, Message: "TWO"}, {Level: logs.Debug, Source: logs.Axion, Message: "three"}} {
+		e.Time = time.Date(2026, 1, 2, 3, 4, i, 0, time.UTC)
+		m.Log.Append(e)
+	}
 	log := slog.New(slog.DiscardHandler)
 	dir := t.TempDir()
 	e, err := engine.New(engine.DirStore{Dir: filepath.Join(dir, "commits"), Keep: 50}, log,
 		routing.Feature{Daemon: m},
-		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}})
+		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetDevice: func(string) {}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,5 +272,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Log: log, Fingerprint: "f1f2"}, m
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Log: log, Fingerprint: "f1f2",
+		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Log: log}.Collect}, m
 }

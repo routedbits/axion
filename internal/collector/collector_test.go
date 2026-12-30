@@ -1,0 +1,68 @@
+package collector_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/jvoss/axion/internal/apitest"
+	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/collector"
+)
+
+func text(t *testing.T, s collector.Sources) string {
+	t.Helper()
+	var b strings.Builder
+	if err := s.Collect(context.Background()).WriteText(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func sources(t *testing.T) (collector.Sources, *apitest.Machine) {
+	_, m := apitest.New(t)
+	return collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Log: slog.New(slog.DiscardHandler)}, m
+}
+
+func TestCollect(t *testing.T) {
+	s, _ := sources(t)
+	out := text(t, s)
+	for _, want := range []string{
+		`axion_system_cpu_percent 42`,
+		`axion_service_healthy{service="axion"} 0`,
+		`axion_interface_up{interface="eth0",instance="default"} 1`,
+		`axion_interface_up{interface="dum0",instance="default"} 0`,
+		`axion_optics_rx_power_dbm{interface="eth0",lane="1"} -19`,
+		`axion_bgp_session_up{neighbor="192.0.2.3",as="65002",instance="default"} 0`,
+		`axion_bgp_routes_accepted{neighbor="192.0.2.2",as="65001",instance="default",family="inet"} 3`,
+		`axion_routes_destinations{instance="red",family="inet6"} 1`,
+		`axion_firewall_packets_total{filter="F",term="T"} 1`,
+		`axion_wireguard_last_handshake_seconds{`,
+		`axion_log_messages_total{source="kernel",level="error"} 1`,
+		`axion_collect_success{part="bgp"} 1`,
+	} {
+		if !strings.Contains(out, want+"\n") && !strings.Contains(out, want) {
+			t.Errorf("missing %s in\n%s", want, out)
+		}
+	}
+}
+
+type broken struct{ *apitest.Machine }
+
+func (broken) Sessions(context.Context) ([]*bird.Session, error) { return nil, errors.New("down") }
+func (broken) Summary(context.Context) (bird.Summary, error) {
+	return bird.Summary{}, errors.New("down")
+}
+
+func TestOneFailureDoesNotHideTheRest(t *testing.T) {
+	s, m := sources(t)
+	s.Routing = broken{m}
+	out := text(t, s)
+	for _, want := range []string{`axion_collect_success{part="bgp"} 0`, `axion_collect_success{part="routes"} 0`, "axion_interface_up{"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}

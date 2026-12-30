@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/jvoss/axion/internal/engine"
+	"github.com/jvoss/axion/internal/outbound"
 )
 
 // HTTPServer returns a server with limits that suit an exposed service.
@@ -76,9 +77,11 @@ type Sockets struct {
 func (l *Sockets) Set(addrs []string, serve func(net.Listener)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// A socket belongs to an address and a device.
+	device := outbound.Device()
 	want := map[string]bool{}
 	for _, a := range addrs {
-		want[a] = true
+		want[a+"%"+device] = true
 	}
 	// Close first: a specific address clashes with the wildcard.
 	for a, ln := range l.open {
@@ -89,11 +92,13 @@ func (l *Sockets) Set(addrs []string, serve func(net.Listener)) error {
 	}
 	var errs []error
 	for _, a := range addrs {
-		if l.open[a] != nil {
+		if l.open[a+"%"+device] != nil {
 			continue
 		}
 		// The address may not be up yet, or never on this machine.
-		lc := net.ListenConfig{Control: freebind}
+		lc := net.ListenConfig{Control: func(network, address string, c syscall.RawConn) error {
+			return errors.Join(freebind(network, address, c), outbound.Bind(c, device))
+		}}
 		ln, err := lc.Listen(context.Background(), "tcp", a)
 		if err != nil {
 			errs = append(errs, err)
@@ -102,7 +107,7 @@ func (l *Sockets) Set(addrs []string, serve func(net.Listener)) error {
 		if l.open == nil {
 			l.open = map[string]net.Listener{}
 		}
-		l.open[a] = ln
+		l.open[a+"%"+device] = ln
 		go serve(ln)
 	}
 	return errors.Join(errs...)

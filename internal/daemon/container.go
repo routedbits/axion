@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/engine"
+	"github.com/jvoss/axion/internal/logs"
 )
 
 const (
@@ -28,25 +29,17 @@ const (
 
 // Container runs the whole router as the first process of a container: what
 // init does on a machine, and the daemon.
-func Container(ctx context.Context, version string, newLogger func() *slog.Logger) error {
+func Container(ctx context.Context, version string) error {
 	ctx, stop := context.WithCancel(ctx)
 	var services sync.WaitGroup
 	defer services.Wait()
 	defer stop()
 
-	log := slog.Default()
+	buffer := logs.NewBuffer(logs.DefaultSize)
+	log := slog.New(logs.Handler(buffer, os.Stdout))
 	start := func(name string, args ...string) {
 		services.Go(func() { supervise(ctx, log, time.Second, name, args...) })
 	}
-	start("syslogd", "-n", "-C128")
-	for range 50 { // until there is a log to write to
-		if _, err := os.Stat("/dev/log"); err == nil {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	log = newLogger()
-
 	if out, err := exec.CommandContext(ctx, "sysctl", "-q", "-p", networkSysctls).CombinedOutput(); err != nil {
 		log.Warn("cannot change all network settings, the container needs more privileges to forward packets", "output", string(out))
 	}
@@ -60,7 +53,7 @@ func Container(ctx context.Context, version string, newLogger func() *slog.Logge
 	}
 	start("bird", "-f", "-u", "bird", "-g", "bird", "-c", filepath.Join(birdDir, "bird.conf"),
 		"-s", filepath.Join(birdDir, "bird.ctl"), "-P", filepath.Join(birdDir, "bird.pid"))
-	return run(ctx, version, log, stop)
+	return run(ctx, version, buffer, log, stop)
 }
 
 // prepareBird creates the directory that BIRD shares with the daemon.

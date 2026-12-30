@@ -87,6 +87,19 @@ var (
 		return s, nil
 	})
 
+	// Lines is free-form text with several lines.
+	Lines = Func("<text>", func(s string) (string, error) {
+		if len(s) > 4096 {
+			return "", errors.New("text is longer than 4096 bytes")
+		}
+		for _, r := range s {
+			if r < ' ' && r != '\n' || r == 0x7f {
+				return "", errors.New("text contains control characters")
+			}
+		}
+		return s, nil
+	})
+
 	// Address is an IPv4 or IPv6 address without zone.
 	Address = Func("<address>", func(s string) (string, error) {
 		a, err := parseAddr(s)

@@ -2,7 +2,6 @@
 package platform
 
 import (
-	"bufio"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -14,8 +13,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -38,6 +39,9 @@ type Machine struct {
 	// Stop, if set, means that the system is a container: its images and the
 	// disks belong to the host. It ends the container.
 	Stop func()
+
+	mu     sync.Mutex
+	sample cpuSample
 }
 
 // ErrContainer is returned for what only a machine can do.
@@ -72,39 +76,71 @@ func (m *Machine) Info() (api.Info, error) {
 	host, err := os.Hostname()
 	kernel, err2 := os.ReadFile(filepath.Join(m.Proc, "sys/kernel/osrelease"))
 	uptime, err3 := os.ReadFile(filepath.Join(m.Proc, "uptime"))
-	total, available, err4 := m.memory()
+	mem, err4 := m.memory()
+	load, _ := os.ReadFile(filepath.Join(m.Proc, "loadavg"))
+	number := func(name string) int64 {
+		b, _ := os.ReadFile(filepath.Join(m.Proc, "sys/net/netfilter", name)) // missing without connection tracking
+		n, _ := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		return n
+	}
+	var load1 float64
+	_, _ = fmt.Sscan(string(load), &load1) // zero if unknown
 	seconds, _, _ := strings.Cut(string(uptime), ".")
 	up, _ := strconv.ParseInt(seconds, 10, 64)
 	return api.Info{
 		Hostname: host, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.SlotSet.Running,
-		Container: m.Stop != nil, Uptime: up, MemoryTotal: total, MemoryFree: available,
+		Container: m.Stop != nil, Uptime: up, MemoryTotal: mem["MemTotal:"], MemoryFree: mem["MemAvailable:"],
+		SwapTotal: mem["SwapTotal:"], SwapFree: mem["SwapFree:"], CPUs: runtime.NumCPU(), CPUPercent: m.cpu(), Load: load1,
+		Connections: number("nf_conntrack_count"), ConnectionsMax: number("nf_conntrack_max"),
 	}, errors.Join(err, err2, err3, err4)
 }
 
-func (m *Machine) memory() (total, available int64, err error) {
-	f, err := os.Open(filepath.Join(m.Proc, "meminfo"))
-	if err != nil {
-		return 0, 0, err
-	}
-	defer func() { _ = f.Close() }()
-	for s := bufio.NewScanner(f); s.Scan(); {
+func (m *Machine) memory() (map[string]int64, error) {
+	b, err := os.ReadFile(filepath.Join(m.Proc, "meminfo"))
+	out := map[string]int64{}
+	for l := range strings.Lines(string(b)) {
 		var name string
 		var kib int64
-		_, _ = fmt.Sscan(s.Text(), &name, &kib) // other lines do not matter
-		switch name {
-		case "MemTotal:":
-			total = kib << 10
-		case "MemAvailable:":
-			available = kib << 10
-		}
+		_, _ = fmt.Sscan(l, &name, &kib) // other lines do not matter
+		out[name] = kib << 10
 	}
-	return total, available, nil
+	return out, err
 }
 
-// Logs implements api.Platform.
-func (*Machine) Logs(ctx context.Context) (string, error) {
-	out, err := exec.CommandContext(ctx, "logread").Output()
-	return string(out), err
+// cpuWindow is the shortest time to measure the CPU usage over.
+const cpuWindow = time.Second
+
+type cpuSample struct {
+	at          time.Time
+	busy, total float64
+	percent     float64
+}
+
+// cpu returns the usage since an earlier call.
+func (m *Machine) cpu() float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if time.Since(m.sample.at) < cpuWindow {
+		return m.sample.percent
+	}
+	b, _ := os.ReadFile(filepath.Join(m.Proc, "stat")) // always there
+	first, _, _ := strings.Cut(string(b), "\n")
+	now := cpuSample{at: time.Now()}
+	for i, f := range strings.Fields(strings.TrimPrefix(first, "cpu")) {
+		v, _ := strconv.ParseFloat(f, 64)
+		if i > 7 {
+			break // guests, which are part of the others
+		}
+		now.total += v
+		if i != 3 && i != 4 { // idle, waiting for disks
+			now.busy += v
+		}
+	}
+	if d := now.total - m.sample.total; d > 0 && m.sample.total > 0 {
+		now.percent = 100 * (now.busy - m.sample.busy) / d
+	}
+	m.sample = now
+	return now.percent
 }
 
 // later runs a command after the client got its answer.

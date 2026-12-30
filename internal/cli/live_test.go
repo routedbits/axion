@@ -1,0 +1,251 @@
+package cli
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/probe"
+)
+
+// session is a user at a terminal.
+func session(t *testing.T) (c *console, leave func()) {
+	t.Helper()
+	cl, _ := socket(t)
+	c = newConsole()
+	c.columns, c.lines = 160, 60
+	done := make(chan error, 1)
+	go func() { done <- Interact(context.Background(), cl, c, OpenFile) }()
+	c.waitFor(t, "root@r1> ")
+	return c, func() {
+		t.Helper()
+		c.press(t, "exit\r")
+		if err := within(t, done); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestLogin(t *testing.T) {
+	c, leave := session(t)
+	defer leave()
+	for _, want := range []string{"up 1m1s", "cpu ", " 42%", "of 128 MiB", "BGP sessions", "1,000,000 IPv4, 1 IPv6 routes",
+		"! service axion: no answer", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
+		if !strings.Contains(c.text(), want) {
+			t.Errorf("missing %q in %s", want, c.text())
+		}
+	}
+}
+
+func TestLoginTexts(t *testing.T) {
+	r := newRig(t)
+	r.run("configure", `set system login banner "Authorized use only\nGo away"`, `set system login message "Maintenance tonight"`,
+		"set system login hide-status", `set system login user jo class super-user`,
+		`set system login user jo authentication plain-text-password "why? because"`, "commit")
+	term := &typist{Reader: strings.NewReader("jo\rwhy? because\rexit\r")}
+	if err := Interact(context.Background(), r.Client, term, OpenFile); err != nil {
+		t.Fatal(err)
+	}
+	out := term.out.String()
+	banner, login, message := strings.Index(out, "only\r\nGo away\r\n"), strings.Index(out, "login: "), strings.Index(out, "Maintenance tonight\r\n")
+	if banner < 0 || login < banner || message < login {
+		t.Errorf("banner, login and message are at %d, %d, %d in %q", banner, login, message, out)
+	}
+	if strings.Contains(out, "cpu ") {
+		t.Error("the status is shown although it is disabled")
+	}
+}
+
+func TestLiveCommands(t *testing.T) {
+	for line, want := range map[string][]string{
+		"monitor":                  {"Interfaces", "BGP", "Routes", "Control plane protection", "Recent warnings", "TWO"},
+		"monitor bgp":              {"established", "Activity", "192.0.2.2"},
+		"monitor firewall":         {"Packets/s"},
+		"monitor interfaces":       {"Bandwidth", "eth0", "dum0"},
+		"monitor interfaces eth0":  {"peak", "Errors:", "of 1g"},
+		"monitor interfaces x":     {"there is no interface x"},
+		"mtr 192.0.2.9 instance x": {`there is no routing instance "x"`},
+		"mtr 192.0.2.9":            {"History", "192.0.2.9", "no answer", "100%"},
+	} {
+		t.Run(line, func(t *testing.T) {
+			c, leave := session(t)
+			c.press(t, line+"\r")
+			for _, w := range want {
+				c.waitFor(t, w)
+			}
+			c.press(t, "q")
+			c.waitFor(t, "\x1b[?1049l")
+			leave()
+		})
+	}
+}
+
+func TestInterruptedCommands(t *testing.T) {
+	c, leave := session(t)
+	c.press(t, "ping 192.0.2.9\r")
+	c.waitFor(t, "seq=3")
+	c.press(t, "\x03")
+	c.waitFor(t, "0.0% loss")
+	c.press(t, "monitor log level error\r")
+	c.waitFor(t, "TWO")
+	c.press(t, "\x03")
+	c.press(t, "show system\r")
+	c.waitFor(t, "Host name:")
+	leave()
+}
+
+func TestTools(t *testing.T) {
+	r := newRig(t)
+	r.contains(r.run("ping 192.0.2.9 count 2"), "Probing 192.0.2.9 (192.0.2.9) with 56 bytes", "64 bytes from 192.0.2.9: seq=2 ttl=60 time=3.00 ms",
+		"192.0.2.9 is without name, in AS 65001", "2 sent, 2 received, 0.0% loss; min/avg/max/stddev 1.50/2.25/3.00/")
+	if r.Probed.Hops != 0 || r.Probed.Count != 2 {
+		t.Errorf("options %+v", r.Probed)
+	}
+	r.contains(r.run("ping 192.0.2.9"), "5 sent") // ends without a terminal
+	out := r.run("traceroute 2001:db8::9 source 2001:db8::1 size 100 interval 0.2 hops 8 do-not-fragment")
+	r.contains(out, "Hop  Host", "127.0.0.1", "no answer", "2001:db8::9")
+	if o := r.Probed; o.Hops != 8 || o.Count != 3 || o.Size != 100 || o.Interval != 200*time.Millisecond || !o.DF || o.Source != netip.MustParseAddr("2001:db8::1") {
+		t.Errorf("options %+v", o)
+	}
+	r.contains(r.run("mtr 192.0.2.9"), "10") // a report, without a terminal
+	r.contains(r.run("monitor traffic eth0 count 3 filter \"tcp port 179\""), "Interface:eth0 Filter:tcp port 179 Count:3 Pcap:false")
+	r.contains(r.run("monitor traffic eth0 pcap"), "Pcap:true")
+	for line, want := range map[string]string{
+		"ping": "usage", "ping x count": "needs a value", "ping x count 0": "from 1", "ping x interval 0": "0.1 to 60", "ping x size 5 size 5": "twice",
+		"ping x family inet5": "one of inet, inet6", "ping 224.0.0.1": "cannot be probed", "ping 192.0.2.1 source 2001:db8::1": "families",
+		"ping host.example": "no DNS here", "ping 192.0.2.1 source x": "ParseAddr", "traceroute x hops 65": "to 64",
+		"monitor traffic": "usage", "monitor traffic x": "no interface", "monitor bgp": "terminal", "mtr": "usage",
+	} {
+		r.fails(line, want)
+	}
+}
+
+func TestPingShowsFailures(t *testing.T) {
+	var b strings.Builder
+	s := &Shell{Out: &b}
+	s.pingLine(probe.Result{Round: 1, Kind: probe.Unreachable, From: netip.MustParseAddr("192.0.2.1"), Detail: "too big", MTU: 1400})
+	s.pingLine(probe.Result{Round: 2, Kind: probe.Timeout})
+	if got := b.String(); got != "seq=1 unreachable from 192.0.2.1: too big, MTU 1400\nseq=2 timeout\n" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestShowState(t *testing.T) {
+	r := newRig(t)
+	for line, want := range map[string][]string{
+		"show log level error":                {"error   kernel   TWO"},
+		"show log source bird last 5":         {"bird     one"},
+		"show log match ^t":                   {"TWO", "three"},
+		"show metrics":                        {"axion_bgp_session_up{", "axion_service_healthy{service=\"bird\"} 1"},
+		"show neighbors":                      {"192.0.2.2  02:00:00:00:00:02  eth0       default   reachable"},
+		"show route summary":                  {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
+		"show system services":                {"bird     healthy      7  1h1m", "axion    no answer"},
+		"show interfaces optics":              {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
+		"show interfaces optics eth1":         {"No transceiver"},
+		"show firewall":                       {"Tracked connections: 12 of 1000"},
+		"show firewall rules":                 {"table inet axion"},
+		"show system":                         {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
+		"show bgp 192.0.2.2":                  {"192.0.2.2, AS 65001, Established", "Accepted"},
+		"clear bgp 192.0.2.2 soft":            {""},
+		"request system service restart bird": {""},
+	} {
+		r.contains(r.run(line), want...)
+	}
+	if out := r.run("show log level error"); strings.Contains(out, "one") {
+		t.Errorf("not filtered: %s", out)
+	}
+	r.Calls = nil
+	r.run("clear bgp 192.0.2.2 soft", "clear bgp 192.0.2.2", "request system service restart axion")
+	if got := strings.Join(r.Calls, ","); got != `clear "" 192.0.2.2 true,clear "" 192.0.2.2 false,restart axion` {
+		t.Errorf("calls %s", got)
+	}
+	r.answer, r.Calls = false, nil
+	r.run("clear bgp 192.0.2.2", "request system service restart bird")
+	if len(r.Calls) > 0 {
+		t.Errorf("not confirmed, but did %v", r.Calls)
+	}
+	r.answer = true
+	for line, want := range map[string]string{
+		"show bgp 192.0.2.77": "no neighbor", "clear bgp": "usage", "clear bgp 192.0.2.9": "no neighbor", "show log level loud": "one of",
+		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
+		"show route instance x": "no routing instance", "request system service restart": "usage", "request system service restart x": "no such service",
+		"show interfaces optics a b": "usage", "monitor interfaces a b": "usage", "show bgp a b": "unexpected",
+	} {
+		r.fails(line, want)
+	}
+}
+
+func TestRates(t *testing.T) {
+	m, now := newMeter(), time.Unix(1000, 0)
+	for i, x := range []struct {
+		value uint64
+		want  float64
+	}{{100, 0}, {300, 100}, {300, 0}, {50, 0}, {150, 50}} { // the counter was reset once
+		if got := m.rate("x", x.value, now.Add(time.Duration(2*i)*time.Second)); got != x.want {
+			t.Errorf("reading %d: %v per second, want %v", i, got, x.want)
+		}
+	}
+	for i := range 2 * historySize {
+		m.rate("y", uint64(i), now.Add(time.Duration(i)*time.Second))
+	}
+	if n := len(m.history["y"]); n != historySize {
+		t.Errorf("remembers %d rates", n)
+	}
+	if got := graph([]float64{1, 4, 2}, 4, 2); got[0] != "  █ " || got[1] != " ▄██" {
+		t.Errorf("graph %q", got)
+	}
+}
+
+func TestReadableNumbers(t *testing.T) {
+	for d, want := range map[time.Duration]string{-time.Second: "0s", 61 * time.Second: "1m1s", 3 * time.Hour: "3h0m", 51 * time.Hour: "2d3h"} {
+		if got := duration(d); got != want {
+			t.Errorf("%v: %s, want %s", d, got, want)
+		}
+	}
+	for n, want := range map[uint64]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567"} {
+		if got := count(n); got != want {
+			t.Errorf("%d: %s, want %s", n, got, want)
+		}
+	}
+	if got := age("before the start"); got != "before the start" {
+		t.Errorf("age %q", got)
+	}
+}
+
+func TestUploadOverSSH(t *testing.T) {
+	r := newRig(t)
+	r.Open = nil
+	r.fails("request system software add axion.img", "cannot use files of the router")
+	r.fails("request system software add -", "without terminal")
+	r.In = strings.NewReader("from pipe")
+	r.contains(r.run("request system software add -"), "Version 9.9 is ready")
+	if r.Upgraded != "from pipe" {
+		t.Errorf("uploaded %q", r.Upgraded)
+	}
+	r.fails("request system software add - sha256 00", "signature")
+}
+
+func TestStreamReportsErrors(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		e := json.NewEncoder(w)
+		_ = e.Encode(logs.Entry{Message: "first"})
+		_ = e.Encode(api.Error{Message: "it broke"})
+	}))
+	defer srv.Close()
+	c := client.Remote(strings.TrimPrefix(srv.URL, "https://"), fmt.Sprintf("%x", sha256.Sum256(srv.Certificate().Raw)))
+	var got []string
+	err := client.Stream(context.Background(), c, "GET", "/", nil, nil, func(e logs.Entry) error { got = append(got, e.Message); return nil })
+	if err == nil || err.Error() != "it broke" || len(got) != 1 {
+		t.Errorf("got %q, %v", got, err)
+	}
+}

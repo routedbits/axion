@@ -15,16 +15,18 @@ type console struct {
 	io.Reader
 	keys *io.PipeWriter
 
+	columns, lines int
+
 	mu  sync.Mutex
 	out strings.Builder
 }
 
 func newConsole() *console {
 	r, w := io.Pipe()
-	return &console{Reader: r, keys: w}
+	return &console{Reader: r, keys: w, columns: 60, lines: 8}
 }
 
-func (*console) Size() (width, height int) { return 60, 8 }
+func (c *console) Size() (width, height int) { return c.columns, c.lines }
 
 func (c *console) Write(b []byte) (int, error) {
 	c.mu.Lock()
@@ -134,7 +136,7 @@ func TestRefresh(t *testing.T) {
 	cl, _ := socket(t)
 	c := newConsole()
 	done := make(chan error, 1)
-	go func() { done <- Interact(context.Background(), cl, c, OpenImage) }()
+	go func() { done <- Interact(context.Background(), cl, c, OpenFile) }()
 	c.waitFor(t, "root@r1> ")
 	c.press(t, "show interfaces | refresh 60\r")
 	c.waitFor(t, "every 1m0s")

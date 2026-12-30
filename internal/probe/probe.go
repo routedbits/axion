@@ -15,6 +15,7 @@ import (
 type Options struct {
 	Target netip.Addr
 	Source netip.Addr // optional
+	Device string     // optional, to bind to
 	// Hops is the largest distance to examine. Zero examines only the
 	// destination.
 	Hops     int

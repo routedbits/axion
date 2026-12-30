@@ -15,6 +15,8 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 	"golang.org/x/sys/unix"
+
+	"github.com/jvoss/axion/internal/outbound"
 )
 
 const (
@@ -44,7 +46,7 @@ func open(o Options) (transport, error) {
 	}
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		var err error
-		return errors.Join(c.Control(func(fd uintptr) { err = pathMTU(int(fd), o) }), err)
+		return errors.Join(c.Control(func(fd uintptr) { err = pathMTU(int(fd), o) }), err, outbound.Bind(c, o.Device))
 	}}
 	conn, err := lc.ListenPacket(context.Background(), network, local)
 	if err != nil {

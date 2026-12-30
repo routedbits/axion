@@ -1,0 +1,68 @@
+package outbound
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"syscall"
+	"testing"
+
+	"github.com/jvoss/axion/internal/netif"
+)
+
+func TestInstall(t *testing.T) {
+	Install()
+	SetDevice("does-not-exist")
+	defer SetDevice("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hi") }))
+	defer srv.Close()
+	// Loopback is the same everywhere, so the local API works in any case.
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if _, err := Resolver.Dial(context.Background(), "udp", "192.0.2.1:53"); err == nil {
+		t.Error("a connection ignored the device")
+	}
+	if net.DefaultResolver != Resolver {
+		t.Error("the resolver is not installed")
+	}
+}
+
+func TestConnectionsStayInTheirInstance(t *testing.T) {
+	if os.Getenv("AXION_NETNS") == "" {
+		t.Skip("needs a network namespace of its own")
+	}
+	k := netif.Kernel{}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(k.CreateInstance("mgmt"))
+	defer func() { _ = k.Delete("vrf-mgmt") }()
+	must(k.Create("out0", netif.Dummy))
+	defer func() { _ = k.Delete("out0") }()
+	must(k.SetInstance("out0", "mgmt"))
+	must(k.AddAddress("out0", netip.MustParsePrefix("10.99.0.1/24")))
+	must(k.SetUp("out0", true))
+
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error { return Bind(c, "vrf-mgmt") }}
+	l, err := lc.Listen(context.Background(), "tcp", "10.99.0.1:0")
+	must(err)
+	defer func() { _ = l.Close() }()
+	if _, err := Dialer().Dial("tcp", l.Addr().String()); err == nil {
+		t.Error("reached the instance from outside")
+	}
+	SetDevice("vrf-mgmt")
+	defer SetDevice("")
+	c, err := Dialer().Dial("tcp", l.Addr().String())
+	must(err)
+	_ = c.Close()
+}

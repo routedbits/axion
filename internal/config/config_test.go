@@ -108,6 +108,19 @@ func TestEveryFormatRoundTrips(t *testing.T) {
 	}
 }
 
+func TestQuotedStrings(t *testing.T) {
+	for in, want := range map[string]string{`"a\nb"`: "a\nb", `"\\n"`: `\n`, `"\"x\""`: `"x"`, `"^\d+$"`: `^\d+$`, `"a#b"`: "a#b"} {
+		words, err := Words(in)
+		if err != nil || len(words) != 1 || words[0] != want {
+			t.Errorf("%s: %q, %v", in, words, err)
+			continue
+		}
+		if again, err := Words(quote(want)); err != nil || len(again) != 1 || again[0] != want {
+			t.Errorf("%s does not survive quoting: %q, %v", in, again, err)
+		}
+	}
+}
+
 func TestStatementsAreKeptInSchemaOrder(t *testing.T) {
 	n := New(testSchema(t))
 	for _, l := range []string{"interfaces eth0 mtu 1500", "interfaces eth0 description x", "system host-name a"} {

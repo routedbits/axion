@@ -21,8 +21,8 @@ import (
 // ErrExit is returned when the user leaves the shell.
 var ErrExit = errors.New("exit")
 
-// Opener opens a file or URL.
-type Opener func(ctx context.Context, name string) (io.ReadCloser, error)
+// Opener opens a file.
+type Opener func(name string) (io.ReadCloser, error)
 
 // Shell runs commands.
 type Shell struct {
@@ -34,8 +34,11 @@ type Shell struct {
 	Confirm func(question string) bool
 	// ReadBlock reads lines until end of input, for "load".
 	ReadBlock func() (string, error)
-	// Open opens a system image by path or URL.
+	// Open opens a system image. It is nil for users who have no business with
+	// the files of the router.
 	Open Opener
+	// In is the input of a command without terminal, or nil.
+	In io.Reader
 
 	screen *screen // nil without a terminal
 	plain  bool    // no colors

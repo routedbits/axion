@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +43,7 @@ func socket(t *testing.T) (*client.Client, *apitest.Machine) {
 func newRig(t *testing.T) *rig {
 	c, m := socket(t)
 	r := &rig{Machine: m, t: t, out: &strings.Builder{}, answer: true}
-	r.Shell = &Shell{Client: c, Out: r.out, User: "root", Host: "r1", Open: OpenImage,
+	r.Shell = &Shell{Client: c, Out: r.out, User: "root", Host: "r1", Open: OpenFile,
 		Confirm:   func(string) bool { return r.answer },
 		ReadBlock: func() (string, error) { return r.block, nil }}
 	return r
@@ -168,8 +167,8 @@ func TestShowCommands(t *testing.T) {
 		"show system":                            {"slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show system disks":                      {"vda", "1024 MiB"},
 		"show system software":                   {"9.9", "running, default", "next boot, not a system image"},
-		"show log":                               {"one\nTWO\n"},
-		"show log | match two":                   {"TWO\n"},
+		"show log":                               {"info    bird     one\n", "error   kernel   TWO\n"},
+		"show log | match two":                   {"kernel   TWO\n"},
 		"request api-token":                      {"axt_", "set system services api token"},
 		"req wire gen":                           {"Private key: ", "Public key:  "},
 		"":                                       {""},
@@ -206,19 +205,12 @@ func TestRequests(t *testing.T) {
 	if r.Upgraded != "from file" {
 		t.Errorf("uploaded %q", r.Upgraded)
 	}
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		if q.URL.Path != "/img" {
-			http.NotFound(w, q)
-			return
-		}
-		_, _ = io.WriteString(w, "from web")
-	}))
-	defer web.Close()
-	r.run("request system software add " + web.URL + "/img")
-	if r.Upgraded != "from web" {
-		t.Errorf("uploaded %q", r.Upgraded)
+	r.Calls = nil
+	r.contains(r.run("request system software add https://example.org/img"), "Version 9.9 is ready")
+	r.run("request system software add http://example.org/img sha256 abcd")
+	if got := strings.Join(r.Calls, ","); got != "fetch https://example.org/img,fetch http://example.org/img abcd" {
+		t.Errorf("calls %s", got)
 	}
-	r.fails("request system software add "+web.URL+"/nope", "404")
 	r.fails("request system software add /nonexistent", "no such file")
 	r.fails("request system install vdz", "no such disk")
 }
@@ -228,7 +220,7 @@ func TestUsageErrors(t *testing.T) {
 	for line, want := range map[string]string{
 		"bogus": "unknown command", "re": "incomplete", "show": "incomplete", "show i x": "no interface x", "show i x y": "usage",
 		"show \"x": "not closed", "show configuration | frob": "supported here", "| match x": "missing command",
-		"show log | match": "usage", "show route a b c": "usage", "request system install": "usage",
+		"show log | match": "usage", "show route a b c": "unexpected argument", "request system install": "usage",
 		"request system software add": "usage", "show system bogus": "unexpected argument",
 		"show configuration bogus": "unknown statement",
 	} {
@@ -268,10 +260,17 @@ func TestCompletion(t *testing.T) {
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system re", "request system reboot ")
-	tab("show route ", "show route neighbor ")
-	tab("show route neighbor ", "show route neighbor ", "<address>")
-	tab("show route 10.0.0.0/8 ", "show route 10.0.0.0/8 neighbor ")
-	tab("request system software add ", "request system software add ", "<url|file>")
+	tab("show route ", "show route ", "summary", "<address|prefix>", "neighbor", "instance")
+	tab("show route neighbor ", "show route neighbor 192.0.2.")
+	tab("show route 10.0.0.0/8 i", "show route 10.0.0.0/8 instance ")
+	tab("request system software add ", "request system software add ", "<url|file|->")
+	tab("request system software add x ", "request system software add x sha256 ")
+	tab("show log level w", "show log level warning ")
+	tab("show log source b", "show log source bird ")
+	tab("ping ", "ping ", "<host>")
+	tab("ping x count 3 si", "ping x count 3 size ")
+	tab("monitor interfaces e", "monitor interfaces eth0 ")
+	tab("request system service restart b", "request system service restart bird ")
 	tab("bogus ", "bogus ")
 	tab("show \"", "show \"")
 	r.run("configure", "edit protocols bgp group G")
@@ -306,7 +305,7 @@ func TestInteractiveSession(t *testing.T) {
 			"garbage\x03load merge\rsystem { name-server 192.0.2.53; }\r" + eof +
 			"commit\r" + eof + "request system reboot\ryes\rbogus\r" + eof)}
 	// Creating the first user ends the open console session.
-	err := Interact(context.Background(), c, term, OpenImage)
+	err := Interact(context.Background(), c, term, OpenFile)
 	out := term.out.String()
 	if !client.IsUnauthorized(err) || !strings.Contains(out, "commit complete") || !strings.Contains(out, "Possible completions") {
 		t.Fatalf("err %v\n%s", err, out)
@@ -314,7 +313,7 @@ func TestInteractiveSession(t *testing.T) {
 
 	term = &typist{Reader: strings.NewReader("\rjo\rwrong password\rjo\rwhy? because\r" +
 		"show configuration system\rrequest system reboot\ryes\rrequest system poweroff\r\rbogus\r" + eof)}
-	if err := Interact(context.Background(), c, term, OpenImage); err != nil {
+	if err := Interact(context.Background(), c, term, OpenFile); err != nil {
 		t.Fatal(err)
 	}
 	out = term.out.String()
@@ -331,11 +330,11 @@ func TestInteractiveSession(t *testing.T) {
 	}
 
 	term = &typist{Reader: strings.NewReader("jo\rwhy? because\rexit\r")}
-	if err := Interact(context.Background(), c, term, OpenImage); err != nil {
+	if err := Interact(context.Background(), c, term, OpenFile); err != nil {
 		t.Error(err)
 	}
 	for _, in := range []string{"a\rx\rb\rx\rc\rx\r", "", "a\r"} {
-		if err := Interact(context.Background(), c, &typist{Reader: strings.NewReader(in)}, OpenImage); err == nil {
+		if err := Interact(context.Background(), c, &typist{Reader: strings.NewReader(in)}, OpenFile); err == nil {
 			t.Errorf("%q: logged in", in)
 		}
 	}

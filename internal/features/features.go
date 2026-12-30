@@ -7,15 +7,17 @@ import (
 	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/features/telemetry"
 	"github.com/jvoss/axion/internal/netif"
 )
 
 // Backends connect the features to the machine.
 type Backends struct {
-	Net    netif.Backend
-	Shared bool // the network cards, see interfaces.Feature
-	Router routing.Daemon
-	System system.Feature
+	Net       netif.Backend
+	Shared    bool // the network cards, see interfaces.Feature
+	Router    routing.Daemon
+	System    system.Feature
+	Telemetry telemetry.Feature
 }
 
 // All returns the features in the order in which they are applied. The
@@ -30,5 +32,6 @@ func All(b Backends, fw *firewall.Feature) []engine.Feature {
 		ifs,
 		routing.Feature{Daemon: b.Router},
 		b.System,
+		b.Telemetry,
 	}
 }

@@ -5,8 +5,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"log/slog"
-	"log/syslog"
 	"net"
 	"os"
 	"os/signal"
@@ -42,9 +40,9 @@ func main() {
 	var err error
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == "daemon":
-		err = daemon.Run(ctx, version, logger())
+		err = daemon.Run(ctx, version)
 	case len(os.Args) == 2 && os.Args[1] == "container":
-		err = daemon.Container(ctx, version, logger)
+		err = daemon.Container(ctx, version)
 	default:
 		err = shell(ctx)
 	}
@@ -53,19 +51,6 @@ func main() {
 		stop()
 		os.Exit(1) //nolint:gocritic // stop was called
 	}
-}
-
-func logger() *slog.Logger {
-	w, err := syslog.New(syslog.LOG_DAEMON|syslog.LOG_INFO, "axion")
-	if err != nil {
-		return slog.Default()
-	}
-	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-		if a.Key == slog.TimeKey {
-			return slog.Attr{} // syslog has its own
-		}
-		return a
-	}}))
 }
 
 func shell(ctx context.Context) error {
@@ -99,7 +84,7 @@ func shell(ctx context.Context) error {
 	fd := int(os.Stdin.Fd())
 	line := strings.Join(flag.Args(), " ")
 	if line != "" && !(term.IsTerminal(fd) && term.IsTerminal(int(os.Stdout.Fd()))) {
-		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenImage, Confirm: func(string) bool { return true }}
+		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenFile, In: os.Stdin, Confirm: func(string) bool { return true }}
 		return s.Run(ctx, line)
 	}
 	old, err := term.MakeRaw(fd)
@@ -108,9 +93,9 @@ func shell(ctx context.Context) error {
 	}
 	defer func() { _ = term.Restore(fd, old) }()
 	if line != "" {
-		return cli.Command(ctx, c, tty{}, line, cli.OpenImage)
+		return cli.Command(ctx, c, tty{}, line, cli.OpenFile)
 	}
-	return cli.Interact(ctx, c, tty{}, cli.OpenImage)
+	return cli.Interact(ctx, c, tty{}, cli.OpenFile)
 }
 
 // tty is the terminal the program was started on.

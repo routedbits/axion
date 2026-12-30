@@ -62,6 +62,7 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		return err
 	}
 	s.User = session.User
+	s.welcome(ctx, session)
 	s.Confirm = func(q string) bool {
 		t.SetPrompt(q + " [yes,no] (no) ")
 		l, err := t.ReadLine()
@@ -137,6 +138,11 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 
 func login(ctx context.Context, c *client.Client, t *term.Terminal) (api.Session, error) {
 	s, err := client.Get[api.Session](ctx, c, "/v1/session", nil)
+	if client.IsUnauthorized(err) {
+		if b, berr := client.Get[api.Banner](ctx, c, "/v1/banner", nil); berr == nil {
+			_, _ = io.WriteString(t, b.Text)
+		}
+	}
 	for try := 0; client.IsUnauthorized(err) && try < loginRetries; try++ {
 		t.SetPrompt("login: ")
 		user, rerr := t.ReadLine()

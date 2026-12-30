@@ -34,7 +34,7 @@ func TestApply(t *testing.T) {
 	l := &fakeListener{}
 	f := Feature{
 		SetHostname: func(h string) error { host = h; return nil },
-		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l, SSH: &fakeSSH{},
+		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l, SSH: &fakeSSH{}, SetDevice: func(string) {},
 	}
 	tests := []struct {
 		in, host, resolv string
@@ -80,7 +80,7 @@ const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPKSUnyqMYPyoQ3ZZ0fYyCnYzSlcEH
 
 func TestSSH(t *testing.T) {
 	ssh := &fakeSSH{}
-	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: ssh}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: ssh, SetDevice: func(string) {}}
 	const user = `login { user jo { class super-user; authentication { plain-text-password "long enough"; ssh-key "` + key + `"; } } }`
 	for _, tt := range []struct {
 		services string
@@ -89,7 +89,7 @@ func TestSSH(t *testing.T) {
 	}{
 		{"", nil, SSHOptions{}},
 		{"enable;", []string{":22"}, SSHOptions{}},
-		{"enable; port 2222; listen-address 192.0.2.1; allow-passwords; allow-classical-key-exchange;", []string{"192.0.2.1:2222"}, SSHOptions{true, true}},
+		{"enable; port 2222; listen-address 192.0.2.1; allow-passwords; allow-classical-key-exchange;", []string{"192.0.2.1:2222"}, SSHOptions{Passwords: true, ClassicalKEX: true}},
 	} {
 		c := parse(t, "system { "+user+" services { ssh { "+tt.services+" } } }")
 		testutil.WantErrors(t, Feature{}.Validate(c))
@@ -100,5 +100,21 @@ func TestSSH(t *testing.T) {
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, "system { services { ssh { enable; port 8443; } api { enable; } } }")), "no user has an ssh-key", "same port")
 	if got := Ports(parse(t, "system { services { ssh { enable; } api { port 1; } } }")); !slices.Equal(got, []string{"22"}) {
 		t.Errorf("ports %v", got)
+	}
+}
+
+func TestLoginTextsAndManagementInstance(t *testing.T) {
+	var device string
+	ssh := &fakeSSH{}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: ssh, SetDevice: func(d string) { device = d }}
+	c := parse(t, `system { management-instance mgmt; login { banner "one\ntwo"; message hello; } }`)
+	if err := f.Apply(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if device != "vrf-mgmt" || ssh.Banner != "one\ntwo\n" || Message(c, "message") != "hello\n" {
+		t.Errorf("device %q, banner %q, message %q", device, ssh.Banner, Message(c, "message"))
+	}
+	if err := f.Apply(context.Background(), parse(t, "")); err != nil || device != "" || ssh.Banner != "" {
+		t.Errorf("not reset: device %q, banner %q, %v", device, ssh.Banner, err)
 	}
 }

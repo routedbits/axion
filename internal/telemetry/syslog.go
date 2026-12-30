@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/outbound"
 )
 
 // Transports of syslog.
@@ -44,9 +45,9 @@ func (s *syslogConn) dial(ctx context.Context) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if s.Transport == TLS {
-		return (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", s.Address)
+		return (&tls.Dialer{NetDialer: outbound.Dialer(), Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", s.Address)
 	}
-	return (&net.Dialer{}).DialContext(ctx, s.Transport, s.Address)
+	return outbound.Dialer().DialContext(ctx, s.Transport, s.Address)
 }
 
 func (s *syslogConn) send(ctx context.Context, entries []logs.Entry) (err error) {

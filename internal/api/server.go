@@ -7,16 +7,23 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/engine"
+	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/health"
+	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/metrics"
 	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/probe"
 )
 
 const (
@@ -36,11 +43,20 @@ type Server struct {
 	Routing  Routing
 	Firewall Firewall
 	Platform Platform
+	Health   Health
 	Log      *slog.Logger
+	Logs     *logs.Buffer
+	// Probe examines the path to a destination, see package probe.
+	Probe    func(ctx context.Context, o probe.Options, emit func(probe.Result) error) error
+	Resolver *net.Resolver
+	// Collect gathers metrics.
+	Collect func(ctx context.Context) *metrics.Set
 	// Fingerprint identifies the TLS certificate.
 	Fingerprint string
 	// SSHFingerprint identifies the SSH host key.
 	SSHFingerprint string
+
+	streams atomic.Int32
 }
 
 type ctxKey int
@@ -82,7 +98,7 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, engine.ErrInvalid):
 		return http.StatusUnprocessableEntity
-	case errors.Is(err, engine.ErrNoCommit), errors.Is(err, config.ErrNotFound):
+	case errors.Is(err, health.ErrUnknown), errors.Is(err, engine.ErrNoCommit), errors.Is(err, config.ErrNotFound):
 		return http.StatusNotFound
 	}
 	return http.StatusInternalServerError
@@ -155,6 +171,8 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 		switch v := v.(type) {
 		case nil:
 			w.WriteHeader(http.StatusNoContent)
+		case stream:
+			s.stream(w, r, v)
 		case text:
 			w.Header().Set("Content-Type", v.contentType)
 			_, _ = io.WriteString(w, v.body)
@@ -168,13 +186,16 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.route(mux, "POST /v1/login", auth.None, s.login)
+	s.route(mux, "GET /v1/banner", auth.None, func(http.ResponseWriter, *http.Request) (any, error) {
+		return Banner{system.Message(s.Engine.Running(), "banner")}, nil
+	})
 	s.route(mux, "POST /v1/logout", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		s.Auth.Logout(bearer(r))
 		return nil, nil
 	})
 	s.route(mux, "GET /v1/session", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		id := identity(r)
-		return Session{User: id.User, Class: id.Class.String()}, nil
+		return s.session(id, ""), nil
 	})
 
 	s.route(mux, "GET /v1/config", auth.ReadOnly, s.getConfig)
@@ -201,7 +222,7 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "GET /v1/interfaces", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		links, err := s.Status.Links()
 		out := make([]Interface, 0, len(links))
-		for _, l := range links {
+		for _, l := range visible(links) {
 			i := Interface{Link: l}
 			if c := s.Engine.Running().Entry("interfaces", l.Name); c != nil {
 				i.Description = c.Str("description")
@@ -230,10 +251,6 @@ func (s *Server) Handler() http.Handler {
 		info.TLSFingerprint, info.SSHFingerprint = s.Fingerprint, s.SSHFingerprint
 		info.CommitDeadline = s.Engine.PendingUntil()
 		return info, err
-	})
-	s.route(mux, "GET /v1/system/logs", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		out, err := s.Platform.Logs(r.Context())
-		return text{contentTypePlain, out}, err
 	})
 	s.route(mux, "POST /v1/system/reboot", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
 		return nil, s.Platform.Reboot()
@@ -267,6 +284,7 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "POST /v1/system/software/rollback", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.Platform.RollbackSoftware()
 	})
+	s.moreRoutes(mux)
 	return mux
 }
 
@@ -277,7 +295,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	token, id, err := s.Auth.Login(req.User, req.Password)
 	s.Log.Info("login", "user", req.User, "from", r.RemoteAddr, "ok", err == nil)
-	return Session{Token: token, User: id.User, Class: id.Class.String()}, err
+	return s.session(id, token), err
+}
+
+func (s *Server) session(id auth.Identity, token string) Session {
+	c := s.Engine.Running()
+	return Session{Token: token, User: id.User, Class: id.Class.String(),
+		Message: system.Message(c, "message"), HideStatus: c.Get("system", "login").Has("hide-status")}
 }
 
 func options(r *http.Request) config.Options {
@@ -426,7 +450,10 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {
 
 func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	query := bird.RouteQuery{For: q.Get("for"), Neighbor: q.Get("neighbor"), Limit: defaultRoutes}
+	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), Limit: defaultRoutes}
+	if err := s.instance(query.Instance); err != nil {
+		return nil, badRequest(err)
+	}
 	if l := q.Get("limit"); l != "" {
 		n, err := strconv.Atoi(l)
 		if err != nil || n < 1 || n > 100*defaultRoutes {

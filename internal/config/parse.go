@@ -57,10 +57,19 @@ func tokenize(in string) ([]token, error) {
 					i++
 					break
 				}
-				if in[i] == '\\' && i+1 < len(in) && in[i+1] != '\n' {
-					i++
+				c := in[i]
+				if c == '\\' && i+1 < len(in) {
+					// Other backslashes are kept, for regular expressions.
+					switch in[i+1] {
+					case '\\', '"':
+						i++
+						c = in[i]
+					case 'n':
+						i++
+						c = '\n'
+					}
 				}
-				b.WriteByte(in[i])
+				b.WriteByte(c)
 			}
 			out = append(out, token{b.String(), line, true})
 		default:

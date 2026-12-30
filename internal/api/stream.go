@@ -1,0 +1,393 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/probe"
+	"github.com/jvoss/axion/internal/vrf"
+)
+
+const (
+	maxStreams    = 32
+	defaultLogs   = 200
+	maxLogs       = 10000
+	lookupTimeout = 2 * time.Second
+	resolveTime   = 5 * time.Second
+
+	contentTypeLines = "application/x-ndjson"
+	contentTypePcap  = "application/vnd.tcpdump.pcap"
+)
+
+// revokeInterval is how often the rights of open streams are checked. It is
+// shorter in tests.
+var revokeInterval = 5 * time.Second
+
+// stream is an answer without known end. It is sent while it is produced.
+type stream struct {
+	contentType string
+	run         func(ctx context.Context, w io.Writer) error
+}
+
+// lines is a stream of JSON values, one on each line. An error after the first
+// one is sent as the last line.
+func lines(run func(ctx context.Context, emit func(any) error) error) stream {
+	return stream{contentTypeLines, func(ctx context.Context, w io.Writer) error {
+		e := json.NewEncoder(w)
+		err := run(ctx, func(v any) error { return e.Encode(v) })
+		if err != nil && ctx.Err() == nil {
+			_ = e.Encode(Error{err.Error()}) // the client may be gone
+		}
+		return nil
+	}}
+}
+
+// flusher sends everything at once.
+type flusher struct {
+	http.ResponseWriter
+	c *http.ResponseController
+}
+
+func (f flusher) Write(b []byte) (int, error) {
+	n, err := f.ResponseWriter.Write(b)
+	return n, errors.Join(err, f.c.Flush())
+}
+
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, v stream) {
+	if s.streams.Add(1) > maxStreams {
+		s.streams.Add(-1)
+		reply(w, http.StatusServiceUnavailable, Error{"too many streams are open"})
+		return
+	}
+	defer s.streams.Add(-1)
+	c := http.NewResponseController(w)
+	_ = errors.Join(c.SetWriteDeadline(time.Time{}), c.SetReadDeadline(time.Time{})) // keep the default if unsupported
+	w.Header().Set("Content-Type", v.contentType)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	go s.revoke(ctx, r, cancel)
+	if err := v.run(ctx, flusher{w, c}); err != nil && ctx.Err() == nil {
+		s.Log.Warn("stream ended", "path", r.URL.Path, "error", err)
+	}
+}
+
+// revoke ends a stream when its user loses the right to it.
+func (s *Server) revoke(ctx context.Context, r *http.Request, cancel func()) {
+	class := identity(r).Class
+	t := time.NewTicker(revokeInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if id, err := s.authenticate(r); err != nil || id.Class < class {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) logs(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	f, limit := logs.All, defaultLogs
+	f.Sources = q["source"]
+	if l := q.Get("level"); l != "" {
+		if err := f.Level.UnmarshalText([]byte(l)); err != nil {
+			return nil, badRequest(err)
+		}
+	}
+	if m := q.Get("match"); m != "" {
+		var err error
+		if f.Match, err = logs.Pattern(m); err != nil {
+			return nil, badRequest(err)
+		}
+	}
+	if v := q.Get("since"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			f.Since = time.Now().Add(-d)
+		} else if f.Since, err = time.Parse(time.RFC3339, v); err != nil {
+			return nil, badRequest(fmt.Errorf("since: %q is neither a duration like 10m nor a time", v))
+		}
+	}
+	if l := q.Get("limit"); l != "" {
+		n, err := strconv.Atoi(l)
+		if err != nil || n < 0 || n > maxLogs {
+			return nil, badRequest(fmt.Errorf("limit must be from 0 to %d", maxLogs))
+		}
+		limit = n
+	}
+	var last []logs.Entry
+	pos := uint64(0)
+	if limit > 0 {
+		last, pos = s.Logs.Last(f, limit)
+	} else {
+		_, pos = s.Logs.Last(f, 1)
+	}
+	if q.Get("follow") == "" {
+		return append([]logs.Entry{}, last...), nil
+	}
+	return lines(func(ctx context.Context, emit func(any) error) error {
+		for {
+			for _, e := range last {
+				if err := emit(e); err != nil {
+					return err
+				}
+			}
+			var err error
+			if last, pos, _, err = s.Logs.Next(ctx, f, pos, defaultLogs); err != nil {
+				return err
+			}
+		}
+	}), nil
+}
+
+// ProbeRequest asks for ping, traceroute or both in one, see package probe.
+type ProbeRequest struct {
+	Target     string `json:"target"` // name or address
+	Family     string `json:"family,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Instance   string `json:"instance,omitempty"`
+	Hops       int    `json:"hops,omitempty"`
+	Count      int    `json:"count,omitempty"`
+	IntervalMS int    `json:"interval_ms,omitempty"`
+	TimeoutMS  int    `json:"timeout_ms,omitempty"`
+	Size       int    `json:"size,omitempty"`
+	DF         bool   `json:"do_not_fragment,omitempty"`
+}
+
+// ProbeEvent is a line of the answer. One of the fields is set.
+type ProbeEvent struct {
+	Target *netip.Addr   `json:"target,omitempty"`
+	Host   *Host         `json:"host,omitempty"`
+	Result *probe.Result `json:"result,omitempty"`
+}
+
+// Host is what is known about an address on the path.
+type Host struct {
+	Address netip.Addr `json:"address"`
+	Name    string     `json:"name,omitempty"`
+	AS      string     `json:"as,omitempty"` // origin of the route to it
+}
+
+func (s *Server) probe(w http.ResponseWriter, r *http.Request) (any, error) {
+	req, err := body[ProbeRequest](w, r)
+	if err != nil {
+		return nil, err
+	}
+	target, err := s.resolve(r.Context(), req)
+	if err != nil {
+		return nil, badRequest(err)
+	}
+	o := probe.Options{
+		Target: target, Device: vrf.Device(req.Instance), Hops: req.Hops, Count: req.Count, Size: req.Size, DF: req.DF,
+		Interval: time.Duration(req.IntervalMS) * time.Millisecond, Timeout: time.Duration(req.TimeoutMS) * time.Millisecond,
+	}
+	if req.Source != "" {
+		if o.Source, err = netip.ParseAddr(req.Source); err != nil {
+			return nil, badRequest(err)
+		}
+	}
+	if err := errors.Join(o.Validate(), s.instance(req.Instance)); err != nil {
+		return nil, badRequest(err)
+	}
+	return lines(func(ctx context.Context, emit func(any) error) error {
+		if err := emit(ProbeEvent{Target: &target}); err != nil {
+			return err
+		}
+		return s.runProbe(ctx, o, req.Instance, emit)
+	}), nil
+}
+
+// runProbe adds names and AS numbers to the results, without delaying them.
+func (s *Server) runProbe(ctx context.Context, o probe.Options, instance string, emit func(any) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results, hosts, end := make(chan probe.Result), make(chan Host, 256), make(chan error, 1)
+	go func() {
+		end <- s.Probe(ctx, o, func(r probe.Result) error {
+			select {
+			case results <- r:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+	seen, waiting := map[netip.Addr]bool{}, 0
+	var ended error
+	for done := false; !done || waiting > 0; {
+		var err error
+		select {
+		case r := <-results:
+			if r.From.IsValid() && !seen[r.From] && len(seen) < cap(hosts) {
+				seen[r.From] = true
+				waiting++
+				go func() { hosts <- s.describe(ctx, r.From, instance) }()
+			}
+			err = emit(ProbeEvent{Result: &r})
+		case h := <-hosts:
+			waiting--
+			if h.Name != "" || h.AS != "" {
+				err = emit(ProbeEvent{Host: &h})
+			}
+		case ended = <-end:
+			done = true
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return ended
+}
+
+func (s *Server) resolve(ctx context.Context, req ProbeRequest) (netip.Addr, error) {
+	if a, err := netip.ParseAddr(req.Target); err == nil {
+		return a, nil
+	}
+	network, ok := map[string]string{"": "ip", "inet": "ip4", "inet6": "ip6"}[req.Family]
+	if !ok {
+		return netip.Addr{}, fmt.Errorf("unknown family %q", req.Family)
+	}
+	ctx, cancel := context.WithTimeout(ctx, resolveTime)
+	defer cancel()
+	l, err := s.Resolver.LookupNetIP(ctx, network, req.Target)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return l[0].Unmap(), nil
+}
+
+func (s *Server) describe(ctx context.Context, a netip.Addr, instance string) Host {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	h := Host{Address: a}
+	// Both are nice to have.
+	if names, err := s.Resolver.LookupAddr(ctx, a.String()); err == nil && len(names) > 0 {
+		h.Name = strings.TrimSuffix(names[0], ".")
+	}
+	if routes, _, err := s.Routing.Routes(ctx, bird.RouteQuery{For: a.WithZone("").String(), Instance: instance, Limit: 1}); err == nil && len(routes) > 0 {
+		if path := strings.Fields(routes[0].ASPath); len(path) > 0 {
+			h.AS = path[len(path)-1]
+		}
+	}
+	return h
+}
+
+// instance checks that a routing instance exists.
+func (s *Server) instance(name string) error {
+	if name != "" && s.Engine.Running().Entry("routing-instances", name) == nil {
+		return fmt.Errorf("there is no routing instance %q", name)
+	}
+	return nil
+}
+
+// CaptureOptions select the packets to show.
+type CaptureOptions struct {
+	Interface string
+	Filter    string // in the language of tcpdump
+	Count     int    // 0 for no limit
+	Pcap      bool   // for other programs, instead of text
+	Verbose   bool
+}
+
+func (s *Server) capture(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	o := CaptureOptions{Interface: q.Get("interface"), Filter: q.Get("filter"), Pcap: q.Get("format") == "pcap", Verbose: q.Get("verbose") != ""}
+	if c := q.Get("count"); c != "" {
+		var err error
+		if o.Count, err = strconv.Atoi(c); err != nil || o.Count < 0 {
+			return nil, badRequest(fmt.Errorf("count: %q is not a number", c))
+		}
+	}
+	links, err := s.Status.Links()
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range links {
+		if l.Name == o.Interface {
+			kind := contentTypePlain
+			if o.Pcap {
+				kind = contentTypePcap
+			}
+			return stream{kind, func(ctx context.Context, w io.Writer) error { return s.Platform.Capture(ctx, o, w) }}, nil
+		}
+	}
+	return nil, badRequest(fmt.Errorf("there is no interface %q", o.Interface))
+}
+
+// visible removes the devices of routing instances, which are not interfaces
+// that a user configures.
+func visible(links []netif.Link) []netif.Link {
+	out := links[:0]
+	for _, l := range links {
+		if l.Kind != netif.VRF {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func (s *Server) moreRoutes(mux *http.ServeMux) {
+	s.route(mux, "GET /v1/logs", auth.ReadOnly, s.logs)
+	s.route(mux, "POST /v1/probe", auth.Operator, s.probe)
+	s.route(mux, "GET /v1/capture", auth.Operator, s.capture)
+	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
+	s.route(mux, "GET /v1/optics", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Optics() })
+	s.route(mux, "GET /v1/services", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Health.Services() })
+	s.route(mux, "POST /v1/services/{name}/restart", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return nil, s.Health.Restart(r.PathValue("name"))
+	})
+	s.route(mux, "GET /v1/routes/summary", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Routing.Summary(r.Context())
+	})
+	s.route(mux, "POST /v1/bgp/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[ClearRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		err = s.Routing.Clear(r.Context(), req.Instance, req.Neighbor, req.Soft)
+		if errors.Is(err, bird.ErrQuery) {
+			err = badRequest(err)
+		}
+		return nil, err
+	})
+	s.route(mux, "GET /v1/firewall/rules", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		out, err := s.Firewall.Rules(r.Context())
+		return text{contentTypePlain, out}, err
+	})
+	s.route(mux, "GET /v1/metrics", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return stream{contentTypePlain, func(ctx context.Context, w io.Writer) error { return s.Collect(ctx).WriteText(w) }}, nil
+	})
+	s.route(mux, "POST /v1/system/software/fetch", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[FetchRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(uploadTimeout)) // keep the default if unsupported
+		return s.Platform.Fetch(r.Context(), req.URL, req.SHA256)
+	})
+}
+
+// MetricsHandler serves metrics without login, for a listener of its own.
+func (s *Server) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", contentTypePlain)
+		_ = s.Collect(r.Context()).WriteText(w) // the client is gone if this fails
+	})
+	return mux
+}

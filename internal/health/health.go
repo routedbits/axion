@@ -62,6 +62,8 @@ type Monitor struct {
 	Checks map[string]func(ctx context.Context) error
 	// Exit ends this process, so that init starts it again.
 	Exit func()
+	// NoRestart, if set, is why the management daemon cannot be restarted.
+	NoRestart error
 	// Watchdog is the device that resets the machine unless it hears from
 	// this process regularly. Empty for none.
 	Watchdog string
@@ -175,9 +177,12 @@ func (m *Monitor) check(ctx context.Context) {
 
 // Restart ends a service in an orderly way; init starts it again.
 func (m *Monitor) Restart(name string) error {
-	m.Log.Warn("restarting on request", "service", name)
 	switch name {
 	case Axion:
+		if m.NoRestart != nil {
+			return m.NoRestart
+		}
+		m.Log.Warn("restarting on request", "service", name)
 		time.AfterFunc(time.Second, m.Exit) // after the answer
 		return nil
 	case Bird:
@@ -185,6 +190,7 @@ func (m *Monitor) Restart(name string) error {
 		if pid == 0 {
 			return errors.New("it is not running, and will be started any moment")
 		}
+		m.Log.Warn("restarting on request", "service", name)
 		if err := unix.Kill(pid, unix.SIGTERM); err != nil {
 			return err
 		}

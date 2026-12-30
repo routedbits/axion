@@ -103,7 +103,7 @@ func (*Feature) Schema() []*schema.Node {
 func (*Feature) Validate(c *config.Node) []error {
 	var errs []error
 	for _, f := range c.Get("firewall").Entries("filter") {
-		if f.Key == controlPlane {
+		if f.Key == ControlPlane {
 			errs = append(errs, fmt.Errorf("firewall filter %s: this name is reserved", f.Key))
 		}
 		for _, t := range f.Entries("term") {
@@ -364,6 +364,12 @@ type Counter struct {
 	Term    string `json:"term"`
 	Packets uint64 `json:"packets"`
 	Bytes   uint64 `json:"bytes"`
+}
+
+// Rules implements api.Firewall.
+func (f *Feature) Rules(ctx context.Context) (string, error) {
+	out, err := f.Run(ctx, "", append([]string{"list", "table"}, strings.Fields(table)...)...)
+	return string(out), err
 }
 
 // Counters reads all counters.

@@ -21,14 +21,21 @@ import (
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/cli"
 	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/collector"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/features"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/features/telemetry"
+	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/image"
+	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/outbound"
 	"github.com/jvoss/axion/internal/platform"
+	"github.com/jvoss/axion/internal/probe"
 	"github.com/jvoss/axion/internal/sshd"
+	export "github.com/jvoss/axion/internal/telemetry"
 )
 
 // Paths of the running system.
@@ -44,19 +51,33 @@ const (
 
 	keepCommits   = 50
 	confirmPeriod = 2 * time.Minute
+	memoryLimit   = 64 << 20 // soft: the garbage collector works harder beyond
 )
 
 // Run runs the daemon until ctx ends or it fails.
-func Run(ctx context.Context, version string, log *slog.Logger) error {
-	return run(ctx, version, log, nil)
+func Run(ctx context.Context, version string) error {
+	buffer := logs.NewBuffer(logs.DefaultSize)
+	log := slog.New(logs.Handler(buffer, nil))
+	go func() {
+		if err := logs.ReadKernel(ctx, "/dev/kmsg", buffer); err != nil {
+			log.Error("kernel messages will be missing", "error", err)
+		}
+	}()
+	return run(ctx, version, buffer, log, nil)
 }
 
 // run also serves containers, where stop ends the container. On a machine it
 // is nil.
-func run(ctx context.Context, version string, log *slog.Logger, stop func()) error {
+func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Logger, stop func()) error {
 	container := stop != nil
+	ctx, exit := context.WithCancel(ctx)
+	defer exit()
+	collectSyslog(ctx, buffer, log)
+	health.RecordCrashes(filepath.Join(runDir, "crash"), log)
+	outbound.Install()
 	// Trade a little CPU for memory: the daemon is idle most of the time.
 	debug.SetGCPercent(30)
+	debug.SetMemoryLimit(memoryLimit)
 
 	key, err := platform.Key(filepath.Join(assetsDir, "release.pub"))
 	if err != nil && !container { // containers have no system images to check
@@ -79,6 +100,15 @@ func run(ctx context.Context, version string, log *slog.Logger, stop func()) err
 	router := bird.Daemon{Socket: filepath.Join(birdDir, "bird.ctl"), Config: filepath.Join(birdDir, "bird.conf"), StartTimeout: 20 * time.Second}
 	fw := &firewall.Feature{Run: firewall.Exec}
 	server.Routing, server.Firewall = router, fw
+	watch := &health.Monitor{Proc: "/proc", PIDFile: filepath.Join(birdDir, "bird.pid"), Log: log, Exit: exit, Watchdog: "/dev/watchdog",
+		Checks: map[string]func(context.Context) error{health.Bird: router.Ping, health.Axion: answers(client.Unix(Socket))}}
+	if container {
+		watch.Watchdog, watch.NoRestart = "", platform.ErrContainer
+	}
+	sources := collector.Sources{Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Logs: buffer, Log: log}
+	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
+	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
+	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
 	remote := &api.Listeners{Log: log, TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
 
 	hostKey, err := sshd.HostKey(filepath.Join(configDir, "ssh_host_key"))
@@ -91,7 +121,8 @@ func run(ctx context.Context, version string, log *slog.Logger, stop func()) err
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	e, err := engine.New(store, log, features.All(features.Backends{
 		Net: netif.Kernel{}, Shared: container, Router: router,
-		System: system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container)},
+		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice},
+		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw)...)
 	if err != nil {
 		return err
@@ -142,6 +173,7 @@ func run(ctx context.Context, version string, log *slog.Logger, stop func()) err
 	}
 	errs := make(chan error, 1)
 	go func() { errs <- api.HTTPServer(api.Local(handler), log).Serve(local) }()
+	go watch.Run(ctx)
 	log.Info("ready", "version", version, "slot", machine.SlotSet.Running)
 
 	if !recovery {
@@ -174,15 +206,32 @@ func commandLine(a *auth.Authenticator) func(context.Context, *sshd.Session) err
 		c.SetToken(token)
 		switch {
 		case s.Command == "" && s.Terminal:
-			return cli.Interact(ctx, c, s, cli.OpenURL)
+			return cli.Interact(ctx, c, s, nil)
 		case s.Command == "":
 			return errors.New("an interactive session needs a terminal; or give a command")
 		case s.Terminal:
-			return cli.Command(ctx, c, s, s.Command, cli.OpenURL)
+			return cli.Command(ctx, c, s, s.Command, nil)
 		}
-		sh := &cli.Shell{Client: c, Out: s, Open: cli.OpenURL, Confirm: func(string) bool { return true }}
+		sh := &cli.Shell{Client: c, Out: s, In: s, Confirm: func(string) bool { return true }}
 		return sh.Run(ctx, s.Command)
 	}
+}
+
+// answers checks that this process still does its work, through its front door.
+func answers(c *client.Client) func(context.Context) error {
+	return func(ctx context.Context) error {
+		_, err := client.Get[api.Banner](ctx, c, "/v1/banner", nil)
+		return err
+	}
+}
+
+// collectSyslog receives the messages of other programs, first of all BIRD.
+func collectSyslog(ctx context.Context, buffer *logs.Buffer, log *slog.Logger) {
+	go func() {
+		if err := logs.ListenSyslog(ctx, "/dev/log", buffer); err != nil {
+			log.Error("messages of other programs will be missing", "error", err)
+		}
+	}()
 }
 
 func hostname(container bool) func(string) error {

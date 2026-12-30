@@ -13,10 +13,8 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/api"
-	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/config"
-	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/netif"
 )
@@ -26,21 +24,43 @@ var operationalCommands []*command
 func init() { // breaks the initialization cycle between commands and Shell
 	operationalCommands = []*command{
 		{name: "show", help: "Show information", sub: []*command{
-			{name: "bgp", help: "BGP sessions", run: noArgs(showBGP)},
+			{name: "bgp", help: "BGP sessions", run: showBGP, complete: bgpOptions.completer(completeNeighbor)},
 			{name: "configuration", help: "Active configuration", run: showConfiguration,
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 					return s.completePath(ctx, nil, args)
 				}},
-			{name: "firewall", help: "Firewall counters", run: noArgs(showFirewall)},
-			{name: "interfaces", help: "Interface state", run: showInterfaces, complete: completeInterface},
-			{name: "log", help: "System log", run: noArgs(showLog)},
-			{name: "route", help: "Routing table", run: showRoute, complete: completeRoute},
+			{name: "firewall", help: "Firewall counters", run: noArgs(showFirewall), sub: []*command{
+				{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))},
+			}},
+			{name: "interfaces", help: "Interface state", run: showInterfaces, complete: completeInterface, sub: []*command{
+				{name: "optics", help: "Light levels of transceivers", run: showOptics, complete: completeCard},
+			}},
+			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, complete: logOptions.completer(nil)},
+			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
+			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors)},
+			{name: "route", help: "Routing table", run: showRoute, complete: routeOptions.completer(completeRoute), sub: []*command{
+				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary)},
+			}},
 			{name: "system", help: "System information", run: noArgs(showSystem), sub: []*command{
 				{name: "commit", help: "Commit history", run: noArgs(showCommits)},
+				{name: "services", help: "Processes and their health", run: noArgs(showServices)},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks)},
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware)},
 			}},
 			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard)},
+		}},
+		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{
+			{name: "bgp", help: "Sessions and update rates", run: noArgs(monitorBGP)},
+			{name: "firewall", help: "Packet rates of the terms", run: noArgs(monitorFirewall)},
+			{name: "interfaces", help: "Bandwidth", run: monitorInterfaces, complete: completeCard},
+			{name: "log", help: "Messages as they arrive", run: monitorLog, complete: logOptions.completer(nil)},
+			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, complete: trafficOptions.after(completeCard)},
+		}},
+		{name: "ping", help: "Check whether a host answers", run: ping, complete: pingOptions.after(hint("<host>", "Name or address"))},
+		{name: "traceroute", help: "Show the path to a host", run: traceroute, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "mtr", help: "Watch the path to a host", run: mtr, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "clear", help: "Reset something", sub: []*command{
+			{name: "bgp", help: "Restart a BGP session", run: clearBGP, complete: clearOptions.after(completeNeighbor)},
 		}},
 		{name: "configure", help: "Enter configuration mode", run: noArgs(func(s *Shell, _ context.Context) error {
 			s.configuring, s.path = true, nil
@@ -56,9 +76,12 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "reboot", help: "Restart the machine", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Reboot the system?", "/v1/system/reboot")
 				})},
+				{name: "service", help: "Manage processes", sub: []*command{
+					{name: "restart", help: "Restart a process", run: restartService, complete: completeService},
+				}},
 				{name: "software", help: "Manage system images", sub: []*command{
 					{name: "add", help: "Install an image into the unused slot", run: requestUpgrade,
-						complete: hint("<url|file>", "Signed system image")},
+						complete: softwareOptions.after(hint("<url|file|->", "Signed system image; - reads it from the standard input"))},
 					{name: "rollback", help: "Boot the other slot next time", run: noArgs(requestSoftwareRollback)},
 				}},
 			}},
@@ -86,30 +109,6 @@ func hint(word, help string) func(*Shell, context.Context, []string) []config.Ca
 		}
 		return []config.Candidate{{Word: word, Help: help}}
 	}
-}
-
-func showBGP(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]bird.Session](ctx, s.Client, "/v1/bgp/sessions", nil)
-	if err != nil {
-		return err
-	}
-	s.table(func(row func(...any)) {
-		row("Neighbor", "AS", "State", "Since", "Family", "Received", "Active", "Advertised", "Description")
-		for _, b := range l {
-			if len(b.Families) == 0 {
-				row(b.Neighbor, b.PeerAS, b.State, b.Since, "", "", "", "", b.Description)
-			}
-			for _, f := range b.Families {
-				row(b.Neighbor, b.PeerAS, b.State, b.Since, f.Name, f.Imported+f.Filtered, f.Active, f.Exported, b.Description)
-			}
-		}
-	})
-	for _, b := range l {
-		if b.LastError != "" {
-			s.printf("%s: last error: %s\n", b.Neighbor, b.LastError)
-		}
-	}
-	return nil
 }
 
 // display splits "| display <format>" off a command.
@@ -141,73 +140,6 @@ func (s *Shell) printConfig(ctx context.Context, source, format string, path []s
 	return err
 }
 
-func showFirewall(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]firewall.Counter](ctx, s.Client, "/v1/firewall/counters", nil)
-	if err != nil {
-		return err
-	}
-	s.table(func(row func(...any)) {
-		row("Filter", "Term", "Packets", "Bytes")
-		for _, c := range l {
-			row(c.Filter, c.Term, c.Packets, c.Bytes)
-		}
-	})
-	return nil
-}
-
-func showLog(s *Shell, ctx context.Context) error {
-	out, err := client.Get[string](ctx, s.Client, "/v1/system/logs", nil)
-	s.printf("%s", out)
-	return err
-}
-
-func completeRoute(_ *Shell, _ context.Context, args []string) []config.Candidate {
-	switch {
-	case len(args) == 0:
-		return []config.Candidate{{Word: "<address|prefix>", Help: "Best match for an address, or an exact prefix"}, {Word: "neighbor", Help: "Routes from a BGP neighbor"}}
-	case args[len(args)-1] == "neighbor":
-		return []config.Candidate{{Word: "<address>", Help: "Address of the neighbor"}}
-	case len(args) == 1:
-		return []config.Candidate{{Word: "neighbor", Help: "Routes from a BGP neighbor"}}
-	}
-	return nil
-}
-
-func showRoute(s *Shell, ctx context.Context, args []string) error {
-	dest, neighbor := "", ""
-	if len(args) > 0 && args[0] != "neighbor" {
-		dest, args = args[0], args[1:]
-	}
-	if len(args) == 2 && args[0] == "neighbor" {
-		neighbor, args = args[1], nil
-	}
-	if len(args) > 0 {
-		return errors.New("usage: show route [<address|prefix>] [neighbor <address>]")
-	}
-	r, err := s.Client.Routes(ctx, dest, neighbor, 0)
-	if err != nil {
-		return err
-	}
-	s.table(func(row func(...any)) {
-		row("", "Prefix", "Protocol", "Pref", "Next hop", "LocPref", "MED", "AS path")
-		for _, x := range r.Routes {
-			mark := ""
-			if x.Active {
-				mark = "*"
-			}
-			hops := x.NextHops
-			if x.Type != "unicast" {
-				hops = []string{x.Type}
-			}
-			row(mark, x.Prefix, x.Protocol, x.Preference, strings.Join(hops, ", "), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
-		}
-	})
-	if r.Truncated {
-		s.printf("Only the first %d routes are shown.\n", len(r.Routes))
-	}
-	return nil
-}
-
 func showSystem(s *Shell, ctx context.Context) error {
 	i, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil)
 	if err != nil {
@@ -226,7 +158,11 @@ func showSystem(s *Shell, ctx context.Context) error {
 		row("Kernel:", i.Kernel)
 		row("Running from:", from)
 		row("Uptime:", time.Duration(i.Uptime)*time.Second)
+		row("CPU:", fmt.Sprintf("%d, %.0f%% busy, load %.2f", i.CPUs, i.CPUPercent, i.Load))
 		row("Memory:", fmt.Sprintf("%d MiB, %d MiB available", i.MemoryTotal>>20, i.MemoryFree>>20))
+		if i.SwapTotal > 0 {
+			row("Compressed swap:", fmt.Sprintf("%d MiB, %d MiB used", i.SwapTotal>>20, (i.SwapTotal-i.SwapFree)>>20))
+		}
 		row("TLS fingerprint:", i.TLSFingerprint)
 		row("SSH host key:", i.SSHFingerprint)
 		if !i.CommitDeadline.IsZero() {
@@ -366,21 +302,48 @@ func requestInstall(s *Shell, ctx context.Context, args []string) error {
 	return nil
 }
 
+var softwareOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file, required without https"}}
+
 func requestUpgrade(s *Shell, ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: request system software add <url|file>")
-	}
-	r, err := s.Open(ctx, args[0])
+	o, name, err := softwareOptions.parse(args, 1)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = r.Close() }()
+	if len(name) != 1 {
+		return errors.New("usage: request system software add <url|file|-> [sha256 <checksum>]")
+	}
 	var m image.Manifest
-	if err := s.Client.Upgrade(ctx, r, &m); err != nil {
+	if u, perr := url.Parse(name[0]); perr == nil && (u.Scheme == "https" || u.Scheme == "http") {
+		s.printf("Downloading...\n")
+		m, err = client.Post[image.Manifest](ctx, s.Client, "/v1/system/software/fetch", api.FetchRequest{URL: name[0], SHA256: o["sha256"]})
+	} else {
+		if o["sha256"] != "" {
+			return errors.New("the checksum is for downloads; files are checked by their signature")
+		}
+		m, err = s.upload(ctx, name[0])
+	}
+	if err != nil {
 		return err
 	}
 	s.printf("Version %s is ready. It will be tried at the next reboot and kept if it works.\n", m.Version)
 	return nil
+}
+
+func (s *Shell) upload(ctx context.Context, name string) (m image.Manifest, err error) {
+	r := io.NopCloser(s.In)
+	switch {
+	case name != "-":
+		if s.Open == nil {
+			return m, errors.New("remote sessions cannot use files of the router; give a https URL, or pipe the image: ssh <router> request system software add - < axion.img")
+		}
+		if r, err = s.Open(name); err != nil {
+			return m, err
+		}
+	case s.In == nil:
+		return m, errors.New("- is for commands without terminal: ssh <router> request system software add - < axion.img")
+	}
+	defer func() { _ = r.Close() }()
+	return m, s.Client.Upgrade(ctx, r, &m)
 }
 
 func requestSoftwareRollback(s *Shell, ctx context.Context) error {
@@ -392,32 +355,5 @@ func requestSoftwareRollback(s *Shell, ctx context.Context) error {
 	return nil
 }
 
-// OpenImage opens a file or an HTTP(S) URL.
-func OpenImage(ctx context.Context, name string) (io.ReadCloser, error) {
-	if u, err := url.Parse(name); err != nil || u.Scheme != "http" && u.Scheme != "https" {
-		return os.Open(name)
-	}
-	return OpenURL(ctx, name)
-}
-
-// OpenURL opens an HTTP(S) URL. Remote users have no business with the files
-// of the router.
-func OpenURL(ctx context.Context, name string) (io.ReadCloser, error) {
-	u, err := url.Parse(name)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
-		return nil, fmt.Errorf("%q is not a http or https URL", name)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, name, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		_ = resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", name, resp.Status)
-	}
-	return resp.Body, nil
-}
+// OpenFile opens a file for a user of the console.
+func OpenFile(name string) (io.ReadCloser, error) { return os.Open(name) }

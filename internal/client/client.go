@@ -78,7 +78,8 @@ func (c *Client) SetToken(t string) { c.token = t }
 
 // Do sends a request. in may be nil, an io.Reader that is sent as it is, or a
 // value that is encoded as JSON. out may be nil, a *string for the raw body, or
-// a pointer that the JSON answer is decoded into.
+// an io.Writer that gets the body while it arrives, or a pointer that the JSON
+// answer is decoded into.
 func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, out any) error {
 	var body io.Reader
 	switch in := in.(type) {
@@ -122,12 +123,45 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 	switch out := out.(type) {
 	case nil:
 		return nil
+	case io.Writer:
+		_, err := io.Copy(out, resp.Body)
+		return err
 	case *string:
 		b, err := io.ReadAll(resp.Body)
 		*out = string(b)
 		return err
 	default:
 		return json.NewDecoder(resp.Body).Decode(out)
+	}
+}
+
+// Stream calls f for each value of an answer without known end. Cancelling ctx
+// is the normal way to end it and not an error.
+func Stream[T any](ctx context.Context, c *Client, method, path string, q url.Values, in any, f func(T) error) error {
+	r, w := io.Pipe()
+	go func() { _ = w.CloseWithError(c.Do(ctx, method, path, q, in, io.Writer(w))) }()
+	defer func() { _ = r.Close() }()
+	d := json.NewDecoder(r)
+	for {
+		var raw json.RawMessage
+		err := d.Decode(&raw)
+		if ctx.Err() != nil || errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var failed api.Error
+		if json.Unmarshal(raw, &failed) == nil && failed.Message != "" {
+			return &Error{Message: failed.Message}
+		}
+		var v T
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		if err := f(v); err != nil {
+			return err
+		}
 	}
 }
 
@@ -183,8 +217,8 @@ func (c *Client) Rollback(ctx context.Context, id int) error {
 }
 
 // Routes queries the routing table.
-func (c *Client) Routes(ctx context.Context, dest, neighbor string, limit int) (api.Routes, error) {
-	q := url.Values{"for": {dest}, "neighbor": {neighbor}}
+func (c *Client) Routes(ctx context.Context, instance, dest, neighbor string, limit int) (api.Routes, error) {
+	q := url.Values{"instance": {instance}, "for": {dest}, "neighbor": {neighbor}}
 	if limit > 0 {
 		q.Set("limit", strconv.Itoa(limit))
 	}

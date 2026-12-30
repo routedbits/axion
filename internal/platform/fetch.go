@@ -1,0 +1,116 @@
+package platform
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/image"
+)
+
+const fetchTimeout = 30 * time.Minute
+
+// ErrFetch is returned for downloads that would not be safe.
+var ErrFetch = errors.New("without https, the sha256 checksum of the image is needed")
+
+// Fetch implements api.Platform. Images are signed, so nobody can slip in a
+// forged one. The transport must be trustworthy as well: otherwise somebody on
+// the way could deliver an old image with known weaknesses.
+func (m *Machine) Fetch(ctx context.Context, address, sum string) (*image.Manifest, error) {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+		return nil, fmt.Errorf("%q is not a http or https URL", address)
+	}
+	want, err := hex.DecodeString(sum)
+	if err != nil || len(want) != 0 && len(want) != sha256.Size {
+		return nil, fmt.Errorf("%q is not a SHA-256 checksum", sum)
+	}
+	if u.Scheme == "http" && len(want) == 0 {
+		return nil, ErrFetch
+	}
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	c := http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(want) == 0 && r.URL.Scheme != "https" {
+			return ErrFetch
+		}
+		if len(via) > 5 {
+			return errors.New("too many redirects")
+		}
+		return nil
+	}}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: %s", address, resp.Status)
+	}
+	return m.Upgrade(&verified{resp.Body, sha256.New(), want})
+}
+
+// verified fails at the end of a stream with another checksum. The slot is not
+// used then: Upgrade marks it as bootable as the very last step.
+type verified struct {
+	r    io.Reader
+	h    hash.Hash
+	want []byte
+}
+
+func (v *verified) Read(p []byte) (int, error) {
+	n, err := v.r.Read(p)
+	_, _ = v.h.Write(p[:n]) // never fails
+	if errors.Is(err, io.EOF) && len(v.want) > 0 {
+		if got := v.h.Sum(nil); string(got) != string(v.want) {
+			return n, fmt.Errorf("the image has the checksum %s", hex.EncodeToString(got))
+		}
+	}
+	return n, err
+}
+
+// Capture implements api.Platform.
+func (*Machine) Capture(ctx context.Context, o api.CaptureOptions, w io.Writer) error {
+	args := []string{"-i", o.Interface, "-n", "-U", "--immediate-mode"}
+	if o.Pcap {
+		args = append(args, "-w", "-")
+	} else {
+		args = append(args, "-l", "-tttt")
+	}
+	if o.Verbose {
+		args = append(args, "-v")
+	}
+	if o.Count > 0 {
+		args = append(args, "-c", strconv.Itoa(o.Count))
+	}
+	args = append(args, "--") // the rest cannot be options
+	if o.Filter != "" {
+		args = append(args, o.Filter)
+	}
+	cmd := exec.CommandContext(ctx, "tcpdump", args...)
+	var messages strings.Builder
+	cmd.Stdout, cmd.Stderr = w, &messages
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	if err != nil && ctx.Err() == nil && !o.Pcap {
+		if _, werr := fmt.Fprintf(w, "tcpdump: %s\n", strings.TrimSpace(messages.String())); werr != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -133,4 +133,6 @@ type Backend interface {
 	DelAddress(name string, a netip.Prefix) error
 	SetTunnel(name string, t Tunnel) error
 	Tunnels() ([]TunnelStatus, error)
+	Neighbors() ([]Neighbor, error)
+	Optics() ([]Optics, error)
 }

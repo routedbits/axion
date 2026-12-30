@@ -8,6 +8,7 @@ import (
 	"github.com/jvoss/axion/internal/features/prefixlist"
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/features/telemetry"
 	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/vrf"
 )
@@ -17,8 +18,8 @@ import (
 // needs no configuration: who may speak BGP or BFD is known from the
 // neighbors. Traffic that only passes through is not affected.
 
-// controlPlane is the filter name under which the counters appear.
-const controlPlane = "control-plane"
+// ControlPlane is the filter name under which the counters appear.
+const ControlPlane = "control-plane"
 
 // Default limits in packets per second.
 const (
@@ -32,7 +33,7 @@ func controlPlaneSchema() *schema.Node {
 	rate := func(name, help string, def int) *schema.Node {
 		return &schema.Node{Name: name, Help: fmt.Sprintf("%s (default: %d)", help, def), Kind: schema.Leaf, Type: schema.Uint(1, 10000000)}
 	}
-	return &schema.Node{Name: controlPlane, Help: "Protection of the router itself against floods", Children: []*schema.Node{
+	return &schema.Node{Name: ControlPlane, Help: "Protection of the router itself against floods", Children: []*schema.Node{
 		{Name: "disable", Help: "Turn the protection off", Kind: schema.Flag},
 		rate("icmp-rate", "ICMP packets per second", icmpRate),
 		rate("management-rate", "New API connections per second and source", managementRate),
@@ -42,14 +43,14 @@ func controlPlaneSchema() *schema.Node {
 
 // renderControlPlane writes the counters and the chain.
 func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
-	cp := root.Get("firewall", controlPlane)
+	cp := root.Get("firewall", ControlPlane)
 	if cp.Has("disable") {
 		return
 	}
 	rule := func(format string, a ...any) { fmt.Fprintf(chains, "\t\t"+format+"\n", a...) }
 	drop := func(match, name string) {
-		fmt.Fprintf(counters, "\tcounter %s { }\n", counterName(controlPlane, name))
-		rule("%s counter name %s drop", match, counterName(controlPlane, name))
+		fmt.Fprintf(counters, "\tcounter %s { }\n", counterName(ControlPlane, name))
+		rule("%s counter name %s drop", match, counterName(ControlPlane, name))
 	}
 	police := func(match, name string, rate int) {
 		rule("%s limit rate %d/second burst %d packets accept", match, rate, rate)
@@ -97,7 +98,7 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 		// WireGuard protects itself, and whole networks may be behind it.
 		rule("udp dport %s accept", set(mergePorts(ports)))
 	}
-	if services := system.Ports(root); len(services) > 0 {
+	if services := append(system.Ports(root), telemetry.Ports(root)...); len(services) > 0 {
 		match := "tcp dport " + set(mergePorts(services)) + " tcp flags & (syn | ack) == syn"
 		n := cp.Int("management-rate", managementRate)
 		for _, f := range [][2]string{{"4", "ip"}, {"6", "ip6"}} {
@@ -129,7 +130,7 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 		}
 		return false
 	}
-	if (!fw.Get(controlPlane).Has("disable") || usesState("input") || usesState("output")) && !usesState("forward") {
+	if (!fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output")) && !usesState("forward") {
 		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n" +
 			"\t\tfib daddr type != { local, broadcast, multicast } notrack\n\t}\n")
 	}

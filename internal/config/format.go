@@ -124,10 +124,10 @@ func quoted(n *Node, o Options) []string {
 }
 
 func quote(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t\"\\{}[];#") && !strings.Contains(s, "/*") {
+	if s != "" && !strings.ContainsAny(s, " \t\n\"\\{}[];#") && !strings.Contains(s, "/*") {
 		return s
 	}
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(s) + `"`
 }
 
 // SetCommands writes a configuration as a list of "set" commands.

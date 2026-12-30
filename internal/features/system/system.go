@@ -14,13 +14,11 @@ import (
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/schema"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // DefaultPort is where the API listens.
 const DefaultPort = 8443
-
-// MetricsPort is where Prometheus can collect metrics.
-const MetricsPort = 9100
 
 // DefaultHostname is used when none is configured.
 const DefaultHostname = "axion"
@@ -37,6 +35,8 @@ type Feature struct {
 	ResolvConf  string // path
 	API         Listener
 	SSH         SSH
+	// SetDevice selects the device for all connections of the router itself.
+	SetDevice func(string)
 }
 
 // DefaultSSHPort is where SSH clients connect.
@@ -53,6 +53,7 @@ type SSH interface {
 type SSHOptions struct {
 	Passwords    bool // allow passwords besides keys
 	ClassicalKEX bool // allow key exchange without post-quantum protection
+	Banner       string
 }
 
 // Name implements engine.Feature.
@@ -67,7 +68,11 @@ func (Feature) Schema() []*schema.Node {
 		{Name: "host-name", Help: "Name of this router", Kind: schema.Leaf,
 			Type: schema.Match("<host-name>", `[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?`)},
 		{Name: "name-server", Help: "DNS resolvers", Kind: schema.LeafList, Type: schema.Address},
-		{Name: "login", Help: "User accounts", Children: []*schema.Node{
+		{Name: "management-instance", Help: "Routing instance for SSH, API, DNS, downloads, logs and metrics", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
+		{Name: "login", Help: "User accounts and messages", Children: []*schema.Node{
+			{Name: "banner", Help: "Text before the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
+			{Name: "message", Help: "Text after the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
+			{Name: "hide-status", Help: "Do not summarize the state of the router after the login", Kind: schema.Flag},
 			{Name: "user", Help: "Account", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 				class(),
 				{Name: "authentication", Help: "Credentials", Children: []*schema.Node{
@@ -141,7 +146,9 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		fmt.Fprintf(&resolv, "nameserver %s\n", s)
 	}
 	ssh := sys.Get("services", "ssh")
-	f.SSH.Configure(SSHOptions{Passwords: ssh.Has("allow-passwords"), ClassicalKEX: ssh.Has("allow-classical-key-exchange")})
+	// All listeners and connections below depend on it.
+	f.SetDevice(vrf.Device(sys.Str("management-instance")))
+	f.SSH.Configure(SSHOptions{Banner: Message(c, "banner"), Passwords: ssh.Has("allow-passwords"), ClassicalKEX: ssh.Has("allow-classical-key-exchange")})
 	return errors.Join(
 		f.SetHostname(name),
 		engine.WriteFileAtomic(f.ResolvConf, []byte(resolv.String()), 0o644),
@@ -150,10 +157,18 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	)
 }
 
+// Message returns the banner or message for logins, or "".
+func Message(c *config.Node, name string) string {
+	if m := c.Get("system", "login").Str(name); m != "" {
+		return m + "\n"
+	}
+	return ""
+}
+
 // Ports lists the TCP ports on which the router offers services.
 func Ports(root *config.Node) (out []string) {
 	services := root.Get("system", "services")
-	for name, port := range map[string]int{"api": DefaultPort, "metrics": MetricsPort, "ssh": DefaultSSHPort} {
+	for name, port := range map[string]int{"api": DefaultPort, "ssh": DefaultSSHPort} {
 		if s := services.Get(name); s.Has("enable") {
 			out = append(out, strconv.Itoa(s.Int("port", port)))
 		}
