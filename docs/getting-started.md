@@ -8,7 +8,10 @@ You need Docker and make.
 make image
 ```
 
-| File in `out/` | Use |
+The files have the version in their names, such as `out/axion-1.2.3.iso`. These links lead
+to the newest build:
+
+| Link in `out/` | Use |
 |---|---|
 | `axion.iso` | Boot from a (virtual) CD, try it, install to disk |
 | `axion.qcow2` | Disk image with the system already installed |

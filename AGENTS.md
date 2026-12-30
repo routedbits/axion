@@ -17,6 +17,7 @@ before a change that crosses packages.
 | `make e2e` | Boots them in QEMU. `E2E="-run TestTwoRouters"` selects; slow without `/dev/kvm` |
 | `make container container-test` | Container image and its test |
 | `make audit` | Known vulnerabilities and newer versions of what ships |
+| `make release VERSION=1.2.3` | Tests and builds everything, then tags it. What users notice goes to [docs/releases.md](docs/releases.md) |
 | `make update` | Moves all locked versions, see [docs/maintenance.md](docs/maintenance.md) |
 
 ## Where things are

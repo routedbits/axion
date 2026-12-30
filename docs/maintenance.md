@@ -41,7 +41,7 @@ there, and hardly any of the **kernel**, which publishes many per week. Treat
 each newer kernel in the output as a security update, and follow the
 announcements of [BIRD](https://bird.nic.cz) if you want to be early.
 
-Each build writes `out/sbom.cdx.json`, a list of all parts in the CycloneDX
+Each build writes `axion-<version>.cdx.json`, a list of all parts in the CycloneDX
 format. Scanners such as Grype, Trivy or Dependency-Track read it, and tell
 later what is wrong with an image that you built long ago. The router has the
 same list: `show system packages`, or `GET /v1/system/packages`.
@@ -63,6 +63,40 @@ images in the `Dockerfile`s and the `Makefile`, then do the same.
 
 ## Testing an upgrade
 
-`make e2e OLD=../axion-1.0/out E2E="-run TestUpgradeFromOlder"` installs an older
+`make e2e OLD=out/axion-1.0.0.qcow2 E2E="-run TestUpgradeFromOlder"` installs an older
 version, upgrades it, goes back and upgrades again. The older images must be signed
 with the same key. Run it before a release.
+
+## Release
+
+1. Write what is new for users into [Release notes](releases.md), with the version and date:
+   `## 1.2.3 (2026-12-30)`. Between releases, collect it under `## Next`. Commit it.
+2. Make the release:
+
+```sh
+make release VERSION=1.2.3 OLD=out/axion-1.2.2.qcow2
+```
+
+This runs all tests, builds all images as that version, and tests these. Only when
+everything has passed, it tags the commit as `v1.2.3` and writes the
+checksums and notes next to the images. It does not push or publish anything.
+
+`OLD` is optional: the disk image of an earlier version, signed with the
+same key, to test the upgrade from it.
+
+| Number | Raise it for |
+|---|---|
+| Major | A change that breaks configurations, scripts or clients of the API; before 1.0 the minor one |
+| Minor | Something new |
+| Patch | Fixes, and updates of packages |
+
+All files have the version in their names, such as `out/axion-1.2.3.iso`,
+`axion-1.2.3-lts.iso` and `axion-1.2.3-container.tar.gz`, with their checksums in
+`axion-1.2.3.sha256`. Nothing deletes older builds. `out/axion.iso` and the like are links
+to the newest one.
+
+Builds in between are named after the last release, such as `1.2.3-4-gabcdef0`: four
+commits later.
+
+**Keep a copy of `keys/release.key`** offline. Without it, no image can be made that your
+routers accept, and whoever has it can make such images.

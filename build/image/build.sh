@@ -5,13 +5,16 @@ set -eu
 VERSION=$1
 KERNEL=${2:-virt} # virt for virtual machines, lts for real ones
 SRC=$PWD/build/image
+NAME=axion-$VERSION
 OUT=$PWD/out
-[ "$KERNEL" = virt ] || OUT=$OUT/$KERNEL
+LINKS=$OUT # short names for the newest build
+TO=.
+[ "$KERNEL" = virt ] || { NAME=$NAME-$KERNEL; LINKS=$OUT/$KERNEL; TO=..; }
 KEYS=$PWD/keys
 WORK=$(mktemp -d) # vanishes with the container
 PKG=$WORK/packages
 ROOT=$WORK/root
-mkdir -p "$OUT" "$PKG" "$ROOT"
+mkdir -p "$OUT" "$LINKS" "$PKG" "$ROOT"
 say() { printf '==> %s\n' "$*"; }
 
 say "Programs"
@@ -25,8 +28,8 @@ install_packages() {
 	build/install-packages.sh "$1" --root "$root" --initdb --no-scripts --keys-dir /etc/apk/keys --repositories-file /dev/null
 	apk --root "$root" info -v 2>/dev/null
 }
-install_packages "$PKG" image | sort >"$OUT/packages.txt"
-install_packages "$WORK/kernel" "kernel-$KERNEL" | grep ^linux- >>"$OUT/packages.txt"
+install_packages "$PKG" image | sort >"$OUT/$NAME.packages.txt"
+install_packages "$WORK/kernel" "kernel-$KERNEL" | grep ^linux- >>"$OUT/$NAME.packages.txt"
 
 # Only programs and libraries are taken over. No package manager, no scripts.
 for d in bin sbin lib usr/bin usr/sbin usr/lib; do
@@ -39,8 +42,8 @@ cp /etc/ssl/certs/ca-certificates.crt "$ROOT/etc/ssl/certs/"
 cp -r "$SRC/rootfs/." "$ROOT/"
 ln -s /run/resolv/resolv.conf "$ROOT/etc/resolv.conf"
 install -m 755 "$WORK/axion" "$ROOT/usr/bin/axion"
-"$WORK/axtool" sbom "$OUT/sbom.cdx.json" "$VERSION" "$WORK/axion" image boot "kernel-$KERNEL"
-install -D -m 644 "$OUT/sbom.cdx.json" "$ROOT/usr/share/axion/sbom.json"
+"$WORK/axtool" sbom "$OUT/$NAME.cdx.json" "$VERSION" "$WORK/axion" image boot "kernel-$KERNEL"
+install -D -m 644 "$OUT/$NAME.cdx.json" "$ROOT/usr/share/axion/sbom.json"
 chroot "$ROOT" /bin/busybox --install -s
 "$WORK/axtool" keygen "$KEYS/release.key" "$KEYS/release.pub"
 install -m 644 "$KEYS/release.pub" "$ROOT/usr/share/axion/release.pub"
@@ -103,21 +106,22 @@ mke2fs -q -t ext4 -m 0 -L axion-config -d "$WORK/config" "$BOOT/config.img" 64M
 
 say "System image"
 mksquashfs "$ROOT" "$WORK/axion.squashfs" -comp xz -all-root -no-xattrs -noappend -quiet -no-progress
-"$WORK/axtool" sign "$KEYS/release.key" "$VERSION" "$WORK/axion.squashfs" "$OUT/axion.img"
+"$WORK/axtool" sign "$KEYS/release.key" "$VERSION" "$WORK/axion.squashfs" "$OUT/$NAME.img"
 
 say "ISO"
 mkdir -p "$WORK/iso/boot/grub"
-cp "$OUT/axion.img" "$WORK/iso/axion.img"
+cp "$OUT/$NAME.img" "$WORK/iso/axion.img"
 cp "$SRC/grub-iso.cfg" "$WORK/iso/boot/grub/grub.cfg"
-grub-mkrescue -o "$OUT/axion.iso" --locales= --fonts= --themes= --compress=xz \
+grub-mkrescue -o "$OUT/$NAME.iso" --locales= --fonts= --themes= --compress=xz \
 	"$WORK/iso" -- -volid AXION >"$WORK/iso.log" 2>&1 || { cat "$WORK/iso.log"; exit 1; }
 
 say "Disk image"
-"$WORK/axtool" disk "$KEYS/release.pub" "$BOOT" "$OUT/axion.img" "$WORK/disk.raw"
-qemu-img convert -c -O qcow2 "$WORK/disk.raw" "$OUT/axion.qcow2"
+"$WORK/axtool" disk "$KEYS/release.pub" "$BOOT" "$OUT/$NAME.img" "$WORK/disk.raw"
+qemu-img convert -c -O qcow2 "$WORK/disk.raw" "$OUT/$NAME.qcow2"
 
-(cd "$OUT" && sha256sum axion.img axion.iso axion.qcow2 >SHA256SUMS)
+"$SRC/../checksums.sh" "$VERSION"
+for x in img iso qcow2; do ln -sfn "$TO/$NAME.$x" "$LINKS/axion.$x"; done
 
-chown -R "$(stat -c %u:%g "$SRC")" "$OUT" "$KEYS"
+chown -hR "$(stat -c %u:%g "$SRC")" "$OUT" "$KEYS"
 du -sh "$ROOT"/* 2>/dev/null | sort -h | tail -6
-ls -l "$ROOT/boot" "$OUT"
+ls -l "$ROOT/boot" "$OUT/$NAME".*

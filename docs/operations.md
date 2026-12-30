@@ -190,7 +190,7 @@ this system was built with. What is installed on the disk is read back and
 checked again.
 
 To check for yourself, compare the SHA-256 checksum with the one that was
-published with the image (`SHA256SUMS`, written by `make image`):
+published with the image (`axion-<version>.sha256`):
 
 ```
 admin@edge1> request system software add https://example.net/axion.img sha256 <checksum>
@@ -209,7 +209,7 @@ b  91ae...
   checks signature and content again. A damaged slot is reported.
 * MD5 and SHA-1 are not offered: files with the same checksum can be made on
   purpose, so they prove nothing.
-* An ISO has a checksum of its own in `SHA256SUMS`. Check it before you boot it.
+* An ISO has a checksum of its own in the same file. Check it before you boot it.
 
 After the reboot the new version must apply the configuration and reach BIRD;
 then it becomes the default. If it does not, or crashes, or the power fails,

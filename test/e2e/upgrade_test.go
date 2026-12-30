@@ -13,15 +13,14 @@ import (
 )
 
 // TestUpgradeFromOlder upgrades a router that runs an earlier version, goes
-// back, and upgrades again. AXION_OLD is a directory with the images of that
-// version, signed with the same key.
+// back, and upgrades again. AXION_OLD is the disk image of that version, signed with the same key.
 func TestUpgradeFromOlder(t *testing.T) {
 	old := os.Getenv("AXION_OLD")
 	if old == "" {
-		t.Skip("needs the images of an older version in AXION_OLD")
+		t.Skip("needs the disk image of an older version in AXION_OLD")
 	}
 	const port = "18533"
-	disk := drive(overlay(t, old+"/axion.qcow2"))
+	disk := drive(overlay(t, old))
 	v := boot(t, args(disk, nic(port))...)
 	v.configure(management("old1"))
 	c := remote(t, port)

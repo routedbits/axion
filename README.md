@@ -91,12 +91,12 @@ protocols {
 ## Start
 
 ```sh
-make image      # out/axion.iso, out/axion.qcow2, out/axion.img
-make container  # axion:latest
+make image      # out/axion-<version>.iso, .qcow2 and .img
+make container  # axion:latest, and as a file next to them
 ```
 
-For real hardware, `make image KERNEL=lts` writes images with more drivers to
-`out/lts/`.
+For real hardware, `make image KERNEL=lts` writes images with more drivers:
+`out/axion-<version>-lts.iso` and so on.
 
 This needs only Docker and make. Continue with
 [Getting started](docs/getting-started.md).
@@ -114,6 +114,7 @@ This needs only Docker and make. Continue with
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
 | [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |
 | [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
+| [Release notes](docs/releases.md) | What is new, and what to do before an upgrade |
 | [Maintenance](docs/maintenance.md) | Locked versions, vulnerabilities, updates |
 | [API](docs/api.md) | Automation |
 | [Containers](docs/containers.md) | Docker and containerlab |

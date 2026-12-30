@@ -34,11 +34,12 @@ docs: ## write docs/reference from the code
 lint: ## static analysis
 	docker run --rm -v $(CURDIR):/src -w /src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod $(LINT_IMAGE) golangci-lint run ./...
 
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo development)
+# 1.2.3 for a release, 1.2.3-4-gabcdef0 for the fourth commit after it.
+VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null | sed 's/^v//' | grep . || echo development)
 
 .PHONY: image
 KERNEL ?= virt
-image: ## system image, ISO and disk image in out/; KERNEL=lts for real hardware, in out/lts/
+image: ## system image, ISO and disk image: out/axion-<version>.iso and so on; KERNEL=lts for real hardware
 	$(TOOL) go run ./cmd/axtool fetch build boot image kernel-$(KERNEL)
 	docker build -q -t axion-build -f build/image/Dockerfile . >/dev/null
 	docker run --rm -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-build build/image/build.sh $(VERSION) $(KERNEL)
@@ -48,16 +49,24 @@ KVM = $(if $(wildcard /dev/kvm),--device /dev/kvm)
 e2e: ## test the images from "make image" in virtual machines
 	$(TOOL) go run ./cmd/axtool fetch e2e
 	docker build -q -t axion-e2e -f build/e2e/Dockerfile . >/dev/null
-	docker run --rm $(KVM) -e AXION_MEMORY -e AXION_FEEDS -e AXION_OUT $(if $(OLD),-e AXION_OLD=/old -v $(abspath $(OLD)):/old:ro) -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-e2e go test -tags e2e -count 1 -v -timeout 40m $(E2E) ./test/e2e
+	docker run --rm $(KVM) -e AXION_MEMORY -e AXION_FEEDS -e AXION_OUT $(if $(OLD),-e AXION_OLD=/old.qcow2 -v $(abspath $(OLD)):/old.qcow2:ro) -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-e2e go test -tags e2e -count 1 -v -timeout 40m $(E2E) ./test/e2e
 
 .PHONY: container
-container: ## container image axion:latest, for labs
+container: ## container image axion:latest, for labs; also as a file in out/
 	$(TOOL) go run ./cmd/axtool fetch container
-	docker build -q -t axion:latest --build-arg VERSION=$(VERSION) -f build/container/Dockerfile .
+	docker build -q -t axion:latest -t axion:$(VERSION) --build-arg VERSION=$(VERSION) -f build/container/Dockerfile .
+	mkdir -p out
+	docker save axion:latest axion:$(VERSION) | gzip >out/axion-$(VERSION)-container.tar.gz
+	ln -sfn axion-$(VERSION)-container.tar.gz out/axion-container.tar.gz
+	build/checksums.sh $(VERSION)
 
 .PHONY: container-test
 container-test: ## test the container image with Docker
 	go test -tags container -count 1 -v ./test/container
+
+.PHONY: release
+release: ## test and build VERSION=1.2.3 completely, then tag it; OLD=<disk image> also tests the upgrade from it
+	OLD="$(OLD)" build/release.sh "$(if $(filter command line,$(origin VERSION)),$(VERSION))"
 
 .PHONY: packages
 packages: ## download all locked packages to cache/apk; keep that directory to build old versions again

@@ -48,6 +48,8 @@ func TestLongOutput(t *testing.T) {
 			t.Errorf("%s stops: %q", line, s)
 		}
 	}
+	enter("show metrics\r", stop)
+	enter("q", "root@r1> ")
 	enter("configure\r", "root@r1# ")
 	enter("run show system\r", stop)
 	if s := enter(" ", "root@r1# "); strings.Contains(s, "error") {
