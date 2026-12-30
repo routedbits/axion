@@ -8,6 +8,7 @@ import (
 	backupfeature "github.com/jvoss/axion/internal/features/backup"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/interfaces"
+	"github.com/jvoss/axion/internal/features/nat"
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/features/telemetry"
@@ -34,7 +35,7 @@ type Backends struct {
 
 // All returns the features in the order in which they are applied. The
 // firewall comes first, so that no address is ever reachable without it.
-func All(b Backends, fw *firewall.Feature) []engine.Feature {
+func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Feature {
 	ifs := interfaces.Feature{Net: b.Net}
 	if b.Shared {
 		ifs.Shared = map[string]bool{}
@@ -43,6 +44,7 @@ func All(b Backends, fw *firewall.Feature) []engine.Feature {
 	b.System.LearnedDNS = b.DHCP.DNS
 	return []engine.Feature{
 		fw,
+		translation,
 		ifs,
 		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held},
 		b.System,

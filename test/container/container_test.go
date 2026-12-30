@@ -71,33 +71,102 @@ func ping(t *testing.T, from, to string, n int) int {
 	return received
 }
 
+// start runs a container until the test ends.
+func start(t *testing.T, name, network, address string, args ...string) string {
+	t.Helper()
+	name = prefix + name
+	t.Cleanup(func() {
+		if t.Failed() {
+			b, _ := exec.Command("docker", "logs", name).CombinedOutput()
+			t.Logf("%s:\n%s", name, b)
+		}
+		_ = exec.Command("docker", "rm", "-fv", name).Run()
+	})
+	docker(t, append([]string{"run", "-d", "--name", name, "--network", network, "--ip", address,
+		"--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST"}, args...)...)
+	return name
+}
+
+// router starts one between two networks.
+func router(t *testing.T, conf, left, leftAddress, right, rightAddress string) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "startup.conf")
+	if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := start(t, "fw", left, leftAddress, "--sysctl", "net.ipv4.ip_forward=1", "-v", file+":/config/startup.conf:ro", "axion:latest")
+	docker(t, "network", "connect", "--ip", rightAddress, right, r)
+	return r
+}
+
+// host starts something that is not a router.
+func host(t *testing.T, name, network, address string) string {
+	t.Helper()
+	return start(t, name, network, address, "--entrypoint", "sleep", "axion:latest", "600")
+}
+
+// TestNAT: a network behind the router whose addresses nobody else knows.
+func TestNAT(t *testing.T) {
+	inside, outside := network(t, "inside", "10.98.5.0/24"), network(t, "outside", "10.98.6.0/24")
+	r := router(t, `interfaces { eth0 { family inet { address 10.98.5.10/24; } } eth1 { family inet { address 10.98.6.10/24; } } }
+routing-options { static { 10.97.5.0/24 { next-hop 10.98.5.20; } 10.97.6.0/24 { next-hop 10.98.6.20; } } }
+nat {
+  source { rule LAN { from { out-interface eth1; source-address 10.97.5.0/24; } then masquerade; } }
+  destination { rule WEB { from { interface eth1; protocol tcp; destination-port 8080; } then { address 10.97.5.1; port 4000; } } }
+}`, inside, "10.98.5.10", outside, "10.98.6.10")
+	a, b := host(t, "in", inside, "10.98.5.20"), host(t, "out", outside, "10.98.6.20")
+	docker(t, "exec", a, "ip", "addr", "add", "10.97.5.1/32", "dev", "lo")
+	docker(t, "exec", a, "ip", "route", "add", "10.97.6.0/24", "via", "10.98.5.10", "src", "10.97.5.1")
+	docker(t, "exec", b, "ip", "addr", "add", "10.97.6.1/32", "dev", "lo")
+	// Docker drops packets to its own addresses in the wrong network.
+	docker(t, "exec", b, "ip", "route", "add", "10.98.6.10/32", "dev", "eth0", "src", "10.97.6.1")
+	docker(t, "exec", b, "ip", "route", "add", "unreachable", "10.97.5.0/24") // an answer needs NAT
+	eventually(t, r, "show route 10.97.6.1", "10.98.6.20 on eth1")
+
+	docker(t, "exec", "-d", b, "nc", "-lk", "-p", "4000", "-e", "echo", "outside")
+	docker(t, "exec", "-d", a, "nc", "-lk", "-p", "4000", "-e", "echo", "inside")
+	// Not the router itself, so the rule for its port 8080 does not apply.
+	docker(t, "exec", "-d", b, "nc", "-lk", "-p", "8080", "-e", "echo", "not touched")
+	time.Sleep(time.Second)
+	for _, x := range [][3]string{{a, "10.97.6.1 4000", "outside"}, {b, "10.98.6.10 8080", "inside"}, {a, "10.97.6.1 8080", "not touched"}} {
+		out := ""
+		for end := time.Now().Add(30 * time.Second); out != x[2] && time.Now().Before(end); time.Sleep(time.Second) {
+			b, _ := exec.Command("docker", "exec", x[0], "sh", "-c", "nc -w 5 "+x[1]+" </dev/null").Output()
+			out = strings.TrimSpace(string(b))
+		}
+		if out != x[2] {
+			t.Errorf("%s to %s: got %q, want %q", x[0], x[1], out, x[2])
+		}
+	}
+	if got := ping(t, a, "10.97.6.1", 5); got < 4 {
+		t.Errorf("%d of 5 packets answered", got)
+	}
+	// It counts connections, not packets.
+	var rules []struct {
+		Name        string `json:"name"`
+		Connections int    `json:"connections"`
+	}
+	if err := json.Unmarshal([]byte(docker(t, "exec", r, "axion", "show nat | display json")), &rules); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range rules {
+		if x.Connections == 0 {
+			t.Errorf("rule %s was not used", x.Name)
+		}
+	}
+	if len(rules) != 2 {
+		t.Errorf("rules: %+v", rules)
+	}
+}
+
 // TestForwarding: a router passes on everything that nobody forbids, and the
 // limits for its own protection do not apply to that.
 func TestForwarding(t *testing.T) {
 	left, right := network(t, "left", "10.98.3.0/24"), network(t, "right", "10.98.4.0/24")
-	run := func(name, network, address string, args ...string) string {
-		name = prefix + name
-		t.Cleanup(func() {
-			if t.Failed() {
-				b, _ := exec.Command("docker", "logs", name).CombinedOutput()
-				t.Logf("%s:\n%s", name, b)
-			}
-			_ = exec.Command("docker", "rm", "-fv", name).Run()
-		})
-		docker(t, append([]string{"run", "-d", "--name", name, "--network", network, "--ip", address,
-			"--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST"}, args...)...)
-		return name
-	}
-	conf := filepath.Join(t.TempDir(), "startup.conf")
 	text := `interfaces { eth0 { family inet { address 10.98.3.10/24; } } eth1 { family inet { address 10.98.4.10/24; } } }
 routing-options { static { 10.97.1.0/24 { next-hop 10.98.3.20; } 10.97.2.0/24 { next-hop 10.98.4.20; } } }`
-	if err := os.WriteFile(conf, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r := run("fw", left, "10.98.3.10", "--sysctl", "net.ipv4.ip_forward=1", "-v", conf+":/config/startup.conf:ro", "axion:latest")
-	docker(t, "network", "connect", "--ip", "10.98.4.10", right, r)
-	a := run("a", left, "10.98.3.20", "--entrypoint", "sleep", "axion:latest", "600")
-	b := run("b", right, "10.98.4.20", "--entrypoint", "sleep", "axion:latest", "600")
+	r := router(t, text, left, "10.98.3.10", right, "10.98.4.10")
+	a, b := host(t, "a", left, "10.98.3.20"), host(t, "b", right, "10.98.4.20")
 	// Docker itself keeps its networks apart, so use addresses it does not know.
 	for _, x := range [][4]string{{a, "10.97.1.1", "10.97.2.0/24", "10.98.3.10"}, {b, "10.97.2.1", "10.97.1.0/24", "10.98.4.10"}} {
 		docker(t, "exec", x[0], "ip", "addr", "add", x[1]+"/32", "dev", "lo")

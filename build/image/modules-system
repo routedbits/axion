@@ -36,6 +36,11 @@ nft_fib
 nft_fib_ipv4
 nft_fib_ipv6
 nft_fib_inet
+# NAT
+nf_nat
+nft_chain_nat
+nft_nat
+nft_masq
 # Fair queueing and shaping
 sch_fq_codel
 sch_cake

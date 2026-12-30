@@ -3,6 +3,7 @@ package firewall
 import (
 	"context"
 	"errors"
+	"github.com/jvoss/axion/internal/nft"
 	"os/exec"
 	"slices"
 	"strings"
@@ -82,7 +83,6 @@ firewall {
 func TestRenderStructure(t *testing.T) {
 	got := Render(parse(t, full))
 	for _, want := range []string{
-		"table inet axion\ndelete table inet axion\ntable inet axion {\n",
 		"type filter hook input priority filter; policy accept;\n\t\tiif lo accept\n\t\ticmpv6 type",
 		"type filter hook forward priority filter; policy accept;\n\t\tjump f_TRANSIT\n",
 		"limit rate 10/second burst 10 packets accept\n\t\tdrop\n\t}", // default action
@@ -93,7 +93,7 @@ func TestRenderStructure(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	if got := Render(parse(t, "firewall { control-plane { disable; } }")); got != "table inet axion\ndelete table inet axion\ntable inet axion {\n}\n" {
+	if got := Render(parse(t, "firewall { control-plane { disable; } }")); got != "" {
 		t.Errorf("nothing configured: %q", got)
 	}
 }
@@ -112,10 +112,10 @@ func TestValidate(t *testing.T) {
 func TestApplyLoadsOnlyChanges(t *testing.T) {
 	var calls [][]string
 	var fail error
-	f := &Feature{Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	f := New(func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		calls = append(calls, args)
 		return nil, fail
-	}}
+	})
 	ctx, c := context.Background(), parse(t, full)
 	step := func(what string, wantCalls int, wantErr bool) {
 		t.Helper()
@@ -140,11 +140,11 @@ func TestApplyLoadsOnlyChanges(t *testing.T) {
 }
 
 func TestCountersErrors(t *testing.T) {
-	for name, run := range map[string]NFT{
+	for name, run := range map[string]nft.Run{
 		"failure": func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("x") },
 		"garbage": func(context.Context, string, ...string) ([]byte, error) { return []byte("{"), nil },
 	} {
-		if _, err := (&Feature{Run: run}).Counters(context.Background()); err == nil {
+		if _, err := New(run).Counters(context.Background()); err == nil {
 			t.Error(name)
 		}
 	}
@@ -158,7 +158,7 @@ func TestRealNFT(t *testing.T) {
 		t.Skip("nft is not installed")
 	}
 	ctx := context.Background()
-	f := &Feature{Run: Exec}
+	f := New(nft.Exec)
 	for _, text := range []string{"", full, protected, ""} {
 		c := parse(t, text)
 		if err := f.Check(ctx, c); err != nil {
@@ -175,7 +175,7 @@ func TestRealNFT(t *testing.T) {
 			t.Errorf("counters: %+v", got)
 		}
 	}
-	if _, err := Exec(ctx, "bogus", "-f", "-"); err == nil || !strings.Contains(err.Error(), "syntax error") {
+	if _, err := nft.Exec(ctx, "bogus", "-f", "-"); err == nil || !strings.Contains(err.Error(), "syntax error") {
 		t.Errorf("err = %v", err)
 	}
 }

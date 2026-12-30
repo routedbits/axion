@@ -6,6 +6,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/jvoss/axion/internal/clock"
+	"github.com/jvoss/axion/internal/features/nat"
+	"github.com/jvoss/axion/internal/nft"
 	"github.com/jvoss/axion/internal/vrf"
 	"log/slog"
 	"net"
@@ -107,8 +109,8 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	monitor := netif.NewMonitor(netif.Kernel{})
 	server := &api.Server{Status: monitor, Platform: machine, Log: log, Fingerprint: fingerprint}
 	router := bird.Daemon{Socket: filepath.Join(birdDir, "bird.ctl"), Config: filepath.Join(birdDir, "bird.conf"), StartTimeout: 20 * time.Second}
-	fw := &firewall.Feature{Run: firewall.Exec}
-	server.Routing, server.Firewall = router, fw
+	fw, translation := firewall.New(nft.Exec), nat.New(nft.Exec)
+	server.Routing, server.Firewall, server.NAT = router, fw, translation
 	watch := &health.Monitor{Proc: "/proc", PIDFile: filepath.Join(birdDir, "bird.pid"), Log: log, Exit: exit, Watchdog: "/dev/watchdog",
 		Checks: map[string]func(context.Context) error{health.Bird: router.Ping, health.Axion: answers(client.Unix(Socket))}}
 	if container {
@@ -138,7 +140,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		ntp.Unavailable = "a container has the clock of its host"
 	}
 	var logins *auth.Authenticator // follows
-	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Memory: guard, Clock: ntp, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
+	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, NAT: translation, Platform: machine, Health: watch, Memory: guard, Clock: ntp, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
 	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
 	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
@@ -160,7 +162,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, BMP: &relay.Relay{Log: log}, Backup: backups,
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
-	}, fw)...)
+	}, fw, translation)...)
 	if err != nil {
 		return err
 	}

@@ -2,15 +2,10 @@
 package firewall
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"net/netip"
-	"os/exec"
+	"github.com/jvoss/axion/internal/nft"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/jvoss/axion/internal/config"
@@ -21,28 +16,12 @@ import (
 	"github.com/jvoss/axion/internal/vrf"
 )
 
-// NFT runs the nft program.
-type NFT func(ctx context.Context, stdin string, args ...string) ([]byte, error)
-
-// Exec is the NFT for the running system.
-func Exec(ctx context.Context, stdin string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "nft", args...)
-	cmd.Stdin = strings.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("nft: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	return stdout.Bytes(), nil
-}
-
 // Feature implements engine.Feature.
-type Feature struct {
-	Run NFT
-	// active is the loaded ruleset. Loading resets counters, so an unchanged
-	// ruleset is left alone. It is only touched by the engine, which
-	// serializes calls.
-	active string
+type Feature struct{ table nft.Table }
+
+// New returns the feature for the nft program that run reaches.
+func New(run nft.Run) *Feature {
+	return &Feature{nft.Table{Run: run, Name: "inet axion"}}
 }
 
 // Name implements engine.Feature.
@@ -143,33 +122,18 @@ func count(n *config.Node, names ...string) int {
 
 // Check implements engine.Feature.
 func (f *Feature) Check(ctx context.Context, c *config.Node) error {
-	_, err := f.Run(ctx, Render(c), "-c", "-f", "-")
-	return err
+	return f.table.Check(ctx, Render(c))
 }
 
 // Apply implements engine.Feature.
 func (f *Feature) Apply(ctx context.Context, c *config.Node) error {
-	rules := Render(c)
-	if rules == f.active {
-		return nil
-	}
-	f.active = "" // unknown, should loading fail
-	if _, err := f.Run(ctx, rules, "-f", "-"); err != nil {
-		return err
-	}
-	f.active = rules
-	return nil
+	return f.table.Load(ctx, Render(c))
 }
 
-const table = "inet axion"
-
-// Render writes the complete ruleset as one transaction.
+// Render writes the content of the table.
 func Render(c *config.Node) string {
 	var b strings.Builder
-	// Declaring the table first makes the delete succeed on a fresh system.
-	fmt.Fprintf(&b, "table %s\ndelete table %s\n", table, table)
 	fw := c.Get("firewall")
-	fmt.Fprintf(&b, "table %s {\n", table)
 	var chains strings.Builder
 	renderControlPlane(&b, &chains, c)
 	renderForwarding(&chains, c)
@@ -203,7 +167,6 @@ func Render(c *config.Node) string {
 		}
 		fmt.Fprintf(&b, "\t\tjump f_%s\n\t}\n", name)
 	}
-	b.WriteString("}\n")
 	return b.String()
 }
 
@@ -218,14 +181,14 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 	var common []string
 	match := func(expr, name string) {
 		if v := from.Strs(name); len(v) > 0 {
-			common = append(common, expr+" "+set(v))
+			common = append(common, expr+" "+nft.Set(v))
 		}
 	}
 	match("oifname", "out-interface")
 	match("meta l4proto", "protocol")
 	for _, p := range []struct{ expr, name string }{{"th sport", "source-port"}, {"th dport", "destination-port"}} {
 		if v := from.Strs(p.name); len(v) > 0 {
-			common = append(common, p.expr+" "+set(mergePorts(v)))
+			common = append(common, p.expr+" "+nft.Ports(v))
 		}
 	}
 	match("ct state", "state")
@@ -268,10 +231,10 @@ func incoming(root *config.Node, names []string) (out []string) {
 		}
 	}
 	if len(plain) > 0 {
-		out = append(out, "iifname "+set(plain))
+		out = append(out, "iifname "+nft.Set(plain))
 	}
 	if len(enslaved) > 0 {
-		out = append(out, "meta sdifname "+set(enslaved))
+		out = append(out, "meta sdifname "+nft.Set(enslaved))
 	}
 	return out
 }
@@ -306,7 +269,7 @@ func addressRules(root, from *config.Node, tail string) []string {
 			case len(nets) == 0:
 				possible = false
 			case nets[0].Bits() > 0: // a default route matches everything
-				rule = append(rule, map[bool]string{true: "ip ", false: "ip6 "}[v4]+a.dir+" "+set(prefixStrings(nets)))
+				rule = append(rule, map[bool]string{true: "ip ", false: "ip6 "}[v4]+a.dir+" "+nft.Prefixes(nets))
 			}
 		}
 		if possible {
@@ -323,49 +286,6 @@ func familyMatch(v4 bool) string {
 	return "meta nfproto ipv6"
 }
 
-func set(v []string) string { return "{ " + strings.Join(v, ", ") + " }" }
-
-func prefixStrings(in []netip.Prefix) []string {
-	out := make([]string, len(in))
-	for i, p := range in {
-		out[i] = p.String()
-	}
-	return out
-}
-
-// mergePorts joins overlapping ranges, which nft refuses in a set.
-func mergePorts(in []string) []string {
-	type span struct{ lo, hi int }
-	spans := make([]span, 0, len(in))
-	for _, s := range in {
-		lo, hi, isRange := strings.Cut(s, "-")
-		l, _ := strconv.Atoi(lo) // validated by the schema
-		h := l
-		if isRange {
-			h, _ = strconv.Atoi(hi)
-		}
-		spans = append(spans, span{l, h})
-	}
-	slices.SortFunc(spans, func(a, b span) int { return a.lo - b.lo })
-	merged := spans[:0]
-	for _, s := range spans {
-		if n := len(merged); n > 0 && s.lo <= merged[n-1].hi {
-			merged[n-1].hi = max(merged[n-1].hi, s.hi)
-			continue
-		}
-		merged = append(merged, s)
-	}
-	out := make([]string, 0, len(merged))
-	for _, s := range merged {
-		if s.lo == s.hi {
-			out = append(out, strconv.Itoa(s.lo))
-		} else {
-			out = append(out, fmt.Sprintf("%d-%d", s.lo, s.hi))
-		}
-	}
-	return out
-}
-
 // Counter is the state of a term with "then count".
 type Counter struct {
 	Filter  string `json:"filter"`
@@ -375,37 +295,18 @@ type Counter struct {
 }
 
 // Rules implements api.Firewall.
-func (f *Feature) Rules(ctx context.Context) (string, error) {
-	out, err := f.Run(ctx, "", append([]string{"list", "table"}, strings.Fields(table)...)...)
-	return string(out), err
-}
+func (f *Feature) Rules(ctx context.Context) (string, error) { return f.table.List(ctx) }
 
 // Counters reads all counters.
 func (f *Feature) Counters(ctx context.Context) ([]Counter, error) {
-	raw, err := f.Run(ctx, "", "-j", "list", "counters")
+	l, err := f.table.Counters(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var doc struct {
-		Nftables []struct {
-			Counter *struct {
-				Name    string `json:"name"`
-				Packets uint64 `json:"packets"`
-				Bytes   uint64 `json:"bytes"`
-			} `json:"counter"`
-		} `json:"nftables"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, errors.Join(errors.New("nft: unexpected output"), err)
-	}
 	out := []Counter{}
-	for _, e := range doc.Nftables {
-		if e.Counter == nil {
-			continue
-		}
-		filter, term, ok := strings.Cut(strings.TrimPrefix(e.Counter.Name, "c_"), "/")
-		if ok {
-			out = append(out, Counter{filter, term, e.Counter.Packets, e.Counter.Bytes})
+	for _, c := range l {
+		if filter, term, ok := strings.Cut(strings.TrimPrefix(c.Name, "c_"), "/"); ok {
+			out = append(out, Counter{filter, term, c.Packets, c.Bytes})
 		}
 	}
 	return out, nil

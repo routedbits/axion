@@ -42,6 +42,39 @@ Packet filters.
 | `filter <name> term <name> then discard` | Drop the packet silently |
 | `filter <name> term <name> then reject` | Drop the packet and tell the sender |
 
+## nat
+
+Translation of addresses (NAT).
+
+| Statement | Meaning |
+|---|---|
+| `source` | Change where packets seem to come from, on their way out |
+| `source rule <name>` | Ordered rules, the first that matches counts |
+| `source rule <name> from` | Conditions, all of which must match |
+| `source rule <name> from out-interface [ <ethN[.VLAN[.VLAN]]|dumN|wgN> ]` | Outgoing interface |
+| `source rule <name> from source-address [ <prefix/length> ]` | Source prefix |
+| `source rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
+| `source rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
+| `source rule <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
+| `source rule <name> then` | Translation |
+| `source rule <name> then masquerade` | Use the address of the outgoing interface |
+| `source rule <name> then address <address>` | Use this address |
+| `source rule <name> then prefix <prefix/length>` | Replace the source prefix by this one of the same length, one to one |
+| `source rule <name> then off` | Leave the address alone; later rules do not count |
+| `destination` | Change where packets go to, on their way in |
+| `destination rule <name>` | Ordered rules, the first that matches counts |
+| `destination rule <name> from` | Conditions, all of which must match |
+| `destination rule <name> from interface [ <ethN[.VLAN[.VLAN]]|dumN|wgN> ]` | Incoming interface |
+| `destination rule <name> from source-address [ <prefix/length> ]` | Source prefix |
+| `destination rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
+| `destination rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
+| `destination rule <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
+| `destination rule <name> then` | Translation |
+| `destination rule <name> then address <address>` | Send to this address |
+| `destination rule <name> then port <1..65535>` | Send to this port, default: the same |
+| `destination rule <name> then prefix <prefix/length>` | Replace the destination prefix by this one of the same length, one to one |
+| `destination rule <name> then off` | Leave the address alone; later rules do not count |
+
 ## interfaces
 
 Network interfaces.

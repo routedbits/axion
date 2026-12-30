@@ -71,6 +71,7 @@ fails with status 409 if someone else was faster.
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
 | `GET /v1/firewall/counters` | read-only | Packets per term |
+| `GET /v1/nat/rules` | read-only | Connections per NAT rule |
 | `GET /v1/firewall/rules` | super-user | nftables ruleset, text |
 | `GET /v1/logs` | read-only | `source`, `level`, `since`, `match`, `last`, `follow` |
 | `GET /v1/metrics` | read-only | Prometheus text format |

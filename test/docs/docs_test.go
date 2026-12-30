@@ -7,6 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/jvoss/axion/internal/features/nat"
+	"github.com/jvoss/axion/internal/nft"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,7 +33,7 @@ const root = "../../"
 
 func all(t *testing.T) ([]engine.Feature, *schema.Node) {
 	t.Helper()
-	l := features.All(features.Backends{DHCP: &dhcp.Manager{}}, &firewall.Feature{Run: firewall.Exec})
+	l := features.All(features.Backends{DHCP: &dhcp.Manager{}}, firewall.New(nft.Exec), nat.New(nft.Exec))
 	var sets [][]*schema.Node
 	for _, f := range l {
 		sets = append(sets, f.Schema())
@@ -151,7 +153,7 @@ func TestExamples(t *testing.T) {
 				}
 			}
 			if os.Getenv("AXION_NETNS") != "" {
-				if err := (&firewall.Feature{Run: firewall.Exec}).Check(context.Background(), c); err != nil {
+				if err := errors.Join(firewall.New(nft.Exec).Check(context.Background(), c), nat.New(nft.Exec).Check(context.Background(), c)); err != nil {
 					t.Error(err)
 				}
 			}

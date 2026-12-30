@@ -2,6 +2,8 @@ package firewall
 
 import (
 	"fmt"
+	"github.com/jvoss/axion/internal/features/nat"
+	"github.com/jvoss/axion/internal/nft"
 	"strings"
 
 	"github.com/jvoss/axion/internal/config"
@@ -74,7 +76,7 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 			if nets := prefixlist.Family(routing.Peers(i), v4); len(nets) > 0 {
 				from := in + familyMatch(v4)
 				if nets[0].Bits() > 0 { // else everyone may connect
-					from = in + map[bool]string{true: "ip", false: "ip6"}[v4] + " saddr " + set(prefixStrings(nets))
+					from = in + map[bool]string{true: "ip", false: "ip6"}[v4] + " saddr " + nft.Prefixes(nets)
 				}
 				rule("%s meta l4proto tcp accept", from)
 				rule("%s %s accept", from, bfd)
@@ -103,10 +105,10 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 	}
 	if len(ports) > 0 {
 		// WireGuard protects itself, and whole networks may be behind it.
-		rule("udp dport %s accept", set(mergePorts(ports)))
+		rule("udp dport %s accept", nft.Ports(ports))
 	}
 	if services := append(system.Ports(root), telemetry.Ports(root)...); len(services) > 0 {
-		match := "tcp dport " + set(mergePorts(services)) + " tcp flags & (syn | ack) == syn"
+		match := "tcp dport " + nft.Ports(services) + " tcp flags & (syn | ack) == syn"
 		n := cp.Int("management-rate", managementRate)
 		for _, f := range [][2]string{{"4", "ip"}, {"6", "ip6"}} {
 			rule("%s add @management%s { %s saddr limit rate %d/second burst %d packets } accept", match, f[0], f[1], n, n)
@@ -122,7 +124,7 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	fw := root.Get("firewall")
 	if v := fw.Strs("clamp-mss"); len(v) > 0 {
 		fmt.Fprintf(chains, "\tchain clamp_mss {\n\t\ttype filter hook forward priority mangle; policy accept;\n")
-		for _, match := range append(incoming(root, v), "oifname "+set(v)) {
+		for _, match := range append(incoming(root, v), "oifname "+nft.Set(v)) {
 			fmt.Fprintf(chains, "\t\t%s tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu\n", match)
 		}
 		chains.WriteString("\t}\n")
@@ -137,8 +139,16 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 		}
 		return false
 	}
+	// NAT needs it too, but says for which packets.
 	if (!fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output")) && !usesState("forward") {
-		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n" +
-			"\t\tfib daddr type != { local, broadcast, multicast } notrack\n\t}\n")
+		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
+		if tracked := nat.Tracked(root); len(tracked) > 0 {
+			// Older kernels do not see that an address in an instance is local
+			// unless they are asked about the interface.
+			for _, match := range append(tracked, "fib daddr . iif type local") {
+				fmt.Fprintf(chains, "\t\t%s accept\n", match)
+			}
+		}
+		chains.WriteString("\t\tfib daddr type != { local, broadcast, multicast } notrack\n\t}\n")
 	}
 }

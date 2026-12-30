@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"github.com/jvoss/axion/internal/clock"
+	"github.com/jvoss/axion/internal/features/nat"
 	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/packages"
 	"io"
@@ -232,3 +233,8 @@ type Memory interface {
 
 // Clock follows NTP servers.
 type Clock interface{ Status() clock.Status }
+
+// NAT gives access to the rules that translate addresses.
+type NAT interface {
+	Rules(ctx context.Context) ([]nat.Rule, error)
+}

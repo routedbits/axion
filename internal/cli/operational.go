@@ -49,6 +49,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			}},
 			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
 			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
+			{name: "nat", help: "Rules that translate addresses", run: noArgs(showNAT), data: true},
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
 			{name: "route", help: "Routing table", run: showRoute(""), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
 				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},

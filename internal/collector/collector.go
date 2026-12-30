@@ -21,6 +21,7 @@ type Sources struct {
 	Status       api.Status
 	Routing      api.Routing
 	Firewall     api.Firewall
+	NAT          api.NAT
 	Platform     api.Platform
 	Health       api.Health
 	Memory       api.Memory
@@ -60,7 +61,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"optics", s.optics},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -266,6 +267,14 @@ func (s Sources) firewall(ctx context.Context, m *metrics.Set) error {
 	for _, c := range l {
 		m.Add("axion_firewall_packets_total", metrics.Counter, "Packets that matched a term", float64(c.Packets), "filter", c.Filter, "term", c.Term)
 		m.Add("axion_firewall_bytes_total", metrics.Counter, "Bytes that matched a term", float64(c.Bytes), "filter", c.Filter, "term", c.Term)
+	}
+	return err
+}
+
+func (s Sources) nat(ctx context.Context, m *metrics.Set) error {
+	l, err := s.NAT.Rules(ctx)
+	for _, r := range l {
+		m.Add("axion_nat_connections_total", metrics.Counter, "Connections that a NAT rule decided on", float64(r.Connections), "direction", r.Direction, "rule", r.Name)
 	}
 	return err
 }

@@ -23,7 +23,7 @@ around a `listen-range`.
 
 **Traffic that passes through the router is not affected.** It is forwarded unless
 a `forward` filter of yours stops it. It is not tracked as
-connections unless a `forward` filter uses `state`: a flood of new connections
+connections unless a `forward` filter uses `state` or a [NAT](nat.md) rule is about it: a flood of new connections
 cannot fill a table that is not used.
 
 ## Filters

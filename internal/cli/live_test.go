@@ -170,6 +170,7 @@ func TestShowState(t *testing.T) {
 		"show interfaces optics":                   {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
 		"show interfaces optics eth1":              {"No transceiver"},
 		"show firewall":                            {"Tracked connections: 12 of 1000"},
+		"show nat":                                 {"source     LAN            42", "Tracked connections: 12 of 1000"},
 		"show firewall rules":                      {"table inet axion"},
 		"show system":                              {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
 		"show bgp 192.0.2.2":                       {"192.0.2.2, AS 65001, Established", "Accepted"},

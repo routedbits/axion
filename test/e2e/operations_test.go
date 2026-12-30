@@ -5,7 +5,10 @@ package e2e
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"github.com/jvoss/axion/internal/features/nat"
+	"github.com/jvoss/axion/internal/probe"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +43,27 @@ routing-instances { red {
     neighbor 192.0.2.%[2]d { family inet; } neighbor 2001:db8::%[2]d { family inet6; } } } }
 } }
 `
+
+// natConfig makes r1 translate between two networks on r2 which do not know
+// each other. Everything is in routing instances and on VLANs.
+var natConfig = []string{`
+interfaces {
+  eth1.301 { family inet { address 10.77.0.1/24; } }
+  eth1.302 { family inet { address 198.51.100.1/24; address 198.51.100.50/32; } }
+}
+routing-instances { edge { interface [ eth1.301 eth1.302 ]; } }
+nat {
+  source { rule LAN { from { out-interface eth1.302; source-address 10.77.0.0/24; } then masquerade; } }
+  destination { rule ONE { from destination-address 198.51.100.50/32; then address 10.77.0.2; } }
+}`, `
+interfaces {
+  eth1.301 { family inet { address 10.77.0.2/24; } }
+  eth1.302 { family inet { address 198.51.100.2/24; } }
+}
+routing-instances {
+  lan { interface eth1.301; routing-options { static { 0.0.0.0/0 { next-hop 10.77.0.1; } } } }
+  wan { interface eth1.302; }
+}`}
 
 // eventually runs a command over SSH until its output has the wanted text.
 func (r sshUser) eventually(t *testing.T, command, want string) string {
@@ -88,7 +112,7 @@ func TestOperations(t *testing.T) {
 	for i, v := range []*vm{v1, v2} {
 		v.configure(management(fmt.Sprintf("r%d", i+1)))
 		c := remote(t, fmt.Sprintf("1857%d", i+1))
-		conf := fmt.Sprintf(customerConfig, i+1, 2-i)
+		conf := fmt.Sprintf(customerConfig, i+1, 2-i) + natConfig[i]
 		if i == 0 {
 			conf += `system { services { ssh { enable; } } login { user admin { authentication { ssh-key "` + strings.TrimSpace(string(key)) + `"; } } } }`
 		}
@@ -130,6 +154,31 @@ func TestOperations(t *testing.T) {
 			t.Errorf("%s: no %q in\n%s", command, want, out)
 		}
 	}
+
+	t.Run("nat", func(t *testing.T) {
+		answers := func(address, instance string) (n int) {
+			check(t, client.Stream(ctx, routers[1], "POST", "/v1/probe", nil, api.ProbeRequest{Target: address, Instance: instance, Count: 10, IntervalMS: 300}, func(e api.ProbeEvent) error {
+				if e.Result != nil && e.Result.Kind == probe.Reply {
+					n++
+				}
+				return nil
+			}))
+			return n
+		}
+		// The other side does not know the way back to 10.77.0.2.
+		if n := answers("198.51.100.2", "lan"); n < 5 {
+			t.Errorf("%d answers through the source rule", n)
+		}
+		if n := answers("198.51.100.50", "wan"); n < 5 {
+			t.Errorf("%d answers through the destination rule", n)
+		}
+		out, _ := ssh.run(nil, "show nat | display json")
+		var l []nat.Rule
+		check(t, json.Unmarshal([]byte(out), &l))
+		if len(l) != 2 || l[0].Connections == 0 || l[1].Connections == 0 {
+			t.Errorf("rules: %+v", l)
+		}
+	})
 
 	t.Run("services recover", func(t *testing.T) {
 		check(t, c.Do(ctx, "POST", "/v1/services/bird/restart", nil, nil, nil))

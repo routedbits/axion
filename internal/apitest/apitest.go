@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jvoss/axion/internal/clock"
+	"github.com/jvoss/axion/internal/features/nat"
 	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/packages"
 	"io"
@@ -333,9 +334,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
 }
 
 // Memory implements api.Memory, on a machine that has too little.
@@ -363,4 +364,12 @@ func (Clock) Status() clock.Status {
 	return clock.Status{Now: time.Now(), Synchronized: true, Offset: 1500 * time.Microsecond, LastSync: time.Now(), Sources: []clock.Source{
 		{Name: "ntp.example.net", Address: "192.0.2.123", Stratum: 2, Offset: 1500 * time.Microsecond, Delay: 12 * time.Millisecond, Selected: true},
 		{Name: "192.0.2.124", Address: "192.0.2.124", Error: "no answer"}}}
+}
+
+// NAT implements api.NAT.
+type NAT struct{}
+
+// Rules implements api.NAT.
+func (NAT) Rules(context.Context) ([]nat.Rule, error) {
+	return []nat.Rule{{Direction: nat.Source, Name: "LAN", Connections: 42}}, nil
 }

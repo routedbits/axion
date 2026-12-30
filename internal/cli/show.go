@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jvoss/axion/internal/features/nat"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -430,10 +431,31 @@ func showFirewall(s *Shell, ctx context.Context) error {
 				row(c.Filter, c.Term, c.Packets, c.Bytes)
 			}
 		})
-		if i, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil); err == nil && i.ConnectionsMax > 0 {
-			s.printf("Tracked connections: %d of %d\n", i.Connections, i.ConnectionsMax)
-		}
+		s.tracked(ctx)
 	})
+}
+
+func showNAT(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]nat.Rule](ctx, s.Client, "/v1/nat/rules", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Direction", "Rule", "Connections")
+			for _, r := range l {
+				row(r.Direction, r.Name, r.Connections)
+			}
+		})
+		s.tracked(ctx)
+	})
+}
+
+// tracked shows how full the connection table is.
+func (s *Shell) tracked(ctx context.Context) {
+	if i, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil); err == nil && i.ConnectionsMax > 0 {
+		s.printf("Tracked connections: %d of %d\n", i.Connections, i.ConnectionsMax)
+	}
 }
 
 // showText prints an answer as it is.

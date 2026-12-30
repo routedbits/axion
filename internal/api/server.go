@@ -43,6 +43,7 @@ type Server struct {
 	Status   Status
 	Routing  Routing
 	Firewall Firewall
+	NAT      NAT
 	Platform Platform
 	Health   Health
 	Memory   Memory

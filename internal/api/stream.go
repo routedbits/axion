@@ -414,6 +414,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		return nil, err
 	})
+	s.route(mux, "GET /v1/nat/rules", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) { return s.NAT.Rules(r.Context()) })
 	s.route(mux, "GET /v1/firewall/rules", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		out, err := s.Firewall.Rules(r.Context())
 		return text{contentTypePlain, out}, err
