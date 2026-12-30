@@ -231,6 +231,12 @@ func TestDemoteDefaultRoutes(t *testing.T) {
 	if out := ip("route", "get", "192.0.2.1"); !strings.Contains(out, "via 10.71.0.3") {
 		t.Errorf("the kernel uses %s", out)
 	}
+	ip("route", "replace", "default", "via", "10.71.0.3", "dev", "eth71", "metric", "32", "proto", "bird")
+	ip("route", "add", "default", "via", "10.71.0.4", "dev", "eth71") // plugged into another network
+	must(t, DemoteDefaultRoutes())
+	if out := ip("route", "show", "default"); !strings.Contains(out, "via 10.71.0.3 dev eth71  metric 32") || !strings.Contains(out, "via 10.71.0.4 dev eth71  metric 65536") {
+		t.Errorf("after another network: %s", out)
+	}
 	ip("route", "del", "default", "metric", "32")
 	ip("route", "del", "default")
 	ip("-6", "route", "del", "default")

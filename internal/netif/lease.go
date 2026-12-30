@@ -227,28 +227,36 @@ func solicit(name string) error {
 // behindAll is a metric behind that of all routes of BIRD and of DHCP.
 const behindAll = 1 << 16
 
+// unassigned are addresses that nobody announces: only default routes match.
+var unassigned = []net.IP{net.ParseIP("240.0.0.1"), net.ParseIP("4000::1")}
+
 // DemoteDefaultRoutes makes default routes that others have set the last
 // resort. Container runtimes give them the best metric, so that the kernel
-// would not use a default route of the router.
+// would not use a default route of the router. It asks for the route in use
+// only, as there may be a million others.
 func DemoteDefaultRoutes() error {
 	var errs []error
-	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
-		routes, err := netlink.RouteListFiltered(family, &netlink.Route{Table: unix.RT_TABLE_MAIN}, netlink.RT_FILTER_TABLE)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		for _, old := range routes {
-			if old.Priority >= behindAll || old.Dst != nil && toPrefix(*old.Dst).Bits() != 0 {
-				continue
+	for _, ip := range unassigned {
+		for range 8 { // there may be several
+			l, err := netlink.RouteGetWithOptions(ip, &netlink.RouteGetOptions{FIBMatch: true})
+			if err != nil || len(l) != 1 { // there is none, or it drops packets
+				break
+			}
+			old := l[0]
+			if old.Priority >= behindAll || old.Dst != nil && toPrefix(*old.Dst).Bits() != 0 ||
+				slices.Contains([]netlink.RouteProtocol{unix.RTPROT_BIRD, RouteDHCP, RouteRA}, old.Protocol) {
+				break
 			}
 			r := old
 			r.Priority = behindAll
 			// The new one comes first: a failure must not cut anybody off.
 			if err := netlink.RouteReplace(&r); err != nil {
 				errs = append(errs, err)
-			} else if err := netlink.RouteDel(&old); err != nil {
+				break
+			}
+			if err := netlink.RouteDel(&old); err != nil {
 				errs = append(errs, err)
+				break
 			}
 		}
 	}

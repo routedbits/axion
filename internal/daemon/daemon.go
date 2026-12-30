@@ -234,6 +234,8 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 			log.Info("new network cards", "names", names)
 			if !container {
 				nameCards(e, log)
+			} else if err := netif.DemoteDefaultRoutes(); err != nil { // the runtime has set it again
+				log.Error("the default route of the container runtime may take precedence", "error", err)
 			}
 			if err := e.Reapply(ctx); err != nil {
 				log.Error("cannot configure everything", "error", err)
