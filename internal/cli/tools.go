@@ -353,6 +353,9 @@ func monitorTraffic(s *Shell, ctx context.Context, args []string) error {
 
 // welcome greets a user after the login.
 func (s *Shell) welcome(ctx context.Context, session api.Session) {
+	if session.Message == "" && !session.HideStatus {
+		s.drawLogo()
+	}
 	s.printf("%s", session.Message)
 	if session.HideStatus {
 		return

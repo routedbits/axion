@@ -349,9 +349,10 @@ system {
 }
 ```
 
-`banner` is shown before the login, `message` after it. After an interactive
+`banner` is shown before the login, `message` after it. Without a `message`, the logo
+is shown instead, if the terminal has at least 65 columns and 20 rows. After an interactive
 login follows a summary of a few lines: version, uptime, memory, BGP sessions,
-and only if there is a problem, what is wrong. `hide-status` turns it off.
+and only if there is a problem, what is wrong. `hide-status` turns this and the logo off.
 
 ## Logs
 

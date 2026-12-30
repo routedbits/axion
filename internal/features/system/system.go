@@ -151,7 +151,7 @@ func (Feature) Schema() []*schema.Node {
 		{Name: "login", Help: "User accounts and messages", Children: []*schema.Node{
 			auth.LockoutSchema(),
 			{Name: "banner", Help: "Text before the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
-			{Name: "message", Help: "Text after the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
+			{Name: "message", Help: "Text after the login instead of the logo, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
 			{Name: "hide-status", Help: "Do not summarize the state of the router after the login", Kind: schema.Flag},
 			{Name: "user", Help: "Account", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 				class(),

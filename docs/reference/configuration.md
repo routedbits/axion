@@ -521,7 +521,7 @@ Host settings.
 | `login lockout minutes <1..10080>` | How long, after the last failed login (default: 10) |
 | `login lockout exempt [ <prefix/length> ]` | Networks that are never locked out |
 | `login banner <text>` | Text before the login, with \n for new lines |
-| `login message <text>` | Text after the login, with \n for new lines |
+| `login message <text>` | Text after the login instead of the logo, with \n for new lines |
 | `login hide-status` | Do not summarize the state of the router after the login |
 | `login user <name>` | Account |
 | `login user <name> class read-only \| operator \| super-user` **!** | Permissions |
