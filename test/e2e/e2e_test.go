@@ -101,6 +101,8 @@ func TestLifeCycle(t *testing.T) {
 	v.expect("Password: ")
 	v.send(password + "\r")
 	v.expect("admin@edge1> ")
+	v.send("exit\r")
+	v.expect(`\x1b\[2J`) // nothing is left for who comes next
 
 	t.Run("tampered image is refused", func(t *testing.T) {
 		b, err := os.ReadFile(out + "axion.img")

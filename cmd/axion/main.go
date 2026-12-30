@@ -120,7 +120,13 @@ func shell(ctx context.Context) error {
 	if line != "" {
 		return cli.Command(ctx, c, tty{}, line, cli.OpenFile)
 	}
-	return cli.Interact(ctx, c, tty{}, cli.OpenFile)
+	err = cli.Interact(ctx, c, tty{}, cli.OpenFile)
+	if os.Getppid() == 1 {
+		// On the console, started by init, the next one must not read what was
+		// shown. Its history goes as well.
+		_, _ = os.Stdout.WriteString("\x1b[H\x1b[2J\x1b[3J")
+	}
+	return err
 }
 
 // tty is the terminal the program was started on.
