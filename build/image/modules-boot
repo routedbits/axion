@@ -11,6 +11,7 @@ ata_piix
 ata_generic
 nvme
 mptspi
+mptsas
 vmw_pvscsi
 hv_vmbus
 hv_storvsc

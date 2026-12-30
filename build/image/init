@@ -8,7 +8,21 @@ exec >/dev/console 2>&1 </dev/console
 
 arg() { tr ' ' '\n' </proc/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
 
-coldplug() { find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u | xargs modprobe -qa 2>/dev/null; }
+hardware() { find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u; }
+coldplug() { hardware | xargs modprobe -qa 2>/dev/null; }
+
+# settle waits until all disks are there. A driver for a controller finds
+# devices which need drivers too, some of them only after a while.
+settle() {
+	quiet=0
+	for _ in $(seq 40); do
+		before=$(hardware)
+		coldplug
+		sleep 0.5
+		if [ "$before" = "$(hardware)" ]; then quiet=$((quiet + 1)); else quiet=0; fi
+		[ $quiet -lt 4 ] || return
+	done
+}
 
 # partition <label> <uuid or empty> <disk or *>
 partition() {
@@ -36,7 +50,7 @@ mount_slot() {
 }
 
 slot=$(arg axion.slot)
-modprobe -a loop squashfs isofs ext4 2>/dev/null
+modprobe -a loop squashfs isofs ext4 sd_mod sr_mod virtio_blk 2>/dev/null
 tries=0
 until if [ -n "$slot" ]; then mount_slot; else mount_live; fi; do
 	coldplug
@@ -63,6 +77,7 @@ if [ -n "$slot" ]; then
 		lost=1
 	fi
 else
+	settle # the drivers are only in this file system, and disks are needed to install
 	mkdir /newroot/run/live
 	mount -o move /media /newroot/run/live
 fi
