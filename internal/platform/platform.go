@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/jvoss/axion/internal/packages"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,8 @@ type Machine struct {
 	// Stop, if set, means that the system is a container: its images and the
 	// disks belong to the host. It ends the container.
 	Stop func()
+
+	dial func(ctx context.Context, network, address string) (net.Conn, error) // in tests
 
 	mu     sync.Mutex
 	sample cpuSample

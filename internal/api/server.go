@@ -320,7 +320,7 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "GET /v1/system/software", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.Platform.Slots()
 	})
-	s.route(mux, "PUT /v1/system/software", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+	s.route(mux, "PUT /v1/system/software", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		c := http.NewResponseController(w)
 		deadline := time.Now().Add(uploadTimeout)
 		_ = errors.Join(c.SetReadDeadline(deadline), c.SetWriteDeadline(deadline)) // keep the default if unsupported
@@ -331,7 +331,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.Platform.Upgrade(r.Body, UpgradeOptions{SHA256: q.Get("sha256"), Stage: stage})
 	})
-	s.route(mux, "POST /v1/system/software/boot", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+	s.route(mux, "POST /v1/system/software/boot", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		req, err := body[BootRequest](w, r)
 		if err != nil {
 			return nil, err
@@ -342,7 +342,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		return m, err
 	})
-	s.route(mux, "POST /v1/system/software/rollback", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
+	s.route(mux, "POST /v1/system/software/rollback", auth.SuperUser, func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.Platform.RollbackSoftware()
 	})
 	s.moreRoutes(mux)

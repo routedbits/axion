@@ -17,6 +17,7 @@ import (
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/image"
+	"github.com/jvoss/axion/internal/outbound"
 )
 
 const fetchTimeout = 30 * time.Minute
@@ -45,7 +46,13 @@ func (m *Machine) Fetch(ctx context.Context, address string, o api.UpgradeOption
 	if err != nil {
 		return nil, err
 	}
-	c := http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
+	// Redirects are checked as well, as they open connections, too.
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives, t.DialContext = true, outbound.Elsewhere().DialContext
+	if m.dial != nil {
+		t.DialContext = m.dial
+	}
+	c := http.Client{Transport: t, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if len(want) == 0 && r.URL.Scheme != "https" {
 			return ErrFetch
 		}

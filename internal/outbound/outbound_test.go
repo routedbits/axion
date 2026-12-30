@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -85,5 +86,24 @@ func TestConnectionsStayInTheirInstance(t *testing.T) {
 	must(get("vrf-mgmt"))
 	if get("") == nil {
 		t.Error("HTTP from the default instance reached the management instance")
+	}
+}
+
+func TestElsewhere(t *testing.T) {
+	for _, a := range []string{"127.0.0.1:443", "[::1]:443", "[::ffff:127.0.0.1]:443", "169.254.169.254:80", "[fe80::1%lo]:80", "0.0.0.0:443", "[::]:443", "224.0.0.1:80"} {
+		if err := elsewhere(a); !errors.Is(err, ErrInternal) {
+			t.Errorf("%s: %v", a, err)
+		}
+	}
+	own, _ := net.InterfaceAddrs()
+	for _, o := range own {
+		if a := o.(*net.IPNet).IP.String(); !errors.Is(elsewhere(net.JoinHostPort(a, "443")), ErrInternal) {
+			t.Errorf("%s is ours", a)
+		}
+	}
+	for _, a := range []string{"192.0.2.1:443", "10.1.2.3:80", "[2001:db8::1]:443"} {
+		if err := elsewhere(a); err != nil {
+			t.Errorf("%s: %v", a, err)
+		}
 	}
 }

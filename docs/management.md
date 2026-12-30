@@ -5,7 +5,7 @@
 | Class | May |
 |---|---|
 | `read-only` | See everything but secrets |
-| `operator` | Also ping, capture packets, restart services and sessions, upgrade, reboot |
+| `operator` | Also ping, capture packets, restart services and sessions, reboot. Neither the configuration nor the system images |
 | `super-user` | Everything |
 
 As soon as a user exists, the console asks for a login. At least one user must

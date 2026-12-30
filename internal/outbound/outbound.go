@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -76,6 +77,45 @@ func dialer(device func() string) *net.Dialer {
 		}
 		return Bind(c, device())
 	}}
+}
+
+// ErrInternal is returned for addresses that a download may not come from.
+var ErrInternal = errors.New("the address belongs to this router or is only valid on one link")
+
+// Elsewhere returns a dialer like Dialer for addresses that a request names. It
+// refuses the router itself, whose services may trust their neighbors, and
+// link-local addresses, where providers offer secrets of the machine.
+func Elsewhere() *net.Dialer {
+	d := Dialer()
+	bind := d.Control
+	d.Control = func(network, address string, c syscall.RawConn) error {
+		if err := elsewhere(address); err != nil {
+			return err
+		}
+		return bind(network, address, c)
+	}
+	return d
+}
+
+func elsewhere(address string) error {
+	a, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	ip := a.Addr().Unmap().WithZone("")
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+		return ErrInternal
+	}
+	own, err := net.InterfaceAddrs()
+	if err != nil {
+		return err
+	}
+	for _, o := range own {
+		if p, err := netip.ParsePrefix(o.String()); err == nil && p.Addr().Unmap() == ip {
+			return ErrInternal
+		}
+	}
+	return nil
 }
 
 // Resolver looks up names.

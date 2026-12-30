@@ -450,7 +450,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /v1/metrics", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return stream{contentTypePlain, func(ctx context.Context, w io.Writer) error { return s.Collect(ctx).WriteText(w) }}, nil
 	})
-	s.route(mux, "POST /v1/system/software/fetch", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+	s.route(mux, "POST /v1/system/software/fetch", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		req, err := body[FetchRequest](w, r)
 		if err != nil {
 			return nil, err

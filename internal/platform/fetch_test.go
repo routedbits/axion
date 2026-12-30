@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/image"
+	"github.com/jvoss/axion/internal/outbound"
 )
 
 type slot struct{ bytes.Buffer }
@@ -44,11 +46,15 @@ func TestFetch(t *testing.T) {
 	secure := httptest.NewTLSServer(mux)
 	defer secure.Close()
 
+	dial := (&net.Dialer{}).DialContext // all are on this machine
 	fetch := func(url, sum string) (string, error) {
 		s := &slot{}
-		m := &Machine{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
+		m := &Machine{dial: dial, SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
 		_, err := m.Fetch(context.Background(), url, api.UpgradeOptions{SHA256: sum})
 		return s.String(), err
+	}
+	if _, err := (&Machine{}).Fetch(context.Background(), secure.URL+"/img", api.UpgradeOptions{}); !errors.Is(err, outbound.ErrInternal) {
+		t.Errorf("a service of the router itself was asked: %v", err)
 	}
 	if _, err := fetch(secure.URL+"/img", ""); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Errorf("an unknown certificate was accepted: %v", err)

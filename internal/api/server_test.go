@@ -79,9 +79,9 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/counters": ro, "GET /v1/nat/rules": ro, "GET /v1/nat/translations": ro,
 		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "GET /v1/system/lockouts": ro, "GET /v1/system/memory": ro, "GET /v1/system/clock": ro, "POST /v1/system/clock": su, "GET /v1/system/packages": ro, "POST /v1/system/memory/resume": op, "POST /v1/system/lockouts/clear": op, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/optics": ro,
 		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/connections": ro, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro,
-		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": op, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
+		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": su, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
 		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
-		"PUT /v1/system/software": op, "POST /v1/system/software/rollback": op, "POST /v1/system/software/boot": op,
+		"PUT /v1/system/software": su, "POST /v1/system/software/rollback": su, "POST /v1/system/software/boot": su,
 	}
 	docs, err := os.ReadFile("../../docs/api.md")
 	if err != nil {
