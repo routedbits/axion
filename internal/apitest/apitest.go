@@ -19,6 +19,7 @@ import (
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/collector"
 	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/engine"
@@ -130,6 +131,25 @@ func (m *Machine) Restart(name string) error {
 		return health.ErrUnknown
 	}
 	return m.call("restart " + name)
+}
+
+// UseCertificate implements system.SecureListener.
+func (*Machine) UseCertificate(string) {}
+
+// Status implements api.Certificates.
+func (*Machine) Status() []certs.Status {
+	return []certs.Status{
+		{Name: "web", Domains: []string{"r1.example.net"}, Valid: true, Issuer: "CN=Fake CA", NotAfter: time.Now().Add(60*24*time.Hour + time.Minute)},
+		{Name: "new", Domains: []string{"r2.example.net"}, Error: "no address for r2.example.net", NextAttempt: time.Now().Add(time.Hour)},
+	}
+}
+
+// Renew implements api.Certificates.
+func (m *Machine) Renew(name string) error {
+	if name != "web" {
+		return certs.ErrUnknown
+	}
+	return m.call("renew " + name)
 }
 
 // Leases implements api.DHCP.
@@ -278,7 +298,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	dir := t.TempDir()
 	e, err := engine.New(engine.DirStore{Dir: filepath.Join(dir, "commits"), Keep: 50}, log,
 		routing.Feature{Daemon: m},
-		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetDevice: func(string) {}, LearnedDNS: func(string) []string { return nil }})
+		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: func(string) []string { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +308,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, DHCP: m, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, DHCP: m, Certificates: m, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Log: log}.Collect}, m
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Certificates: m, Log: log}.Collect}, m
 }

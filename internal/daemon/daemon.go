@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/cli"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/collector"
@@ -106,11 +108,18 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	if container {
 		watch.Watchdog, watch.NoRestart = "", platform.ErrContainer
 	}
-	sources := collector.Sources{Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Logs: buffer, Log: log}
+	certificates := &certs.Manager{Dir: filepath.Join(configDir, "acme"), Log: log, HTTP: http.DefaultClient,
+		Listen: func(ctx context.Context) (net.Listener, error) {
+			return api.ListenOn(ctx, strconv.Itoa(system.ChallengePort))
+		}}
+	sources := collector.Sources{Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Logs: buffer, Certificates: certificates, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
 	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
 	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
 	remote := &api.Listeners{Log: log, TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
+
+	remote.Certificates, scrape.Certificates = certificates.Get, certificates.Get
+	server.Certificates = certificates
 
 	hostKey, err := sshd.HostKey(filepath.Join(configDir, "ssh_host_key"))
 	if err != nil {
@@ -124,7 +133,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	server.DHCP = leases
 	e, err := engine.New(store, log, features.All(features.Backends{
 		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router,
-		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice},
+		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw)...)
 	if err != nil {
@@ -187,6 +196,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	errs := make(chan error, 1)
 	go func() { errs <- api.HTTPServer(api.Local(handler), log).Serve(local) }()
 	go watch.Run(ctx)
+	go certificates.Run(ctx)
 	log.Info("ready", "version", version, "slot", machine.SlotSet.Running)
 
 	if !recovery {
@@ -220,12 +230,13 @@ func commandLine(a *auth.Authenticator) func(context.Context, *sshd.Session) err
 		switch {
 		case s.Command == "" && s.Terminal:
 			return cli.Interact(ctx, c, s, nil)
-		case s.Command == "":
-			return errors.New("an interactive session needs a terminal; or give a command")
 		case s.Terminal:
 			return cli.Command(ctx, c, s, s.Command, nil)
 		}
 		sh := &cli.Shell{Client: c, Out: s, In: s, Confirm: func(string) bool { return true }}
+		if s.Command == "" {
+			return sh.Script(ctx, s)
+		}
 		return sh.Run(ctx, s.Command)
 	}
 }

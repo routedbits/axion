@@ -52,7 +52,8 @@ type Server struct {
 	Probe    func(ctx context.Context, o probe.Options, emit func(probe.Result) error) error
 	Resolver *net.Resolver
 	// Collect gathers metrics.
-	Collect func(ctx context.Context) *metrics.Set
+	Collect      func(ctx context.Context) *metrics.Set
+	Certificates Certificates
 	// Fingerprint identifies the TLS certificate.
 	Fingerprint string
 	// SSHFingerprint identifies the SSH host key.

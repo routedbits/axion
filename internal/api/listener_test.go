@@ -2,7 +2,10 @@ package api_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -87,5 +90,78 @@ func TestCertificateIsKept(t *testing.T) {
 	}
 	if _, _, err := api.Certificate("/nonexistent/tls.pem"); err == nil {
 		t.Error("unwritable directory accepted")
+	}
+}
+
+// TestPublicCertificate has a server with an own and a public certificate.
+func TestPublicCertificate(t *testing.T) {
+	own, ownPrint, err := api.Certificate(filepath.Join(t.TempDir(), "own.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, publicPrint, err := api.Certificate(filepath.Join(t.TempDir(), "public.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func(name, server string) *tls.Certificate {
+		if name == "web" && server == "r1.example.net" {
+			return &public
+		}
+		return nil
+	}
+	log := slog.New(slog.DiscardHandler)
+	srv := api.HTTPServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") }), log)
+	t.Cleanup(func() { _ = srv.Close() })
+	const secure, optional = "127.0.0.1:18446", "127.0.0.1:18447"
+	l := &api.Listeners{Server: srv, TLS: &tls.Config{Certificates: []tls.Certificate{own}, MinVersion: tls.VersionTLS13}, Certificates: find, Log: log}
+	plain := &api.Listeners{Server: srv, Certificates: find, Log: log}
+	apply := func(certificate string) {
+		t.Helper()
+		l.UseCertificate(certificate)
+		plain.UseCertificate(certificate)
+		if err := errors.Join(l.Listen([]string{secure}), plain.Listen([]string{optional})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// seen returns the fingerprint of the certificate for a name.
+	seen := func(address, name string) string {
+		c, err := tls.Dial("tcp", address, &tls.Config{ServerName: name, InsecureSkipVerify: true}) //nolint:gosec // it is looked at below
+		if err != nil {
+			return err.Error()
+		}
+		defer c.Close()
+		sum := sha256.Sum256(c.ConnectionState().PeerCertificates[0].Raw)
+		return hex.EncodeToString(sum[:])
+	}
+
+	apply("")
+	if got := seen(secure, "r1.example.net"); got != ownPrint {
+		t.Errorf("not configured: %s", got)
+	}
+	if r, err := http.Get("http://" + optional); err != nil {
+		t.Errorf("without a certificate it is plain HTTP: %v", err)
+	} else {
+		_ = r.Body.Close()
+	}
+
+	apply("web")
+	for _, tt := range []struct{ address, name, want string }{
+		{secure, "r1.example.net", publicPrint},
+		{secure, "other.example.net", ownPrint},
+		{secure, "", ownPrint},
+		{optional, "r1.example.net", publicPrint},
+		{optional, "other.example.net", "remote error: tls: "},
+	} {
+		if got := seen(tt.address, tt.name); !strings.HasPrefix(got, tt.want) {
+			t.Errorf("%s %q: got %s, want %s", tt.address, tt.name, got, tt.want)
+		}
+	}
+	// Those who pinned the own certificate still get it, whatever the name.
+	if _, err := client.Get[string](context.Background(), client.Remote(secure, ownPrint), "/", nil); err != nil {
+		t.Error(err)
+	}
+	// Without a fingerprint, the authority must be known.
+	if _, err := client.Get[string](context.Background(), client.Remote(secure, ""), "/", nil); err == nil {
+		t.Error("an unknown authority was accepted")
 	}
 }

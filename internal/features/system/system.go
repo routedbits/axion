@@ -2,15 +2,18 @@
 package system
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/schema"
@@ -33,12 +36,44 @@ type Listener interface {
 type Feature struct {
 	SetHostname func(string) error
 	ResolvConf  string // path
-	API         Listener
-	SSH         SSH
+	API         SecureListener
+	// SetCertificates selects the certificates to obtain.
+	SetCertificates func([]certs.Request)
+	SSH             SSH
 	// SetDevice selects the device for all connections of the router itself.
 	SetDevice func(string)
 	// LearnedDNS returns the name servers that an instance got from DHCP.
 	LearnedDNS func(instance string) []string
+}
+
+// SecureListener is a server that can use a certificate by name.
+type SecureListener interface {
+	Listener
+	UseCertificate(name string)
+}
+
+// ChallengePort is where certificate authorities check domains.
+const ChallengePort = 80
+
+var domainType = schema.Match("<domain>", `([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)
+
+// CertificateRef is the statement that selects a certificate for a service.
+func CertificateRef(help string) *schema.Node {
+	return &schema.Node{Name: "certificate", Help: help, Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate"}}
+}
+
+func checkDirectory(s string) (string, error) {
+	if u, err := url.Parse(s); err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", errors.New("not a https URL")
+	}
+	return s, nil
+}
+
+func certificates(c *config.Node) (out []certs.Request) {
+	for _, n := range c.Get("system").Entries("certificate") {
+		out = append(out, certs.Request{Name: n.Key, Domains: n.Strs("domain"), Email: n.Str("email"), Directory: cmp.Or(n.Str("directory"), certs.LetsEncrypt)})
+	}
+	return out
 }
 
 // DefaultSSHPort is where SSH clients connect.
@@ -88,6 +123,11 @@ func (Feature) Schema() []*schema.Node {
 				}},
 			}},
 		}},
+		{Name: "certificate", Help: "Certificate from Let's Encrypt or another ACME server, whose terms you accept with it", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable", Kind: schema.LeafList, Type: domainType},
+			{Name: "email", Help: "Contact for the authority", Kind: schema.Leaf, Type: schema.Match("<address>", `[^@\s]+@[^@\s]+`)},
+			{Name: "directory", Help: "ACME server (default: Let's Encrypt)", Kind: schema.Leaf, Type: schema.Func("<url>", checkDirectory)},
+		}},
 		{Name: "services", Help: "Management services", Children: []*schema.Node{
 			{Name: "ssh", Help: "Command line over SSH, for users with an ssh-key", Children: []*schema.Node{
 				{Name: "enable", Help: "Accept connections", Kind: schema.Flag},
@@ -100,6 +140,7 @@ func (Feature) Schema() []*schema.Node {
 				{Name: "enable", Help: "Accept remote connections", Kind: schema.Flag},
 				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
 				{Name: "port", Help: fmt.Sprintf("TCP port (default: %d)", DefaultPort), Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+				CertificateRef("Certificate for the domains it has (default: a self-signed one)"),
 				{Name: "token", Help: "Token for automation (see: request api-token)", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 					class(),
 					{Name: "hash", Help: "SHA-256 of the token", Kind: schema.Leaf, Type: schema.Match("<sha256>", `[0-9a-f]{64}`), Required: true, Secret: true},
@@ -117,6 +158,11 @@ func (Feature) Validate(c *config.Node) []error {
 		return u.Get("authentication").Has("ssh-key") || s.Has("allow-passwords")
 	}) {
 		errs = append(errs, errors.New("system services ssh: no user has an ssh-key, so nobody could log in"))
+	}
+	for _, n := range c.Get("system").Entries("certificate") {
+		if len(n.Strs("domain")) == 0 {
+			errs = append(errs, fmt.Errorf("system certificate %s: needs a domain", n.Key))
+		}
 	}
 	ports := Ports(c)
 	if slices.Sort(ports); len(slices.Compact(slices.Clone(ports))) != len(ports) {
@@ -155,6 +201,8 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	// All listeners and connections below depend on it.
 	f.SetDevice(vrf.Device(sys.Str("management-instance")))
 	f.SSH.Configure(SSHOptions{Banner: Message(c, "banner"), Passwords: ssh.Has("allow-passwords"), ClassicalKEX: ssh.Has("allow-classical-key-exchange")})
+	f.SetCertificates(certificates(c))
+	f.API.UseCertificate(sys.Get("services", "api").Str("certificate"))
 	return errors.Join(
 		f.SetHostname(name),
 		engine.WriteFileAtomic(f.ResolvConf, []byte(resolv.String()), 0o644),
@@ -178,6 +226,9 @@ func Ports(root *config.Node) (out []string) {
 		if s := services.Get(name); s.Has("enable") {
 			out = append(out, strconv.Itoa(s.Int("port", port)))
 		}
+	}
+	if len(root.Get("system").Entries("certificate")) > 0 {
+		out = append(out, strconv.Itoa(ChallengePort))
 	}
 	return out
 }

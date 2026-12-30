@@ -17,13 +17,14 @@ import (
 
 // Sources is where the state comes from.
 type Sources struct {
-	Status   api.Status
-	Routing  api.Routing
-	Firewall api.Firewall
-	Platform api.Platform
-	Health   api.Health
-	Logs     *logs.Buffer
-	Log      *slog.Logger
+	Status       api.Status
+	Routing      api.Routing
+	Firewall     api.Firewall
+	Platform     api.Platform
+	Health       api.Health
+	Logs         *logs.Buffer
+	Certificates api.Certificates
+	Log          *slog.Logger
 }
 
 const timeout = 10 * time.Second
@@ -53,7 +54,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"optics", s.optics},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -122,6 +123,16 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}
 	}
 	return err
+}
+
+func (s Sources) certificates(_ context.Context, m *metrics.Set) error {
+	for _, c := range s.Certificates.Status() {
+		m.Add("axion_certificate_valid", metrics.Gauge, "Whether there is a valid certificate", boolean(c.Valid), "certificate", c.Name)
+		if !c.NotAfter.IsZero() {
+			m.Add("axion_certificate_expiry_seconds", metrics.Gauge, "Unix time at which the certificate expires", float64(c.NotAfter.Unix()), "certificate", c.Name)
+		}
+	}
+	return nil
 }
 
 func (s Sources) optics(_ context.Context, m *metrics.Set) error {

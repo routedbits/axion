@@ -463,6 +463,10 @@ Host settings.
 | `login user <name> authentication encrypted-password <hash>` | Hashed password |
 | `login user <name> authentication plain-text-password <text>` | New password, stored as hash |
 | `login user <name> authentication ssh-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys for SSH, in quotes |
+| `certificate <name>` | Certificate from Let's Encrypt or another ACME server, whose terms you accept with it |
+| `certificate <name> domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable |
+| `certificate <name> email <address>` | Contact for the authority |
+| `certificate <name> directory <url>` | ACME server (default: Let's Encrypt) |
 | `services` | Management services |
 | `services ssh` | Command line over SSH, for users with an ssh-key |
 | `services ssh enable` | Accept connections |
@@ -474,6 +478,7 @@ Host settings.
 | `services api enable` | Accept remote connections |
 | `services api listen-address [ <address> ]` | Local addresses (default: all) |
 | `services api port <1..65535>` | TCP port (default: 8443) |
+| `services api certificate <name>` | Certificate for the domains it has (default: a self-signed one) |
 | `services api token <name>` | Token for automation (see: request api-token) |
 | `services api token <name> class read-only \| operator \| super-user` **!** | Permissions |
 | `services api token <name> hash <sha256>` **!** | SHA-256 of the token |
@@ -512,7 +517,8 @@ Logs and metrics.
 | `metrics remote-write <name> label <label>` | Additional label |
 | `metrics remote-write <name> label <label> value <text>` **!** | Value of the label |
 | `metrics remote-write <name> interval <5..3600>` | Seconds between samples (default: 15) |
-| `metrics scrape` | Let Prometheus collect at /metrics, without encryption or login |
+| `metrics scrape` | Let Prometheus collect at /metrics, without login |
 | `metrics scrape enable` | Accept connections |
 | `metrics scrape listen-address [ <address> ]` | Local addresses (default: all) |
 | `metrics scrape port <1..65535>` | TCP port (default: 9100) |
+| `metrics scrape certificate <name>` | Encrypt with this certificate |

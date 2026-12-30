@@ -52,14 +52,23 @@ func Unix(socket string) *Client {
 	}}}
 }
 
-// Remote returns a client for a router at host:port. Its certificate must have
-// the given SHA-256 fingerprint.
+// Remote returns a client for a router at host:port. Its own certificate must
+// have the given SHA-256 fingerprint. Without one, the router needs a
+// certificate from an authority that this machine trusts.
 func Remote(address, fingerprint string) *Client {
+	if fingerprint == "" {
+		return &Client{base: "https://" + address, http: &http.Client{Transport: &http.Transport{
+			ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13},
+		}}}
+	}
 	want := strings.ToLower(strings.ReplaceAll(fingerprint, ":", ""))
 	return &Client{base: "https://" + address, http: &http.Client{Transport: &http.Transport{
 		ForceAttemptHTTP2: true,
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13,
+			// A name that asks for the own certificate, even if there is a
+			// public one.
+			ServerName: "axion",
 			// Routers have self-signed certificates; the fingerprint check
 			// below takes the place of the usual verification.
 			InsecureSkipVerify: true, //nolint:gosec // see above

@@ -26,6 +26,22 @@ help search blackhole               search everything
 Without a terminal, colors are left out:
 `ssh admin@edge1 'show bgp | display json' | jq '.[].state'`.
 
+Commands can also come from a file. They run until one fails, whose line is
+reported:
+
+```sh
+ssh admin@edge1 <<'EOF'
+configure
+set interfaces eth1 description "Exchange"
+load merge
+policy-options { prefix-list MORE { prefix 198.18.0.0/16; } }
+.
+commit comment "from a script"
+EOF
+```
+
+A line with a single dot ends what follows `load`.
+
 ## A look at the router
 
 ```
@@ -119,5 +135,8 @@ account at your provider.
 ssh admin@edge1 show configuration > edge1.conf
 ```
 
-As super-user this contains secrets. To restore it: `load replace`, paste,
-Ctrl-D, `commit`.
+As super-user this contains secrets. To restore it:
+
+```sh
+(echo configure; echo load replace; cat edge1.conf; echo .; echo commit confirmed 5) | ssh admin@edge1
+```

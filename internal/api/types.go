@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/health"
@@ -54,6 +55,12 @@ type Health interface {
 
 // DHCP knows the addresses that servers have assigned.
 type DHCP interface{ Leases() []dhcp.Lease }
+
+// Certificates knows the certificates of the router.
+type Certificates interface {
+	Status() []certs.Status
+	Renew(name string) error
+}
 
 // ClearRequest restarts a BGP session.
 type ClearRequest struct {

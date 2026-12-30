@@ -80,11 +80,10 @@ routing-instances {
 
 ## Management
 
-SSH, the API and metrics accept connections in every instance. Limit them with
-`listen-address` or a [filter](firewall.md) if that is not what you want.
-
-Connections that the router makes (DNS, image downloads, logs, metrics, BMP)
-use the default instance. With a separate network for management:
+SSH, the API and metrics accept connections in the default instance only. The
+connections that the router makes (DNS, image downloads, certificates, logs,
+metrics, BMP) use it too. `management-instance` moves all of this into another
+instance:
 
 ```junos
 interfaces {

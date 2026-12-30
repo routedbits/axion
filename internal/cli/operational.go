@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/image"
@@ -49,6 +51,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
+				{name: "certificates", help: "Certificates from Let's Encrypt or another server", run: noArgs(showCertificates), data: true},
 				{name: "commit", help: "Commit history", run: noArgs(showCommits), data: true},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
@@ -76,6 +79,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "request", help: "Perform an action", sub: []*command{
 			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
 			{name: "system", help: "System actions", sub: []*command{
+				{name: "certificate", help: "Manage certificates", sub: []*command{
+					{name: "renew", help: "Obtain a certificate now", run: renewCertificate, complete: completeCertificate},
+				}},
 				{name: "install", help: "Install the system to a disk", run: requestInstall, complete: completeDisk},
 				{name: "poweroff", help: "Turn the machine off", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Power off the system?", "/v1/system/poweroff")
@@ -194,6 +200,52 @@ func showCommits(s *Shell, ctx context.Context) error {
 			}
 		})
 	})
+}
+
+func showCertificates(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]certs.Status](ctx, s.Client, "/v1/system/certificates", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Certificate", "State", "Until", "Issuer", "Domains")
+			for _, c := range l {
+				state, until := s.paint(red, "missing"), "-"
+				if c.Valid {
+					state, until = s.paint(green, "valid"), c.NotAfter.Format(time.DateOnly)
+				}
+				row(c.Name, state, until, cmp.Or(c.Issuer, "-"), strings.Join(c.Domains, " "))
+			}
+		})
+		for _, c := range l {
+			if c.Error != "" {
+				s.printf("%s: %s, next attempt at %s\n", c.Name, c.Error, c.NextAttempt.Format(time.DateTime))
+			}
+		}
+	})
+}
+
+func renewCertificate(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: request system certificate renew <name>")
+	}
+	if err := s.Client.Do(ctx, http.MethodPost, "/v1/system/certificates/"+url.PathEscape(args[0])+"/renew", nil, nil, nil); err != nil {
+		return err
+	}
+	s.printf("Started. See: show system certificates\n")
+	return nil
+}
+
+func completeCertificate(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
+	if len(args) > 0 {
+		return nil
+	}
+	l, _ := client.Get[[]certs.Status](ctx, s.Client, "/v1/system/certificates", nil) // only a convenience
+	for _, c := range l {
+		out = append(out, config.Candidate{Word: c.Name, Help: strings.Join(c.Domains, " ")})
+	}
+	return out
 }
 
 func showDisks(s *Shell, ctx context.Context) error {

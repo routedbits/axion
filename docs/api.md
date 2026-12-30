@@ -6,11 +6,12 @@ have a fitting status and `{"error": "..."}`.
 
 ```sh
 export AXION=https://192.0.2.10:8443 TOKEN=axt_...
-curl --pinnedpubkey ... -H "Authorization: Bearer $TOKEN" $AXION/v1/bgp/sessions
+curl --cacert edge1.pem -H "Authorization: Bearer $TOKEN" $AXION/v1/bgp/sessions
 ```
 
-The certificate is self-signed. Fetch it once, compare its SHA-256 fingerprint
-with `show system`, then trust exactly this one with `--cacert`.
+The certificate is self-signed unless you
+[configure one](management.md#certificates). Fetch it once, compare its SHA-256
+fingerprint with `show system`, then trust exactly this one with `--cacert`.
 
 A token comes from `request api-token` and stays valid until it is removed from
 the configuration. `POST /v1/login` with `{"user", "password"}` gives one for a
@@ -81,6 +82,8 @@ fails with status 409 if someone else was faster.
 | `POST /v1/system/reboot` | operator | |
 | `POST /v1/system/poweroff` | operator | |
 | `POST /v1/system/api-token` | super-user | Generate a token |
+| `GET /v1/system/certificates` | read-only | From an ACME server |
+| `POST /v1/system/certificates/{name}/renew` | operator | Try now |
 | `GET /v1/system/disks` | operator | Installation targets |
 | `POST /v1/system/install` | super-user | `{"disk": "vda"}` |
 | `GET /v1/system/software` | read-only | Slots |

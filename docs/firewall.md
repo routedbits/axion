@@ -21,7 +21,8 @@ It adapts as you add neighbors and services. Change the limits under
 have your own DNS name for a neighbor that changes its address, there is no way
 around a `listen-range`.
 
-Traffic that passes through the router is not affected, and is not tracked as
+**Traffic that passes through the router is not affected.** It is forwarded unless
+a `forward` filter of yours stops it. It is not tracked as
 connections unless a `forward` filter uses `state`: a flood of new connections
 cannot fill a table that is not used.
 

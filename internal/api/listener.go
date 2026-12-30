@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -49,16 +50,53 @@ type Listeners struct {
 	Server *http.Server
 	TLS    *tls.Config // nil for plain HTTP
 	Log    *slog.Logger
+	// Certificates finds a certificate for a server name, or nil. TLS has the
+	// one to use otherwise.
+	Certificates func(name, server string) *tls.Certificate
 
-	sockets Sockets
+	sockets     Sockets
+	certificate atomic.Pointer[string]
+}
+
+// UseCertificate selects the certificate for new connections; "" for the own
+// one, or for none if TLS is optional.
+func (l *Listeners) UseCertificate(name string) {
+	old := l.certificate.Swap(&name)
+	if l.TLS == nil && (old == nil || *old == "") != (name == "") {
+		_ = l.sockets.Set(nil, nil) // the protocol changes
+	}
+}
+
+// tls returns how to encrypt, or nil for not at all.
+func (l *Listeners) tls() *tls.Config {
+	name := l.certificate.Load()
+	if l.TLS == nil && (name == nil || *name == "") {
+		return nil
+	}
+	c := &tls.Config{MinVersion: tls.VersionTLS13}
+	if l.TLS != nil {
+		c = l.TLS.Clone()
+	}
+	c.GetCertificate = func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if name := l.certificate.Load(); name != nil && *name != "" {
+			if cert := l.Certificates(*name, h.ServerName); cert != nil {
+				return cert, nil
+			}
+		}
+		if l.TLS == nil {
+			return nil, errors.New("there is no certificate for this name yet")
+		}
+		return nil, nil // the own one
+	}
+	return c
 }
 
 // Listen implements system.Listener.
 func (l *Listeners) Listen(addrs []string) error {
 	return l.sockets.Set(addrs, func(ln net.Listener) {
 		address := ln.Addr().String()
-		if l.TLS != nil {
-			ln = tls.NewListener(ln, l.TLS)
+		if c := l.tls(); c != nil {
+			ln = tls.NewListener(ln, c)
 		}
 		if err := l.Server.Serve(ln); err != nil && !errors.Is(err, net.ErrClosed) {
 			l.Log.Error("listener failed", "address", address, "error", err)
@@ -70,6 +108,12 @@ func (l *Listeners) Listen(addrs []string) error {
 type Sockets struct {
 	mu   sync.Mutex
 	open map[string]net.Listener
+}
+
+// ListenOn opens a port for the router itself, where its other services are.
+func ListenOn(ctx context.Context, port string) (net.Listener, error) {
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error { return outbound.Bind(c, outbound.Device()) }}
+	return lc.Listen(ctx, "tcp", net.JoinHostPort("", port))
 }
 
 // Set replaces the set of addresses. serve runs for each new socket until it

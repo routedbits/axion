@@ -15,11 +15,13 @@ import (
 )
 
 type fake struct {
+	certificate string
 	telemetry.Config
 	addrs []string
 }
 
 func (f *fake) Configure(c telemetry.Config) { f.Config = c }
+func (f *fake) UseCertificate(n string)      { f.certificate = n }
 func (f *fake) Listen(a []string) error      { f.addrs = a; return nil }
 
 func parse(t *testing.T, text string) *config.Node {

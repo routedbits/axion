@@ -9,11 +9,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/testutil"
 )
 
-type fakeListener struct{ addrs []string }
+type fakeListener struct {
+	addrs       []string
+	certificate string
+}
+
+func (f *fakeListener) UseCertificate(n string) { f.certificate = n }
 
 func (f *fakeListener) Listen(a []string) error { f.addrs = a; return nil }
 
@@ -34,7 +40,7 @@ func TestApply(t *testing.T) {
 	l := &fakeListener{}
 	f := Feature{
 		SetHostname: func(h string) error { host = h; return nil },
-		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l, SSH: &fakeSSH{}, SetDevice: func(string) {}, LearnedDNS: learned,
+		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l, SSH: &fakeSSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: learned,
 	}
 	tests := []struct {
 		in, host, resolv string
@@ -80,7 +86,7 @@ const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPKSUnyqMYPyoQ3ZZ0fYyCnYzSlcEH
 
 func TestSSH(t *testing.T) {
 	ssh := &fakeSSH{}
-	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: ssh, SetDevice: func(string) {}, LearnedDNS: learned}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: ssh, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: learned}
 	const user = `login { user jo { class super-user; authentication { plain-text-password "long enough"; ssh-key "` + key + `"; } } }`
 	for _, tt := range []struct {
 		services string
@@ -106,7 +112,7 @@ func TestSSH(t *testing.T) {
 func TestLoginTextsAndManagementInstance(t *testing.T) {
 	var device string
 	ssh := &fakeSSH{}
-	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: ssh, SetDevice: func(d string) { device = d }, LearnedDNS: learned}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: ssh, SetCertificates: func([]certs.Request) {}, SetDevice: func(d string) { device = d }, LearnedDNS: learned}
 	c := parse(t, `system { management-instance mgmt; login { banner "one\ntwo"; message hello; } }`)
 	if err := f.Apply(context.Background(), c); err != nil {
 		t.Fatal(err)
@@ -128,7 +134,7 @@ func learned(instance string) []string {
 }
 
 func TestNameServersFromDHCP(t *testing.T) {
-	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: &fakeSSH{}, SetDevice: func(string) {}, LearnedDNS: learned}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: &fakeSSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: learned}
 	for in, want := range map[string]string{
 		"system { management-instance mgmt; }":                        "nameserver 192.0.2.99\n",
 		"system { management-instance mgmt; name-server 192.0.2.1; }": "nameserver 192.0.2.1\n",
@@ -141,4 +147,25 @@ func TestNameServersFromDHCP(t *testing.T) {
 			t.Errorf("%q: %q, want %q", in, b, want)
 		}
 	}
+}
+
+func TestCertificates(t *testing.T) {
+	var got []certs.Request
+	api := &fakeListener{}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: api, SSH: &fakeSSH{},
+		SetCertificates: func(l []certs.Request) { got = l }, SetDevice: func(string) {}, LearnedDNS: learned}
+	c := testutil.Config(t, f.Schema(), `system { certificate web { domain [ a.example.net b.example.net ]; email x@example.net; }
+certificate test { domain c.example.net; directory https://acme.example.net/dir; } services { api { enable; certificate web; } } }`)
+	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...))
+	if err := f.Apply(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Directory != certs.LetsEncrypt || len(got[0].Domains) != 2 || got[1].Directory != "https://acme.example.net/dir" || api.certificate != "web" {
+		t.Errorf("%+v, API uses %q", got, api.certificate)
+	}
+	if ports := strings.Join(Ports(c), " "); !strings.Contains(ports, "80") {
+		t.Errorf("the check would not pass the firewall: %s", ports)
+	}
+	c = testutil.Config(t, f.Schema(), `system { certificate web; services { api { enable; port 80; certificate other; } } }`)
+	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...), "other", "needs a domain", "same port")
 }

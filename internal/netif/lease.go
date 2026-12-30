@@ -154,8 +154,10 @@ func (k Kernel) SetAdvertised(name string, routes, addresses bool) error {
 			continue
 		}
 		if err := os.WriteFile(file, []byte(s[1]), 0o644); err != nil {
-			if !routes && errors.Is(err, os.ErrNotExist) {
-				return nil // without IPv6 there is nothing to refuse
+			// Without IPv6 there is nothing to refuse, and in a container
+			// without privileges it is up to the runtime.
+			if !routes && (errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.EROFS)) {
+				return nil
 			}
 			return err
 		}

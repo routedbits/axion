@@ -26,6 +26,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show route filtered` | Routes that an import policy has rejected (needs keep-filtered) | yes |
 | `show route summary` | Size of the routing tables | yes |
 | `show system` | System information | yes |
+| `show system certificates` | Certificates from Let's Encrypt or another server | yes |
 | `show system commit` | Commit history | yes |
 | `show system services` | Processes and their health | yes |
 | `show system disks` | Installation targets | yes |
@@ -43,6 +44,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `clear bgp` | Restart a BGP session |  |
 | `configure` | Enter configuration mode |  |
 | `request api-token` | Generate an API token | yes |
+| `request system certificate renew` | Obtain a certificate now |  |
 | `request system install` | Install the system to a disk |  |
 | `request system poweroff` | Turn the machine off |  |
 | `request system reboot` | Restart the machine |  |

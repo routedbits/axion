@@ -30,7 +30,8 @@ const usage = `Usage:
   axion daemon
   axion container   the whole router, as first process of a container
 
-Without a command, an interactive session is started. Without -router, the
+Without a command, an interactive session is started, or, if the input is not a
+terminal, the commands in it are run. Without -router, the
 local router is managed.
 
 `
@@ -95,6 +96,10 @@ func shell(ctx context.Context) error {
 	if line != "" && (!term.IsTerminal(fd) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenFile, In: os.Stdin, Confirm: func(string) bool { return true }}
 		return s.Run(ctx, line)
+	}
+	if line == "" && !term.IsTerminal(fd) {
+		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenFile, Confirm: func(string) bool { return true }}
+		return s.Script(ctx, os.Stdin)
 	}
 	old, err := term.MakeRaw(fd)
 	if err != nil {

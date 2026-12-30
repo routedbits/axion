@@ -14,6 +14,7 @@ import (
 
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/probe"
@@ -348,6 +349,14 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
 	s.route(mux, "GET /v1/optics", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Optics() })
 	s.route(mux, "GET /v1/dhcp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCP.Leases(), nil })
+	s.route(mux, "GET /v1/system/certificates", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Certificates.Status(), nil })
+	s.route(mux, "POST /v1/system/certificates/{name}/renew", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		err := s.Certificates.Renew(r.PathValue("name"))
+		if errors.Is(err, certs.ErrUnknown) {
+			err = badRequest(err)
+		}
+		return nil, err
+	})
 	s.route(mux, "GET /v1/services", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Health.Services() })
 	s.route(mux, "POST /v1/services/{name}/restart", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Health.Restart(r.PathValue("name"))

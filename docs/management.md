@@ -82,7 +82,62 @@ The command line works from another machine as well, with the same binary:
 axion -router edge1.example.net -fingerprint <sha256> show bgp
 ```
 
-The certificate is self-signed; `show system` prints its fingerprint.
+`show system` prints the fingerprint of its self-signed certificate.
+
+## Certificates
+
+A certificate from [Let's Encrypt](https://letsencrypt.org) that browsers and
+scripts trust, obtained and renewed by the router itself:
+
+```junos
+system {
+    login {
+        user admin {
+            class super-user;
+            authentication {
+                plain-text-password "correct horse battery";
+            }
+        }
+    }
+    certificate web {
+        domain edge1.example.net;
+        email noc@example.net;
+    }
+    services {
+        api {
+            enable;
+            certificate web;
+        }
+    }
+}
+telemetry {
+    metrics {
+        scrape {
+            enable;
+            certificate web;
+        }
+    }
+}
+```
+
+* Configuring a certificate means that you accept the terms of the authority.
+* The authority checks that the domains lead to this router with a request to
+  **port 80**, over IPv6 if there is an AAAA record. The port is only open for
+  the seconds this takes. If you have an [input filter](firewall.md), accept TCP
+  port 80 there; requests come from changing addresses.
+* `show system certificates` shows what is there, and why an attempt failed.
+  Failed attempts are repeated after 15 minutes, then less and less often;
+  `request system certificate renew web` tries at once.
+* Certificates are renewed when a third of their lifetime is left.
+* Try with `directory https://acme-staging-v02.api.letsencrypt.org/directory`
+  first: the real server allows few attempts. Other ACME servers work too, if
+  they need no account set up in advance.
+* Connections by IP address still get the self-signed certificate, and so does
+  the command line with `-fingerprint`. With a public certificate,
+  `axion -router edge1.example.net show bgp` needs no fingerprint.
+* The clock of the VM must be right.
+
+SSH does not use certificates of this kind; compare its fingerprint.
 
 ## Messages
 
@@ -163,7 +218,8 @@ This takes the place of an agent such as Grafana Alloy, which needs more memory
 than the rest of the router together.
 
 Prometheus can also collect, at `http://<address>:9100/metrics`. There is no
-login, so select an address or filter it:
+login, so select an address or filter it. With a [certificate](#certificates) it
+is encrypted:
 
 ```junos
 telemetry {
@@ -183,4 +239,5 @@ telemetry {
 | `axion_bgp_session_up == 0` | A session is down |
 | `rate(axion_interface_errors_total[5m]) > 0` | Errors on an interface |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
+| `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service crashed |

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/metrics"
 	"github.com/jvoss/axion/internal/schema"
@@ -30,7 +31,7 @@ const (
 type Exporter interface{ Configure(telemetry.Config) }
 
 // Listener serves metrics.
-type Listener interface{ Listen(addrs []string) error }
+type Listener = system.SecureListener
 
 // Feature implements engine.Feature.
 type Feature struct {
@@ -81,10 +82,11 @@ func (Feature) Schema() []*schema.Node {
 		{Name: "metrics", Help: "State as Prometheus metrics", Children: []*schema.Node{
 			{Name: "remote-write", Help: "Send with the Prometheus remote write protocol", Kind: schema.List, Type: schema.Name,
 				Children: push(leaf("interval", "Seconds between samples (default: 15)", schema.Uint(5, 3600)))},
-			{Name: "scrape", Help: "Let Prometheus collect at /metrics, without encryption or login", Children: []*schema.Node{
+			{Name: "scrape", Help: "Let Prometheus collect at /metrics, without login", Children: []*schema.Node{
 				{Name: "enable", Help: "Accept connections", Kind: schema.Flag},
 				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
 				leaf("port", fmt.Sprintf("TCP port (default: %d)", DefaultPort), schema.Uint(1, 65535)),
+				system.CertificateRef("Encrypt with this certificate"),
 			}},
 		}},
 	}}}
@@ -147,6 +149,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			listen = []string{net.JoinHostPort("", port)}
 		}
 	}
+	f.Scrape.UseCertificate(c.Get("telemetry", "metrics", "scrape").Str("certificate"))
 	return f.Scrape.Listen(listen)
 }
 
