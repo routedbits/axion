@@ -77,7 +77,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		"GET /v1/config/complete": ro, "GET /v1/config/schema": ro, "PATCH /v1/config/candidate": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
 		"POST /v1/config/commit": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
 		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/counters": ro,
-		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/optics": ro,
+		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "GET /v1/system/lockouts": ro, "POST /v1/system/lockouts/clear": op, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/optics": ro,
 		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/connections": ro, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro,
 		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": op, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
 		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
@@ -227,4 +227,19 @@ func TestBadRequests(t *testing.T) {
 			t.Errorf("%s %s: %d %s, want %d", tt.method, tt.path, w.Code, w.Body, tt.status)
 		}
 	}
+}
+
+func TestGuessingIsStopped(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	guess := `{"user":"jo","password":"wrong"}`
+	for range 6 {
+		r.want(401, r.do(r.remote, "", "POST", "/v1/login", guess), "login incorrect")
+	}
+	r.want(429, r.do(r.remote, "", "POST", "/v1/login", guess), "too many failed logins from this address")
+	// Whoever is logged in goes on, and can let the address in again.
+	r.want(200, r.do(r.remote, "read-only", "GET", "/v1/system/lockouts", ""), `"locked_until"`)
+	r.want(400, r.do(r.remote, "operator", "POST", "/v1/system/lockouts/clear", `{"source":"203.0.113.9"}`), "no failed logins from 203.0.113.9")
+	r.want(204, r.do(r.remote, "operator", "POST", "/v1/system/lockouts/clear", `{}`), "")
+	r.want(401, r.do(r.remote, "", "POST", "/v1/login", guess), "login incorrect")
 }

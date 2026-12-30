@@ -107,6 +107,7 @@ func (Feature) Schema() []*schema.Node {
 		{Name: "name-server", Help: "DNS resolvers", Kind: schema.LeafList, Type: schema.Address},
 		{Name: "management-instance", Help: "Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance)", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
 		{Name: "login", Help: "User accounts and messages", Children: []*schema.Node{
+			auth.LockoutSchema(),
 			{Name: "banner", Help: "Text before the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
 			{Name: "message", Help: "Text after the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
 			{Name: "hide-status", Help: "Do not summarize the state of the router after the login", Kind: schema.Flag},

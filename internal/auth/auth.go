@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -144,11 +145,13 @@ type Authenticator struct {
 	login    sync.Mutex // one password check at a time bounds the CPU use
 	mu       sync.Mutex
 	sessions map[string]session // by token hash
+	failed   map[netip.Prefix]failures
+	failures uint64 // since the start
 }
 
 // New returns an Authenticator with safe defaults.
 func New(cfg func() *config.Node) *Authenticator {
-	return &Authenticator{Config: cfg, FailDelay: time.Second, Now: time.Now, sessions: map[string]session{}}
+	return &Authenticator{Config: cfg, FailDelay: time.Second, Now: time.Now, sessions: map[string]session{}, failed: map[netip.Prefix]failures{}}
 }
 
 // ErrDenied does not say why, on purpose.
@@ -168,18 +171,36 @@ var dummy = passwordHash{iterations: iterations, salt: make([]byte, 16), key: ma
 
 // Login checks a password and opens a session.
 func (a *Authenticator) Login(name, password string) (token string, id Identity, err error) {
+	return a.check(name, password, func() error { return nil }, func(bool) {})
+}
+
+func (a *Authenticator) check(name, password string, admit func() error, record func(ok bool)) (token string, id Identity, err error) {
+	if err := a.verify(name, password, admit, record); err != nil {
+		if errors.Is(err, ErrDenied) {
+			time.Sleep(a.FailDelay) // without the lock, others must not wait for it
+		}
+		return "", Identity{}, err
+	}
+	return a.Open(name), Identity{name, parseClass(a.user(name).Str("class"))}, nil
+}
+
+func (a *Authenticator) verify(name, password string, admit func() error, record func(ok bool)) error {
 	a.login.Lock()
 	defer a.login.Unlock()
+	if err := admit(); err != nil {
+		return err
+	}
 	u := a.user(name)
 	hash, err := parseHash(u.Get("authentication").Str("encrypted-password"))
 	if err != nil {
 		hash = dummy
 	}
-	if !hash.matches(password) || err != nil {
-		time.Sleep(a.FailDelay)
-		return "", Identity{}, ErrDenied
+	ok := hash.matches(password) && err == nil
+	record(ok)
+	if !ok {
+		return ErrDenied
 	}
-	return a.Open(name), Identity{name, parseClass(u.Str("class"))}, nil
+	return nil
 }
 
 // CheckKey validates a public key in the format of OpenSSH.

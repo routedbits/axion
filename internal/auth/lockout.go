@@ -1,0 +1,193 @@
+package auth
+
+import (
+	"cmp"
+	"fmt"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/jvoss/axion/internal/schema"
+)
+
+const (
+	defaultAttempts = 6
+	defaultMinutes  = 10
+	// maxSources bounds the memory that an attacker with many addresses can
+	// use. The oldest are forgotten first.
+	maxSources = 4096
+	// IPv6 users have at least a /64, so single addresses mean nothing.
+	sourceBits6 = 64
+)
+
+// LockoutSchema describes the settings for sources that guess.
+func LockoutSchema() *schema.Node {
+	return &schema.Node{Name: "lockout", Help: "Refuse logins from addresses with too many failed ones, for SSH and the API", Children: []*schema.Node{
+		{Name: "attempts", Help: fmt.Sprintf("Failed logins until then (default: %d)", defaultAttempts), Kind: schema.Leaf, Type: schema.Uint(1, 1000)},
+		{Name: "minutes", Help: fmt.Sprintf("How long, after the last failed login (default: %d)", defaultMinutes), Kind: schema.Leaf, Type: schema.Uint(1, 10080)},
+		{Name: "exempt", Help: "Networks that are never locked out", Kind: schema.LeafList, Type: schema.Prefix},
+	}}
+}
+
+// LockedOutError refuses a login without looking at the credentials.
+type LockedOutError struct{ Until time.Time }
+
+func (e LockedOutError) Error() string {
+	return "too many failed logins from this address, try again after " + e.Until.Format(time.DateTime)
+}
+
+type failures struct {
+	count int
+	last  time.Time
+}
+
+// Source is an address, or an IPv6 network, with failed logins.
+type Source struct {
+	Source   string    `json:"source"`
+	Failures int       `json:"failures"`
+	Last     time.Time `json:"last"`
+	// LockedUntil is missing if there were too few failures so far.
+	LockedUntil time.Time `json:"locked_until,omitzero"`
+}
+
+// sourceOf turns the address of a connection into what is counted. The console
+// and other local connections have none.
+func sourceOf(remote string) (netip.Prefix, bool) {
+	ap, err := netip.ParseAddrPort(remote)
+	if err != nil {
+		return netip.Prefix{}, false
+	}
+	a := ap.Addr().Unmap().WithZone("")
+	bits := a.BitLen()
+	if a.Is6() {
+		bits = sourceBits6
+	}
+	p, err := a.Prefix(bits)
+	return p, err == nil
+}
+
+func (a *Authenticator) lockout() (attempts int, d time.Duration, exempt []string) {
+	c := a.Config().Get("system", "login", "lockout")
+	return c.Int("attempts", defaultAttempts), time.Duration(c.Int("minutes", defaultMinutes)) * time.Minute, c.Strs("exempt")
+}
+
+func isExempt(p netip.Prefix, exempt []string) bool {
+	return slices.ContainsFunc(exempt, func(e string) bool { return netip.MustParsePrefix(e).Contains(p.Addr()) })
+}
+
+// Admit returns a LockedOutError if a connection comes from a source that has
+// failed too often.
+func (a *Authenticator) Admit(remote string) error {
+	p, ok := sourceOf(remote)
+	if !ok {
+		return nil
+	}
+	attempts, d, exempt := a.lockout()
+	a.mu.Lock()
+	f := a.failed[p]
+	a.mu.Unlock()
+	if until := f.last.Add(d); f.count >= attempts && a.Now().Before(until) && !isExempt(p, exempt) {
+		return LockedOutError{until}
+	}
+	return nil
+}
+
+// Record counts a failed login, or forgets the failures after a good one. It
+// tells whether this failure has locked the source out.
+func (a *Authenticator) Record(remote string, ok bool) (lockedOut bool) {
+	p, counts := sourceOf(remote)
+	if !counts {
+		return false
+	}
+	attempts, d, exempt := a.lockout()
+	now := a.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if ok {
+		delete(a.failed, p)
+		return false
+	}
+	a.failures++
+	f := a.failed[p]
+	if now.After(f.last.Add(d)) {
+		f.count = 0
+	}
+	if len(a.failed) >= maxSources && f.last.IsZero() {
+		a.forgetOldest(now.Add(-d))
+	}
+	f = failures{f.count + 1, now}
+	a.failed[p] = f
+	return f.count == attempts && !isExempt(p, exempt)
+}
+
+// forgetOldest removes what does not count any more, and at least one source.
+func (a *Authenticator) forgetOldest(expired time.Time) {
+	var oldest netip.Prefix
+	var last time.Time
+	for k, f := range a.failed {
+		if f.last.Before(expired) {
+			delete(a.failed, k)
+		}
+		if last.IsZero() || f.last.Before(last) {
+			oldest, last = k, f.last
+		}
+	}
+	delete(a.failed, oldest)
+}
+
+// Sources lists where failed logins came from, the latest first, and how many
+// there were since the start.
+func (a *Authenticator) Sources() (out []Source, total uint64) {
+	attempts, d, exempt := a.lockout()
+	now := a.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out = []Source{}
+	for p, f := range a.failed {
+		until := f.last.Add(d)
+		if now.After(until) {
+			continue
+		}
+		s := Source{Source: p.String(), Failures: f.count, Last: f.last}
+		if p.IsSingleIP() {
+			s.Source = p.Addr().String()
+		}
+		if f.count >= attempts && !isExempt(p, exempt) {
+			s.LockedUntil = until
+		}
+		out = append(out, s)
+	}
+	slices.SortFunc(out, func(x, y Source) int { return cmp.Or(y.Last.Compare(x.Last), cmp.Compare(x.Source, y.Source)) })
+	return out, a.failures
+}
+
+// Forgive forgets the failures of an address, or all with "". It tells whether
+// there were any.
+func (a *Authenticator) Forgive(address string) (bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if address == "" {
+		found := len(a.failed) > 0
+		clear(a.failed)
+		return found, nil
+	}
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		p, err := netip.ParsePrefix(address) // as it is shown for IPv6
+		if err != nil {
+			return false, fmt.Errorf("%q is not an address", address)
+		}
+		ip = p.Addr()
+	}
+	p, ok := sourceOf(netip.AddrPortFrom(ip, 1).String())
+	_, found := a.failed[p]
+	delete(a.failed, p)
+	return ok && found, nil
+}
+
+// LoginFrom is Login for a connection from the network, with lockout.
+func (a *Authenticator) LoginFrom(remote, name, password string) (token string, id Identity, lockedOut bool, err error) {
+	// Checked again when it is this one's turn: many may try at the same time.
+	token, id, err = a.check(name, password, func() error { return a.Admit(remote) }, func(ok bool) { lockedOut = a.Record(remote, ok) })
+	return token, id, lockedOut, err
+}

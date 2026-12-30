@@ -47,6 +47,35 @@ Commands work directly: `ssh admin@edge1 show bgp`, or
 SFTP and no port forwarding. `show system` prints the fingerprint of the host
 key; compare it at the first connection.
 
+## Failed logins
+
+After 6 failed logins over SSH or the API, an address is refused for 10 minutes,
+without a look at its keys or passwords. This is always on:
+
+```junos
+system {
+    login {
+        lockout {
+            attempts 4;
+            minutes 60;
+            exempt [ 192.0.2.0/24 2001:db8:1::/48 ];
+        }
+    }
+}
+```
+
+* With IPv6, the whole /64 counts as one address.
+* The time runs from the last failed login. A good login resets the count.
+* Sessions that are open, API tokens and the console are never affected, and
+  neither is anything but the login: BGP with the same address goes on.
+* A connection to SSH without a login counts too. If something monitors the port,
+  put it into `exempt`.
+* `show system lockouts` shows who fails, `clear lockout 198.51.100.7` lets
+  somebody in again.
+
+Better than any of this is a service that strangers cannot reach: with an
+[input filter](firewall.md) or a [separate instance](vrf.md#management).
+
 ## API
 
 ```junos
@@ -287,6 +316,7 @@ telemetry {
 | `axion_bgp_session_up == 0` | A session is down |
 | `rate(axion_interface_errors_total[5m]) > 0` | Errors on an interface |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
+| `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
 | `axion_backup_success == 0` | The configuration cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service crashed |

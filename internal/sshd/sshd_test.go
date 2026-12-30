@@ -195,7 +195,7 @@ func TestWhoMayLogIn(t *testing.T) {
 	if _, err := r.dial(func(c *ssh.ClientConfig) { c.User = "al" }); err == nil {
 		t.Error("a key must not work for another user")
 	}
-	for range maxFailures {
+	for range 6 { // the default
 		if _, err := r.dial(func(c *ssh.ClientConfig) { c.Auth = []ssh.AuthMethod{ssh.PublicKeys(signer(t))} }); err == nil {
 			t.Fatal("unknown key accepted")
 		}

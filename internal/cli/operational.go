@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/client"
@@ -54,6 +55,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "certificates", help: "Certificates from Let's Encrypt or another server", run: noArgs(showCertificates), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
+				{name: "lockouts", help: "Failed logins, and who may not try for a while", run: noArgs(showLockouts), data: true},
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
@@ -73,6 +75,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "mtr", help: "Watch the path to a host", run: mtr, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
 		{name: "clear", help: "Reset something", sub: []*command{
 			{name: "bgp", help: "Restart a BGP session", run: clearBGP, options: clearOptions, complete: clearOptions.after(completeNeighbor)},
+			{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},
 		}},
 		{name: "configure", help: "Enter configuration mode", run: noArgs(func(s *Shell, _ context.Context) error {
 			s.configuring, s.path = true, nil
@@ -191,6 +194,52 @@ func showSystem(s *Shell, ctx context.Context) error {
 			}
 		})
 	})
+}
+
+func showLockouts(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]auth.Source](ctx, s.Client, "/v1/system/lockouts", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		if len(l) == 0 {
+			s.printf("No failed logins lately.\n")
+			return
+		}
+		s.table(func(row func(...any)) {
+			row("Source", "Failures", "Last", "Locked out until")
+			for _, x := range l {
+				until := "-"
+				if !x.LockedUntil.IsZero() {
+					until = s.paint(red, x.LockedUntil.Format(time.DateTime))
+				}
+				row(x.Source, x.Failures, x.Last.Format(time.DateTime), until)
+			}
+		})
+	})
+}
+
+func clearLockout(s *Shell, ctx context.Context, args []string) error {
+	var r api.ClearLockoutRequest
+	switch len(args) {
+	case 0:
+	case 1:
+		r.Source = args[0]
+	default:
+		return errors.New("usage: clear lockout [<address>]")
+	}
+	return s.Client.Do(ctx, http.MethodPost, "/v1/system/lockouts/clear", nil, r, nil)
+}
+
+func completeLockout(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
+	if len(args) > 0 {
+		return nil
+	}
+	l, _ := client.Get[[]auth.Source](ctx, s.Client, "/v1/system/lockouts", nil) // only a convenience
+	for _, x := range l {
+		out = append(out, config.Candidate{Word: x.Source, Help: fmt.Sprintf("%d failed logins", x.Failures)})
+	}
+	return out
 }
 
 func showCertificates(s *Shell, ctx context.Context) error {

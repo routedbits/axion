@@ -91,11 +91,14 @@ func badRequest(err error) error { return failure{http.StatusBadRequest, err} }
 func statusOf(err error) int {
 	var f failure
 	var tooLarge *http.MaxBytesError
+	var lockedOut auth.LockedOutError
 	switch {
 	case errors.As(err, &tooLarge):
 		return http.StatusRequestEntityTooLarge
 	case errors.As(err, &f):
 		return f.status
+	case errors.As(err, &lockedOut):
+		return http.StatusTooManyRequests
 	case errors.Is(err, auth.ErrDenied):
 		return http.StatusUnauthorized
 	case errors.Is(err, engine.ErrConflict):
@@ -301,8 +304,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	token, id, err := s.Auth.Login(req.User, req.Password)
+	token, id, lockedOut, err := s.Auth.LoginFrom(r.RemoteAddr, req.User, req.Password)
 	s.Log.Info("login", "user", req.User, "from", r.RemoteAddr, "ok", err == nil)
+	if lockedOut {
+		s.Log.Warn("too many failed logins, refusing more for a while", "from", r.RemoteAddr)
+	}
 	return s.session(id, token), err
 }
 

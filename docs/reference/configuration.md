@@ -456,6 +456,10 @@ Host settings.
 | `name-server [ <address> ]` | DNS resolvers |
 | `management-instance <instance>` | Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance) |
 | `login` | User accounts and messages |
+| `login lockout` | Refuse logins from addresses with too many failed ones, for SSH and the API |
+| `login lockout attempts <1..1000>` | Failed logins until then (default: 6) |
+| `login lockout minutes <1..10080>` | How long, after the last failed login (default: 10) |
+| `login lockout exempt [ <prefix/length> ]` | Networks that are never locked out |
 | `login banner <text>` | Text before the login, with \n for new lines |
 | `login message <text>` | Text after the login, with \n for new lines |
 | `login hide-status` | Do not summarize the state of the router after the login |

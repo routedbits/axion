@@ -33,11 +33,6 @@ const (
 	maxConnections = 32
 	keepalive      = 30 * time.Second
 	keepaliveLost  = 3
-
-	// A source that fails this often has to wait.
-	maxFailures = 6
-	penalty     = 10 * time.Minute
-	maxSources  = 4096
 )
 
 // Session is what a client asked for.
@@ -79,12 +74,6 @@ type Server struct {
 	mu        sync.Mutex
 	options   system.SSHOptions
 	active    int
-	failures  map[string]failure
-}
-
-type failure struct {
-	count int
-	until time.Time
 }
 
 // Listen implements system.Listener.
@@ -119,16 +108,13 @@ func (s *Server) accept(l net.Listener) {
 	}
 }
 
-func host(a net.Addr) string {
-	h, _, _ := net.SplitHostPort(a.String())
-	return h
-}
-
 func (s *Server) admit(from net.Addr) bool {
+	if s.Auth.Admit(from.String()) != nil {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := s.failures[host(from)]
-	if s.active >= maxConnections || f.count >= maxFailures && time.Now().Before(f.until) {
+	if s.active >= maxConnections {
 		return false
 	}
 	s.active++
@@ -139,26 +125,6 @@ func (s *Server) leave() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.active--
-}
-
-// failed counts a connection without login, or forgets the source.
-func (s *Server) failed(from net.Addr, failed bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	h, now := host(from), time.Now()
-	if !failed {
-		delete(s.failures, h)
-		return
-	}
-	for k, f := range s.failures {
-		if now.After(f.until) {
-			delete(s.failures, k)
-		}
-	}
-	if s.failures == nil || len(s.failures) >= maxSources {
-		s.failures = map[string]failure{}
-	}
-	s.failures[h] = failure{s.failures[h].count + 1, now.Add(penalty)}
 }
 
 // config returns the settings for a new connection.
@@ -211,12 +177,14 @@ func (s *Server) connection(c net.Conn) {
 	_ = c.SetDeadline(time.Now().Add(loginTime))
 	conn, channels, requests, err := ssh.NewServerConn(c, s.config())
 	if err != nil {
-		s.failed(c.RemoteAddr(), true)
 		s.Log.Warn("SSH login failed", "from", c.RemoteAddr().String(), "error", err)
+		if s.Auth.Record(c.RemoteAddr().String(), false) {
+			s.Log.Warn("too many failed logins, refusing more for a while", "from", c.RemoteAddr().String())
+		}
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	s.failed(c.RemoteAddr(), false)
+	s.Auth.Record(c.RemoteAddr().String(), true)
 	log := s.Log.With("user", conn.User(), "from", c.RemoteAddr().String())
 	log.Info("SSH login")
 	defer log.Info("SSH logout")

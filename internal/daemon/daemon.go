@@ -117,7 +117,8 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		Listen: func(ctx context.Context) (net.Listener, error) {
 			return api.ListenOn(ctx, strconv.Itoa(system.ChallengePort))
 		}}
-	sources := collector.Sources{Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
+	var logins *auth.Authenticator // follows
+	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
 	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
 	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
@@ -158,7 +159,8 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 			log.Error("DHCP will not work", "error", err)
 		}
 	}()
-	server.Engine, server.Auth = e, auth.New(e.Running)
+	logins = auth.New(e.Running)
+	server.Engine, server.Auth = e, logins
 	shell.Auth, shell.Serve = server.Auth, commandLine(server.Auth)
 	handler := server.Handler()
 	remote.Server = api.HTTPServer(handler, log)

@@ -358,6 +358,24 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		return nil, err
 	})
+	s.route(mux, "GET /v1/system/lockouts", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
+		l, _ := s.Auth.Sources()
+		return l, nil
+	})
+	s.route(mux, "POST /v1/system/lockouts/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[ClearLockoutRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		found, err := s.Auth.Forgive(req.Source)
+		if err == nil && !found && req.Source != "" {
+			err = fmt.Errorf("there were no failed logins from %s", req.Source)
+		}
+		if err != nil {
+			return nil, badRequest(err)
+		}
+		return nil, nil
+	})
 	s.route(mux, "GET /v1/system/backup", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Backups.Status(), nil })
 	s.route(mux, "POST /v1/system/backup/{name}/push", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		err := s.Backups.Push(r.PathValue("name"), r.URL.Query().Get("adopt") == "true")

@@ -29,6 +29,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system certificates` | Certificates from Let's Encrypt or another server | yes |
 | `show system backup` | Copies of the configuration in git repositories | yes |
 | `show system commit` | Commit history, or what one commit changed | yes |
+| `show system lockouts` | Failed logins, and who may not try for a while | yes |
 | `show system rollback` | What would change with an earlier configuration, or between two | yes |
 | `show system services` | Processes and their health | yes |
 | `show system disks` | Installation targets | yes |
@@ -44,6 +45,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute` | Show the path to a host | yes |
 | `mtr` | Watch the path to a host | yes |
 | `clear bgp` | Restart a BGP session |  |
+| `clear lockout` | Let an address log in again, or all without one |  |
 | `configure` | Enter configuration mode |  |
 | `request api-token` | Generate an API token | yes |
 | `request system backup push` | Push to a git repository now |  |

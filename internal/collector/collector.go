@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/metrics"
 	"github.com/jvoss/axion/internal/netif"
@@ -25,7 +26,9 @@ type Sources struct {
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
-	Log          *slog.Logger
+	// Sources lists failed logins, see auth.Authenticator.
+	Sources func() ([]auth.Source, uint64)
+	Log     *slog.Logger
 }
 
 const timeout = 10 * time.Second
@@ -55,7 +58,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"optics", s.optics},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -133,6 +136,19 @@ func (s Sources) certificates(_ context.Context, m *metrics.Set) error {
 			m.Add("axion_certificate_expiry_seconds", metrics.Gauge, "Unix time at which the certificate expires", float64(c.NotAfter.Unix()), "certificate", c.Name)
 		}
 	}
+	return nil
+}
+
+func (s Sources) logins(_ context.Context, m *metrics.Set) error {
+	l, total := s.Sources()
+	locked := 0
+	for _, x := range l {
+		if !x.LockedUntil.IsZero() {
+			locked++
+		}
+	}
+	m.Add("axion_login_failures_total", metrics.Counter, "Failed logins over SSH and the API", float64(total))
+	m.Add("axion_login_locked_sources", metrics.Gauge, "Addresses that may not try to log in for now", float64(locked))
 	return nil
 }
 

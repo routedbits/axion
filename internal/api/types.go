@@ -70,6 +70,11 @@ type Backups interface {
 	Push(name string, adopt bool) error
 }
 
+// ClearLockoutRequest lets an address log in again, or all if there is none.
+type ClearLockoutRequest struct {
+	Source string `json:"source,omitempty"`
+}
+
 // ClearRequest restarts a BGP session.
 type ClearRequest struct {
 	Instance string `json:"instance,omitempty"`
