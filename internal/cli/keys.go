@@ -22,15 +22,16 @@ const (
 type keys struct {
 	io.Writer
 
-	mu        sync.Mutex
-	changed   sync.Cond
-	queue     []byte
-	err       error
-	closed    bool        // nobody will read any more
-	reading   bool        // someone waits for input
-	typing    bool        // something was typed on the current line
-	interrupt func()      // the running command, if any
-	live      chan<- byte // gets all keys instead of the queue
+	mu          sync.Mutex
+	changed     sync.Cond
+	queue       []byte
+	err         error
+	closed      bool        // nobody will read any more
+	reading     bool        // someone waits for input
+	typing      bool        // something was typed on the current line
+	interrupt   func()      // the running command, if any
+	interrupted bool        // since the last watch
+	live        chan<- byte // gets all keys instead of the queue
 }
 
 func newKeys(rw io.ReadWriter) *keys {
@@ -49,6 +50,7 @@ func (k *keys) pump(r io.Reader) {
 			switch {
 			case b == ctrlC && k.interrupt != nil && !k.reading:
 				k.interrupt()
+				k.interrupted = true
 			case k.live != nil:
 				select {
 				case k.live <- b:
@@ -99,7 +101,30 @@ func (k *keys) during(interrupt func()) {
 func (k *keys) watch() (ch <-chan byte, done func()) {
 	c := make(chan byte, 16)
 	k.set(c)
-	return c, func() { k.set(nil) }
+	k.mu.Lock()
+	k.interrupted = false
+	k.mu.Unlock()
+	return c, func() {
+		k.set(nil)
+		// What was typed ahead is for whoever reads next, but Ctrl-C takes it back.
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		if k.interrupted {
+			return
+		}
+		for {
+			select {
+			case b, more := <-c:
+				if !more {
+					return
+				}
+				k.queue = append(k.queue, b)
+			default:
+				k.changed.Broadcast()
+				return
+			}
+		}
+	}
 }
 
 func (k *keys) set(c chan<- byte) {
