@@ -67,6 +67,17 @@ images in the `Dockerfile`s and the `Makefile`, then do the same.
 version, upgrades it, goes back and upgrades again. The older images must be signed
 with the same key. Run it before a release.
 
+## Pull requests
+
+CI runs `make lint`, the tests, the container and the virtual machines, and refuses a coverage
+below 85 %. It writes the coverage of the changed files into the pull request. The check
+*CI passed* sums it up, and *Title follows the rules* looks at the title.
+
+GitHub enforces checks in private repositories with a paid plan only. With one, or once the
+repository is public, protect `main`: require a pull request with one approval and these two
+checks. Until then it is up to whoever merges. Allow squash merges only, so that titles become
+the commits.
+
 ## Release
 
 Releases are made on GitHub, without a commit for them:

@@ -24,21 +24,21 @@ func TestBackupRoutes(t *testing.T) {
 	ip := cables(t)
 	d := run(t, Render(parse(t, `routing-options { static {
   0.0.0.0/0 { next-hop 10.77.1.2; backup 1 { next-hop 10.77.2.2; } backup 2 { discard; } }
-  ::/0 { next-hop fe80::1; interface eth7; backup 1 { interface eth8; } backup 4 { reject; } }
+  ::/0 { next-hop fe80::1; interface eth90; backup 1 { interface eth91; } backup 4 { reject; } }
   203.0.113.0/24 { backup 3 { next-hop 10.77.2.2; } }
 } }`)))
-	active(t, d, "unicast 10.77.1.2 on eth7", "unicast fe80::1 on eth7")
-	ip("link set eth7far down")
-	active(t, d, "unicast 10.77.2.2 on eth8", "unicast dev eth8")
-	ip("link set eth8far down")
+	active(t, d, "unicast 10.77.1.2 on eth90", "unicast fe80::1 on eth90")
+	ip("link set eth90far down")
+	active(t, d, "unicast 10.77.2.2 on eth91", "unicast dev eth91")
+	ip("link set eth91far down")
 	active(t, d, "blackhole", "unreachable")
-	ip("link set eth8far up")
-	active(t, d, "unicast 10.77.2.2 on eth8", "unicast dev eth8")
-	ip("link set eth7far up")
-	active(t, d, "unicast 10.77.1.2 on eth7", "unicast fe80::1 on eth7")
+	ip("link set eth91far up")
+	active(t, d, "unicast 10.77.2.2 on eth91", "unicast dev eth91")
+	ip("link set eth90far up")
+	active(t, d, "unicast 10.77.1.2 on eth90", "unicast fe80::1 on eth90")
 }
 
-// cables makes eth7 and eth8, whose far ends are eth7far and eth8far. It
+// cables makes eth90 and eth91, whose far ends are eth90far and eth91far. It
 // returns a function that runs ip.
 func cables(t *testing.T) func(args string) {
 	t.Helper()
@@ -49,7 +49,7 @@ func cables(t *testing.T) func(args string) {
 			t.Fatalf("ip %s: %s", args, out)
 		}
 	}
-	for _, l := range []struct{ name, net string }{{"eth7", "1"}, {"eth8", "2"}} {
+	for _, l := range []struct{ name, net string }{{"eth90", "1"}, {"eth91", "2"}} {
 		if err := netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: l.name}, PeerName: l.name + "far"}); err != nil {
 			t.Fatal(err)
 		}
@@ -103,12 +103,12 @@ func TestCheckedGateways(t *testing.T) {
 	}
 	c := parse(t, `routing-options { static {
   0.0.0.0/0 { next-hop 10.77.1.2; check { enable; } backup 1 { next-hop 10.77.2.2; check { enable; } } }
-  ::/0 { next-hop [ 2001:db8:77:1::2 2001:db8:77:2::2 ]; check { enable; } backup 1 { interface eth8; } }
+  ::/0 { next-hop [ 2001:db8:77:1::2 2001:db8:77:2::2 ]; check { enable; } backup 1 { interface eth91; } }
 } }`)
 	d := run(t, Render(c))
-	const first4, second4 = "unicast 10.77.1.2 on eth7", "unicast 10.77.2.2 on eth8"
-	const first6, second6, backup6 = "unicast 2001:db8:77:1::2 on eth7", "unicast 2001:db8:77:2::2 on eth8", "unicast dev eth8"
-	both6 := first6 + " weight 1 2001:db8:77:2::2 on eth8 weight 1"
+	const first4, second4 = "unicast 10.77.1.2 on eth90", "unicast 10.77.2.2 on eth91"
+	const first6, second6, backup6 = "unicast 2001:db8:77:1::2 on eth90", "unicast 2001:db8:77:2::2 on eth91", "unicast dev eth91"
+	both6 := first6 + " weight 1 2001:db8:77:2::2 on eth91 weight 1"
 	active(t, d, first4, both6)
 	f := Feature{Daemon: onlyBIRD{d}, SetStations: func([]relay.Station) {}, Gateways: gateways}
 	gateways.Changed = func(ctx context.Context) error { return f.Apply(ctx, c) }

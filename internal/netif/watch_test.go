@@ -3,6 +3,7 @@ package netif
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +20,15 @@ func TestWatchCards(t *testing.T) {
 	cable("eth50", "eth51") // exists already
 	ctx, cancel := context.WithCancel(context.Background())
 	got, ended := make(chan []string, 10), make(chan error, 1)
-	go func() { ended <- WatchCards(ctx, func(n []string) { got <- n }) }()
+	go func() {
+		ended <- WatchCards(ctx, func(n []string) {
+			// Tests of other packages make cards in the meantime.
+			n = slices.DeleteFunc(slices.Clone(n), func(name string) bool { return !strings.HasPrefix(name, "eth5") })
+			if len(n) > 0 {
+				got <- n
+			}
+		})
+	}()
 	time.Sleep(200 * time.Millisecond)
 
 	must(t, k.SetUp("eth50", true)) // a change is not a new card

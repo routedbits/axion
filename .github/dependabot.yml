@@ -4,9 +4,12 @@ updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
+    commit-message: { prefix: build }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    commit-message: { prefix: build }
   - package-ecosystem: docker
     directories: [/build/image, /build/test, /build/e2e, /build/container]
     schedule: { interval: weekly }
+    commit-message: { prefix: build }
