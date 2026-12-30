@@ -77,6 +77,44 @@ func TestRealCaches(t *testing.T) {
 	}
 }
 
+// TestDisabledCache turns a server off and on again while BIRD runs.
+func TestDisabledCache(t *testing.T) {
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("needs BIRD (make test)")
+	}
+	a := rtr.Serve(t, 1, []rtr.Origin{{Prefix: "192.0.2.0/24", Max: 24, AS: 65001}})
+	conf := func(more string) string {
+		return Render(parse(t, fmt.Sprintf("routing-options { rpki { server a { address 127.0.0.1; port %d; %s } } }", a.Port(), more)))
+	}
+	ctx := context.Background()
+	d := run(t, conf(""))
+	entries := func(want int) {
+		t.Helper()
+		var got []*bird.Origin
+		for range 100 {
+			got, _, _ = d.Origins(ctx, bird.OriginQuery{Limit: 10})
+			l, _ := d.Connections(ctx)
+			if len(l) == 1 && l[0].Up == (want > 0) && len(got) == want {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("%d entries, not %d", len(got), want)
+	}
+	entries(1)
+	if err := d.Configure(ctx, conf("disable;")); err != nil {
+		t.Fatal(err)
+	}
+	entries(0)
+	if err := d.ClearCache(ctx, "a"); err == nil {
+		t.Error("says that it connects a disabled server anew")
+	}
+	if err := d.Configure(ctx, conf("")); err != nil {
+		t.Fatal(err)
+	}
+	entries(1)
+}
+
 // TestOriginValidation has a neighbor announce routes with right and wrong
 // origins, and looks at what a policy makes of them while the data of the RPKI
 // server changes.

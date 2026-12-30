@@ -142,6 +142,7 @@ Settings shared by all routing protocols.
 | `rpki server <name> retry-time <1..7200>` | Seconds to wait after a failure, instead of what the server says (default: 600) |
 | `rpki server <name> expire-time <600..172800>` | Seconds until the data is dropped if the server stays away, instead of what the server says (default: 7200) |
 | `rpki server <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
+| `rpki server <name> disable` | Do not connect, and forget what the server said |
 | `bmp` | Reports about BGP sessions and their routes (RFC 7854) |
 | `bmp station <name>` | Collector |
 | `bmp station <name> address <name|address>` **!** | Name or address of the collector |

@@ -539,7 +539,7 @@ func TestServerNames(t *testing.T) {
 	d := &fakeDaemon{}
 	var relayed []relay.Station
 	f := Feature{Daemon: d, SetStations: func(l []relay.Station) { relayed = l }, Names: book{"known.example.net": netip.MustParseAddr("2001:db8::5")}}
-	c := parse(t, `routing-options { rpki { server a { address known.example.net; } server b { address unknown.example.net; port 3323; } server c { address 192.0.2.1; } }
+	c := parse(t, `routing-options { rpki { server a { address known.example.net; } server b { address unknown.example.net; port 3323; } server c { address 192.0.2.1; } server off { address off.example.net; disable; } }
   bmp { station d { address known.example.net; } station e { address bmp.example.net; } station f { address known.example.net; routing-instance mgmt; } station g { address bmp.example.net; routing-instance mgmt; } } }
 routing-instances { mgmt { interface eth9; } }
 interfaces { eth9 { disable; } }`)

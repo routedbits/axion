@@ -69,6 +69,9 @@ func unknown(string) netip.Addr { return netip.Addr{} }
 // address.
 func serverNames(c *config.Node) (out []string) {
 	for _, s := range slices.Concat(c.Get("routing-options", "rpki").Entries("server"), c.Get("routing-options", "bmp").Entries("station")) {
+		if s.Has("disable") {
+			continue
+		}
 		if _, err := netip.ParseAddr(s.Str("address")); err != nil {
 			out = append(out, s.Str("address"))
 		}
@@ -181,7 +184,8 @@ func (Feature) Schema() []*schema.Node {
 			leaf("refresh-time", "Seconds between questions for new data, instead of what the server says (default: 3600)", schema.Uint(1, 86400)),
 			leaf("retry-time", "Seconds to wait after a failure, instead of what the server says (default: 600)", schema.Uint(1, 7200)),
 			leaf("expire-time", "Seconds until the data is dropped if the server stays away, instead of what the server says (default: 7200)", schema.Uint(600, 172800)),
-			vrf.Selector()))
+			vrf.Selector(),
+			flag("disable", "Do not connect, and forget what the server said")))
 	bmp := box("bmp", "Reports about BGP sessions and their routes (RFC 7854)",
 		list("station", "Collector", schema.Name,
 			&schema.Node{Name: "address", Help: "Name or address of the collector", Kind: schema.Leaf, Type: schema.Host, Required: true},

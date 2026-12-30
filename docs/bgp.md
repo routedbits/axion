@@ -359,6 +359,10 @@ looks them up again every five minutes and follows a change. If DNS fails, it ke
 the last address. As long as a name was never found, the server is `down` in
 `show rpki`, and the log says why.
 
+`set routing-options rpki server cache1 disable` turns a server off and keeps its
+configuration; `delete` the word to use it again. What it said is forgotten at once, so
+that without another server all routes are `unknown`.
+
 `from rpki invalid` matches in policies. When the data of the cache changes, or arrives
 after the routes, as it does after a start, the routes are evaluated again. For that, the
 router remembers what neighbors with such an import policy sent, as with `keep-filtered`. As long as no cache answers, all routes are `unknown`, so reject `invalid` and not

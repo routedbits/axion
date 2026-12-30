@@ -172,7 +172,7 @@ func renderRPKI(w *writer, servers []*config.Node, address lookup) {
 			}
 		}
 		state := ""
-		if strings.HasPrefix(remote, "\"") {
+		if s.Has("disable") || strings.HasPrefix(remote, "\"") {
 			state = "\n\tdisabled;"
 		}
 		// BIRD would begin with version 2, which only adds ASPA. Some servers that

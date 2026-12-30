@@ -480,7 +480,7 @@ func (d Daemon) clear(ctx context.Context, name string, soft bool) error {
 	}
 	var refused []string
 	err := d.command(ctx, cmd+name, func(l line) bool {
-		if strings.Contains(l.text, ": not ") || strings.Contains(l.text, "is not") {
+		if strings.Contains(l.text, ": not ") || strings.Contains(l.text, "is not") || strings.Contains(l.text, "already disabled") {
 			_, why, _ := strings.Cut(l.text, ": ")
 			refused = append(refused, why)
 		}
