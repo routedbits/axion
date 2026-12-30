@@ -1,0 +1,186 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/health"
+	"github.com/jvoss/axion/internal/image"
+	"github.com/jvoss/axion/internal/logs"
+)
+
+const customerConfig = `
+interfaces { eth1 { family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; } } }
+routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
+policy-options { policy-statement ALL { term all { then accept; } } }
+routing-instances { red {
+  interface eth1;
+  routing-options { static { 10.%[1]d.0.0/16 { discard; } 2001:db8:%[1]d::/48 { discard; } } }
+  protocols { bgp { group lab { type external; peer-as 6500%[2]d; import ALL; export ALL; family inet; family inet6;
+    neighbor 192.0.2.%[2]d { family inet; } neighbor 2001:db8::%[2]d { family inet6; } } } }
+} }
+`
+
+// eventually runs a command over SSH until its output has the wanted text.
+func (r sshUser) eventually(t *testing.T, command, want string) string {
+	t.Helper()
+	got := ""
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+		if got, _ = r.run(nil, command); strings.Contains(got, want) {
+			return got
+		}
+	}
+	t.Fatalf("%s: no %q in\n%s", command, want, got)
+	return ""
+}
+
+// sshUser runs commands with the client of OpenSSH and its default settings.
+type sshUser struct {
+	dir, port string
+}
+
+func (r sshUser) run(stdin *os.File, command string) (string, error) {
+	cmd := exec.Command("ssh", "-p", r.port, "-i", filepath.Join(r.dir, "id"), "-o", "UserKnownHostsFile="+filepath.Join(r.dir, "known"),
+		"-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes", "admin@127.0.0.1", command)
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// TestOperations works with two routers whose peering is in a routing
+// instance, the way an operator does.
+func TestOperations(t *testing.T) {
+	dir := t.TempDir()
+	command(t, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", filepath.Join(dir, "id"))
+	key, err := os.ReadFile(filepath.Join(dir, "id.pub"))
+	check(t, err)
+	link := func(mode, mac string) []string {
+		return []string{"-netdev", "socket,id=link," + mode + "=127.0.0.1:18599", "-device", "virtio-net-pci,netdev=link,mac=52:54:00:00:03:" + mac}
+	}
+	card := nic("18571")
+	card[1] += ",hostfwd=tcp:127.0.0.1:18522-10.0.2.15:22"
+	v1 := boot(t, args(drive(installed(t)), card, link("listen", "01"))...)
+	time.Sleep(time.Second)
+	v2 := boot(t, args(drive(installed(t)), nic("18572"), link("connect", "02"))...)
+	var routers []*client.Client
+	for i, v := range []*vm{v1, v2} {
+		v.configure(management(fmt.Sprintf("r%d", i+1)))
+		c := remote(t, fmt.Sprintf("1857%d", i+1))
+		conf := fmt.Sprintf(customerConfig, i+1, 2-i)
+		if i == 0 {
+			conf += `system { services { ssh { enable; } } login { user admin { authentication { ssh-key "` + strings.TrimSpace(string(key)) + `"; } } } }`
+		}
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader(conf)))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		routers = append(routers, c)
+	}
+	c := routers[0]
+	ssh := sshUser{dir, "18522"}
+
+	ssh.eventually(t, "show bgp 192.0.2.2", "Established")
+	ssh.eventually(t, "show bgp 2001:db8::2", "Established")
+	ssh.eventually(t, "show route 10.2.3.4 instance red", "192.0.2.2 on eth1")
+	ssh.eventually(t, "show route 2001:db8:2::1 instance red", "on eth1")
+	if out, _ := ssh.run(nil, "show route 10.2.3.4"); strings.Contains(out, "192.0.2.2") {
+		t.Errorf("the route is not limited to its instance:\n%s", out)
+	}
+	for command, want := range map[string]string{
+		"ping 192.0.2.2 instance red count 2":   "2 received",
+		"ping 2001:db8::2 instance red count 2": "2 received",
+		"traceroute 192.0.2.2 instance red":     "192.0.2.2",
+		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
+		"show neighbors":                        "192.0.2.2",
+		"show system services":                  "healthy",
+		"show route summary":                    "red",
+		"show metrics":                          `instance="red"`,
+		"show firewall":                         "control-plane",
+		"show firewall rules":                   "table inet axion",
+		"show log source kernel last 5":         "kernel",
+		"show interfaces":                       "eth1",
+		"monitor traffic eth1 count 1 verbose":  "IP",
+	} {
+		if out, _ := ssh.run(nil, command); !strings.Contains(out, want) {
+			t.Errorf("%s: no %q in\n%s", command, want, out)
+		}
+	}
+
+	t.Run("services recover", func(t *testing.T) {
+		check(t, c.Do(ctx, "POST", "/v1/services/bird/restart", nil, nil, nil))
+		restarted := func(name string, want int) {
+			t.Helper()
+			var l []health.Service
+			for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+				l, _ = client.Get[[]health.Service](ctx, c, "/v1/services", nil) // not while it restarts
+				for _, s := range l {
+					if s.Name == name && s.Healthy && s.Restarts == want {
+						return
+					}
+				}
+			}
+			t.Fatalf("%s: want %d restarts, got %+v", name, want, l)
+		}
+		restarted("bird", 1)
+		out := ssh.eventually(t, "show bgp 192.0.2.2", "Established")
+		check(t, c.Do(ctx, "POST", "/v1/services/axion/restart", nil, nil, nil))
+		time.Sleep(3 * time.Second)
+		c = remote(t, "18571")
+		restarted("axion", 0) // it counts from its own start
+		if again := ssh.eventually(t, "show bgp 192.0.2.2", "Established"); strings.Contains(again, "Updates in") != strings.Contains(out, "Updates in") {
+			t.Errorf("session changed:\n%s", again)
+		}
+		l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", nil)
+		check(t, err)
+		if len(l) == 0 {
+			t.Error("the log is empty")
+		}
+	})
+
+	t.Run("management in an instance", func(t *testing.T) {
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader(`routing-instances { mgmt { interface eth0; routing-options { static { 0.0.0.0/0 { next-hop 10.0.2.2; } } } } } system { management-instance mgmt; }`)))
+		check(t, c.Commit(ctx, api.CommitRequest{ConfirmMinutes: 2}))
+		c = remote(t, "18571")
+		check(t, c.Do(ctx, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil))
+		ssh.eventually(t, "show bgp 192.0.2.2", "Established")
+	})
+
+	// The file server is outside of the virtual machine, reached from the
+	// management instance.
+	t.Run("download of an image", func(t *testing.T) {
+		b, err := os.ReadFile(out + "axion.img")
+		check(t, err)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(b) }))
+		defer srv.Close()
+		_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+		url := "http://10.0.2.2:" + port + "/axion.img"
+		if _, err := client.Post[image.Manifest](ctx, c, "/v1/system/software/fetch", api.FetchRequest{URL: url}); err == nil || !strings.Contains(err.Error(), "checksum") {
+			t.Errorf("err = %v", err)
+		}
+		if out, err := ssh.run(nil, fmt.Sprintf("request system software add %s sha256 %x", url, sha256.Sum256(b))); err != nil || !strings.Contains(out, "is ready") {
+			t.Errorf("%v\n%s", err, out)
+		}
+		wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=true")
+	})
+	t.Run("image through ssh", func(t *testing.T) {
+		f, err := os.Open(out + "axion.img")
+		check(t, err)
+		defer f.Close()
+		if out, err := ssh.run(f, "request system software add -"); err != nil || !strings.Contains(out, "is ready") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+}

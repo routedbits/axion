@@ -16,6 +16,8 @@ virtio_balloon
 dummy
 wireguard
 vrf
+# Packet capture
+af_packet
 # TCP MD5 for BGP
 md5
 # Firewall

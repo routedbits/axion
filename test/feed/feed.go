@@ -136,7 +136,11 @@ func (t Table) path(r *rand.Rand) []byte {
 	hops := 2 + r.Intn(5)
 	path := binary.BigEndian.AppendUint32([]byte{2, byte(hops)}, t.AS)
 	for range hops - 1 {
-		path = binary.BigEndian.AppendUint32(path, uint32(1000+r.Intn(400000))) //nolint:gosec // small
+		as := uint32(1000 + r.Intn(400000)) //nolint:gosec // small
+		if as >= 64496 && as <= 65551 {
+			as += 1 << 20 // private numbers may be that of the receiver, which would see a loop
+		}
+		path = binary.BigEndian.AppendUint32(path, as)
 	}
 	out := append(attribute(0x40, attrOrigin, []byte{0}), attribute(0x40, attrPath, path)...)
 	var communities []byte

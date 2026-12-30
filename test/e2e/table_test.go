@@ -58,7 +58,7 @@ protocols { bgp { group transit { type external; import ALL; export NONE; family
 	want := uint64(feed.Internet.IPv4 + feed.Internet.IPv6)
 	all := want * uint64(feeds)
 	var routes, installed uint64
-	for end := time.Now().Add(30 * time.Minute); time.Now().Before(end) && (installed < want || routes < all); time.Sleep(10 * time.Second) {
+	for end := time.Now().Add(30 * time.Minute); time.Now().Before(end) && (installed < want || routes < all); time.Sleep(5 * time.Second) {
 		s, err := client.Get[bird.Summary](ctx, c, "/v1/routes/summary", nil)
 		if err != nil {
 			t.Logf("after %v: %v", time.Since(begin).Round(time.Second), err)

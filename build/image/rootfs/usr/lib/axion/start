@@ -13,6 +13,9 @@ sysctl -q -p /etc/sysctl.conf
 find /sys/devices -name modalias -exec cat {} + | sort -u | xargs modprobe -qa 2>/dev/null
 ip link set lo up
 
+# Huge pages waste memory with the small allocations of BIRD.
+echo madvise >/sys/kernel/mm/transparent_hugepage/enabled
+
 # Large routing tables are mostly cold and compress well. The swap can hold as
 # much as the machine has memory, but uses memory only for what is in it.
 if modprobe zram 2>/dev/null; then
