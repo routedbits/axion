@@ -315,7 +315,11 @@ func TestIdleClients(t *testing.T) {
 func TestTooManyConnections(t *testing.T) {
 	r := start(t, func(context.Context, *Session) error { return nil })
 	for range maxPerUser {
-		r.must(nil)
+		// The client is logged in before the server has counted it. A session
+		// shows that it has.
+		if _, err := r.must(nil).NewSession(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	c, err := r.dial(nil)
 	if err == nil {
