@@ -18,6 +18,7 @@ import (
 	"github.com/jvoss/axion/internal/features/prefixlist"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/schema"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // NFT runs the nft program.
@@ -194,7 +195,7 @@ func Render(c *config.Node) string {
 		if name == "" {
 			continue
 		}
-		dir := map[string]string{"input": "iif lo accept", "output": "oif lo accept"}[h]
+		dir := map[string]string{"input": "iif lo accept", "output": "oif lo accept\n\t\toifname \"" + vrf.Pattern + "\" accept"}[h] // packets come again with the real interface
 		fmt.Fprintf(&b, "\tchain %s {\n\t\ttype filter hook %s priority filter; policy accept;\n", h, h)
 		if dir != "" {
 			// Without neighbor discovery IPv6 is dead, and it is too easy to forget.
@@ -220,7 +221,6 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 			common = append(common, expr+" "+set(v))
 		}
 	}
-	match("iifname", "interface")
 	match("oifname", "out-interface")
 	match("meta l4proto", "protocol")
 	for _, p := range []struct{ expr, name string }{{"th sport", "source-port"}, {"th dport", "destination-port"}} {
@@ -244,7 +244,32 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 			common = append(common, verdict[a])
 		}
 	}
+	// Packets on interfaces of an instance seem to come from its device. The
+	// real one is known as well, but under another name.
+	var plain, enslaved []string
+	for _, name := range from.Strs("interface") {
+		if vrf.Of(root, name) == "" {
+			plain = append(plain, name)
+		} else {
+			enslaved = append(enslaved, name)
+		}
+	}
 	tail := strings.Join(common, " ")
+	if !from.Has("interface") {
+		return addressRules(root, from, tail)
+	}
+	var out []string
+	if len(plain) > 0 {
+		out = addressRules(root, from, "iifname "+set(plain)+" "+tail)
+	}
+	if len(enslaved) > 0 {
+		out = append(out, addressRules(root, from, "meta sdifname "+set(enslaved)+" "+tail)...)
+	}
+	return out
+}
+
+// addressRules adds the conditions that differ between address families.
+func addressRules(root, from *config.Node, tail string) []string {
 
 	family := from.Str("family")
 	addrs := []struct{ dir, addr, list string }{

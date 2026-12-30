@@ -1,0 +1,193 @@
+// Package telemetry configures the log and where logs and metrics are sent.
+package telemetry
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/metrics"
+	"github.com/jvoss/axion/internal/schema"
+	"github.com/jvoss/axion/internal/telemetry"
+)
+
+// DefaultPort is where Prometheus can collect metrics, if that is enabled.
+const DefaultPort = 9100
+
+const (
+	defaultInterval = 15 // seconds
+	defaultHostname = "axion"
+)
+
+// Exporter sends logs and metrics to other systems.
+type Exporter interface{ Configure(telemetry.Config) }
+
+// Listener serves metrics.
+type Listener interface{ Listen(addrs []string) error }
+
+// Feature implements engine.Feature.
+type Feature struct {
+	Exporter Exporter
+	Scrape   Listener
+}
+
+// Name implements engine.Feature.
+func (Feature) Name() string { return "telemetry" }
+
+// Schema implements engine.Feature.
+func (Feature) Schema() []*schema.Node {
+	leaf := func(name, help string, t schema.Type) *schema.Node {
+		return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: t}
+	}
+	required := func(n *schema.Node) *schema.Node { n.Required = true; return n }
+	secret := func(n *schema.Node) *schema.Node { n.Secret = true; return n }
+	labels := func() *schema.Node {
+		return &schema.Node{Name: "label", Help: "Additional label", Kind: schema.List,
+			Type: schema.Match("<label>", `[a-zA-Z_][a-zA-Z0-9_]*`), Children: []*schema.Node{required(leaf("value", "Value of the label", schema.Text))}}
+	}
+	push := func(more ...*schema.Node) []*schema.Node {
+		return append([]*schema.Node{
+			required(leaf("url", "Address to push to", schema.Func("<url>", checkURL))),
+			leaf("tenant", "Tenant, sent as X-Scope-OrgID", schema.Text),
+			leaf("username", "User for basic authentication", schema.Text),
+			secret(leaf("password", "Password for basic authentication", schema.Text)),
+			secret(leaf("bearer-token", "Token, instead of user and password", schema.Text)),
+			labels(),
+		}, more...)
+	}
+	selection := func() []*schema.Node {
+		return []*schema.Node{
+			leaf("level", "Least severe level to send (default: info)", schema.Enum(logs.LevelNames...)),
+			{Name: "source", Help: "Only these sources, such as kernel, bird, firewall, axion", Kind: schema.LeafList, Type: schema.Name},
+		}
+	}
+	return []*schema.Node{{Name: "telemetry", Help: "Logs and metrics", Children: []*schema.Node{
+		{Name: "logging", Help: "Log of this router and where to send it", Children: []*schema.Node{
+			leaf("buffer-size", "Memory for the log in KiB (default: 1024)", schema.Uint(64, 1<<20)),
+			{Name: "syslog", Help: "Syslog server (RFC 5424)", Kind: schema.List, Type: schema.Name, Children: append([]*schema.Node{
+				required(leaf("address", "Name or address of the server", schema.Text)),
+				leaf("port", "Port (default: 514, with tls: 6514)", schema.Uint(1, 65535)),
+				leaf("transport", "Transport (default: udp)", schema.Enum(telemetry.UDP, telemetry.TCP, telemetry.TLS)),
+			}, selection()...)},
+			{Name: "loki", Help: "Grafana Loki", Kind: schema.List, Type: schema.Name, Children: push(selection()...)},
+		}},
+		{Name: "metrics", Help: "State as Prometheus metrics", Children: []*schema.Node{
+			{Name: "remote-write", Help: "Send with the Prometheus remote write protocol", Kind: schema.List, Type: schema.Name,
+				Children: push(leaf("interval", "Seconds between samples (default: 15)", schema.Uint(5, 3600)))},
+			{Name: "scrape", Help: "Let Prometheus collect at /metrics, without encryption or login", Children: []*schema.Node{
+				{Name: "enable", Help: "Accept connections", Kind: schema.Flag},
+				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
+				leaf("port", fmt.Sprintf("TCP port (default: %d)", DefaultPort), schema.Uint(1, 65535)),
+			}},
+		}},
+	}}}
+}
+
+func checkURL(s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
+		return "", errors.New("not a http or https URL")
+	}
+	if u.User != nil {
+		return "", errors.New("put user and password into their own settings")
+	}
+	return s, nil
+}
+
+// Validate implements engine.Feature.
+func (Feature) Validate(c *config.Node) []error {
+	var errs []error
+	t := c.Get("telemetry")
+	check := func(kind string, l []*config.Node) {
+		for _, n := range l {
+			switch {
+			case n.Has("bearer-token") && (n.Has("username") || n.Has("password")):
+				errs = append(errs, fmt.Errorf("telemetry %s %s: bearer-token and username exclude each other", kind, n.Key))
+			case n.Has("username") != n.Has("password"):
+				errs = append(errs, fmt.Errorf("telemetry %s %s: username and password belong together", kind, n.Key))
+			}
+			if u, _ := url.Parse(n.Str("url")); u != nil && u.Scheme == "http" && (n.Has("bearer-token") || n.Has("password")) {
+				errs = append(errs, fmt.Errorf("telemetry %s %s: credentials need https", kind, n.Key))
+			}
+		}
+	}
+	check("logging loki", t.Get("logging").Entries("loki"))
+	check("metrics remote-write", t.Get("metrics").Entries("remote-write"))
+	return errs
+}
+
+// Check implements engine.Feature.
+func (Feature) Check(context.Context, *config.Node) error { return nil }
+
+// Ports lists the TCP ports that are open.
+func Ports(root *config.Node) []string {
+	if s := root.Get("telemetry", "metrics", "scrape"); s.Has("enable") {
+		return []string{strconv.Itoa(s.Int("port", DefaultPort))}
+	}
+	return nil
+}
+
+// Apply implements engine.Feature.
+func (f Feature) Apply(_ context.Context, c *config.Node) error {
+	f.Exporter.Configure(Translate(c))
+	s := c.Get("telemetry", "metrics", "scrape")
+	var listen []string
+	for _, port := range Ports(c) {
+		for _, a := range s.Strs("listen-address") {
+			listen = append(listen, net.JoinHostPort(a, port))
+		}
+		if len(listen) == 0 {
+			listen = []string{net.JoinHostPort("", port)}
+		}
+	}
+	return f.Scrape.Listen(listen)
+}
+
+// Translate reads the destinations from a configuration.
+func Translate(c *config.Node) telemetry.Config {
+	log, met := c.Get("telemetry", "logging"), c.Get("telemetry", "metrics")
+	out := telemetry.Config{
+		Hostname:   cmp.Or(c.Get("system").Str("host-name"), defaultHostname),
+		BufferSize: log.Int("buffer-size", logs.DefaultSize>>10) << 10,
+	}
+	endpoint := func(n *config.Node) telemetry.Endpoint {
+		return telemetry.Endpoint{URL: n.Str("url"), Tenant: n.Str("tenant"), Username: n.Str("username"), Password: n.Str("password"), BearerToken: n.Str("bearer-token")}
+	}
+	labels := func(n *config.Node) (l []metrics.Label) {
+		for _, x := range n.Entries("label") {
+			l = append(l, metrics.Label{Name: x.Key, Value: x.Str("value")})
+		}
+		return l
+	}
+	selection := func(n *config.Node) telemetry.Selection {
+		s := telemetry.Selection{Level: logs.Info, Sources: n.Strs("source")}
+		if v := n.Str("level"); v != "" {
+			_ = s.Level.UnmarshalText([]byte(v)) // validated by the schema
+		}
+		return s
+	}
+	for _, n := range log.Entries("syslog") {
+		transport := cmp.Or(n.Str("transport"), telemetry.UDP)
+		port := 514
+		if transport == telemetry.TLS {
+			port = 6514
+		}
+		out.Syslog = append(out.Syslog, telemetry.Syslog{Name: n.Key, Transport: transport, Selection: selection(n),
+			Address: net.JoinHostPort(n.Str("address"), strconv.Itoa(n.Int("port", port)))})
+	}
+	for _, n := range log.Entries("loki") {
+		out.Loki = append(out.Loki, telemetry.Loki{Name: n.Key, Endpoint: endpoint(n), Selection: selection(n), Labels: labels(n)})
+	}
+	for _, n := range met.Entries("remote-write") {
+		out.Prometheus = append(out.Prometheus, telemetry.RemoteWrite{Name: n.Key, Endpoint: endpoint(n), Labels: labels(n),
+			Interval: time.Duration(n.Int("interval", defaultInterval)) * time.Second})
+	}
+	return out
+}

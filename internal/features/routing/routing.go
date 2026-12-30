@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/prefixlist"
 	"github.com/jvoss/axion/internal/schema"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // Daemon is the part of BIRD that the feature needs.
@@ -109,6 +111,48 @@ func sessionNodes() []*schema.Node {
 
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
+	policy := prefixlist.Schema()[0]
+	policy.Children = append(policy.Children, policyNodes()...)
+
+	// Nodes have a place in one tree only, so each part gets its own.
+	options := func(more ...*schema.Node) *schema.Node {
+		return box("routing-options", "Settings shared by all routing protocols", append([]*schema.Node{
+			leaf("router-id", "Unique ID, usually an address of this router", schema.IPv4),
+			leaf("autonomous-system", "Own AS number", asn),
+			box("forwarding-table", "What the kernel gets",
+				calls("export", "Policies for routes to install; those that none decides on are installed"),
+				leafList("source-address", "Source of packets sent by this router, one per family", schema.Address),
+				leaf("multipath", "Share traffic between up to this many equal paths", schema.Uint(2, 64))),
+			list("static", "Static route", schema.Prefix,
+				leafList("next-hop", "Gateway; several share the traffic", schema.Address),
+				leaf("interface", "Outgoing interface, required for link-local gateways", interfaces.NameType),
+				flag("discard", "Drop packets silently"),
+				flag("reject", "Drop packets and tell the sender")),
+		}, more...)...)
+	}
+	rpki := box("rpki", "Validation of route origins",
+		list("server", "RPKI cache, reached with the RTR protocol", schema.Name,
+			&schema.Node{Name: "address", Help: "Address of the server", Kind: schema.Leaf, Type: schema.Address, Required: true},
+			leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535))))
+	return []*schema.Node{
+		options(rpki),
+		policy,
+		protocols(),
+		{Name: "routing-instances", Help: "Separate routing tables (VRF)", Kind: schema.List, Type: vrf.NameType, Grouped: true, Children: []*schema.Node{
+			leaf("description", "Free text", schema.Text),
+			leafList("interface", "Interfaces that belong to this instance", interfaces.NameType),
+			options(),
+			protocols(),
+			list("import-from", "Copy routes from another instance", instanceRef,
+				calls("policy", "Policies that select the routes")),
+		}},
+	}
+}
+
+// instanceRef also accepts the default instance.
+var instanceRef = schema.Func("<instance>", vrf.NameType.Parse)
+
+func protocols() *schema.Node {
 	neighbor := append([]*schema.Node{
 		leaf("description", "Free text", schema.Text),
 		flag("disable", "Keep the session down"),
@@ -123,51 +167,68 @@ func (Feature) Schema() []*schema.Node {
 		leaf("type", "Kind of session", schema.Enum("external", "internal")),
 	}, sessionNodes()...)
 	group[0].Required = true
-
-	policy := prefixlist.Schema()[0]
-	policy.Children = append(policy.Children, policyNodes()...)
-
-	return []*schema.Node{
-		box("routing-options", "Settings shared by all routing protocols",
-			leaf("router-id", "Unique ID, usually an address of this router", schema.IPv4),
-			leaf("autonomous-system", "Own AS number", asn),
-			box("forwarding-table", "What the kernel gets",
-				calls("export", "Policies for routes to install; those that none decides on are installed"),
-				leafList("source-address", "Source of packets sent by this router, one per family", schema.Address),
-				leaf("multipath", "Share traffic between up to this many equal paths", schema.Uint(2, 64))),
-			box("rpki", "Validation of route origins",
-				list("server", "RPKI cache, reached with the RTR protocol", schema.Name,
-					&schema.Node{Name: "address", Help: "Address of the server", Kind: schema.Leaf, Type: schema.Address, Required: true},
-					leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535)))),
-			list("static", "Static route", schema.Prefix,
-				leafList("next-hop", "Gateway; several share the traffic", schema.Address),
-				leaf("interface", "Outgoing interface, required for link-local gateways", interfaces.NameType),
-				flag("discard", "Drop packets silently"),
-				flag("reject", "Drop packets and tell the sender"))),
-		policy,
-		box("protocols", "Routing protocols",
-			box("bgp", "Border Gateway Protocol",
-				list("group", "Neighbors with common settings", schema.Name,
-					append(group,
-						list("neighbor", "BGP neighbor", schema.Address, neighbor...),
-						list("listen-range", "Accept sessions from any address in a prefix", schema.Prefix, listen...))...))),
-	}
+	return box("protocols", "Routing protocols",
+		box("bgp", "Border Gateway Protocol",
+			list("group", "Neighbors with common settings", schema.Name,
+				append(group,
+					list("neighbor", "BGP neighbor", schema.Address, neighbor...),
+					list("listen-range", "Accept sessions from any address in a prefix", schema.Prefix, listen...))...)))
 }
 
 // Validate implements engine.Feature.
 func (Feature) Validate(c *config.Node) []error {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
-	validateStatic(c, fail)
-	before := len(errs)
 	validatePolicies(c, fail)
-	sound := len(errs) == before
+	v := validator{root: c, pc: newCompiler(c), sound: len(errs) == 0}
+	owner := map[string]string{}
+	for _, i := range instances(c) {
+		where := ""
+		if i.Name != "" {
+			where = "routing-instances " + i.Name + " "
+			for _, name := range i.Node.Strs("interface") {
+				if o := owner[name]; o != "" {
+					fail("%sinterface %s: is already in instance %s", where, name, o)
+				}
+				owner[name] = i.Name
+				if c.Entry("interfaces", name) == nil {
+					fail("%sinterface %s: is not configured", where, name)
+				}
+			}
+			if i.Name == vrf.Default {
+				fail("%s: this name is reserved", strings.TrimSpace(where))
+			}
+		}
+		v.instance(i, func(format string, a ...any) { fail(where+format, a...) })
+	}
+	return errs
+}
 
-	opts := c.Get("routing-options")
-	groups := c.Get("protocols", "bgp").Entries("group")
+type validator struct {
+	root  *config.Node
+	pc    *compiler
+	sound bool // the policies are
+}
+
+// calls checks how policies are called.
+func (v validator) calls(calls []string, env map[string]string, where string, fail func(string, ...any)) {
+	if !v.sound {
+		return // the same errors again for every use
+	}
+	for _, call := range calls {
+		v.pc.compile(call, env, func(format string, a ...any) {
+			fail("%s %s: "+format, append([]any{where, call}, a...)...)
+		})
+	}
+}
+
+func (v validator) instance(i instance, fail func(string, ...any)) {
+	validateStatic(i.Node, fail)
+	opts := i.Node.Get("routing-options")
+	groups := i.Node.Get("protocols", "bgp").Entries("group")
 	if len(groups) > 0 {
 		for _, need := range []string{"router-id", "autonomous-system"} {
-			if !opts.Has(need) {
+			if i.option(need) == "" {
 				fail("protocols bgp: needs routing-options %s", need)
 			}
 		}
@@ -175,19 +236,21 @@ func (Feature) Validate(c *config.Node) []error {
 	if opts.Str("router-id") == "0.0.0.0" {
 		fail("routing-options router-id: must not be 0.0.0.0")
 	}
-	seen := map[string]string{}
-	pc := newCompiler(c)
 	ft := opts.Get("forwarding-table")
 	if a := ft.Strs("source-address"); len(a) == 2 && netip.MustParseAddr(a[0]).Is4() == netip.MustParseAddr(a[1]).Is4() || len(a) > 2 {
 		fail("routing-options forwarding-table source-address: only one per address family")
 	}
-	if sound {
-		for _, call := range ft.Strs("export") {
-			pc.compile(call, kernelEnv(c), func(format string, a ...any) {
-				fail("routing-options forwarding-table export %s: "+format, append([]any{call}, a...)...)
-			})
+	v.calls(ft.Strs("export"), i.env(), "routing-options forwarding-table export", fail)
+	for _, from := range i.Node.Entries("import-from") {
+		if from.Key == i.Name || from.Key != vrf.Default && v.root.Entry("routing-instances", from.Key) == nil {
+			fail("import-from %s: is not another instance", from.Key)
 		}
+		if !from.Has("policy") {
+			fail("import-from %s: needs a policy", from.Key)
+		}
+		v.calls(from.Strs("policy"), i.env(), "import-from "+from.Key+" policy", fail)
 	}
+	seen := map[string]string{}
 	for _, g := range groups {
 		for _, n := range members(g) {
 			where := fmt.Sprintf("protocols bgp group %s %s %s", g.Key, n.Schema.Name, n.Key)
@@ -195,21 +258,13 @@ func (Feature) Validate(c *config.Node) []error {
 				fail("%s: is already in group %s", where, o)
 			}
 			seen[n.Key] = g.Key
-			ses := session{g, n}
-			validateNeighbor(ses, opts.Str("autonomous-system"), where, fail)
+			s := session{i, g, n}
+			validateNeighbor(s, i.option("autonomous-system"), where, fail)
 			for _, dir := range []string{"import", "export"} {
-				if !sound {
-					break // the same errors again for every neighbor
-				}
-				for _, call := range ses.strs(dir) {
-					pc.compile(call, ses.env(c), func(format string, a ...any) {
-						fail("%s: %s %s: "+format, append([]any{where, dir, call}, a...)...)
-					})
-				}
+				v.calls(s.strs(dir), s.env(), where+": "+dir, fail)
 			}
 		}
 	}
-	return errs
 }
 
 func validateNeighbor(s session, ownAS, where string, fail func(string, ...any)) {
@@ -282,11 +337,11 @@ func members(group *config.Node) []*config.Node {
 	return append(group.Entries("neighbor"), group.Entries("listen-range")...)
 }
 
-// Peers returns where BGP neighbors connect from.
-func Peers(root *config.Node) (out []netip.Prefix) {
-	for _, g := range root.Get("protocols", "bgp").Entries("group") {
+// Peers returns where the BGP neighbors of an instance connect from.
+func Peers(i vrf.Instance) (out []netip.Prefix) {
+	for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
 		for _, n := range members(g) {
-			if s := (session{g, n}); s.ranged() {
+			if s := (session{group: g, neighbor: n}); s.ranged() {
 				out = append(out, netip.MustParsePrefix(n.Key))
 			} else {
 				out = append(out, netip.PrefixFrom(s.addr(), s.addr().BitLen()))
@@ -296,8 +351,37 @@ func Peers(root *config.Node) (out []netip.Prefix) {
 	return out
 }
 
+// instance is a routing instance within a configuration.
+type instance struct {
+	vrf.Instance
+	root *config.Node
+}
+
+func instances(root *config.Node) (out []instance) {
+	for _, i := range vrf.All(root) {
+		out = append(out, instance{i, root})
+	}
+	return out
+}
+
+// option returns one of the routing-options. Those of the default instance
+// apply to all that have none of their own.
+func (i instance) option(name string) string {
+	return cmp.Or(i.Node.Get("routing-options").Str(name), i.root.Get("routing-options").Str(name))
+}
+
+// env returns the values of variables where there is no neighbor.
+func (i instance) env() map[string]string {
+	env := globals(i.root)
+	env["local-as"], env["peer-as"], env["peer-address"] = i.option("autonomous-system"), "0", "0.0.0.0"
+	return env
+}
+
 // session looks up settings of a neighbor, falling back to its group.
-type session struct{ group, neighbor *config.Node }
+type session struct {
+	instance
+	group, neighbor *config.Node
+}
 
 func (s session) ranged() bool { return s.neighbor.Schema.Name == "listen-range" }
 
@@ -321,24 +405,14 @@ func (s session) has(name string) bool      { return s.node(name).Has(name) }
 func (s session) internal() bool            { return s.group.Str("type") == "internal" }
 
 // env returns the variables that every policy of the session can use.
-func (s session) env(root *config.Node) map[string]string {
-	own := root.Get("routing-options").Str("autonomous-system")
+func (s session) env() map[string]string {
+	own := s.option("autonomous-system")
 	peer := s.str("peer-as")
 	if s.internal() {
 		peer = own
 	}
-	env := globals(root)
-	if l := s.str("local-as"); l != "" {
-		own = l
-	}
-	env["local-as"], env["peer-as"], env["peer-address"] = own, cmp.Or(peer, "0"), s.addr().String()
-	return env
-}
-
-// kernelEnv is the counterpart for the forwarding table, which has no peer.
-func kernelEnv(root *config.Node) map[string]string {
-	env := globals(root)
-	env["local-as"], env["peer-as"], env["peer-address"] = root.Get("routing-options").Str("autonomous-system"), "0", "0.0.0.0"
+	env := globals(s.root)
+	env["local-as"], env["peer-as"], env["peer-address"] = cmp.Or(s.str("local-as"), own), cmp.Or(peer, "0"), s.addr().String()
 	return env
 }
 

@@ -11,6 +11,8 @@ const (
 	Ethernet  = "ethernet"
 	Dummy     = "dummy"
 	WireGuard = "wireguard"
+	// VRF is the device of a routing instance.
+	VRF = "vrf"
 )
 
 // Link is the state of an interface.
@@ -22,6 +24,8 @@ type Link struct {
 	MTU       int            `json:"mtu"`
 	MAC       string         `json:"mac,omitempty"`
 	Addresses []netip.Prefix `json:"addresses"`
+	// Instance is the routing instance, empty for the default one.
+	Instance string `json:"instance,omitempty"`
 	Counters
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
 	// CarrierChanges counts how often the link went up or down.
@@ -116,6 +120,10 @@ type Backend interface {
 	Links() ([]Link, error)
 	Create(name, kind string) error
 	Delete(name string) error
+	// CreateInstance creates the device of a routing instance.
+	CreateInstance(name string) error
+	// SetInstance moves an interface to a routing instance.
+	SetInstance(name, instance string) error
 	SetMTU(name string, mtu int) error
 	SetUp(name string, up bool) error
 	SetMAC(name, mac string) error

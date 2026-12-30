@@ -243,7 +243,7 @@ func TestRealDaemon(t *testing.T) {
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 	n := netip.MustParseAddr("192.0.2.1")
 	conf := base + "protocol static static4 { ipv4; route 10.0.0.0/8 blackhole; }\n" +
-		"protocol bgp " + ProtocolName(n) + " { disabled; local as 65000; neighbor 192.0.2.1 as 65001; ipv4 { import none; export none; }; }\n"
+		"protocol bgp " + ProtocolName("", n) + " { disabled; local as 65000; neighbor 192.0.2.1 as 65001; ipv4 { import none; export none; }; }\n"
 	if err := d.Configure(ctx, conf); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestClear(t *testing.T) {
 		{"192.0.2.9", "9001 syntax error, unexpected CF_SYM_UNDEFINED\n", false, "restart bgp_192_0_2_9", "no neighbor 192.0.2.9"},
 	} {
 		d, cmds := serve(t, hello, tt.reply)
-		err := d.Clear(context.Background(), tt.neighbor, tt.soft)
+		err := d.Clear(context.Background(), "", tt.neighbor, tt.soft)
 		if c := <-cmds; c != tt.cmd {
 			t.Errorf("sent %q, want %q", c, tt.cmd)
 		}
@@ -290,16 +290,22 @@ func TestClear(t *testing.T) {
 			t.Errorf("%s: err = %v", tt.cmd, err)
 		}
 	}
-	if err := (Daemon{}).Clear(context.Background(), "x; down", false); !errors.Is(err, ErrQuery) {
+	if err := (Daemon{}).Clear(context.Background(), "", "x; down", false); !errors.Is(err, ErrQuery) {
 		t.Errorf("err = %v", err)
 	}
 }
 
 func TestSummary(t *testing.T) {
-	d, _ := serve(t, hello, "0014-3 of 1000000 routes for 900000 networks in table master4\n 0 of 7 routes for 7 networks in table rpki4\n"+
-		" Total: 2 of 2 routes for 2 networks in 2 tables\n1018-BIRD memory usage\n Total:             1.5 MB   512.0 kB\n0000 \n")
+	channel := func(table, routes string) string {
+		return "   Channel ipv4\n     State:          UP\n     Table:          " + table + "\n     Routes:         " + routes + "\n"
+	}
+	d, _ := serve(t, hello, "2002-Name Proto\n1002-bgp_a BGP --- up x Established\n1006-  Created: x\n"+channel("master4", "5 imported, 1 filtered, 4 exported, 2 preferred")+
+		"1002-static4 Static master4 up x\n1006-  Created: x\n"+channel("master4", "3 imported, 0 exported, 3 preferred")+
+		"1002-kernel4 Kernel master4 up x\n1006-  Created: x\n"+channel("master4", "0 imported, 4 exported, 0 preferred")+
+		"1002-x BGP --- up x Established\n1006-  Created: x\n"+channel("vrf_a_mb__master6", "1 imported, 0 exported, 1 preferred")+
+		"1018-BIRD memory usage\n Total:             1.5 MB   512.0 kB\n0000 \n")
 	got, err := d.Summary(context.Background())
-	want := Summary{Tables: []Table{{"inet", 900000, 1000000}, {"rpki4", 7, 7}}, Memory: 2 << 20}
+	want := Summary{Tables: []*Table{{"", "inet", 5, 8, 4}, {"a-b", "inet6", 1, 1, 0}}, Memory: 2 << 20}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)
 	}
@@ -310,7 +316,7 @@ func TestDynamicNeighbor(t *testing.T) {
 	if _, err := exec.LookPath("bird"); err != nil {
 		t.Skip("needs BIRD (make test)")
 	}
-	name := RangeName(netip.MustParsePrefix("127.0.0.0/8"))
+	name := RangeName("", netip.MustParsePrefix("127.0.0.0/8"))
 	start := func(conf string) Daemon {
 		dir := t.TempDir()
 		d := Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf")}
@@ -339,13 +345,13 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 	if r := routes(); len(r) != 1 || r[0].Prefix != "10.0.0.0/8" {
 		t.Fatalf("routes: %+v", r)
 	}
-	if err := d.Clear(ctx, "127.0.0.2", true); err != nil {
+	if err := d.Clear(ctx, "", "127.0.0.2", true); err != nil {
 		t.Errorf("soft clear: %v", err)
 	}
-	if err := d.Clear(ctx, "127.0.0.2", false); err != nil {
+	if err := d.Clear(ctx, "", "127.0.0.2", false); err != nil {
 		t.Errorf("clear: %v", err)
 	}
-	if err := d.Clear(ctx, "127.0.0.3", false); !errors.Is(err, ErrQuery) {
+	if err := d.Clear(ctx, "", "127.0.0.3", false); !errors.Is(err, ErrQuery) {
 		t.Errorf("unknown neighbor: %v", err)
 	}
 }

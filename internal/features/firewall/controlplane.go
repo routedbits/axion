@@ -9,6 +9,7 @@ import (
 	"github.com/jvoss/axion/internal/features/routing"
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/schema"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // Control plane protection limits what reaches the router itself, so that a
@@ -60,15 +61,22 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 	fmt.Fprintf(chains, "\tchain control_plane {\n\t\ttype filter hook input priority filter - 10; policy accept;\n")
 	rule("iif lo accept")
 	const bfd = "udp dport { 3784, 3785, 4784 }"
-	for _, v4 := range []bool{true, false} {
-		// The same list the sessions are made from, including listening ranges.
-		if nets := prefixlist.Family(routing.Peers(root), v4); len(nets) > 0 {
-			from := familyMatch(v4)
-			if nets[0].Bits() > 0 { // else everyone may connect
-				from = map[bool]string{true: "ip", false: "ip6"}[v4] + " saddr " + set(prefixStrings(nets))
+	for _, i := range vrf.All(root) {
+		// Packets of an instance arrive from its device.
+		in := fmt.Sprintf("iifname != %q ", vrf.Pattern)
+		if i.Name != "" {
+			in = fmt.Sprintf("iifname %q ", vrf.Device(i.Name))
+		}
+		for _, v4 := range []bool{true, false} {
+			// The same list the sessions are made from, including listening ranges.
+			if nets := prefixlist.Family(routing.Peers(i), v4); len(nets) > 0 {
+				from := in + familyMatch(v4)
+				if nets[0].Bits() > 0 { // else everyone may connect
+					from = in + map[bool]string{true: "ip", false: "ip6"}[v4] + " saddr " + set(prefixStrings(nets))
+				}
+				rule("%s meta l4proto tcp accept", from)
+				rule("%s %s accept", from, bfd)
 			}
-			rule("%s meta l4proto tcp accept", from)
-			rule("%s %s accept", from, bfd)
 		}
 	}
 	// Connections of the router's own, such as downloads. Dropped packets

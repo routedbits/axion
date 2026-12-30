@@ -11,12 +11,14 @@ import (
 
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/testutil"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
-	return testutil.Config(t, Feature{}.Schema(), text)
+	return testutil.Config(t, append(Feature{}.Schema(), interfaces.Feature{}.Schema()...), text)
 }
 
 const full = `
@@ -73,6 +75,7 @@ func TestRenderStaticRoutes(t *testing.T) {
 func TestRenderNeighbors(t *testing.T) {
 	_, got, _ := strings.Cut(Render(parse(t, full)), "protocol bgp ")
 	want := `bgp_198_51_100_1 {
+	vrf default;
 	description "ACME 'east'";
 	local as 65000;
 	neighbor 198.51.100.1 as 64500;
@@ -81,16 +84,19 @@ func TestRenderNeighbors(t *testing.T) {
 	authentication md5;
 	password "s3cret";
 	ipv4 {
+		table master4;
 		import filter { policy_TRANSIT_mIN_d1_1(); reject; };
 		export filter { policy_TRANSIT__OUT_1(); reject; };
 		import limit 1000000 action disable;
 	};
 	ipv6 {
+		table master6;
 		import filter { policy_TRANSIT_mIN_d1_1(); reject; };
 		export filter { policy_TRANSIT__OUT_1(); reject; };
 	};
 }
 protocol bgp bgp_2001_db8_1__1 {
+	vrf default;
 	disabled;
 	local 2001:db8:1::2 as 65000;
 	neighbor 2001:db8:1::1 as 64501;
@@ -99,27 +105,32 @@ protocol bgp bgp_2001_db8_1__1 {
 	authentication md5;
 	password "s3cret";
 	ipv6 {
+		table master6;
 		import filter { policy_TRANSIT_mIN_d1_1(); reject; };
 		export filter { policy_TRANSIT__OUT_1(); reject; };
 	};
 }
 protocol bgp bgp_192_0_2_2 {
+	vrf default;
 	local 192.0.2.1 as 65000;
 	neighbor 192.0.2.2 as 65000;
 	passive;
 	rr client;
 	ipv4 {
+		table master4;
 		import all;
 		export where source = RTS_BGP;
 		next hop self;
 	};
 }
 protocol bgp bgp_fe80__2 {
+	vrf default;
 	local as 65000;
 	neighbor fe80::2 as 64502;
 	interface "eth0";
 	direct;
 	ipv6 {
+		table master6;
 		import none;
 		export none;
 	};
@@ -140,6 +151,7 @@ func TestRenderSessionOptions(t *testing.T) {
   group rs { type external; route-server-client; peer-as 64501; graceful-restart disable; role rs-server; neighbor 192.0.2.2; }
 } }`))
 	want := `protocol bgp bgp_192_0_2_1 {
+	vrf default;
 	local 192.0.2.9 as 65100;
 	neighbor 192.0.2.1 port 1179 as 64500;
 	multihop 2;
@@ -156,6 +168,7 @@ func TestRenderSessionOptions(t *testing.T) {
 	enforce first as on;
 	enable extended messages on;
 	ipv4 {
+		table master4;
 		import filter { policy_P_1(); reject; };
 		export filter { bgp_path.delete([ 64512..65534, 4200000000..4294967294 ]); policy_P_1(); reject; };
 		import limit 10 action block;
@@ -165,21 +178,24 @@ func TestRenderSessionOptions(t *testing.T) {
 	};
 }
 protocol bgp bgp_192_0_2_2 {
+	vrf default;
 	local as 65000;
 	neighbor 192.0.2.2 as 64501;
 	local role rs_server;
 	graceful restart off;
 	rs client;
 	ipv4 {
+		table master4;
 		import none;
 		export none;
 	};
 }
 `
-	if _, sessions, _ := strings.Cut(got, "protocol bgp "); "protocol bgp "+sessions != want {
+	_, sessions, _ := strings.Cut(got, "protocol bgp ")
+	if sessions, _, _ = strings.Cut(sessions, "protocol bfd "); "protocol bgp "+sessions != want {
 		t.Errorf("got:\n%s\nwant:\n%s", sessions, want)
 	}
-	if !strings.Contains(got, "protocol bfd { }\n") {
+	if !strings.Contains(got, "protocol bfd bfd1 { vrf default; }\n") {
 		t.Error("no BFD")
 	}
 	checkWithBird(t, got)
@@ -201,9 +217,45 @@ protocols { bgp {
 		}
 	}
 	checkWithBird(t, got)
-	if p := fmt.Sprint(Peers(c)); p != "[198.51.100.1/32 192.0.2.0/24 2001:db8::/64 10.0.0.0/8]" {
+	if p := fmt.Sprint(Peers(vrf.All(c)[0])); p != "[198.51.100.1/32 192.0.2.0/24 2001:db8::/64 10.0.0.0/8]" {
 		t.Errorf("Peers = %s", p)
 	}
+}
+
+func TestInstances(t *testing.T) {
+	c := parse(t, `interfaces { eth1; eth2; }
+policy-options { policy-statement ALL { term all { then { as-path-prepend 1; accept; } } } policy-statement DEF { term d { from { route-filter 0.0.0.0/0; } then accept; } } }
+routing-options { router-id 1.1.1.1; autonomous-system 65000; }
+protocols { bgp { group g { type external; peer-as 65001; neighbor 192.0.2.1; } } }
+routing-instances {
+  cust-a { interface eth1; routing-options { autonomous-system 65100; static { 10.0.0.0/8 { discard; } } }
+    protocols { bgp { group g { type external; bfd; peer-as 65001; import ALL; export ALL; neighbor 192.0.2.1; listen-range 2001:db8::/64; } } }
+    import-from default { policy DEF; } import-from b { policy ALL; } }
+  b { interface eth2; routing-options { router-id 2.2.2.2; } }
+}`)
+	testutil.WantErrors(t, (Feature{}).Validate(c))
+	got := Render(c)
+	for _, want := range []string{
+		"ipv4 table vrf_cust_ma__master4;", `protocol direct vrf_cust_ma__direct1 { vrf "vrf-cust-a"; ipv4 { table vrf_cust_ma__master4; };`,
+		"protocol bgp bgp_192_0_2_1 {\n\tvrf default;", "protocol bgp vrf_cust_ma__bgp_192_0_2_1 {\n\tvrf \"vrf-cust-a\";",
+		"local as 65100;", "bgp_path.prepend(65100)", "protocol bgp vrf_cust_ma__bgp_range_2001_db8___64 {",
+		"protocol pipe vrf_cust_ma__from_master4 { table vrf_cust_ma__master4; peer table master4; import filter { policy_DEF",
+		"protocol pipe vrf_cust_ma__from_b__master6 { table vrf_cust_ma__master6; peer table vrf_b__master6;",
+		fmt.Sprintf("kernel table %d;", vrf.Table("cust-a")), `protocol bfd vrf_cust_ma__bfd1 { vrf "vrf-cust-a"; }`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkWithBird(t, got)
+	if p := Peers(vrf.All(c)[1]); len(p) != 2 {
+		t.Errorf("peers %v", p)
+	}
+	testutil.WantErrors(t, (Feature{}).Validate(parse(t, `interfaces { eth1; } routing-instances { a { interface [ eth1 eth2 ]; import-from a { policy X; } }
+  b { interface eth1; import-from c; protocols { bgp { group g { type internal; neighbor 192.0.2.1; } } } } default; }`)),
+		"a interface eth2: is not configured", "a import-from a: is not another", "b interface eth1: is already in instance a",
+		"b protocols bgp: needs routing-options router-id", "b protocols bgp: needs routing-options autonomous-system", "b import-from c: is not another", "b import-from c: needs a policy",
+		"default: this name is reserved")
 }
 
 func TestRenderKernelAndRPKI(t *testing.T) {
@@ -216,7 +268,7 @@ func TestRenderKernelAndRPKI(t *testing.T) {
 routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address [ 192.0.2.1 2001:db8::1 ]; multipath 4; }
   rpki { server a-1 { address 192.0.2.9; port 3323; } server b { address 2001:db8::9; } } }`))
 	for _, want := range []string{
-		"protocol kernel kernel4 { merge paths on limit 4; ipv4 { import none; export filter { if source = RTS_DEVICE then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",
+		"protocol kernel kernel4 { merge paths on limit 4; scan time 900; ipv4 { table master4; import none; export filter { if proto = \"direct1\" then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",
 		"krt_prefsrc = 2001:db8::1; policy_FIB_1();", "{0,22}",
 		"(net.type = NET_IP4 && roa_check(rpki4, net, bgp_path.last) = ROA_INVALID)",
 		"protocol rpki rpki_a_m1 {", "remote 192.0.2.9 port 3323;", "remote 2001:db8::9 port 323;",
@@ -279,7 +331,7 @@ func TestValidate(t *testing.T) {
 		"empty as-path":       {"policy-options { as-path C; }", []string{"has no path"}},
 		"no action":           {term("from { protocol bgp; }"), []string{"has no action"}},
 		"accept and reject":   {term("then { accept; reject; }"), []string{"exclude each other"}},
-		"prepend needs as":    {term("then { as-path-prepend 1; }"), []string{"needs routing-options autonomous-system"}},
+		"prepend needs as":    {term("then { as-path-prepend 1; }") + " routing-options { forwarding-table { export P; } }", []string{"needs routing-options autonomous-system"}},
 		"match and upto":      {term("from { route-filter 10.0.0.0/8 { match exact; upto 9; } } then accept;"), []string{"match and upto"}},
 		"upto too short":      {term("from { route-filter 10.0.0.0/8 { upto 7; } } then accept;"), []string{"from 8 to 32"}},
 		"upto too long":       {term("from { route-filter 10.0.0.0/8 { upto 33; } } then accept;"), []string{"from 8 to 32"}},

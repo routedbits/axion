@@ -251,6 +251,7 @@ func validatePolicies(root *config.Node, fail failFunc) {
 		for _, n := range builtins {
 			env[n] = ""
 		}
+		env[checking] = ""
 		for _, v := range p.Entries("parameter") {
 			if slices.Contains(builtins, v.Key) {
 				fail("parameter %s: this name is predefined", v.Key)
@@ -260,6 +261,11 @@ func validatePolicies(root *config.Node, fail failFunc) {
 		newCompiler(root).terms(p, env, fail)
 	}
 }
+
+// checking is in the environment while a definition is checked on its own, when
+// the values of the predefined variables are not known. No variable has this
+// name.
+const checking = " "
 
 func globals(root *config.Node) map[string]string {
 	env := map[string]string{}
@@ -633,8 +639,8 @@ func (c *compiler) actions(then *config.Node, env map[string]string, fail failFu
 		out = append(out, "bgp_next_hop = "+v)
 	}
 	if n := then.Int("as-path-prepend", 0); n > 0 {
-		own := c.root.Get("routing-options").Str("autonomous-system")
-		if own == "" {
+		own := env["local-as"]
+		if _, unknown := env[checking]; own == "" && !unknown {
 			fail("as-path-prepend needs routing-options autonomous-system")
 		}
 		out = append(out, slices.Repeat([]string{"bgp_path.prepend(" + own + ")"}, n)...)

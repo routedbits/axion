@@ -15,6 +15,7 @@ import (
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/schema"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // Feature implements engine.Feature.
@@ -221,8 +222,19 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
+	for _, i := range vrf.All(c)[1:] {
+		if find(links, vrf.Device(i.Name)) == nil {
+			note("routing-instances "+i.Name, f.Net.CreateInstance(i.Name))
+		}
+	}
 	for _, l := range links {
 		if c.Entry("interfaces", l.Name) != nil {
+			continue
+		}
+		if l.Kind == netif.VRF {
+			if c.Entry("routing-instances", vrf.FromDevice(l.Name)) == nil {
+				note(l.Name, f.Net.Delete(l.Name))
+			}
 			continue
 		}
 		if l.Kind == netif.Ethernet {
@@ -235,7 +247,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		}
 	}
 	for _, i := range c.Entries("interfaces") {
-		note(i.Key, f.configure(i, find(links, i.Key)))
+		note(i.Key, f.configure(i, find(links, i.Key), vrf.Of(c, i.Key)))
 	}
 	return errors.Join(errs...)
 }
@@ -272,13 +284,16 @@ func (f Feature) setCard(l netif.Link, mac, speed, duplex string) error {
 
 func (f Feature) disable(l netif.Link) error {
 	errs := []error{f.setCard(l, "", "", ""), f.syncAddresses(l.Name, l.Addresses, nil)}
+	if l.Instance != "" {
+		errs = append(errs, f.Net.SetInstance(l.Name, ""))
+	}
 	if l.Up {
 		errs = append(errs, f.Net.SetUp(l.Name, false))
 	}
 	return errors.Join(errs...)
 }
 
-func (f Feature) configure(i *config.Node, l *netif.Link) error {
+func (f Feature) configure(i *config.Node, l *netif.Link, instance string) error {
 	kind := kindOf(i.Key)
 	if l == nil {
 		if kind == netif.Ethernet {
@@ -296,14 +311,19 @@ func (f Feature) configure(i *config.Node, l *netif.Link) error {
 		if err := f.setCard(*l, i.Str("mac-address"), i.Str("speed"), i.Str("duplex")); err != nil {
 			return err
 		}
-		// Some cards restart for this and lose IPv6 addresses.
-		links, err := f.Net.Links()
-		if err != nil {
-			return err
+	}
+	if l.Instance != instance {
+		if err := f.Net.SetInstance(i.Key, instance); err != nil {
+			return fmt.Errorf("move to routing instance %q: %w", instance, err)
 		}
-		if l = find(links, i.Key); l == nil {
-			return errors.New("does not exist anymore")
-		}
+	}
+	// Interfaces may lose IPv6 addresses by the changes so far.
+	links, err := f.Net.Links()
+	if err != nil {
+		return err
+	}
+	if l = find(links, i.Key); l == nil {
+		return errors.New("does not exist anymore")
 	}
 	mtu := 1500
 	if kind == netif.WireGuard {

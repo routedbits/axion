@@ -8,6 +8,7 @@ import (
 
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 type writer struct{ strings.Builder }
@@ -29,52 +30,98 @@ func Render(c *config.Node) string {
 	w.line("timeformat protocol \"%%FT%%TZ\";")
 	w.line("timeformat route \"%%FT%%TZ\";")
 	w.line("protocol device { }")
-	w.line("protocol direct direct1 { ipv4; ipv6; }")
-	renderStatic(w, opts.Entries("static"))
 	renderRPKI(w, opts.Get("rpki").Entries("server"))
-	pc, sessions := newCompiler(c), &writer{}
-	renderKernel(sessions, c, pc)
+	pc, protocols := newCompiler(c), &writer{}
+	// Tables come first, because instances may import from each other.
+	for _, i := range instances(c) {
+		if i.Name != "" {
+			w.line("ipv4 table %s;\nipv6 table %s;", i.table(true), i.table(false))
+		}
+		renderInstance(protocols, i, pc)
+	}
+	return w.String() + pc.out.String() + protocols.String()
+}
+
+func (i instance) table(v4 bool) string { return bird.TableName(i.Name, v4) }
+
+// name returns a protocol name that no other instance uses.
+func (i instance) name(s string) string { return bird.Symbol(i.Name) + s }
+
+// vrf returns the option that ties a protocol to the instance.
+func (i instance) vrf() string {
+	if i.Name == "" {
+		return "vrf default;"
+	}
+	return fmt.Sprintf("vrf %q;", vrf.Device(i.Name))
+}
+
+func renderInstance(w *writer, i instance, pc *compiler) {
+	w.line("protocol direct %s { %s ipv4 { table %s; }; ipv6 { table %s; }; }", i.name("direct1"), i.vrf(), i.table(true), i.table(false))
+	renderStatic(w, i)
+	renderKernel(w, i, pc)
+	for _, from := range i.Node.Entries("import-from") {
+		policies := ""
+		for _, p := range from.Strs("policy") {
+			policies += pc.compile(p, i.env(), func(string, ...any) {}) + "(); "
+		}
+		other := from.Key
+		if other == vrf.Default {
+			other = ""
+		}
+		for _, v4 := range []bool{true, false} {
+			name := strings.TrimPrefix(bird.TableName(other, v4), "vrf_")
+			w.line("protocol pipe %s { table %s; peer table %s; import filter { %sreject; }; export none; }",
+				i.name("from_"+name), i.table(v4), bird.TableName(other, v4), policies)
+		}
+	}
 	bfd := false
-	for _, g := range c.Get("protocols", "bgp").Entries("group") {
+	for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
 		for _, n := range members(g) {
-			renderNeighbor(sessions, session{g, n}, c, pc)
-			bfd = bfd || session{g, n}.has("bfd")
+			s := session{i, g, n}
+			renderNeighbor(w, s, pc)
+			bfd = bfd || s.has("bfd")
 		}
 	}
 	if bfd {
-		w.line("protocol bfd { }")
+		w.line("protocol bfd %s { %s }", i.name("bfd1"), i.vrf())
 	}
-	return w.String() + pc.out.String() + sessions.String()
 }
 
 // renderKernel limits what is installed in the kernel. With a full table that
 // is where much of the memory goes.
-func renderKernel(w *writer, c *config.Node, pc *compiler) {
-	ft := c.Get("routing-options", "forwarding-table")
+func renderKernel(w *writer, i instance, pc *compiler) {
+	ft := i.Node.Get("routing-options", "forwarding-table")
 	policies := ""
 	for _, p := range ft.Strs("export") {
-		policies += pc.compile(p, kernelEnv(c), func(string, ...any) {}) + "(); "
+		policies += pc.compile(p, i.env(), func(string, ...any) {}) + "(); "
+	}
+	number := ""
+	if i.Name != "" {
+		number = fmt.Sprintf(" kernel table %d;", vrf.Table(i.Name))
+	}
+	merge := ""
+	if n := ft.Str("multipath"); n != "" {
+		merge = " merge paths on limit " + n + ";"
 	}
 	for _, v4 := range []bool{true, false} {
 		f := map[bool]string{true: "4", false: "6"}[v4]
-		// The kernel has its own routes for connected networks.
-		export := "where source != RTS_DEVICE"
 		source := ""
 		for _, a := range ft.Strs("source-address") {
 			if netip.MustParseAddr(a).Is4() == v4 {
 				source = "krt_prefsrc = " + a + "; "
 			}
 		}
-		if policies != "" || source != "" {
-			export = "filter { if source = RTS_DEVICE then reject; " + source + policies + "accept; }"
-		}
-		merge := ""
-		if n := ft.Str("multipath"); n != "" {
-			merge = " merge paths on limit " + n + ";"
-		}
-		w.line("protocol kernel kernel%s {%s ipv%s { import none; export %s; }; }", f, merge, f, export)
+		// The kernel has its own routes for connected networks. Those that come
+		// from other instances it does not have.
+		w.line("protocol kernel %s {%s%s scan time %d; ipv%s { table %s; import none; export filter { if proto = %q then reject; %s%saccept; }; }; }",
+			i.name("kernel"+f), number, merge, kernelScan, f, i.table(v4), i.name("direct1"), source, policies)
 	}
 }
+
+// kernelScan is how often BIRD compares the kernel with its own table, in
+// seconds. That walks through all routes, which is expensive with a full
+// table, and only repairs what somebody else has broken.
+const kernelScan = 900
 
 func renderRPKI(w *writer, servers []*config.Node) {
 	if len(servers) == 0 {
@@ -87,11 +134,11 @@ func renderRPKI(w *writer, servers []*config.Node) {
 	}
 }
 
-func renderStatic(w *writer, routes []*config.Node) {
+func renderStatic(w *writer, i instance) {
 	for _, v4 := range []bool{true, false} {
 		f := map[bool]string{true: "4", false: "6"}[v4]
-		w.line("protocol static static%s {\n\tipv%s;", f, f)
-		for _, r := range routes {
+		w.line("protocol static %s {\n\t%s\n\tipv%s { table %s; };", i.name("static"+f), i.vrf(), f, i.table(v4))
+		for _, r := range i.Node.Get("routing-options").Entries("static") {
 			if netip.MustParsePrefix(r.Key).Addr().Is4() != v4 {
 				continue
 			}
@@ -122,15 +169,15 @@ func target(r *config.Node) string {
 	return out
 }
 
-func renderNeighbor(w *writer, s session, root *config.Node, pc *compiler) {
-	env := s.env(root)
+func renderNeighbor(w *writer, s session, pc *compiler) {
+	env := s.env()
 	chain := func(dir, internalDefault string) string { return pc.chain(s, dir, internalDefault, env) }
 	addr := s.addr()
-	name := bird.ProtocolName(addr)
+	name := bird.ProtocolName(s.Name, addr)
 	if s.ranged() {
-		name = bird.RangeName(netip.MustParsePrefix(s.neighbor.Key))
+		name = bird.RangeName(s.Name, netip.MustParsePrefix(s.neighbor.Key))
 	}
-	w.line("protocol bgp %s {", name)
+	w.line("protocol bgp %s {\n\t%s", name, s.vrf())
 	if d := s.neighbor.Str("description"); d != "" {
 		// BIRD strings have no escapes.
 		w.line("\tdescription \"%s\";", strings.ReplaceAll(d, `"`, "'"))
@@ -143,6 +190,9 @@ func renderNeighbor(w *writer, s session, root *config.Node, pc *compiler) {
 		local = a + " "
 	}
 	w.line("\tlocal %sas %s;", local, env["local-as"])
+	if id := s.Node.Get("routing-options").Str("router-id"); id != "" && s.Name != "" {
+		w.line("\trouter id %s;", id)
+	}
 	port := ""
 	if p := s.str("port"); p != "" {
 		port = " port " + p
@@ -198,6 +248,7 @@ func renderNeighbor(w *writer, s session, root *config.Node, pc *compiler) {
 	names, settings := s.families()
 	for _, f := range names {
 		w.line("\t%s {", map[string]string{"inet": "ipv4", "inet6": "ipv6"}[f])
+		w.line("\t\ttable %s;", s.table(f == "inet"))
 		w.line("\t\timport %s;", chain("import", "all"))
 		w.line("\t\texport %s;", chain("export", "where source = RTS_BGP"))
 		set := settings[f]

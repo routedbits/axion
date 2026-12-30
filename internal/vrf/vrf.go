@@ -1,0 +1,76 @@
+// Package vrf names routing instances and what belongs to them. An instance
+// has its own interfaces and routing tables; everything outside of the named
+// instances is the default instance, whose name is empty.
+package vrf
+
+import (
+	"hash/fnv"
+	"slices"
+	"strings"
+
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/schema"
+)
+
+// Default is how users refer to the default instance.
+const Default = "default"
+
+const prefix = "vrf-"
+
+// NameType is the type of instance names. With the prefix they must fit into
+// the 15 characters of an interface name.
+var NameType = schema.Match("<instance>", `[a-z][a-z0-9-]{0,10}`)
+
+// Instance is a routing instance with its part of the configuration.
+type Instance struct {
+	Name string
+	Node *config.Node // the root for the default instance
+}
+
+// All returns all instances, the default one first.
+func All(root *config.Node) []Instance {
+	out := []Instance{{Node: root}}
+	for _, n := range root.Entries("routing-instances") {
+		out = append(out, Instance{n.Key, n})
+	}
+	return out
+}
+
+// Of returns the name of the instance that an interface belongs to.
+func Of(root *config.Node, ifname string) string {
+	for _, n := range root.Entries("routing-instances") {
+		if slices.Contains(n.Strs("interface"), ifname) {
+			return n.Key
+		}
+	}
+	return ""
+}
+
+// Device returns the name of the kernel device for an instance, or "" for the
+// default one.
+func Device(name string) string {
+	if name == "" {
+		return ""
+	}
+	return prefix + name
+}
+
+// Pattern matches all devices of instances in nftables.
+const Pattern = prefix + "*"
+
+// FromDevice is the opposite of Device. It returns "" for other devices.
+func FromDevice(device string) string {
+	name, ok := strings.CutPrefix(device, prefix)
+	if !ok {
+		return ""
+	}
+	return name
+}
+
+// Table returns the number of the kernel routing table for an instance. It
+// follows from the name, so that it does not change when others come or go.
+func Table(name string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(name))
+	return 1000 + int(h.Sum32()%(1<<30)) // clear of the tables that the kernel reserves
+}

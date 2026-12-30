@@ -12,7 +12,9 @@ import (
 
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/testutil"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // fakeNet is an in-memory kernel that logs every change made to it.
@@ -47,6 +49,10 @@ func (f *fakeNet) Links() ([]netif.Link, error) {
 func (f *fakeNet) Create(n, k string) error {
 	f.links = append(f.links, netif.Link{Name: n, Kind: k, MTU: 1500})
 	return f.do("create", n, func(*netif.Link) {})
+}
+func (f *fakeNet) CreateInstance(n string) error { return f.Create("vrf-"+n, netif.VRF) }
+func (f *fakeNet) SetInstance(n, instance string) error {
+	return f.do("instance", n, func(l *netif.Link) { l.Instance = instance })
 }
 func (f *fakeNet) Delete(n string) error {
 	err := f.do("delete", n, func(*netif.Link) {})
@@ -321,5 +327,38 @@ func TestValidate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			testutil.WantErrors(t, Feature{}.Validate(parse(t, tt.in)), tt.want...)
 		})
+	}
+}
+
+func TestInstances(t *testing.T) {
+	f := &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{
+		{Name: "eth0", Kind: netif.Ethernet, Up: true, MTU: 1500}, {Name: "vrf-old", Kind: netif.VRF},
+		{Name: "eth1", Kind: netif.Ethernet, Up: true, MTU: 1500, Instance: "old"},
+	}}
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	apply := func(text string) {
+		t.Helper()
+		f.log = nil
+		if err := (Feature{Net: f}).Apply(context.Background(), testutil.Config(t, append(Feature{}.Schema(), node), text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("interfaces { eth0; dum0; } routing-instances { red { interface [ eth0 dum0 ]; } }")
+	for _, l := range f.links {
+		if want := map[string]string{"eth0": "red", "dum0": "red"}[l.Name]; l.Instance != want {
+			t.Errorf("%s is in %q", l.Name, l.Instance)
+		}
+	}
+	if find(f.links, "vrf-red") == nil || find(f.links, "vrf-old") != nil {
+		t.Errorf("devices %+v", f.links)
+	}
+	apply("interfaces { eth0; dum0; } routing-instances { red { interface [ eth0 dum0 ]; } }")
+	if len(f.log) > 0 {
+		t.Errorf("nothing changed, but %v", f.log)
+	}
+	apply("interfaces { eth0; }")
+	if find(f.links, "vrf-red") != nil || find(f.links, "eth0").Instance != "" {
+		t.Errorf("devices %+v", f.links)
 	}
 }

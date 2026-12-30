@@ -17,6 +17,8 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 const sysfs = "/sys"
@@ -30,6 +32,10 @@ func (Kernel) Links() ([]Link, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list interfaces: %w", err)
 	}
+	names := map[int]string{}
+	for _, l := range links {
+		names[l.Attrs().Index] = l.Attrs().Name
+	}
 	var out []Link
 	for _, l := range links {
 		a := l.Attrs()
@@ -39,7 +45,7 @@ func (Kernel) Links() ([]Link, error) {
 		link := Link{
 			Name: a.Name, Kind: kind(l), Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
-			Addresses: []netip.Prefix{},
+			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]),
 		}
 		if s := a.Statistics; s != nil {
 			link.Counters = Counters{
@@ -76,11 +82,11 @@ func (Kernel) Links() ([]Link, error) {
 	return out, nil
 }
 
-func order(l Link) int { return slices.Index([]string{Ethernet, Dummy, WireGuard}, l.Kind) }
+func order(l Link) int { return slices.Index([]string{Ethernet, Dummy, WireGuard, VRF}, l.Kind) }
 
 func kind(l netlink.Link) string {
 	switch l.Type() {
-	case Dummy, WireGuard:
+	case Dummy, WireGuard, VRF:
 		return l.Type()
 	case "device", "veth", "macvlan": // the latter in containers
 		return Ethernet
@@ -117,6 +123,85 @@ func withLink(name string, f func(netlink.Link) error) error {
 		return err
 	}
 	return f(l)
+}
+
+const (
+	// Both are lower than any route that may be configured.
+	lastResort     = 4278198272
+	localRule      = 32765
+	defaultRuleOld = 0
+)
+
+// CreateInstance implements Backend.
+func (k Kernel) CreateInstance(name string) error {
+	if err := localLast(); err != nil {
+		return fmt.Errorf("change the order of routing rules: %w", err)
+	}
+	a := netlink.NewLinkAttrs()
+	a.Name = vrf.Device(name)
+	table := vrf.Table(name)
+	if err := netlink.LinkAdd(&netlink.Vrf{LinkAttrs: a, Table: uint32(table)}); err != nil {
+		return err
+	}
+	if err := k.SetUp(a.Name, true); err != nil {
+		return err
+	}
+	// Without these, packets without a route in the instance would try the
+	// table of the default instance.
+	var errs []error
+	for _, dst := range []string{"0.0.0.0/0", "::/0"} {
+		n := toIPNet(netip.MustParsePrefix(dst))
+		errs = append(errs, netlink.RouteReplace(&netlink.Route{Dst: &n, Table: table, Type: unix.RTN_UNREACHABLE, Priority: lastResort}))
+	}
+	return errors.Join(errs...)
+}
+
+// localLast moves the lookup of the default instance's own addresses behind
+// that of the instances. Otherwise they would be reachable from everywhere,
+// and hide the same addresses in an instance.
+func localLast() error {
+	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
+		rules, err := netlink.RuleList(family)
+		if err != nil {
+			return err
+		}
+		var first, last *netlink.Rule
+		for i, r := range rules {
+			if r.Table == unix.RT_TABLE_LOCAL {
+				switch r.Priority {
+				case localRule:
+					last = &rules[i]
+				case -1, defaultRuleOld:
+					first = &rules[i]
+				}
+			}
+		}
+		if last == nil {
+			r := netlink.NewRule()
+			r.Family, r.Table, r.Priority = family, unix.RT_TABLE_LOCAL, localRule
+			if err := netlink.RuleAdd(r); err != nil {
+				return err
+			}
+		}
+		if first != nil {
+			r := netlink.NewRule()
+			r.Family, r.Table, r.Priority = family, unix.RT_TABLE_LOCAL, defaultRuleOld
+			if err := netlink.RuleDel(r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// SetInstance implements Backend.
+func (Kernel) SetInstance(name, instance string) error {
+	return withLink(name, func(l netlink.Link) error {
+		if instance == "" {
+			return netlink.LinkSetNoMaster(l)
+		}
+		return withLink(vrf.Device(instance), func(m netlink.Link) error { return netlink.LinkSetMaster(l, m) })
+	})
 }
 
 // Delete implements Backend.

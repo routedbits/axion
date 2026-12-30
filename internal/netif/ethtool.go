@@ -3,7 +3,6 @@ package netif
 import (
 	"errors"
 	"fmt"
-	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -38,26 +37,7 @@ const (
 // ErrLinkMode is returned for cards without adjustable speed.
 var ErrLinkMode = errors.New("the network card does not support this speed and duplex")
 
-func ethtool(name string, s *linkSettings) error {
-	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
-	var req struct {
-		name [unix.IFNAMSIZ]byte
-		data unsafe.Pointer
-		_    [16]byte
-	}
-	copy(req.name[:unix.IFNAMSIZ-1], name)
-	req.data = unsafe.Pointer(s)
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), unix.SIOCETHTOOL, uintptr(unsafe.Pointer(&req)))
-	runtime.KeepAlive(s)
-	if errno != 0 {
-		return errno
-	}
-	return nil
-}
+func ethtool(name string, s *linkSettings) error { return ioctl(name, unsafe.Pointer(s)) }
 
 func getLinkSettings(name string) (*linkSettings, error) {
 	// The first request only asks for the length of the masks, which the

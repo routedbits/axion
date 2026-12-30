@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/engine"
+
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // Daemon is a running BIRD.
@@ -102,7 +104,10 @@ type Error struct {
 
 func (e *Error) Error() string { return "routing daemon: " + e.Text }
 
-const codeNotFound = 8001
+const (
+	codeProtocol = 1002
+	codeNotFound = 8001
+)
 
 // Ping reports whether the daemon answers.
 func (d Daemon) Ping(ctx context.Context) error {
@@ -150,6 +155,7 @@ func (d Daemon) Configure(ctx context.Context, conf string) error {
 
 // Session is the state of a BGP session.
 type Session struct {
+	Instance    string    `json:"instance,omitempty"`
 	Neighbor    string    `json:"neighbor"`
 	PeerAS      uint32    `json:"peer_as"`
 	LocalAS     uint32    `json:"local_as"`
@@ -195,7 +201,7 @@ func (d Daemon) Sessions(ctx context.Context) ([]*Session, error) {
 	var cur *Session
 	err := d.command(ctx, "show protocols all", func(l line) bool {
 		switch l.code {
-		case 1002:
+		case codeProtocol:
 			cur = nil
 			f := strings.Fields(l.text)
 			if len(f) >= 5 && f[1] == "BGP" {
@@ -235,6 +241,8 @@ func (s *Session) detail(text string) {
 	}
 	number := func() uint32 { n, _ := strconv.ParseUint(val, 10, 32); return uint32(n) }
 	switch key {
+	case "VRF":
+		s.Instance = vrf.FromDevice(val)
 	case "Description":
 		s.Description = val
 	case "BGP state":
@@ -304,15 +312,15 @@ func (f *Family) detail(key, val string) {
 
 // Clear restarts the session with a neighbor. If soft is set, both sides only
 // send their routes again and the session stays up.
-func (d Daemon) Clear(ctx context.Context, neighbor string, soft bool) error {
+func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool) error {
 	a, err := netip.ParseAddr(neighbor)
 	if err != nil {
 		return fmt.Errorf("%w: %q is not an address", ErrQuery, neighbor)
 	}
-	err = d.clear(ctx, ProtocolName(a.WithZone("")), soft)
+	err = d.clear(ctx, ProtocolName(instance, a), soft)
 	var unknown *Error
 	if errors.As(err, &unknown) {
-		name, ok := d.find(ctx, a)
+		name, ok := d.find(ctx, instance, a)
 		if !ok {
 			return fmt.Errorf("%w: there is no neighbor %s", ErrQuery, neighbor)
 		}
@@ -342,34 +350,71 @@ func (d Daemon) clear(ctx context.Context, name string, soft bool) error {
 
 // Table is the size of a routing table.
 type Table struct {
-	Name     string `json:"name"` // inet, inet6, or as in BIRD
-	Networks uint64 `json:"networks"`
+	Instance string `json:"instance,omitempty"`
+	Family   string `json:"family"`   // inet, inet6, or rpki4 and rpki6
+	Networks uint64 `json:"networks"` // with a best route
 	Routes   uint64 `json:"routes"`
+	// Installed is the number of routes given to the kernel.
+	Installed uint64 `json:"installed"`
 }
 
 // Summary describes the routing tables as a whole.
 type Summary struct {
-	Tables []Table `json:"tables"`
+	Tables []*Table `json:"tables"`
 	// Memory is what BIRD has allocated, in bytes.
 	Memory uint64 `json:"memory_bytes"`
 }
 
 var (
-	countLine  = regexp.MustCompile(`^\d+ of (\d+) routes for (\d+) networks in table (\S+)$`)
 	memoryLine = regexp.MustCompile(`^Total:\s+([\d.]+)\s+(\w+)\s+([\d.]+)\s+(\w+)$`)
-	tables     = map[string]string{"master4": "inet", "master6": "inet6"}
 	units      = map[string]float64{"B": 1, "kB": 1 << 10, "MB": 1 << 20, "GB": 1 << 30}
 )
 
-// Summary counts routes without reading them.
+// Summary adds up the counters of all protocols. Counting the routes would
+// have BIRD walk through the whole table, which may be compressed or cold.
 func (d Daemon) Summary(ctx context.Context) (Summary, error) {
-	s := Summary{Tables: []Table{}}
-	err := d.command(ctx, "show route count", func(l line) bool {
-		if m := countLine.FindStringSubmatch(l.text); m != nil {
-			t := Table{Name: cmp.Or(tables[m[3]], m[3])}
-			t.Routes, _ = strconv.ParseUint(m[1], 10, 64)
-			t.Networks, _ = strconv.ParseUint(m[2], 10, 64)
-			s.Tables = append(s.Tables, t)
+	s := Summary{Tables: []*Table{}}
+	table := func(name string) *Table {
+		instance, family := instanceOf(name)
+		for _, t := range s.Tables {
+			if t.Instance == instance && t.Family == family {
+				return t
+			}
+		}
+		t := &Table{Instance: instance, Family: family}
+		s.Tables = append(s.Tables, t)
+		return t
+	}
+	kernel, name := false, ""
+	err := d.command(ctx, "show protocols all", func(l line) bool {
+		text := strings.TrimSpace(l.text)
+		if l.code == codeProtocol {
+			f := strings.Fields(text)
+			kernel, name = len(f) > 1 && f[1] == "Kernel", ""
+			return true
+		}
+		key, val, _ := strings.Cut(text, ":")
+		if key == "Table" {
+			name = strings.TrimSpace(val)
+		}
+		if key != "Routes" || name == "" {
+			return true
+		}
+		t := table(name)
+		for _, part := range strings.Split(val, ",") {
+			f := strings.Fields(part)
+			if len(f) != 2 {
+				continue
+			}
+			n, _ := strconv.ParseUint(f[0], 10, 64)
+			switch {
+			case f[1] == "imported":
+				t.Routes += n
+			case f[1] == "preferred":
+				t.Networks += n
+			case f[1] == "exported" && kernel:
+				t.Installed += n
+			}
 		}
 		return true
 	})
@@ -409,7 +454,9 @@ type RouteQuery struct {
 	For string
 	// Neighbor limits the result to routes received from a BGP neighbor.
 	Neighbor string
-	// Table is a table other than the main ones.
+	// Instance is the routing instance, empty for the default one.
+	Instance string
+	// Table is a table other than those of the instance.
 	Table string
 	// Limit is the maximum number of paths returned.
 	Limit int
@@ -422,14 +469,17 @@ var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+)
 // Routes lists routes. more tells whether there were more than q.Limit.
 func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more bool, err error) {
 	cmd := "show route all"
+	families := []bool{true, false}
 	if q.For != "" {
 		addr, errA := netip.ParseAddr(q.For)
 		prefix, errP := netip.ParsePrefix(q.For)
 		switch {
 		case errA == nil && addr.Zone() == "":
 			cmd = "show route for " + addr.String() + " all"
+			families = []bool{addr.Is4()}
 		case errP == nil:
 			cmd = "show route " + prefix.Masked().String() + " all"
+			families = []bool{prefix.Addr().Is4()}
 		default:
 			return nil, false, fmt.Errorf("%w: %q is not an address or prefix", ErrQuery, q.For)
 		}
@@ -439,10 +489,14 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 		if err != nil {
 			return nil, false, fmt.Errorf("%w: %q is not an address", ErrQuery, q.Neighbor)
 		}
-		cmd += " protocol " + cmp.Or(q.protocol, ProtocolName(a.WithZone("")))
+		cmd += " protocol " + cmp.Or(q.protocol, ProtocolName(q.Instance, a))
 	}
 	if q.Table != "" {
 		cmd += " table " + q.Table
+	} else if q.Instance != "" {
+		for _, v4 := range families {
+			cmd += " table " + TableName(q.Instance, v4)
+		}
 	}
 	routes = []*Route{}
 	prefix := ""
@@ -476,7 +530,7 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 		// No instance has its name; it may be one that connected to a range.
 		if a, _ := netip.ParseAddr(q.Neighbor); a.IsValid() {
 			var ok bool
-			if q.protocol, ok = d.find(ctx, a); ok {
+			if q.protocol, ok = d.find(ctx, q.Instance, a); ok {
 				return d.Routes(ctx, q)
 			}
 		}
@@ -510,26 +564,62 @@ func (r *Route) detail(text string) {
 	}
 }
 
-// RangeName is the name of the instance that listens for neighbors in a
-// prefix. Those that connect get this name with a number.
-func RangeName(p netip.Prefix) string {
-	return "bgp_range_" + strings.NewReplacer(".", "_", ":", "_", "/", "_").Replace(p.String())
-}
-
 // find returns the name of the instance for a neighbor that exists only while
 // it is connected.
-func (d Daemon) find(ctx context.Context, neighbor netip.Addr) (string, bool) {
+func (d Daemon) find(ctx context.Context, instance string, neighbor netip.Addr) (string, bool) {
 	l, _ := d.Sessions(ctx)
 	for _, s := range l {
-		if a, _, _ := strings.Cut(s.Neighbor, "%"); a == neighbor.WithZone("").String() {
+		if a, _, _ := strings.Cut(s.Neighbor, "%"); s.Instance == instance && a == neighbor.WithZone("").String() {
 			return s.protocol, true
 		}
 	}
 	return "", false
 }
 
-// ProtocolName is the name of the protocol instance for a BGP neighbor. It
-// depends on nothing else, so unrelated changes do not reset sessions.
-func ProtocolName(neighbor netip.Addr) string {
-	return "bgp_" + strings.NewReplacer(".", "_", ":", "_").Replace(neighbor.String())
+// Symbol is the prefix that makes names of an instance unique. The names of
+// instances have no underscores.
+func Symbol(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	return "vrf_" + strings.ReplaceAll(instance, "-", "_m") + "__"
+}
+
+// RangeName is the name of the protocol that listens for neighbors in a
+// prefix. Those that connect get this name with a number.
+func RangeName(instance string, p netip.Prefix) string {
+	return Symbol(instance) + "bgp_range_" + strings.NewReplacer(".", "_", ":", "_", "/", "_").Replace(p.String())
+}
+
+// ProtocolName is the name of the protocol for a BGP neighbor.
+func ProtocolName(instance string, neighbor netip.Addr) string {
+	return Symbol(instance) + "bgp_" + strings.NewReplacer(".", "_", ":", "_").Replace(neighbor.WithZone("").String())
+}
+
+// TableName is the name of a routing table.
+func TableName(instance string, v4 bool) string {
+	family := "6"
+	if v4 {
+		family = "4"
+	}
+	if instance == "" {
+		return "master" + family
+	}
+	return Symbol(instance) + "master" + family
+}
+
+// instanceOf returns the family and instance of a table.
+func instanceOf(table string) (instance, family string) {
+	rest, ok := strings.CutPrefix(table, "vrf_")
+	if ok {
+		instance, table, _ = strings.Cut(rest, "__")
+		instance = strings.ReplaceAll(instance, "_m", "-")
+	}
+	switch table {
+	case "master4":
+		return instance, "inet"
+	case "master6":
+		return instance, "inet6"
+	}
+	return instance, table
 }

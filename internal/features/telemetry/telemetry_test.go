@@ -1,0 +1,77 @@
+package telemetry
+
+import (
+	"context"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/metrics"
+	"github.com/jvoss/axion/internal/telemetry"
+	"github.com/jvoss/axion/internal/testutil"
+)
+
+type fake struct {
+	telemetry.Config
+	addrs []string
+}
+
+func (f *fake) Configure(c telemetry.Config) { f.Config = c }
+func (f *fake) Listen(a []string) error      { f.addrs = a; return nil }
+
+func parse(t *testing.T, text string) *config.Node {
+	t.Helper()
+	return testutil.Config(t, Feature{}.Schema(), text)
+}
+
+func TestApply(t *testing.T) {
+	c := parse(t, `telemetry {
+  logging { buffer-size 128;
+    syslog a { address logs.example.net; }
+    syslog b { address 2001:db8::1; transport tls; level error; source [ kernel bird ]; }
+    loki c { url https://loki.example.net/loki/api/v1/push; tenant t; username u; password p; label site { value "FRA 1"; } } }
+  metrics { remote-write d { url https://mimir.example.net/api/v1/push; bearer-token x; interval 30; } scrape { enable; listen-address 192.0.2.1; } } }`)
+	testutil.WantErrors(t, Feature{}.Validate(c))
+	f := &fake{}
+	if err := (Feature{f, f}).Apply(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	all := telemetry.Selection{Level: logs.Info}
+	want := telemetry.Config{
+		Hostname: "axion", BufferSize: 128 << 10,
+		Syslog: []telemetry.Syslog{
+			{Name: "a", Address: "logs.example.net:514", Transport: "udp", Selection: all},
+			{Name: "b", Address: "[2001:db8::1]:6514", Transport: "tls", Selection: telemetry.Selection{Level: logs.Error, Sources: []string{"kernel", "bird"}}},
+		},
+		Loki: []telemetry.Loki{{Name: "c", Endpoint: telemetry.Endpoint{URL: "https://loki.example.net/loki/api/v1/push", Tenant: "t", Username: "u", Password: "p"},
+			Selection: all, Labels: []metrics.Label{{Name: "site", Value: "FRA 1"}}}},
+		Prometheus: []telemetry.RemoteWrite{{Name: "d", Endpoint: telemetry.Endpoint{URL: "https://mimir.example.net/api/v1/push", BearerToken: "x"}, Interval: 30 * time.Second}},
+	}
+	if !reflect.DeepEqual(f.Config, want) || !slices.Equal(f.addrs, []string{"192.0.2.1:9100"}) {
+		t.Errorf("got  %+v %v\nwant %+v", f.Config, f.addrs, want)
+	}
+	_ = (Feature{f, f}).Apply(context.Background(), parse(t, "telemetry { metrics { scrape { enable; port 1; } } }"))
+	if !slices.Equal(f.addrs, []string{":1"}) || f.BufferSize != logs.DefaultSize {
+		t.Errorf("defaults: %v, %d", f.addrs, f.BufferSize)
+	}
+	_ = (Feature{f, f}).Apply(context.Background(), parse(t, ""))
+	if len(f.addrs) > 0 {
+		t.Errorf("listens on %v without being asked to", f.addrs)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, `telemetry { logging {
+  loki a { url https://x; username u; }
+  loki b { url https://x; username u; password p; bearer-token t; }
+  loki c { url http://x; bearer-token t; } } metrics { remote-write d { url http://x; username u; password p; } } }`)),
+		"loki a: username and password", "loki b: bearer-token and username", "loki c: credentials need https", "remote-write d: credentials need https")
+	for _, u := range []string{"ftp://x", "nonsense", "https://u:p@x"} {
+		if _, err := checkURL(u); err == nil {
+			t.Errorf("%s accepted", u)
+		}
+	}
+}

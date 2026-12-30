@@ -1,10 +1,15 @@
 package netif
 
 import (
+	"errors"
+	"net"
 	"net/netip"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/jvoss/axion/internal/testutil"
 )
@@ -109,4 +114,60 @@ func TestKernelWireGuard(t *testing.T) {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
+}
+
+// TestInstance checks with the real kernel that instances are separate.
+func TestInstance(t *testing.T) {
+	testutil.RequireNamespace(t)
+	k := Kernel{}
+	if err := k.CreateInstance("red"); errors.Is(err, unix.EOPNOTSUPP) {
+		t.Skip("this kernel has no VRF module loaded")
+	} else {
+		must(t, err)
+	}
+	must(t, localLast()) // again, which changes nothing
+	for _, n := range []string{"dum7", "dum8"} {
+		must(t, k.Create(n, Dummy))
+		must(t, k.SetUp(n, true))
+	}
+	must(t, k.SetInstance("dum7", "red"))
+	must(t, k.AddAddress("dum7", netip.MustParsePrefix("10.77.0.1/24")))
+	must(t, k.AddAddress("dum8", netip.MustParsePrefix("10.78.0.1/24")))
+	links, err := k.Links()
+	must(t, err)
+	instances := map[string]string{}
+	for _, l := range links {
+		instances[l.Name] = l.Instance
+	}
+	if instances["dum7"] != "red" || instances["dum8"] != "" {
+		t.Errorf("instances %v", instances)
+	}
+	// source returns the address that packets to addr come from.
+	source := func(device, addr string) string {
+		d := net.Dialer{Timeout: time.Second, Control: func(_, _ string, c syscall.RawConn) error {
+			var err error
+			ctl := c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), device) })
+			return errors.Join(ctl, err)
+		}}
+		c, err := d.Dial("udp", addr+":9")
+		if err != nil {
+			return "" // no route
+		}
+		defer func() { _ = c.Close() }()
+		return c.LocalAddr().(*net.UDPAddr).IP.String()
+	}
+	for _, tt := range []struct{ device, addr, want string }{
+		{"vrf-red", "10.77.0.2", "10.77.0.1"}, {"vrf-red", "10.77.0.1", "10.77.0.1"}, {"vrf-red", "10.78.0.1", ""}, {"", "10.78.0.1", "10.78.0.1"},
+	} {
+		if got := source(tt.device, tt.addr); got != tt.want {
+			t.Errorf("%q to %s: from %q, want %q", tt.device, tt.addr, got, tt.want)
+		}
+	}
+	if source("", "10.77.0.1") == "10.77.0.1" { // it may take the default route
+		t.Error("an address of the instance is local everywhere")
+	}
+	must(t, k.SetInstance("dum7", ""))
+	must(t, k.Delete("vrf-red"))
+	must(t, k.Delete("dum7"))
+	must(t, k.Delete("dum8"))
 }

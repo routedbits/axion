@@ -181,19 +181,22 @@ func TestRealNFT(t *testing.T) {
 }
 
 const protected = `
-interfaces { wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; } } }
+interfaces { eth1; wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; } } }
 system { services { api { enable; port 9443; } } }
 routing-options { router-id 1.1.1.1; autonomous-system 65000; }
 protocols { bgp { group g { type external; peer-as 65001;
   neighbor 192.0.2.1; neighbor 198.51.100.7; neighbor 2001:db8::1; listen-range 192.0.2.0/24; } } }
+routing-instances { red { interface eth1; protocols { bgp { group g { type internal; neighbor 10.0.0.1; } } } } }
 firewall { clamp-mss wg0; control-plane { icmp-rate 7; }
-  input IN; filter IN { term a { from { state established; } then accept; } } }`
+  input IN; filter IN { term a { from { state established; } then accept; } term b { from { interface [ wg0 eth1 ]; } then accept; } } }`
 
 func TestControlPlane(t *testing.T) {
 	got := Render(parse(t, protected))
 	for _, want := range []string{
 		// A neighbor inside a listening range must not make overlapping elements.
-		"ip saddr { 192.0.2.0/24, 198.51.100.7/32 } meta l4proto tcp accept",
+		"iifname != \"vrf-*\" ip saddr { 192.0.2.0/24, 198.51.100.7/32 } meta l4proto tcp accept",
+		"iifname \"vrf-red\" ip saddr { 10.0.0.1/32 } meta l4proto tcp accept",
+		"iifname { wg0 } accept", "meta sdifname { eth1 } accept",
 		"ip6 saddr { 2001:db8::1/128 } udp dport { 3784, 3785, 4784 } accept",
 		"tcp dport 179 counter name c_control-plane/bgp-unknown-neighbor drop",
 		"meta l4proto { icmp, icmpv6 } limit rate 7/second burst 7 packets accept",
@@ -209,7 +212,7 @@ func TestControlPlane(t *testing.T) {
 	if got := Render(parse(t, full)); strings.Contains(got, "notrack") {
 		t.Error("the forward filter looks at the state, so connections must be tracked")
 	}
-	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "\t\tmeta nfproto ipv4 meta l4proto tcp accept") {
+	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "iifname != \"vrf-*\" meta nfproto ipv4 meta l4proto tcp accept") {
 		t.Errorf("listening everywhere:\n%s", got)
 	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
