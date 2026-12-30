@@ -422,14 +422,10 @@ func showRoute(view string) func(*Shell, context.Context, []string) error {
 		if (view == bird.Advertised || view == bird.Received) && o["neighbor"] == "" {
 			return fmt.Errorf("usage: show route %s [<address|prefix>] neighbor <address> [vrf <instance>]", view)
 		}
-		if o[bird.Inet]+o[bird.Inet6] != "" || o["neighbor"] != "" || len(dest) > 0 {
-			return s.routesOf(ctx, view, o, dest)
+		if o[bird.Inet6] == "" && o["neighbor"] == "" && len(dest) == 0 {
+			o[bird.Inet] = bird.Inet
 		}
-		o[bird.Inet] = bird.Inet
-		if err = s.routesOf(ctx, view, o, dest); err == nil && !s.json {
-			s.printf("\nThis is IPv4. For IPv6: show route inet6\n")
-		}
-		return err
+		return s.routesOf(ctx, view, o, dest)
 	}
 }
 

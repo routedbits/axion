@@ -149,7 +149,7 @@ func TestShowState(t *testing.T) {
 		"show metrics":                             {"axion_bgp_session_up{", "axion_service_healthy{service=\"bird\"} 1"},
 		"show neighbors":                           {"192.0.2.2  02:00:00:00:00:02  eth0       default   reachable"},
 		"show route advertised neighbor 192.0.2.2": {"10.0.0.0/8"},
-		"show route":                               {"10.0.0.0/8", "For IPv6: show route inet6"},
+		"show route":                               {"10.0.0.0/8"},
 		"show route filtered 192.0.2.1":            {"None. Rejected routes are only remembered"},
 		"show instances":                           {"default   1/2  1,000,000    0            eth0 eth0.200 dum0", "red       0/0  0            1"},
 		"show system packages":                     {"bird", "3.4.1-r0", "GPL-2.0-or-later", "stdlib"},
