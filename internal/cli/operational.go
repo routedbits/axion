@@ -45,6 +45,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			}},
 			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
+				{name: "addresses", help: "Addresses of all interfaces", run: noArgs(showAddresses), data: true},
 				{name: "optics", help: "Light levels of transceivers", run: showOptics, data: true, complete: completeCard},
 			}},
 			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},

@@ -61,6 +61,7 @@ configured.
 ```
 show bgp
 show interfaces
+show interfaces addresses
 show route
 show route advertised neighbor 10.0.12.2
 show configuration policy-options

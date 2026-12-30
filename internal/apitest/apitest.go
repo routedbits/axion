@@ -62,7 +62,8 @@ func (*Machine) Links() ([]netif.Link, error) {
 	return []netif.Link{
 		{
 			Name: "eth0", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, MAC: "02:00:00:00:00:01", CarrierChanges: 3,
-			Addresses:  []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")},
+			Addresses:  []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24"), netip.MustParsePrefix("198.51.100.7/24"), netip.MustParsePrefix("fe80::1/64")},
+			Dynamic:    []netip.Prefix{netip.MustParsePrefix("198.51.100.7/24")},
 			Shaping:    &netif.Shaping{Rate: 5e8, Dropped: 3},
 			LastChange: time.Now().Add(-90 * time.Second),
 			Counters:   netif.Counters{RxPackets: 7, RxBytes: 4242, RxErrors: 5, RxCRC: 4, TxDropped: 9, Collisions: 11},

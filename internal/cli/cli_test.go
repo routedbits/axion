@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/apitest"
 	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/netif"
 )
 
 type rig struct {
@@ -163,10 +165,24 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestInterfaceTables(t *testing.T) {
+	r := newRig(t)
+	l := api.Interface{Link: netif.Link{Name: "eth0", Up: true, Carrier: true, MTU: 9000, Addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}}, Description: "Uplink to A"}
+	r.interfaceTable([]api.Interface{l})
+	if out := r.out.String(); !strings.Contains(out, "Drops  Description\n") || !strings.Contains(out, "0      0  Uplink to A\n") || strings.Contains(out, "192.0.2.1") {
+		t.Errorf("table:\n%s", out)
+	}
+	r.contains(r.run("show interfaces addresses"),
+		"eth0       192.0.2.1/24     static      default",
+		"eth0       198.51.100.7/24  dynamic     default",
+		"eth0       fe80::1/64       link-local  default")
+	r.contains(r.run("show interfaces addresses | display json"), `"address": "198.51.100.7/24"`, `"dynamic": true`)
+}
+
 func TestShowCommands(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
-		"show interfaces": {"eth0       up     up    1g/full  1500  1.50 Gbps  12.35 kbps       5      9  192.0.2.1/24", "dum0       down   down  -"},
+		"show interfaces": {"eth0       up     up    1g/full  1500  1.50 Gbps  12.35 kbps       5      9", "dum0       down   down  -"},
 		"show interfaces eth0": {"eth0: enabled, link is up", "last change 1m3", "3 changes", "02:00:00:00:00:01 (card: 52:54:00:00:00:01)",
 			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4242", "crc 4", "collisions 11"},
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},

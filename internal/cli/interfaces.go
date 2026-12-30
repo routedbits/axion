@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -72,7 +74,7 @@ func addresses(l netif.Link) string {
 
 func (s *Shell) interfaceTable(l []api.Interface) {
 	s.table(func(row func(...any)) {
-		row("Interface", "Admin", "Link", "Speed", "MTU", "Input", "Output", "Errors", "Drops", "Addresses")
+		row("Interface", "Admin", "Link", "Speed", "MTU", "Input", "Output", "Errors", "Drops", "Description")
 		for _, i := range l {
 			speed, in, out := "-", "-", "-"
 			if h := i.Hardware; h != nil && h.Speed > 0 {
@@ -81,8 +83,44 @@ func (s *Shell) interfaceTable(l []api.Interface) {
 			if r := i.Rates; r != nil {
 				in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
 			}
-			row(i.Name, upDown(i.Up), upDown(i.Carrier), speed, i.MTU, in, out, i.RxErrors+i.TxErrors, i.RxDropped+i.TxDropped, addresses(i.Link))
+			row(i.Name, upDown(i.Up), upDown(i.Carrier), speed, i.MTU, in, out, i.RxErrors+i.TxErrors, i.RxDropped+i.TxDropped, i.Description)
 		}
+	})
+}
+
+// showAddresses has a line per address, so that many of them stay readable.
+func showAddresses(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
+	if err != nil {
+		return err
+	}
+	type address struct {
+		Interface   string `json:"interface"`
+		Address     string `json:"address"`
+		Dynamic     bool   `json:"dynamic"`
+		Instance    string `json:"instance,omitempty"`
+		Description string `json:"description,omitempty"`
+	}
+	all := []address{}
+	for _, i := range l {
+		for _, a := range i.Addresses {
+			all = append(all, address{i.Name, a.String(), slices.Contains(i.Dynamic, a), i.Instance, i.Description})
+		}
+	}
+	return s.show(all, func() {
+		s.table(func(row func(...any)) {
+			row("Interface", "Address", "Origin", "Instance", "Description")
+			for _, a := range all {
+				origin := "static"
+				if a.Dynamic {
+					origin = "dynamic"
+				}
+				if p := netip.MustParsePrefix(a.Address).Addr(); p.IsLinkLocalUnicast() && p.Is6() {
+					origin = "link-local"
+				}
+				row(a.Interface, a.Address, origin, cmp.Or(a.Instance, "default"), a.Description)
+			}
+		})
 	})
 }
 
