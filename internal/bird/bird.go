@@ -454,9 +454,9 @@ func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool)
 	err = d.clear(ctx, ProtocolName(instance, a), soft)
 	var unknown *Error
 	if errors.As(err, &unknown) {
-		name, ok := d.find(ctx, instance, a)
-		if !ok {
-			return fmt.Errorf("%w: there is no neighbor %s", ErrQuery, neighbor)
+		name, err := d.find(ctx, instance, a)
+		if err != nil {
+			return err
 		}
 		return d.clear(ctx, name, soft)
 	}
@@ -704,11 +704,10 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 	if errors.As(err, &refused) && q.Neighbor != "" && q.protocol == "" {
 		// No instance has its name; it may be one that connected to a range.
 		if a, _ := netip.ParseAddr(q.Neighbor); a.IsValid() {
-			var ok bool
-			if q.protocol, ok = d.find(ctx, q.Instance, a); ok {
-				return d.Routes(ctx, q)
+			if q.protocol, err = d.find(ctx, q.Instance, a); err != nil {
+				return nil, false, err
 			}
-			return nil, false, fmt.Errorf("%w: there is no neighbor %s", ErrQuery, q.Neighbor)
+			return d.Routes(ctx, q)
 		}
 	}
 	return routes, more, err
@@ -766,16 +765,33 @@ func (r *Route) detail(text string) {
 	}
 }
 
-// find returns the name of the instance for a neighbor that exists only while
-// it is connected.
-func (d Daemon) find(ctx context.Context, instance string, neighbor netip.Addr) (string, bool) {
+// find returns the name of the protocol for a neighbor that exists only while
+// it is connected, or whose interface is missing.
+func (d Daemon) find(ctx context.Context, instance string, neighbor netip.Addr) (string, error) {
 	l, _ := d.Sessions(ctx)
+	name, found := "", []string{}
 	for _, s := range l {
-		if a, _, _ := strings.Cut(s.Neighbor, "%"); s.Instance == instance && a == neighbor.WithZone("").String() {
-			return s.protocol, true
+		if s.Instance == instance && SameNeighbor(s.Neighbor, neighbor) {
+			name, found = s.protocol, append(found, s.Neighbor)
 		}
 	}
-	return "", false
+	switch len(found) {
+	case 0:
+		return "", fmt.Errorf("%w: there is no neighbor %s", ErrQuery, neighbor)
+	case 1:
+		return name, nil
+	}
+	return "", fmt.Errorf("%w: there are several neighbors with this address: %s", ErrQuery, strings.Join(found, ", "))
+}
+
+// SameNeighbor tells whether the address of a session is the wanted one. The
+// interface only matters if it is given.
+func SameNeighbor(session string, want netip.Addr) bool {
+	a, err := netip.ParseAddr(session)
+	if want.Zone() == "" {
+		a = a.WithZone("")
+	}
+	return err == nil && a == want
 }
 
 // Symbol is the prefix that makes names of an instance unique. The names of
@@ -795,7 +811,7 @@ func RangeName(instance string, p netip.Prefix) string {
 
 // ProtocolName is the name of the protocol for a BGP neighbor.
 func ProtocolName(instance string, neighbor netip.Addr) string {
-	return Symbol(instance) + "bgp_" + strings.NewReplacer(".", "_", ":", "_").Replace(neighbor.WithZone("").String())
+	return Symbol(instance) + "bgp_" + strings.NewReplacer(".", "_", ":", "_", "%", "_on_").Replace(neighbor.String())
 }
 
 // TableName is the name of a routing table.

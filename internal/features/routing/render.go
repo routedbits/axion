@@ -293,7 +293,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 	env := s.env()
 	chain := func(dir, internalDefault string) string { return pc.chain(s, dir, internalDefault, env) }
 	addr := s.addr()
-	name := bird.ProtocolName(s.Name, addr)
+	name := bird.ProtocolName(s.Name, s.zoned())
 	if s.ranged() {
 		name = bird.RangeName(s.Name, netip.MustParsePrefix(s.neighbor.Key))
 	}
@@ -328,7 +328,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 	if s.ranged() {
 		w.line("\tdynamic name %q;", name+"_")
 	}
-	if i := s.neighbor.Str("interface"); i != "" {
+	if i := s.link(); i != "" && !s.ranged() {
 		w.line("\tinterface %q;", i)
 		w.line("\tdirect;")
 	}

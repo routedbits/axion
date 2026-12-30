@@ -208,9 +208,8 @@ func (s *Shell) bgp(ctx context.Context, o map[string]string, neighbor []string,
 }
 
 func sameAddress(neighbor, address string) bool {
-	n, _, _ := strings.Cut(neighbor, "%")
 	a, err := netip.ParseAddr(address)
-	return n == address || err == nil && n == a.WithZone("").String()
+	return neighbor == address || err == nil && bird.SameNeighbor(neighbor, a)
 }
 
 func instances(l []*bird.Session) bool {

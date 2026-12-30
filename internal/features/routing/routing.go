@@ -212,11 +212,26 @@ var distinguisher = schema.Func("<as:number|address:number>", func(s string) (st
 // instanceRef also accepts the default instance.
 var instanceRef = schema.Func("<instance>", vrf.NameType.Parse)
 
+// neighborType is an address. Link-local ones may have an interface, as they
+// are only unique on a link.
+var neighborType = schema.Func("<address[%interface]>", func(s string) (string, error) {
+	address, name, zoned := strings.Cut(s, "%")
+	address, err := schema.Address.Parse(address)
+	if err != nil || !zoned {
+		return address, err
+	}
+	if a := netip.MustParseAddr(address); !a.Is6() || !a.IsLinkLocalUnicast() {
+		return "", fmt.Errorf("%s is not a link-local IPv6 address, which are the only ones with an interface", address)
+	}
+	name, err = interfaces.NameType.Parse(name)
+	return address + "%" + name, err
+})
+
 func protocols() *schema.Node {
 	neighbor := append([]*schema.Node{
 		leaf("description", "Free text", schema.Text),
 		flag("disable", "Keep the session down"),
-		leaf("interface", "Interface of a link-local neighbor", interfaces.NameType),
+		leaf("interface", "Interface of a link-local neighbor, same as <address>%<interface>", interfaces.NameType),
 	}, sessionNodes()...)
 	// Without a peer-as, external neighbors may have any.
 	listen := append([]*schema.Node{
@@ -231,7 +246,7 @@ func protocols() *schema.Node {
 		box("bgp", "Border Gateway Protocol",
 			list("group", "Neighbors with common settings", schema.Name,
 				append(group,
-					list("neighbor", "BGP neighbor", schema.Address, neighbor...),
+					list("neighbor", "BGP neighbor", neighborType, neighbor...),
 					list("listen-range", "Accept sessions from any address in a prefix", schema.Prefix, listen...))...)))
 }
 
@@ -317,14 +332,27 @@ func (v validator) instance(i instance, fail func(string, ...any)) {
 		v.calls(from.Strs("policy"), i.env(), "import-from "+from.Key+" policy", fail)
 	}
 	seen := map[string]string{}
+	passwords := map[netip.Addr]string{}
 	for _, g := range groups {
 		for _, n := range members(g) {
 			where := fmt.Sprintf("protocols bgp group %s %s %s", g.Key, n.Schema.Name, n.Key)
-			if o, dup := seen[n.Key]; dup {
+			s := session{i, g, n}
+			key := n.Key
+			if !s.ranged() {
+				key = s.zoned().String() // both ways to write the interface are the same
+			}
+			if o, dup := seen[key]; dup {
 				fail("%s: is already in group %s", where, o)
 			}
-			seen[n.Key] = g.Key
-			s := session{i, g, n}
+			seen[key] = g.Key
+			if a := s.addr(); !s.ranged() && s.link() != "" {
+				// The kernel finds the password by address, whatever the interface.
+				password := s.str("authentication-key")
+				if o, known := passwords[a]; known && o != password {
+					fail("%s: neighbors with the same link-local address need the same authentication-key, or all none", where)
+				}
+				passwords[a] = password
+			}
 			validateNeighbor(s, i.option("autonomous-system"), where, fail)
 			for _, dir := range []string{"import", "export"} {
 				v.calls(s.strs(dir), s.env(), where+": "+dir, fail)
@@ -379,8 +407,11 @@ func validateNeighbor(s session, ownAS, where string, fail func(string, ...any))
 	if local := s.source(); local != "" && netip.MustParseAddr(local).Is4() != addr.Is4() {
 		fail("%s: local-address has another address family", where)
 	}
-	if linkLocal := addr.Is6() && addr.IsLinkLocalUnicast(); linkLocal != s.neighbor.Has("interface") && !s.ranged() {
-		fail("%s: interface must be given for link-local neighbors, and only for them", where)
+	if linkLocal := addr.Is6() && addr.IsLinkLocalUnicast(); linkLocal != (s.link() != "") && !s.ranged() {
+		fail("%s: interface must be given for link-local neighbors, and only for them, such as fe80::1%%eth1", where)
+	}
+	if strings.Contains(s.neighbor.Key, "%") && s.neighbor.Has("interface") {
+		fail("%s: the interface is given twice", where)
 	}
 }
 
@@ -468,8 +499,19 @@ func (s session) addr() netip.Addr {
 	if s.ranged() {
 		return netip.MustParsePrefix(s.neighbor.Key).Addr()
 	}
-	return netip.MustParseAddr(s.neighbor.Key)
+	return netip.MustParseAddr(s.neighbor.Key).WithZone("")
 }
+
+// link is the interface of a link-local neighbor.
+func (s session) link() string {
+	if _, name, ok := strings.Cut(s.neighbor.Key, "%"); ok {
+		return name
+	}
+	return s.neighbor.Str("interface")
+}
+
+// zoned is the address with the interface, if it has one.
+func (s session) zoned() netip.Addr { return s.addr().WithZone(s.link()) }
 
 func (s session) node(name string) *config.Node {
 	if s.neighbor.Has(name) {

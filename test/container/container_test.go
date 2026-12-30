@@ -29,9 +29,9 @@ func docker(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 
-func network(t *testing.T, name, subnet string) string {
+func network(t *testing.T, name, subnet string, more ...string) string {
 	t.Helper()
-	docker(t, "network", "create", "--subnet", subnet, prefix+name)
+	docker(t, append([]string{"network", "create", "--subnet", subnet, prefix + name}, more...)...)
 	t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", prefix+name).Run() })
 	return prefix + name
 }
@@ -345,4 +345,45 @@ func TestRights(t *testing.T) {
 	if code := docker(t, "inspect", "-f", "{{.State.ExitCode}}", r); code != "0" {
 		t.Errorf("exit code %s", code)
 	}
+}
+
+// TestSameLinkLocal has two links between two routers, with the same addresses
+// on both, and no others.
+func TestSameLinkLocal(t *testing.T) {
+	first, second := network(t, "ll1", "10.98.11.0/24", "--ipv6", "--subnet", "fd98:11::/64"), network(t, "ll2", "10.98.12.0/24", "--ipv6", "--subnet", "fd98:12::/64")
+	var names []string
+	for i := 1; i <= 2; i++ {
+		conf := filepath.Join(t.TempDir(), "startup.conf")
+		text := fmt.Sprintf(`interfaces {
+  eth0 { family inet6 { address fe80::%[1]d/64; } }
+  eth1 { family inet6 { address fe80::%[1]d/64; } }
+  dum0 { family inet { address 10.97.%[1]d.1/32; } }
+}
+routing-options { router-id 10.97.%[1]d.1; autonomous-system 6500%[1]d; }
+policy-options { policy-statement ALL { term all { then accept; } } }
+protocols { bgp { group links {
+  type external; peer-as 6500%[2]d; import ALL; export ALL;
+  family inet { extended-next-hop; }
+  neighbor fe80::%[2]d%%eth0 { authentication-key first; }
+  neighbor fe80::%[2]d%%eth1 { authentication-key first; }
+} } }
+`, i, 3-i)
+		if err := os.WriteFile(conf, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		n := start(t, fmt.Sprintf("ll%d", i), first, fmt.Sprintf("10.98.11.1%d", i), "-v", conf+":/config/startup.conf:ro", image)
+		docker(t, "network", "connect", "--driver-opt", "com.docker.network.endpoint.ifname=eth1", second, n)
+		names = append(names, n)
+	}
+	eventually(t, names[0], "show bgp neighbor fe80::2%eth0", "Established")
+	eventually(t, names[0], "show bgp neighbor fe80::2%eth1", "Established")
+	eventually(t, names[0], "show route neighbor fe80::2%eth1", "10.97.2.1/32")
+	if out := docker(t, "exec", names[0], "axion", "show bgp neighbor fe80::2"); strings.Count(out, "AS 65002") != 2 {
+		t.Errorf("without interface: %s", out)
+	}
+	if out, err := exec.Command("docker", "exec", names[0], "axion", "clear bgp neighbor fe80::2 soft").CombinedOutput(); err == nil || !strings.Contains(string(out), "fe80::2%eth0, fe80::2%eth1") {
+		t.Errorf("clear without interface: %v %s", err, out)
+	}
+	docker(t, "exec", names[0], "axion", "clear bgp neighbor fe80::2%eth1 soft")
+	docker(t, "exec", names[0], "ping", "-c1", "-W5", "-I", "10.97.1.1", "10.97.2.1")
 }

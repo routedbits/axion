@@ -260,49 +260,49 @@ Routing protocols.
 | `bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `bgp group <name> neighbor <address>` | BGP neighbor |
-| `bgp group <name> neighbor <address> description <text>` | Free text |
-| `bgp group <name> neighbor <address> disable` | Keep the session down |
-| `bgp group <name> neighbor <address> interface <ethN[.UNIT]|dumN|wgN>` | Interface of a link-local neighbor |
-| `bgp group <name> neighbor <address> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `bgp group <name> neighbor <address> local-address <address>` | Source address of the session |
-| `bgp group <name> neighbor <address> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
-| `bgp group <name> neighbor <address> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `bgp group <name> neighbor <address> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `bgp group <name> neighbor <address> authentication-key <key>` | TCP MD5 key |
-| `bgp group <name> neighbor <address> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `bgp group <name> neighbor <address> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `bgp group <name> neighbor <address> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `bgp group <name> neighbor <address> passive` | Wait for the neighbor to connect |
-| `bgp group <name> neighbor <address> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `bgp group <name> neighbor <address> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `bgp group <name> neighbor <address> role-strict` | Refuse neighbors that do not announce a matching role |
-| `bgp group <name> neighbor <address> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `bgp group <name> neighbor <address> bfd` | Detect failures quickly with BFD |
-| `bgp group <name> neighbor <address> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `bgp group <name> neighbor <address> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `bgp group <name> neighbor <address> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `bgp group <name> neighbor <address> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `bgp group <name> neighbor <address> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `bgp group <name> neighbor <address> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `bgp group <name> neighbor <address> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `bgp group <name> neighbor <address> remove-private-as` | Remove private AS numbers from advertised paths |
-| `bgp group <name> neighbor <address> route-server-client` | Pass routes on without adding the own AS |
-| `bgp group <name> neighbor <address> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> neighbor <address> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
-| `bgp group <name> neighbor <address> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `bgp group <name> neighbor <address> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `bgp group <name> neighbor <address> next-hop-self` | Advertise this router as next hop |
-| `bgp group <name> neighbor <address> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `bgp group <name> neighbor <address> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `bgp group <name> neighbor <address> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `bgp group <name> neighbor <address> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `bgp group <name> neighbor <address> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> neighbor <address> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `bgp group <name> neighbor <address> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `bgp group <name> neighbor <address> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `bgp group <name> neighbor <address> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `bgp group <name> neighbor <address> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
+| `bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
+| `bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
+| `bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|dumN|wgN>` | Interface of a link-local neighbor, same as <address>%<interface> |
+| `bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
+| `bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
+| `bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
+| `bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
+| `bgp group <name> neighbor <address[%interface]> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `bgp group <name> neighbor <address[%interface]> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
+| `bgp group <name> neighbor <address[%interface]> connect-retry-time <1..65535>` | Seconds between attempts to connect |
+| `bgp group <name> neighbor <address[%interface]> passive` | Wait for the neighbor to connect |
+| `bgp group <name> neighbor <address[%interface]> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
+| `bgp group <name> neighbor <address[%interface]> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
+| `bgp group <name> neighbor <address[%interface]> role-strict` | Refuse neighbors that do not announce a matching role |
+| `bgp group <name> neighbor <address[%interface]> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
+| `bgp group <name> neighbor <address[%interface]> bfd` | Detect failures quickly with BFD |
+| `bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
+| `bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
+| `bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
+| `bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
+| `bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
+| `bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
+| `bgp group <name> neighbor <address[%interface]> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
+| `bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
+| `bgp group <name> neighbor <address[%interface]> route-server-client` | Pass routes on without adding the own AS |
+| `bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
+| `bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
+| `bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
+| `bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
+| `bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
+| `bgp group <name> neighbor <address[%interface]> route-reflector-client` | Reflect internal routes to and from this neighbor |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
 | `bgp group <name> listen-range <prefix/length>` | Accept sessions from any address in a prefix |
 | `bgp group <name> listen-range <prefix/length> description <text>` | Free text |
 | `bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |
@@ -411,49 +411,49 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address>` | BGP neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> description <text>` | Free text |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> disable` | Keep the session down |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> interface <ethN[.UNIT]|dumN|wgN>` | Interface of a link-local neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> authentication-key <key>` | TCP MD5 key |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> passive` | Wait for the neighbor to connect |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> role-strict` | Refuse neighbors that do not announce a matching role |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> bfd` | Detect failures quickly with BFD |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> remove-private-as` | Remove private AS numbers from advertised paths |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> route-server-client` | Pass routes on without adding the own AS |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> next-hop-self` | Advertise this router as next hop |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|dumN|wgN>` | Interface of a link-local neighbor, same as <address>%<interface> |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> connect-retry-time <1..65535>` | Seconds between attempts to connect |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> passive` | Wait for the neighbor to connect |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> role-strict` | Refuse neighbors that do not announce a matching role |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd` | Detect failures quickly with BFD |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-server-client` | Pass routes on without adding the own AS |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember rejected routes, for troubleshooting (needs more memory) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-reflector-client` | Reflect internal routes to and from this neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length>` | Accept sessions from any address in a prefix |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> description <text>` | Free text |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |

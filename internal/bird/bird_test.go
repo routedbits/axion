@@ -233,7 +233,7 @@ func TestRouteQueries(t *testing.T) {
 		{RouteQuery{For: "192.0.2.1"}, "show route for 192.0.2.1 all"},
 		{RouteQuery{For: "192.0.2.1/24"}, "show route 192.0.2.0/24 all"},
 		{RouteQuery{Neighbor: "2001:db8::1"}, "show route all protocol bgp_2001_db8__1"},
-		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route all protocol bgp_fe80__1"},
+		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route all protocol bgp_fe80__1_on_eth0"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised}, "show route all export bgp_192_0_2_1"},
 		{RouteQuery{For: "192.0.2.1", View: Filtered}, "show route for 192.0.2.1 all filtered"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Filtered, Instance: "a"}, "show route all filtered protocol vrf_a__bgp_192_0_2_1 table vrf_a__master4 table vrf_a__master6"},

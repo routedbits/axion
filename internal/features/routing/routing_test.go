@@ -127,7 +127,7 @@ protocol bgp bgp_192_0_2_2 {
 		next hop self;
 	};
 }
-protocol bgp bgp_fe80__2 {
+protocol bgp bgp_fe80__2_on_eth0 {
 	vrf default;
 	local as 65000;
 	neighbor fe80::2 as 64502;
@@ -308,25 +308,29 @@ func TestValidate(t *testing.T) {
 		in   string
 		want []string
 	}{
-		"full":                {full, nil},
-		"empty":               {"", nil},
-		"bgp needs id and as": {"protocols { bgp { group G { type internal; } } }", []string{"router-id", "autonomous-system"}},
-		"zero id":             {"routing-options { router-id 0.0.0.0; }", []string{"must not be 0.0.0.0"}},
-		"no peer-as":          {bgp("type external; neighbor 192.0.2.1;"), []string{"missing peer-as"}},
-		"own as external":     {bgp("type external; neighbor 192.0.2.1 { peer-as 65000; }"), []string{"the group is external"}},
-		"foreign as internal": {bgp("type internal; neighbor 192.0.2.1 { peer-as 65001; }"), []string{"must be the own AS"}},
-		"rr external":         {bgp("type external; route-reflector-client; neighbor 192.0.2.1 { peer-as 65001; }"), []string{"needs an internal group"}},
-		"role internal":       {bgp("type internal; role peer; neighbor 192.0.2.1;"), []string{"role is for external"}},
-		"bfd multihop":        {bgp("type internal; bfd; neighbor 192.0.2.1;"), []string{"needs a local-address"}},
-		"strict without role": {bgp("type external; role-strict; peer-as 1; neighbor 192.0.2.1;"), []string{"needs a role"}},
-		"slow keepalive":      {bgp("type internal; hold-time 9; neighbor 192.0.2.1 { keepalive-time 9; }"), []string{"shorter than the hold-time of 9 s"}},
-		"two sources":         {"routing-options { forwarding-table { source-address [ 192.0.2.1 192.0.2.2 ]; } }", []string{"only one per address family"}},
-		"rpki without server": {"policy-options { policy-statement P { term T { from rpki valid; then accept; } } }", []string{"needs a server"}},
-		"peer in kernel":      {own + "policy-options { policy-statement P { term T { from { prefix-list AS$peer-as; } then accept; } } } routing-options { forwarding-table { export P; } }", []string{`"AS0" is not defined`}},
-		"multihop internal":   {bgp("type internal; multihop 3; neighbor 192.0.2.1;"), []string{"multihop is for external"}},
-		"family of local":     {bgp("type internal; local-address 192.0.2.1; neighbor 2001:db8::1;"), []string{"another address family"}},
-		"ll without if":       {bgp("type internal; neighbor fe80::1;"), []string{"interface must be given"}},
-		"if without ll":       {bgp("type internal; neighbor 192.0.2.1 { interface eth0; }"), []string{"only for them"}},
+		"full":                  {full, nil},
+		"empty":                 {"", nil},
+		"bgp needs id and as":   {"protocols { bgp { group G { type internal; } } }", []string{"router-id", "autonomous-system"}},
+		"zero id":               {"routing-options { router-id 0.0.0.0; }", []string{"must not be 0.0.0.0"}},
+		"no peer-as":            {bgp("type external; neighbor 192.0.2.1;"), []string{"missing peer-as"}},
+		"own as external":       {bgp("type external; neighbor 192.0.2.1 { peer-as 65000; }"), []string{"the group is external"}},
+		"foreign as internal":   {bgp("type internal; neighbor 192.0.2.1 { peer-as 65001; }"), []string{"must be the own AS"}},
+		"rr external":           {bgp("type external; route-reflector-client; neighbor 192.0.2.1 { peer-as 65001; }"), []string{"needs an internal group"}},
+		"role internal":         {bgp("type internal; role peer; neighbor 192.0.2.1;"), []string{"role is for external"}},
+		"bfd multihop":          {bgp("type internal; bfd; neighbor 192.0.2.1;"), []string{"needs a local-address"}},
+		"strict without role":   {bgp("type external; role-strict; peer-as 1; neighbor 192.0.2.1;"), []string{"needs a role"}},
+		"slow keepalive":        {bgp("type internal; hold-time 9; neighbor 192.0.2.1 { keepalive-time 9; }"), []string{"shorter than the hold-time of 9 s"}},
+		"two sources":           {"routing-options { forwarding-table { source-address [ 192.0.2.1 192.0.2.2 ]; } }", []string{"only one per address family"}},
+		"rpki without server":   {"policy-options { policy-statement P { term T { from rpki valid; then accept; } } }", []string{"needs a server"}},
+		"peer in kernel":        {own + "policy-options { policy-statement P { term T { from { prefix-list AS$peer-as; } then accept; } } } routing-options { forwarding-table { export P; } }", []string{`"AS0" is not defined`}},
+		"multihop internal":     {bgp("type internal; multihop 3; neighbor 192.0.2.1;"), []string{"multihop is for external"}},
+		"family of local":       {bgp("type internal; local-address 192.0.2.1; neighbor 2001:db8::1;"), []string{"another address family"}},
+		"ll without if":         {bgp("type internal; neighbor fe80::1;"), []string{"interface must be given"}},
+		"zone and interface":    {bgp("type internal; neighbor fe80::1%eth1 { interface eth1; }"), []string{"given twice"}},
+		"ll with two passwords": {bgp("type internal; neighbor fe80::1%eth1 { authentication-key a; } neighbor fe80::1%eth2;"), []string{"need the same authentication-key"}},
+		"same neighbor twice":   {bgp("type internal; neighbor fe80::1%eth1; neighbor fe80::1 { interface eth1; }"), []string{"already in group G"}},
+		"same ll on two links":  {bgp("type internal; neighbor fe80::1%eth1; neighbor fe80::1%eth2.7;"), nil},
+		"if without ll":         {bgp("type internal; neighbor 192.0.2.1 { interface eth0; }"), []string{"only for them"}},
 		"duplicate neighbor": {own + "protocols { bgp { group A { type internal; neighbor 192.0.2.1; } group B { type internal; neighbor 192.0.2.1; } } }",
 			[]string{"already in group A"}},
 		"static nothing":      {static("10.0.0.0/8;"), []string{"exactly one"}},
@@ -544,4 +548,15 @@ func TestServerNames(t *testing.T) {
 		t.Errorf("names %q", got)
 	}
 	checkWithBird(t, d.configured)
+}
+
+func TestNeighborType(t *testing.T) {
+	for in, want := range map[string]string{
+		"192.0.2.1": "192.0.2.1", "FE80::1": "fe80::1", "FE80::1%eth1": "fe80::1%eth1", "fe80::1%eth1.20": "fe80::1%eth1.20",
+		"2001:db8::1%eth1": "", "192.0.2.1%eth1": "", "fe80::1%": "", "fe80::1%bogus": "", "fe80::1%eth1;": "", "%eth1": "",
+	} {
+		if got, err := neighborType.Parse(in); got != want && err == nil || (err == nil) != (want != "") {
+			t.Errorf("%s: %q, %v", in, got, err)
+		}
+	}
 }
