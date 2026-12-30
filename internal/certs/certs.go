@@ -46,17 +46,31 @@ const (
 // ErrUnknown is returned for certificates that are not configured.
 var ErrUnknown = errors.New("there is no such certificate")
 
-// Request is a certificate that should exist.
+// ErrNotIssued is returned for the renewal of certificates that the user has
+// provided.
+var ErrNotIssued = errors.New("this certificate was loaded, not obtained from an ACME server; load a new one")
+
+// Request is a certificate that should exist: either one that the user has
+// provided, with Chain and Key, or one to obtain.
 type Request struct {
-	Name      string
+	Name       string
+	Chain, Key string // PEM
+
 	Domains   []string
 	Email     string // optional
 	Directory string // of the ACME server
 }
 
+// Where certificates come from.
+const (
+	SourceACME   = "acme"
+	SourceLoaded = "loaded"
+)
+
 // Status describes a certificate.
 type Status struct {
 	Name        string    `json:"name"`
+	Source      string    `json:"source"` // SourceACME or SourceLoaded
 	Domains     []string  `json:"domains"`
 	Valid       bool      `json:"valid"`
 	Issuer      string    `json:"issuer,omitempty"`
@@ -110,11 +124,17 @@ func (m *Manager) Configure(l []Request) {
 	old := m.entries
 	m.entries = map[string]*entry{}
 	for _, r := range l {
-		if o := old[r.Name]; o != nil && o.Directory == r.Directory && o.Email == r.Email && slices.Equal(o.Domains, r.Domains) {
+		if o := old[r.Name]; o != nil && o.Directory == r.Directory && o.Email == r.Email && o.Chain == r.Chain && o.Key == r.Key && slices.Equal(o.Domains, r.Domains) {
 			m.entries[r.Name] = o
 			continue
 		}
 		e := &entry{Request: r}
+		if r.Chain != "" {
+			// The configuration was validated, so this does not fail.
+			e.cert, e.err = Pair(r.Chain, r.Key)
+			m.entries[r.Name] = e
+			continue
+		}
 		if cert, err := m.load(r); err == nil {
 			e.cert = cert
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -140,6 +160,9 @@ func (m *Manager) Renew(name string) error {
 	if e == nil {
 		return fmt.Errorf("%w: %s", ErrUnknown, name)
 	}
+	if e.Chain != "" {
+		return ErrNotIssued
+	}
 	e.next, e.pause = time.Time{}, -1
 	m.poke()
 	return nil
@@ -162,7 +185,18 @@ func (m *Manager) Status() []Status {
 	defer m.mu.Unlock()
 	out := []Status{}
 	for _, e := range m.entries {
-		s := Status{Name: e.Name, Domains: e.Domains, NextAttempt: e.due()}
+		s := Status{Name: e.Name, Source: SourceACME, Domains: e.Domains}
+		if e.Chain != "" {
+			s.Source = SourceLoaded
+			if e.cert != nil {
+				s.Domains = slices.Clone(e.cert.Leaf.DNSNames)
+				for _, ip := range e.cert.Leaf.IPAddresses {
+					s.Domains = append(s.Domains, ip.String())
+				}
+			}
+		} else {
+			s.NextAttempt = e.due()
+		}
 		if e.err != nil {
 			s.Error = e.err.Error()
 		}
@@ -206,6 +240,9 @@ func (m *Manager) Run(ctx context.Context) {
 		}
 		m.mu.Unlock()
 		for _, e := range entries {
+			if e.Chain != "" {
+				continue
+			}
 			m.mu.Lock()
 			due := time.Until(e.due())
 			m.mu.Unlock()

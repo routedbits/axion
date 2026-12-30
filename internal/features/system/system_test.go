@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/config"
@@ -154,8 +155,8 @@ func TestCertificates(t *testing.T) {
 	api := &fakeListener{}
 	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: api, SSH: &fakeSSH{},
 		SetCertificates: func(l []certs.Request) { got = l }, SetDevice: func(string) {}, LearnedDNS: learned}
-	c := testutil.Config(t, f.Schema(), `system { certificate web { domain [ a.example.net b.example.net ]; email x@example.net; }
-certificate test { domain c.example.net; directory https://acme.example.net/dir; } services { api { enable; certificate web; } } }`)
+	c := testutil.Config(t, f.Schema(), `system { certificate web { acme { domain [ a.example.net b.example.net ]; email x@example.net; } }
+certificate test { acme { domain c.example.net; directory https://acme.example.net/dir; } } services { api { enable; certificate web; } } }`)
 	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...))
 	if err := f.Apply(context.Background(), c); err != nil {
 		t.Fatal(err)
@@ -167,5 +168,11 @@ certificate test { domain c.example.net; directory https://acme.example.net/dir;
 		t.Errorf("the check would not pass the firewall: %s", ports)
 	}
 	c = testutil.Config(t, f.Schema(), `system { certificate web; services { api { enable; port 80; certificate other; } } }`)
-	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...), "other", "needs a domain", "same port")
+	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...), "other", "needs acme with a domain")
+	c = testutil.Config(t, f.Schema(), `system { certificate web { acme { domain a.example.net; } } services { api { enable; port 80; } } }`)
+	testutil.WantErrors(t, f.Validate(c), "same port")
+	leaf, _, _, _ := testutil.Certificate(t, time.Now(), "a.example.net")
+	pem := strings.ReplaceAll(leaf, "\n", `\n`)
+	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain a.example.net; } chain "`+pem+`"; } certificate b { chain "`+pem+`"; } }`)
+	testutil.WantErrors(t, f.Validate(c), "certificate a: either acme", "certificate b: both chain and private-key are needed")
 }

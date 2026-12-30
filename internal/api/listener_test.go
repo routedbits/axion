@@ -13,9 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/testutil"
 )
 
 func TestListeners(t *testing.T) {
@@ -90,6 +93,35 @@ func TestCertificateIsKept(t *testing.T) {
 	}
 	if _, _, err := api.Certificate("/nonexistent/tls.pem"); err == nil {
 		t.Error("unwritable directory accepted")
+	}
+}
+
+// TestCertificateForAnAddress: clients that connect by address send no name.
+func TestCertificateForAnAddress(t *testing.T) {
+	leaf, _, _, key := testutil.Certificate(t, time.Now().Add(time.Hour), "127.0.0.1")
+	pair, err := certs.Pair(leaf, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &certs.Manager{Dir: t.TempDir(), Log: slog.New(slog.DiscardHandler)}
+	m.Configure([]certs.Request{{Name: "own", Chain: leaf, Key: key}})
+	srv := api.HTTPServer(http.NotFoundHandler(), m.Log)
+	t.Cleanup(func() { _ = srv.Close() })
+	l := &api.Listeners{Server: srv, Certificates: m.Get, Log: m.Log}
+	l.UseCertificate("own")
+	if err := l.Listen([]string{"127.0.0.1:18448", "127.0.0.2:18448"}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := tls.Dial("tcp", "127.0.0.1:18448", &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if !c.ConnectionState().PeerCertificates[0].Equal(pair.Leaf) {
+		t.Error("another certificate")
+	}
+	if _, err := tls.Dial("tcp", "127.0.0.2:18448", &tls.Config{InsecureSkipVerify: true}); err == nil {
+		t.Error("the certificate is not for this address")
 	}
 }
 

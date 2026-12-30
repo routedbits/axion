@@ -469,10 +469,13 @@ Host settings.
 | `login user <name> authentication encrypted-password <hash>` | Hashed password |
 | `login user <name> authentication plain-text-password <text>` | New password, stored as hash |
 | `login user <name> authentication ssh-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys for SSH, in quotes |
-| `certificate <name>` | Certificate from Let's Encrypt or another ACME server, whose terms you accept with it |
-| `certificate <name> domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable |
-| `certificate <name> email <address>` | Contact for the authority |
-| `certificate <name> directory <url>` | ACME server (default: Let's Encrypt) |
+| `certificate <name>` | Certificate for the API and other services |
+| `certificate <name> acme` | Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it |
+| `certificate <name> acme domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable |
+| `certificate <name> acme email <address>` | Contact for the authority |
+| `certificate <name> acme directory <url>` | ACME server (default: Let's Encrypt) |
+| `certificate <name> chain <pem>` | Certificate of your own with its intermediate ones, PEM (see: load certificate) |
+| `certificate <name> private-key <pem>` | Key of that certificate, PEM without passphrase (see: load certificate) |
 | `services` | Management services |
 | `services ssh` | Command line over SSH, for users with an ssh-key |
 | `services ssh enable` | Accept connections |

@@ -18,7 +18,6 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show instances` | Routing instances (VRF) | yes |
 | `show interfaces` | Interface state | yes |
 | `show interfaces optics` | Light levels of transceivers | yes |
-| `show lockout` | Failed logins, and which addresses may not try for a while | yes |
 | `show log` | Messages of the kernel, BIRD and the system | yes |
 | `show metrics` | State as Prometheus metrics |  |
 | `show neighbors` | Hosts on connected networks (ARP, ND) | yes |
@@ -27,9 +26,10 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show route filtered` | Routes that an import policy has rejected (needs keep-filtered) | yes |
 | `show route summary` | Size of the routing tables | yes |
 | `show system` | System information | yes |
-| `show system certificates` | Certificates from Let's Encrypt or another server | yes |
+| `show system certificates` | Certificates and how long they are valid | yes |
 | `show system backup` | Copies of the configuration in git repositories | yes |
 | `show system commit` | Commit history, or what one commit changed | yes |
+| `show system lockout` | Failed logins, and which addresses may not try for a while | yes |
 | `show system rollback` | What would change with an earlier configuration, or between two | yes |
 | `show system services` | Processes and their health | yes |
 | `show system disks` | Installation targets | yes |
@@ -45,7 +45,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute` | Show the path to a host | yes |
 | `mtr` | Watch the path to a host | yes |
 | `clear bgp` | Restart a BGP session |  |
-| `clear lockout` | Let an address log in again, or all without one |  |
+| `clear system lockout` | Let an address log in again, or all without one |  |
 | `configure` | Enter configuration mode |  |
 | `request api-token` | Generate an API token | yes |
 | `request system backup push` | Push to a git repository now |  |
@@ -71,6 +71,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `exit` | Go up a level or leave configuration mode |  |
 | `help` | Manual of this router |  |
 | `insert` | Reorder: insert <path> before\|after <name> |  |
+| `load certificate` | A certificate and its private key, PEM in any order |  |
 | `load merge` | Add to the candidate |  |
 | `load replace` | Replace the candidate |  |
 | `load set` | Run set and delete commands |  |

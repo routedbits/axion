@@ -159,8 +159,8 @@ func (b Backups) Push(name string, adopt bool) error {
 // Status implements api.Certificates.
 func (*Machine) Status() []certs.Status {
 	return []certs.Status{
-		{Name: "web", Domains: []string{"r1.example.net"}, Valid: true, Issuer: "CN=Fake CA", NotAfter: time.Now().Add(60*24*time.Hour + time.Minute)},
-		{Name: "new", Domains: []string{"r2.example.net"}, Error: "no address for r2.example.net", NextAttempt: time.Now().Add(time.Hour)},
+		{Name: "web", Source: certs.SourceACME, Domains: []string{"r1.example.net"}, Valid: true, Issuer: "CN=Fake CA", NotAfter: time.Now().Add(60*24*time.Hour + time.Minute)},
+		{Name: "new", Source: certs.SourceACME, Domains: []string{"r2.example.net"}, Error: "no address for r2.example.net", NextAttempt: time.Now().Add(time.Hour)},
 	}
 }
 

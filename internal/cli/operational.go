@@ -43,7 +43,6 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
 				{name: "optics", help: "Light levels of transceivers", run: showOptics, data: true, complete: completeCard},
 			}},
-			{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
 			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
 			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
@@ -53,9 +52,10 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
-				{name: "certificates", help: "Certificates from Let's Encrypt or another server", run: noArgs(showCertificates), data: true},
+				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
+				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
@@ -75,7 +75,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "mtr", help: "Watch the path to a host", run: mtr, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
 		{name: "clear", help: "Reset something", sub: []*command{
 			{name: "bgp", help: "Restart a BGP session", run: clearBGP, options: clearOptions, complete: clearOptions.after(completeNeighbor)},
-			{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},
+			{name: "system", help: "System state", sub: []*command{
+				{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},
+			}},
 		}},
 		{name: "configure", help: "Enter configuration mode", run: noArgs(func(s *Shell, _ context.Context) error {
 			s.configuring, s.path = true, nil
@@ -226,12 +228,12 @@ func clearLockout(s *Shell, ctx context.Context, args []string) error {
 	case 1:
 		r.Source = args[0]
 	default:
-		return errors.New("usage: clear lockout [<address>]")
+		return errors.New("usage: clear system lockout [<address>]")
 	}
 	if err := s.Client.Do(ctx, http.MethodPost, "/v1/system/lockouts/clear", nil, r, nil); err != nil {
 		return err
 	}
-	s.printf("Cleared. See: show lockout\n")
+	s.printf("Cleared. See: show system lockout\n")
 	return nil
 }
 
@@ -253,13 +255,16 @@ func showCertificates(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Certificate", "State", "Until", "Issuer", "Domains")
+			row("Certificate", "Source", "State", "Until", "Issuer", "Names")
 			for _, c := range l {
 				state, until := s.paint(red, "missing"), "-"
-				if c.Valid {
-					state, until = s.paint(green, "valid"), c.NotAfter.Format(time.DateOnly)
+				if !c.NotAfter.IsZero() {
+					state, until = s.paint(red, "expired"), c.NotAfter.Format(time.DateOnly)
 				}
-				row(c.Name, state, until, cmp.Or(c.Issuer, "-"), strings.Join(c.Domains, " "))
+				if c.Valid {
+					state = s.paint(green, "valid")
+				}
+				row(c.Name, c.Source, state, until, cmp.Or(c.Issuer, "-"), strings.Join(c.Domains, " "))
 			}
 		})
 		for _, c := range l {

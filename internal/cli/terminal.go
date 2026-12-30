@@ -41,6 +41,13 @@ func (w crlf) Write(p []byte) (int, error) {
 	return len(p), err
 }
 
+// forgetful is a history that stays empty.
+type forgetful struct{}
+
+func (forgetful) Add(string)    {}
+func (forgetful) Len() int      { return 0 }
+func (forgetful) At(int) string { panic("the history is empty") } // as documented
+
 // Command runs a single command on a terminal, with live displays and Ctrl-C.
 func Command(ctx context.Context, c *client.Client, rw Terminal, line string, open Opener) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -69,6 +76,10 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		return err == nil && strings.EqualFold(strings.TrimSpace(l), "yes")
 	}
 	s.ReadBlock = func() (string, error) {
+		// Such text may contain private keys, which the arrow keys must not
+		// bring back.
+		defer func(h term.History) { t.History = h }(t.History)
+		t.History = forgetful{}
 		t.SetPrompt("")
 		var b strings.Builder
 		for {

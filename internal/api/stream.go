@@ -353,7 +353,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /v1/system/certificates", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Certificates.Status(), nil })
 	s.route(mux, "POST /v1/system/certificates/{name}/renew", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		err := s.Certificates.Renew(r.PathValue("name"))
-		if errors.Is(err, certs.ErrUnknown) {
+		if errors.Is(err, certs.ErrUnknown) || errors.Is(err, certs.ErrNotIssued) {
 			err = badRequest(err)
 		}
 		return nil, err

@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/certs"
+	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/config"
 )
 
@@ -27,6 +31,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "help", help: "Manual of this router", run: help, complete: completeHelp},
 		{name: "insert", help: "Reorder: insert <path> before|after <name>", run: runInsert, complete: here},
 		{name: "load", help: "Read a configuration from the terminal", sub: []*command{
+			{name: "certificate", help: "A certificate and its private key, PEM in any order", run: runLoadCertificate, complete: completeCertificate},
 			{name: "merge", help: "Add to the candidate", run: runLoad("text", "merge")},
 			{name: "replace", help: "Replace the candidate", run: runLoad("text", "replace")},
 			{name: "set", help: "Run set and delete commands", run: runLoad("set", "merge")},
@@ -223,6 +228,46 @@ func runLoad(format, mode string) func(*Shell, context.Context, []string) error 
 		s.printf("load complete\n")
 		return nil
 	})
+}
+
+func runLoadCertificate(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: load certificate <name>")
+	}
+	s.printf("[Paste the certificate, its intermediate ones and the private key. Type ^D at a new line to end input]\n")
+	in, err := s.ReadBlock()
+	if err != nil {
+		return err
+	}
+	chain, key, err := certs.Split(in)
+	if err != nil {
+		return err
+	}
+	pair, err := certs.Pair(chain, key)
+	if err != nil {
+		return err
+	}
+	path := []string{"system", "certificate", args[0]}
+	set := func(name, value string) api.Operation {
+		return api.Operation{Op: "set", Path: append(slices.Clone(path), name, value)}
+	}
+	var ops []api.Operation
+	if old, err := client.Get[string](ctx, s.Client, "/v1/config", url.Values{"source": {"candidate"}, "path": append(slices.Clone(path), "acme")}); err == nil && old != "" {
+		ops = append(ops, api.Operation{Op: "delete", Path: append(slices.Clone(path), "acme")})
+	}
+	if err := s.Client.Edit(ctx, append(ops, set("chain", chain), set("private-key", key))...); err != nil {
+		return err
+	}
+	leaf := pair.Leaf
+	names := leaf.DNSNames
+	for _, ip := range leaf.IPAddresses {
+		names = append(names, ip.String())
+	}
+	s.printf("Certificate for %s\nIssued by %s, valid until %s\nload complete\n", strings.Join(names, " "), leaf.Issuer, leaf.NotAfter.Format(time.DateOnly))
+	if time.Now().After(leaf.NotAfter) {
+		s.printf("Warning: this certificate has expired\n")
+	}
+	return nil
 }
 
 func runOperational(s *Shell, ctx context.Context, args []string) error {

@@ -17,5 +17,5 @@ func TestShowLockout(t *testing.T) {
 	defer srv.Close()
 	r := newRig(t)
 	r.Client = client.Remote(strings.TrimPrefix(srv.URL, "https://"), fingerprint(srv))
-	r.contains(r.run("show lockout"), "198.51.100.7", "ssh", "root", "2026-12-30 10:22:44", "2001:db8:7:1::/64")
+	r.contains(r.run("show system lockout"), "198.51.100.7", "ssh", "root", "2026-12-30 10:22:44", "2001:db8:7:1::/64")
 }

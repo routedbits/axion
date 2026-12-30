@@ -73,12 +73,12 @@ system {
 * To see what is going on, and to let somebody in again:
 
 ```
-admin@edge1> show lockout
+admin@edge1> show system lockout
 Source             Failures  Service  Last user  Last                 Locked out until
 198.51.100.7       6         ssh      root       2026-12-30 10:12:44  2026-12-30 10:22:44
 2001:db8:7:1::/64  2         api      jo         2026-12-30 10:09:03  -
 admin@edge1> show log | match login
-admin@edge1> clear lockout 198.51.100.7
+admin@edge1> clear system lockout 198.51.100.7
 ```
 
 Better than any of this is a service that strangers cannot reach: with an
@@ -123,6 +123,12 @@ axion -router edge1.example.net -fingerprint <sha256> show bgp
 
 ## Certificates
 
+The API and the metrics have a self-signed certificate at first. `system
+certificate` defines better ones, from an ACME server or from a certificate
+authority of your choice, and each service selects one by name.
+
+### Let's Encrypt and other ACME servers
+
 A certificate from [Let's Encrypt](https://letsencrypt.org) that browsers and
 scripts trust, obtained and renewed by the router itself:
 
@@ -137,8 +143,10 @@ system {
         }
     }
     certificate web {
-        domain edge1.example.net;
-        email noc@example.net;
+        acme {
+            domain edge1.example.net;
+            email noc@example.net;
+        }
     }
     services {
         api {
@@ -169,10 +177,45 @@ telemetry {
 * Try with `directory https://acme-staging-v02.api.letsencrypt.org/directory`
   first: the real server allows few attempts. Other ACME servers work too, if
   they need no account set up in advance.
-* Connections by IP address still get the self-signed certificate, and so does
-  the command line with `-fingerprint`. With a public certificate,
-  `axion -router edge1.example.net show bgp` needs no fingerprint.
 * The clock of the VM must be right.
+
+### A certificate of your own
+
+From a commercial or an internal authority. `load certificate` takes the
+certificate, the intermediate ones and the private key, in any order:
+
+```
+admin@edge1# load certificate corporate
+[Paste the certificate, its intermediate ones and the private key. Type ^D at a new line to end input]
+...
+Certificate for edge1.example.net 192.0.2.10
+Issued by CN=Example Issuing CA, valid until 2027-11-30
+load complete
+admin@edge1# set system services api certificate corporate
+admin@edge1# commit
+```
+
+Or from files:
+
+```sh
+(echo configure; echo load certificate corporate; cat edge1.pem intermediate.pem edge1.key
+ echo .; echo commit) | ssh admin@edge1
+```
+
+* It is checked that they belong together. The key must not have a passphrase.
+* They become `chain` and `private-key` in the configuration, so commits,
+  `rollback` and the API treat them like anything else. The key is a secret: only
+  super-users see it, and [backups to git](#backup-to-git) leave it out.
+* The router cannot renew it. Watch `show system certificates` or the metric
+  `axion_certificate_expiry_seconds`, and load the new one with the same name.
+
+### Which one clients get
+
+Clients get the selected certificate if it is valid and has the name, or the
+address, that they connected to. Otherwise, and for the command line with
+`-fingerprint`, it is the self-signed one, so that a problem with a certificate
+never locks you out. If the certificate is good,
+`axion -router edge1.example.net show bgp` needs no fingerprint.
 
 SSH does not use certificates of this kind; compare its fingerprint.
 

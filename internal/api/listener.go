@@ -79,7 +79,7 @@ func (l *Listeners) tls() *tls.Config {
 	}
 	c.GetCertificate = func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		if name := l.certificate.Load(); name != nil && *name != "" {
-			if cert := l.Certificates(*name, h.ServerName); cert != nil {
+			if cert := l.Certificates(*name, serverName(h)); cert != nil {
 				return cert, nil
 			}
 		}
@@ -89,6 +89,16 @@ func (l *Listeners) tls() *tls.Config {
 		return nil, nil // the own one
 	}
 	return c
+}
+
+// serverName is what the client has connected to. Without a name that is an
+// address, which a certificate may have as well.
+func serverName(h *tls.ClientHelloInfo) string {
+	if h.ServerName != "" || h.Conn == nil {
+		return h.ServerName
+	}
+	address, _, _ := net.SplitHostPort(h.Conn.LocalAddr().String())
+	return address
 }
 
 // Listen implements system.Listener.

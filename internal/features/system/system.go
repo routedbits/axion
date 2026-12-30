@@ -71,9 +71,33 @@ func checkDirectory(s string) (string, error) {
 
 func certificates(c *config.Node) (out []certs.Request) {
 	for _, n := range c.Get("system").Entries("certificate") {
-		out = append(out, certs.Request{Name: n.Key, Domains: n.Strs("domain"), Email: n.Str("email"), Directory: cmp.Or(n.Str("directory"), certs.LetsEncrypt)})
+		r := certs.Request{Name: n.Key, Chain: n.Str("chain"), Key: n.Str("private-key")}
+		if a := n.Get("acme"); n.Has("acme") {
+			r.Domains, r.Email, r.Directory = a.Strs("domain"), a.Str("email"), cmp.Or(a.Str("directory"), certs.LetsEncrypt)
+		}
+		out = append(out, r)
 	}
 	return out
+}
+
+func checkCertificates(c *config.Node) (errs []error) {
+	for _, n := range c.Get("system").Entries("certificate") {
+		var err error
+		switch loaded := n.Has("chain") || n.Has("private-key"); {
+		case loaded && n.Has("acme"):
+			err = errors.New("either acme, or chain and private-key, but not both")
+		case loaded:
+			// Expired ones pass: they must not keep the rest of the
+			// configuration from starting.
+			_, err = certs.Pair(n.Str("chain"), n.Str("private-key"))
+		case len(n.Get("acme").Strs("domain")) == 0:
+			err = fmt.Errorf("needs acme with a domain, or a certificate of your own: load certificate %s", n.Key)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("system certificate %s: %w", n.Key, err))
+		}
+	}
+	return errs
 }
 
 // DefaultSSHPort is where SSH clients connect.
@@ -124,10 +148,14 @@ func (Feature) Schema() []*schema.Node {
 				}},
 			}},
 		}},
-		{Name: "certificate", Help: "Certificate from Let's Encrypt or another ACME server, whose terms you accept with it", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-			{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable", Kind: schema.LeafList, Type: domainType},
-			{Name: "email", Help: "Contact for the authority", Kind: schema.Leaf, Type: schema.Match("<address>", `[^@\s]+@[^@\s]+`)},
-			{Name: "directory", Help: "ACME server (default: Let's Encrypt)", Kind: schema.Leaf, Type: schema.Func("<url>", checkDirectory)},
+		{Name: "certificate", Help: "Certificate for the API and other services", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "acme", Help: "Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it", Children: []*schema.Node{
+				{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable", Kind: schema.LeafList, Type: domainType},
+				{Name: "email", Help: "Contact for the authority", Kind: schema.Leaf, Type: schema.Match("<address>", `[^@\s]+@[^@\s]+`)},
+				{Name: "directory", Help: "ACME server (default: Let's Encrypt)", Kind: schema.Leaf, Type: schema.Func("<url>", checkDirectory)},
+			}},
+			{Name: "chain", Help: "Certificate of your own with its intermediate ones, PEM (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseChain)},
+			{Name: "private-key", Help: "Key of that certificate, PEM without passphrase (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseKey), Secret: true},
 		}},
 		{Name: "services", Help: "Management services", Children: []*schema.Node{
 			{Name: "ssh", Help: "Command line over SSH, for users with an ssh-key", Children: []*schema.Node{
@@ -160,11 +188,7 @@ func (Feature) Validate(c *config.Node) []error {
 	}) {
 		errs = append(errs, errors.New("system services ssh: no user has an ssh-key, so nobody could log in"))
 	}
-	for _, n := range c.Get("system").Entries("certificate") {
-		if len(n.Strs("domain")) == 0 {
-			errs = append(errs, fmt.Errorf("system certificate %s: needs a domain", n.Key))
-		}
-	}
+	errs = append(errs, checkCertificates(c)...)
 	ports := Ports(c)
 	if slices.Sort(ports); len(slices.Compact(slices.Clone(ports))) != len(ports) {
 		errs = append(errs, errors.New("system services: two services use the same port"))
@@ -228,7 +252,7 @@ func Ports(root *config.Node) (out []string) {
 			out = append(out, strconv.Itoa(s.Int("port", port)))
 		}
 	}
-	if len(root.Get("system").Entries("certificate")) > 0 {
+	if slices.ContainsFunc(root.Get("system").Entries("certificate"), func(n *config.Node) bool { return n.Has("acme") }) {
 		out = append(out, strconv.Itoa(ChallengePort))
 	}
 	return out

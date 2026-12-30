@@ -2,10 +2,19 @@
 package testutil
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
+	"math/big"
+	"net"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/schema"
@@ -46,4 +55,54 @@ func RequireNamespace(t testing.TB) {
 	if os.Getenv("AXION_NETNS") == "" {
 		t.Skip("needs a private network namespace (make test)")
 	}
+}
+
+// Certificate issues a certificate for names and addresses from an intermediate
+// authority. It returns PEM: the certificate, that of the intermediate, that of
+// the root, and the key.
+func Certificate(t testing.TB, until time.Time, names ...string) (leaf, intermediate, root, key string) {
+	t.Helper()
+	type issuer struct {
+		cert *x509.Certificate
+		key  *ecdsa.PrivateKey
+	}
+	serial := int64(0)
+	issue := func(name string, by *issuer, names []string) issuer {
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		serial++
+		c := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: name}, NotBefore: until.Add(-90 * 24 * time.Hour), NotAfter: until,
+			BasicConstraintsValid: true, IsCA: len(names) == 0, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
+		for _, n := range names {
+			if ip := net.ParseIP(n); ip != nil {
+				c.IPAddresses = append(c.IPAddresses, ip)
+			} else {
+				c.DNSNames = append(c.DNSNames, n)
+			}
+		}
+		if by == nil {
+			by = &issuer{c, k}
+		}
+		der, err := x509.CreateCertificate(rand.Reader, c, by.cert, k.Public(), by.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err = x509.ParseCertificate(der); err != nil {
+			t.Fatal(err)
+		}
+		return issuer{c, k}
+	}
+	ca := issue("Test Root", nil, nil)
+	sub := issue("Test Issuing CA", &ca, nil)
+	end := issue("router", &sub, names)
+	der, err := x509.MarshalECPrivateKey(end.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := func(kind string, b []byte) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: b}))
+	}
+	return enc("CERTIFICATE", end.cert.Raw), enc("CERTIFICATE", sub.cert.Raw), enc("CERTIFICATE", ca.cert.Raw), enc("EC PRIVATE KEY", der)
 }
