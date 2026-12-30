@@ -5,8 +5,8 @@
 
 # axion
 
-A small, immutable BGP router for virtual machines at hosting providers, made
-to carry the full internet table on a cheap VM.
+A small, immutable software router for virtual machines, real servers and
+containers, configured and operated through an API.
 
 * **Routing:** [BIRD 3](https://bird.network.cz) with BGP for IPv4 and IPv6,
   routing instances (VRF), route policies with parameters and variables, RPKI,

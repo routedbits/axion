@@ -1,6 +1,6 @@
 # Axion architecture
 
-Axion is an immutable x86-64 software router for small provider VMs. The goals,
+Axion is a small, immutable software router for x86-64. The goals,
 in priority order: correct and recoverable, small (disk and RAM), easy to extend.
 
 ## Decisions
@@ -84,7 +84,8 @@ exit. The daemon's watchdog restarts services that run but do not answer.
 | console | `axion` | None; it is a client of the API |
 
 The operations of root are in `internal/privileged`: write a system image, select a
-slot, install to a disk, restart, set the host name. Root checks the signature of an
+slot, install to a disk, restart, set the host name, stop writing to the disk for up to
+ten seconds. Root checks the signature of an
 image itself. So a weakness in what strangers can reach does not lead to root, to
 another kernel, or to a system that is still infected after a restart. No process can
 gain rights with another program (`no_new_privs`).
@@ -106,6 +107,7 @@ asks for it with bad intentions.
 | `internal/logs`, `telemetry` | One buffer for kernel, BIRD and daemon; shipping to Loki, syslog and remote write |
 | `internal/collector` | Metrics, for scraping and for remote write |
 | `internal/health` | Watchdog |
+| `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |
 | `internal/vrf` | Instances as Linux VRF devices; the sockets of the router itself are bound to one |
 
