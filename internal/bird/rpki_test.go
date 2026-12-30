@@ -20,7 +20,8 @@ func TestRealOrigins(t *testing.T) {
 	}
 	a := rtr.Serve(t, 2, []rtr.Origin{{Prefix: "192.0.2.0/24", Max: 24, AS: 65001}, {Prefix: "192.0.2.0/24", Max: 25, AS: 65002}, {Prefix: "192.0.0.0/16", Max: 20, AS: 65003}, {Prefix: "10.0.0.0/8", Max: 8, AS: 0}, {Prefix: "2001:db8::/32", Max: 48, AS: 65001}})
 	b := rtr.Serve(t, 2, []rtr.Origin{{Prefix: "192.0.2.0/24", Max: 24, AS: 65001}, {Prefix: "198.51.100.0/24", Max: 24, AS: 65001}})
-	d := start(t, fmt.Sprintf(`router id 1.1.1.1; roa4 table rpki4; roa6 table rpki6; protocol device {}
+	d := start(t, fmt.Sprintf(`router id 1.1.1.1; ipv4 table master4; ipv6 table master6; roa4 table rpki4; roa6 table rpki6; protocol device {}
+protocol static { ipv4; route 0.0.0.0/0 blackhole; }
 protocol rpki rpki_a { description "a"; vrf default; roa4 { table rpki4; }; roa6 { table rpki6; }; remote 127.0.0.1 port %d; }
 protocol rpki rpki_b { description "b"; roa4 { table rpki4; }; roa6 { table rpki6; }; remote 127.0.0.1 port %d; }
 protocol rpki rpki_c { description "c"; roa4 { table rpki4; }; remote 127.0.0.1 port 1; retry 5; }
@@ -50,6 +51,11 @@ protocol rpki rpki_d { disabled; description "d"; roa4 { table rpki4; }; remote 
 	}
 	if x := state["d"].RPKI; state["d"].Up || x.Address != "" {
 		t.Errorf("cache without address: %+v", x)
+	}
+
+	// What the caches say about prefixes are no routes.
+	if l, _, err := d.Routes(ctx, RouteQuery{}); err != nil || len(l) != 1 || l[0].Protocol != "static" {
+		t.Errorf("routes: %+v, %v", l, err)
 	}
 
 	as := func(n uint32) *uint32 { return &n }

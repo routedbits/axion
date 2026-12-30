@@ -177,7 +177,7 @@ func TestRouteAttributes(t *testing.T) {
 	if _, err := exec.LookPath("bird"); err != nil {
 		t.Skip("needs BIRD (make test)")
 	}
-	d := start(t, `router id 1.1.1.1; protocol device {} protocol bgp `+ProtocolName("", netip.MustParseAddr("127.0.0.2"))+` {
+	d := start(t, `router id 1.1.1.1; ipv4 table master4; ipv6 table master6; protocol device {} protocol bgp `+ProtocolName("", netip.MustParseAddr("127.0.0.2"))+` {
   local 127.0.0.1 port 17903 as 65001; neighbor 127.0.0.2 port 17904 as 65001; multihop; ipv4 { import limit 10 action restart; import all; export none; }; }`)
 	start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4 { import filter {
   bgp_path.prepend(65010); bgp_path.prepend(65009); bgp_origin = ORIGIN_EGP; bgp_med = 50; bgp_local_pref = 300;
@@ -229,15 +229,16 @@ func TestRouteQueries(t *testing.T) {
 		q    RouteQuery
 		want string // "" means rejected
 	}{
-		{RouteQuery{}, "show route all"},
-		{RouteQuery{For: "192.0.2.1"}, "show route for 192.0.2.1 all"},
-		{RouteQuery{For: "192.0.2.1/24"}, "show route 192.0.2.0/24 all"},
-		{RouteQuery{Neighbor: "2001:db8::1"}, "show route all protocol bgp_2001_db8__1"},
-		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route all protocol bgp_fe80__1_on_eth0"},
+		{RouteQuery{}, "show route all table master4 table master6"},
+		{RouteQuery{For: "192.0.2.1"}, "show route for 192.0.2.1 all table master4"},
+		{RouteQuery{For: "192.0.2.1/24"}, "show route 192.0.2.0/24 all table master4"},
+		{RouteQuery{Neighbor: "2001:db8::1"}, "show route all protocol bgp_2001_db8__1 table master4 table master6"},
+		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route all protocol bgp_fe80__1_on_eth0 table master4 table master6"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised}, "show route all export bgp_192_0_2_1"},
-		{RouteQuery{For: "192.0.2.1", View: Filtered}, "show route for 192.0.2.1 all filtered"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised, Instance: "a"}, "show route all export vrf_a__bgp_192_0_2_1"},
+		{RouteQuery{For: "192.0.2.1", View: Filtered}, "show route for 192.0.2.1 all filtered table master4"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Filtered, Instance: "a"}, "show route all filtered protocol vrf_a__bgp_192_0_2_1 table vrf_a__master4 table vrf_a__master6"},
-		{RouteQuery{Neighbor: "192.0.2.1", Active: true}, "show route all primary protocol bgp_192_0_2_1"},
+		{RouteQuery{Neighbor: "192.0.2.1", Active: true}, "show route all primary protocol bgp_192_0_2_1 table master4 table master6"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Received, For: "10.0.0.1"}, "show route for 10.0.0.1 all import table bgp_192_0_2_1.ipv4"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Received, Active: true}, ""},
 		{RouteQuery{View: Received}, ""},

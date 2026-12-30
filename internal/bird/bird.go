@@ -695,7 +695,8 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 	}
 	if q.Table != "" {
 		cmd += " table " + q.Table
-	} else if q.Instance != "" {
+	} else if q.View != Advertised { // the neighbor has its own tables then
+		// Without them, BIRD would add all of the RPKI data, which are no routes.
 		for _, v4 := range families {
 			cmd += " table " + TableName(q.Instance, v4)
 		}
