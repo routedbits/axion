@@ -7,11 +7,11 @@ filter:
 
 | Traffic | Treatment |
 |---|---|
-| BGP and BFD from configured neighbors and `listen-range` | Accepted without limit |
+| BGP and BFD from configured neighbors and `listen-range` | Accepted without limit; for other services they are like everybody else |
 | BGP and BFD from anyone else | Dropped |
-| Answers to connections of the router | Accepted |
-| New connections to SSH, API, metrics | 20 per second and source |
-| Neighbor discovery (IPv6) | 1000 per second |
+| Connections that are open | Accepted |
+| New connections to SSH, API, metrics | 20 per second and source, with IPv6 per /64 |
+| Neighbor discovery (IPv6) | 1000 per second, dropped if it comes from another network |
 | Other ICMP | 200 per second |
 | WireGuard | Accepted, it protects itself |
 | Anything else | 2000 per second |

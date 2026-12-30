@@ -50,7 +50,9 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 	if cp.Has("disable") {
 		return
 	}
-	rule := func(format string, a ...any) { fmt.Fprintf(chains, "\t\t"+format+"\n", a...) }
+	rule := func(format string, a ...any) {
+		chains.WriteString("\t\t" + strings.TrimSpace(fmt.Sprintf(format, a...)) + "\n")
+	}
 	drop := func(match, name string) {
 		fmt.Fprintf(counters, "\tcounter %s { }\n", counterName(ControlPlane, name))
 		rule("%s counter name %s drop", match, counterName(ControlPlane, name))
@@ -60,8 +62,10 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 		drop(match, name)
 	}
 
-	fmt.Fprintf(counters, "\tset management4 { type ipv4_addr; size 65535; flags dynamic,timeout; timeout 10s; }\n")
-	fmt.Fprintf(counters, "\tset management6 { type ipv6_addr; size 65535; flags dynamic,timeout; timeout 10s; }\n")
+	// A source is remembered just longer than its limit needs, so that many of
+	// them do not fill the set.
+	fmt.Fprintf(counters, "\tset management4 { type ipv4_addr; size 65535; flags dynamic,timeout; timeout 2s; }\n")
+	fmt.Fprintf(counters, "\tset management6 { type ipv6_addr; size 65535; flags dynamic,timeout; timeout 2s; }\n")
 	fmt.Fprintf(chains, "\tchain control_plane {\n\t\ttype filter hook input priority filter - 10; policy accept;\n")
 	rule("iif lo accept")
 	const bfd = "udp dport { 3784, 3785, 4784 }"
@@ -78,7 +82,7 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 				if nets[0].Bits() > 0 { // else everyone may connect
 					from = in + map[bool]string{true: "ip", false: "ip6"}[v4] + " saddr " + nft.Prefixes(nets)
 				}
-				rule("%s meta l4proto tcp accept", from)
+				rule("%s tcp dport 179 accept", from)
 				rule("%s %s accept", from, bfd)
 			}
 		}
@@ -94,7 +98,12 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 	}
 	drop("tcp dport 179", "bgp-unknown-neighbor")
 	drop(bfd, "bfd-unknown-neighbor")
-	police("icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }", "neighbor-discovery", neighborRate)
+	// These only count from the same network, which nobody else can pretend: a
+	// router on the way would have lowered the hop limit. Others must not use
+	// up the rate.
+	const nd = "icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }"
+	drop(nd+" ip6 hoplimit != 255", "neighbor-discovery-from-afar")
+	police(nd, "neighbor-discovery", neighborRate)
 	police("meta l4proto { icmp, icmpv6 }", "icmp", cp.Int("icmp-rate", icmpRate))
 
 	var ports []string
@@ -110,12 +119,12 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) {
 	if services := append(system.Ports(root), telemetry.Ports(root)...); len(services) > 0 {
 		match := "tcp dport " + nft.Ports(services) + " tcp flags & (syn | ack) == syn"
 		n := cp.Int("management-rate", managementRate)
-		for _, f := range [][2]string{{"4", "ip"}, {"6", "ip6"}} {
-			rule("%s add @management%s { %s saddr limit rate %d/second burst %d packets } accept", match, f[0], f[1], n, n)
+		for _, f := range [][2]string{{"4", "ip saddr"}, {"6", "ip6 saddr & ffff:ffff:ffff:ffff::"}} {
+			rule("%s add @management%s { %s limit rate %d/second burst %d packets } accept", match, f[0], f[1], n, n)
 		}
 		drop(match, "management")
 	}
-	police("meta l4proto != 0", "other", cp.Int("other-rate", otherRate))
+	police("", "other", cp.Int("other-rate", otherRate))
 	chains.WriteString("\t}\n")
 }
 
@@ -142,12 +151,10 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	// NAT needs it too, but says for which packets.
 	if (!fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output")) && !usesState("forward") {
 		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
-		if tracked := nat.Tracked(root); len(tracked) > 0 {
-			// Older kernels do not see that an address in an instance is local
-			// unless they are asked about the interface.
-			for _, match := range append(tracked, "fib daddr . iif type local") {
-				fmt.Fprintf(chains, "\t\t%s accept\n", match)
-			}
+		// Older kernels do not see that an address in an instance is local
+		// unless they are asked about the interface.
+		for _, match := range append(nat.Tracked(root), "fib daddr . iif type local") {
+			fmt.Fprintf(chains, "\t\t%s accept\n", match)
 		}
 		chains.WriteString("\t\tfib daddr type != { local, broadcast, multicast } notrack\n\t}\n")
 	}

@@ -194,8 +194,8 @@ func TestControlPlane(t *testing.T) {
 	got := Render(parse(t, protected))
 	for _, want := range []string{
 		// A neighbor inside a listening range must not make overlapping elements.
-		"iifname != \"vrf-*\" ip saddr { 192.0.2.0/24, 198.51.100.7/32 } meta l4proto tcp accept",
-		"iifname \"vrf-red\" ip saddr { 10.0.0.1/32 } meta l4proto tcp accept",
+		"iifname != \"vrf-*\" ip saddr { 192.0.2.0/24, 198.51.100.7/32 } tcp dport 179 accept",
+		"iifname \"vrf-red\" ip saddr { 10.0.0.1/32 } tcp dport 179 accept",
 		"iifname { wg0 } accept", "meta sdifname { eth1 } accept",
 		"ip6 saddr { 2001:db8::1/128 } udp dport { 3784, 3785, 4784 } accept",
 		"tcp dport 179 counter name c_control-plane/bgp-unknown-neighbor drop",
@@ -205,7 +205,10 @@ func TestControlPlane(t *testing.T) {
 		"\t\tiifname { wg0 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
 		"\t\tmeta sdifname { eth1 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
 		"\t\toifname { wg0, eth1 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
-		"notrack",
+		"notrack", "fib daddr . iif type local accept",
+		"nd-redirect } ip6 hoplimit != 255 counter name c_control-plane/neighbor-discovery-from-afar drop",
+		"add @management6 { ip6 saddr & ffff:ffff:ffff:ffff:: limit rate",
+		"\t\tcounter name c_control-plane/other drop",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -214,7 +217,7 @@ func TestControlPlane(t *testing.T) {
 	if got := Render(parse(t, full)); strings.Contains(got, "notrack") {
 		t.Error("the forward filter looks at the state, so connections must be tracked")
 	}
-	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "iifname != \"vrf-*\" meta nfproto ipv4 meta l4proto tcp accept") {
+	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "iifname != \"vrf-*\" meta nfproto ipv4 tcp dport 179 accept") {
 		t.Errorf("listening everywhere:\n%s", got)
 	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
