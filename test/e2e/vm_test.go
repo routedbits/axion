@@ -112,6 +112,16 @@ func (v *vm) expect(pattern string) string {
 	return ""
 }
 
+// shown fails unless the console has had a text at any time.
+func (v *vm) shown(pattern string) {
+	v.t.Helper()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !regexp.MustCompile(pattern).MatchString(v.log.String()) {
+		v.t.Errorf("no %q on the console", pattern)
+	}
+}
+
 func (v *vm) send(s string) {
 	v.t.Helper()
 	if _, err := io.WriteString(v.in, s); err != nil {

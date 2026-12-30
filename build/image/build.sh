@@ -47,6 +47,7 @@ cp /etc/ssl/certs/ca-certificates.crt "$ROOT/etc/ssl/certs/"
 cp -r "$SRC/rootfs/." "$ROOT/"
 ln -s /run/resolv/resolv.conf "$ROOT/etc/resolv.conf"
 install -m 755 "$WORK/axion" "$ROOT/usr/bin/axion"
+echo "set version=\"$VERSION\"" >"$ROOT/boot/version.cfg" # for the boot menu
 "$WORK/axtool" sbom "$OUT/$NAME.cdx.json" "$VERSION" "$WORK/axion" image boot "kernel-$KERNEL"
 install -D -m 644 "$OUT/$NAME.cdx.json" "$ROOT/usr/share/axion/sbom.json"
 chroot "$ROOT" /bin/busybox --install -s

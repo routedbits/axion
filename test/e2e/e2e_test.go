@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -63,6 +64,7 @@ func brokenBundle(t *testing.T) string {
 	root, bundle := filepath.Join(dir, "root"), filepath.Join(dir, "broken.img")
 	command(t, "unsquashfs", "-q", "-n", "-d", root, out+"axion.img")
 	check(t, os.Remove(filepath.Join(root, "sbin/init")))
+	check(t, os.WriteFile(filepath.Join(root, "boot/version.cfg"), []byte("set version=broken\n"), 0o644))
 	command(t, "mksquashfs", root, filepath.Join(dir, "sq"), "-quiet", "-no-progress", "-comp", "gzip")
 	command(t, "go", "run", "../../cmd/axtool", "sign", "../../keys/release.key", "broken", filepath.Join(dir, "sq"), bundle)
 	return bundle
@@ -85,6 +87,8 @@ func TestLifeCycle(t *testing.T) {
 	m, err := client.Post[image.Manifest](ctx, c, "/v1/system/install", api.InstallRequest{Disk: "vda"})
 	check(t, err)
 	t.Logf("installed version %s", m.Version)
+	version := regexp.QuoteMeta(m.Version)
+	iso.shown("Axion " + version + ` \(live`)
 	reboot(t, iso, c)
 
 	start := func() (*vm, *client.Client) {
@@ -92,6 +96,8 @@ func TestLifeCycle(t *testing.T) {
 		return v, remote(t, port)
 	}
 	v, c := start() // the configuration came along, or there would be no API
+	v.shown(`Axion ` + version + ` \(slot a\)`)
+	v.shown(`Axion empty \(slot b\)`)
 	wantSlots(t, c, "a:ok running=true default=true next=false | b:- running=false default=false next=false")
 	i, err = client.Get[api.Info](ctx, c, "/v1/system", nil)
 	check(t, err)
@@ -122,6 +128,18 @@ func TestLifeCycle(t *testing.T) {
 		check(t, c.Upgrade(ctx, f, api.UpgradeOptions{}, nil))
 	}
 
+	t.Run("interrupted upgrade", func(t *testing.T) {
+		b, err := os.ReadFile(out + "axion.img")
+		check(t, err)
+		if err := c.Upgrade(ctx, bytes.NewReader(b[:len(b)/2]), api.UpgradeOptions{}, nil); err == nil {
+			t.Error("half of an image was accepted")
+		}
+		// The boot loader looks into the damaged slot for its version.
+		reboot(t, v, c)
+		v, c = start()
+		wantSlots(t, c, "a:ok running=true default=true next=false | b:- running=false default=false next=false")
+	})
+
 	t.Run("checksums", func(t *testing.T) {
 		b, err := os.ReadFile(out + "axion.img")
 		check(t, err)
@@ -140,7 +158,9 @@ func TestLifeCycle(t *testing.T) {
 	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=true")
 	reboot(t, v, c)
 	broken := boot(t, args(disk, nic(port))...)
-	broken.expect(`slot b`)
+	broken.expect(`Axion broken \(slot b\)`)
+	broken.expect(`Axion ` + version + ` \(slot a\)`)
+	broken.expect(`Starting Axion broken from slot b`)
 	broken.expect(`Kernel panic|not syncing`)
 	broken.wait()
 	v, c = start()
