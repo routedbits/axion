@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -465,18 +467,50 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {
 	})
 }
 
+// limit reads how many entries of a table are wanted.
+func limit(q url.Values, def int) (int, error) {
+	l := q.Get("limit")
+	if l == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(l)
+	if err != nil || n < 1 || n > 100*def {
+		return 0, badRequest(fmt.Errorf("limit must be from 1 to %d", 100*def))
+	}
+	return n, nil
+}
+
+const defaultTranslations = 1000
+
+func (s *Server) translations(_ http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	n, err := limit(q, defaultTranslations)
+	if err != nil {
+		return nil, err
+	}
+	var within netip.Prefix
+	if a := q.Get("address"); a != "" {
+		if within, err = netip.ParsePrefix(a); err != nil {
+			addr, err := netip.ParseAddr(a)
+			if err != nil {
+				return nil, badRequest(fmt.Errorf("%q is not an address or prefix", a))
+			}
+			within = netip.PrefixFrom(addr, addr.BitLen())
+		}
+	}
+	l, more, err := s.NAT.Translations(within, n)
+	return Translations{l, more}, err
+}
+
 func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Limit: defaultRoutes}
+	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view")}
 	if err := s.instance(query.Instance); err != nil {
 		return nil, badRequest(err)
 	}
-	if l := q.Get("limit"); l != "" {
-		n, err := strconv.Atoi(l)
-		if err != nil || n < 1 || n > 100*defaultRoutes {
-			return nil, badRequest(fmt.Errorf("limit must be from 1 to %d", 100*defaultRoutes))
-		}
-		query.Limit = n
+	var err error
+	if query.Limit, err = limit(q, defaultRoutes); err != nil {
+		return nil, err
 	}
 	routes, more, err := s.Routing.Routes(r.Context(), query)
 	if errors.Is(err, bird.ErrQuery) {

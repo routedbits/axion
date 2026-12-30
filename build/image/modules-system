@@ -41,6 +41,7 @@ nf_nat
 nft_chain_nat
 nft_nat
 nft_masq
+nf_conntrack_netlink
 # Fair queueing and shaping
 sch_fq_codel
 sch_cake

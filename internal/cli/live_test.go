@@ -171,6 +171,8 @@ func TestShowState(t *testing.T) {
 		"show interfaces optics eth1":              {"No transceiver"},
 		"show firewall":                            {"Tracked connections: 12 of 1000"},
 		"show nat":                                 {"source     LAN            42", "Tracked connections: 12 of 1000"},
+		"show nat translations":                    {"tcp       10.0.0.5:51000       198.51.100.7:443      192.0.2.10:51000  -", "[fd00::80]:80    time-wait    1m5s", "Only 2 translations"},
+		"show nat translations 10.0.0.0/8":         {"established  119h59m59s"},
 		"show firewall rules":                      {"table inet axion"},
 		"show system":                              {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
 		"show bgp 192.0.2.2":                       {"192.0.2.2, AS 65001, Established", "Accepted"},

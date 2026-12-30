@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -372,4 +373,21 @@ type NAT struct{}
 // Rules implements api.NAT.
 func (NAT) Rules(context.Context) ([]nat.Rule, error) {
 	return []nat.Rule{{Direction: nat.Source, Name: "LAN", Connections: 42}}, nil
+}
+
+// Translations implements api.NAT. There are more if the query is for all.
+func (NAT) Translations(within netip.Prefix, _ int) ([]nat.Translation, bool, error) {
+	end := func(s string) nat.End {
+		a := netip.MustParseAddrPort(s)
+		return nat.End{Address: a.Addr(), Port: a.Port()}
+	}
+	out, in := end("192.0.2.10:51000"), end("[fd00::80]:80")
+	l := []nat.Translation{
+		{Protocol: "tcp", Source: end("10.0.0.5:51000"), Destination: end("198.51.100.7:443"), NewSource: &out, State: "established", Expires: 431999},
+		{Protocol: "tcp", Source: end("[2001:db8::7]:40000"), Destination: end("[2001:db8:1::1]:8080"), NewDestination: &in, State: "time-wait", Expires: 65},
+	}
+	if within.IsValid() {
+		return slices.DeleteFunc(l, func(t nat.Translation) bool { return !within.Contains(t.Source.Address) }), false, nil
+	}
+	return l, true, nil
 }

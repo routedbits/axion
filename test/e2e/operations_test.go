@@ -178,6 +178,11 @@ func TestOperations(t *testing.T) {
 		if len(l) != 2 || l[0].Connections == 0 || l[1].Connections == 0 {
 			t.Errorf("rules: %+v", l)
 		}
+		for address, want := range map[string]string{"10.77.0.2": "198.51.100.1", "198.51.100.50": "10.77.0.2"} {
+			if out, _ := ssh.run(nil, "show nat translations "+address); !strings.Contains(out, "icmp") || !strings.Contains(out, want) {
+				t.Errorf("translations of %s:\n%s", address, out)
+			}
+		}
 	})
 
 	t.Run("services recover", func(t *testing.T) {

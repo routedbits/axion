@@ -8,6 +8,7 @@ import (
 	"github.com/jvoss/axion/internal/memguard"
 	"github.com/jvoss/axion/internal/packages"
 	"io"
+	"net/netip"
 	"time"
 
 	"github.com/jvoss/axion/internal/backup"
@@ -234,7 +235,15 @@ type Memory interface {
 // Clock follows NTP servers.
 type Clock interface{ Status() clock.Status }
 
-// NAT gives access to the rules that translate addresses.
+// NAT gives access to the translation of addresses.
 type NAT interface {
 	Rules(ctx context.Context) ([]nat.Rule, error)
+	Translations(within netip.Prefix, limit int) (l []nat.Translation, more bool, err error)
+}
+
+// Translations is the answer to a query for active translations.
+type Translations struct {
+	Translations []nat.Translation `json:"translations"`
+	// Truncated is set if there are more than were asked for.
+	Truncated bool `json:"truncated"`
 }

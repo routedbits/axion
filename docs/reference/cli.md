@@ -21,6 +21,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show log` | Messages of the kernel, BIRD and the system | yes |
 | `show metrics` | State as Prometheus metrics |  |
 | `show nat` | Rules that translate addresses | yes |
+| `show nat translations` | Active translations, or only those with an address or prefix | yes |
 | `show neighbors` | Hosts on connected networks (ARP, ND) | yes |
 | `show route` | Routing table | yes |
 | `show route advertised` | Routes that are sent to a neighbor | yes |

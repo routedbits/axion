@@ -141,6 +141,12 @@ nat {
 	if got := ping(t, a, "10.97.6.1", 5); got < 4 {
 		t.Errorf("%d of 5 packets answered", got)
 	}
+	list := docker(t, "exec", r, "axion", "show nat translations 10.97.5.1")
+	for _, want := range []string{"10.97.6.1:4000", "10.98.6.10:8080", "10.97.5.1:4000", "icmp"} {
+		if !strings.Contains(list, want) {
+			t.Errorf("no %s in the translations:\n%s", want, list)
+		}
+	}
 	// It counts connections, not packets.
 	var rules []struct {
 		Name        string `json:"name"`

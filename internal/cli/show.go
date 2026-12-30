@@ -451,6 +451,37 @@ func showNAT(s *Shell, ctx context.Context) error {
 	})
 }
 
+func showTranslations(s *Shell, ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return errors.New("usage: show nat translations [<address|prefix>]")
+	}
+	q := url.Values{}
+	if len(args) > 0 {
+		q.Set("address", args[0])
+	}
+	x, err := client.Get[api.Translations](ctx, s.Client, "/v1/nat/translations", q)
+	if err != nil {
+		return err
+	}
+	return s.show(x, func() {
+		s.table(func(row func(...any)) {
+			row("Protocol", "Source", "Destination", "New source", "New destination", "State", "Expires")
+			text := func(e *nat.End) string {
+				if e == nil {
+					return "-"
+				}
+				return e.String()
+			}
+			for _, t := range x.Translations {
+				row(t.Protocol, t.Source, t.Destination, text(t.NewSource), text(t.NewDestination), t.State, time.Duration(t.Expires)*time.Second)
+			}
+		})
+		if x.Truncated {
+			s.printf("Only %d translations are shown. Name an address or prefix to see others.\n", len(x.Translations))
+		}
+	})
+}
+
 // tracked shows how full the connection table is.
 func (s *Shell) tracked(ctx context.Context) {
 	if i, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil); err == nil && i.ConnectionsMax > 0 {
