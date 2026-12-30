@@ -1,0 +1,268 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Colors.
+const (
+	bold    = "1"
+	dim     = "2"
+	reverse = "7"
+	red     = "31"
+	green   = "32"
+	yellow  = "33"
+	blue    = "34"
+	cyan    = "36"
+)
+
+// paint colors text if the output is a terminal.
+func (s *Shell) paint(color, text string) string {
+	if s.screen == nil || s.plain || text == "" {
+		return text
+	}
+	return "\x1b[" + color + "m" + text + "\x1b[0m"
+}
+
+// width counts the columns of a text, without escape sequences.
+func width(text string) int {
+	n := 0
+	for {
+		i := strings.IndexByte(text, 0x1b)
+		if i < 0 {
+			return n + utf8.RuneCountInString(text)
+		}
+		n += utf8.RuneCountInString(text[:i])
+		end := strings.IndexByte(text[i:], 'm')
+		if end < 0 {
+			return n
+		}
+		text = text[i+end+1:]
+	}
+}
+
+// clip cuts a line to a number of columns and keeps its colors.
+func clip(line string, columns int) string {
+	if width(line) <= columns {
+		return line
+	}
+	var b strings.Builder
+	n, escape := 0, false
+	for _, r := range line {
+		switch {
+		case r == 0x1b:
+			escape = true
+		case escape:
+			escape = r != 'm'
+		case n == columns:
+			continue
+		default:
+			n++
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func pad(text string, columns int) string {
+	return text + strings.Repeat(" ", max(0, columns-width(text)))
+}
+
+// table prints rows in aligned columns. Numbers are aligned to the right.
+func (s *Shell) table(f func(row func(cells ...any))) {
+	var rows [][]string
+	var widths []int
+	var right []bool
+	f(func(cells ...any) {
+		line := make([]string, len(cells))
+		for i, c := range cells {
+			line[i] = fmt.Sprint(c)
+			if i == len(widths) {
+				widths, right = append(widths, 0), append(right, false)
+			}
+			widths[i] = max(widths[i], width(line[i]))
+			switch c.(type) {
+			case int, uint, uint16, uint32, uint64, int64:
+				right[i] = true
+			}
+		}
+		rows = append(rows, line)
+	})
+	for _, line := range rows {
+		var b strings.Builder
+		for i, c := range line {
+			fill := strings.Repeat(" ", widths[i]-width(c))
+			switch {
+			case right[i]:
+				c = fill + c
+			case i < len(line)-1:
+				c += fill
+			}
+			if i > 0 {
+				b.WriteString("  ")
+			}
+			b.WriteString(c)
+		}
+		s.printf("%s\n", strings.TrimRight(b.String(), " "))
+	}
+}
+
+const barGlyphs = "▏▎▍▌▋▊▉█"
+
+// bar draws a horizontal bar that is filled to a share from 0 to 1.
+func (s *Shell) bar(share float64, columns int) string {
+	share = min(max(share, 0), 1)
+	color := green
+	switch {
+	case share >= 0.9:
+		color = red
+	case share >= 0.7:
+		color = yellow
+	}
+	eighths := int(share*float64(columns)*8 + 0.5)
+	if share > 0 && eighths == 0 {
+		eighths = 1
+	}
+	full := strings.Repeat("█", eighths/8)
+	if r := eighths % 8; r > 0 {
+		full += string([]rune(barGlyphs)[r-1])
+	}
+	return s.paint(color, full) + s.paint(dim, strings.Repeat("·", columns-utf8.RuneCountInString(full)))
+}
+
+// sparkline draws the last values, scaled to the highest of them.
+func sparkline(values []float64, columns int) string {
+	if len(values) > columns {
+		values = values[len(values)-columns:]
+	}
+	top := 0.0
+	for _, v := range values {
+		top = max(top, v)
+	}
+	glyphs := []rune("▁▂▃▄▅▆▇█")
+	out := []rune(strings.Repeat(" ", columns-len(values)))
+	for _, v := range values {
+		i := 0
+		if top > 0 {
+			i = min(int(v/top*float64(len(glyphs))), len(glyphs)-1)
+		}
+		out = append(out, glyphs[i])
+	}
+	return string(out)
+}
+
+// screen is a terminal that can show something that changes.
+type screen struct {
+	Terminal
+	keys *keys
+}
+
+const (
+	minInterval = 500 * time.Millisecond
+	maxInterval = time.Minute
+)
+
+// live redraws a display until the user leaves it. draw prints a frame to
+// s.Out. key handles further keys and may be nil.
+func (s *Shell) live(ctx context.Context, interval time.Duration, draw func(ctx context.Context) error, key func(b byte)) error {
+	if s.screen == nil {
+		return errors.New("this needs a terminal")
+	}
+	pressed, done := s.screen.keys.watch()
+	defer done()
+	out := s.Out
+	defer func() { s.Out = out }()
+	// Another screen leaves the history of the terminal alone.
+	_, _ = io.WriteString(s.screen, "\x1b[?1049h\x1b[?25l")
+	defer func() { _, _ = io.WriteString(s.screen, "\x1b[?25h\x1b[?1049l") }()
+
+	paused, last := false, ""
+	frame := func(fetch bool) error {
+		if fetch || last == "" {
+			var b strings.Builder
+			s.Out = &b
+			err := draw(ctx)
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err != nil { // the daemon may be restarting, keep trying
+				fmt.Fprintf(&b, "\n%s\n", s.paint(red, "error: "+err.Error()))
+			}
+			last = b.String()
+		}
+		state := fmt.Sprintf("every %s", interval)
+		if paused {
+			state = "PAUSED"
+		}
+		_, _ = io.WriteString(s.screen, s.frame(last, fmt.Sprintf(" %s  |  %s  |  q quit  space pause  +/- speed ", time.Now().Format(time.TimeOnly), state)))
+		return nil
+	}
+	if err := frame(true); err != nil {
+		return err
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	escape := 0
+	for {
+		fetch := false
+		select {
+		case <-ctx.Done():
+			return nil // Ctrl-C is the normal way to leave
+		case <-t.C:
+			if paused {
+				continue
+			}
+			fetch = true
+		case b, more := <-pressed:
+			switch {
+			case !more:
+				return nil
+			case b == 0x1b: // arrow keys and the like are three bytes
+				escape = 2
+				continue
+			case escape > 0:
+				escape--
+				continue
+			case b == 'q' || b == 'Q':
+				return nil
+			case b == ' ':
+				paused = !paused
+			case b == '+':
+				interval = max(interval/2, minInterval)
+				t.Reset(interval)
+			case b == '-':
+				interval = min(interval*2, maxInterval)
+				t.Reset(interval)
+			case key != nil:
+				key(b)
+				fetch = true
+			}
+		}
+		if err := frame(fetch); err != nil {
+			return err
+		}
+	}
+}
+
+// frame fits text to the screen and adds a status line.
+func (s *Shell) frame(text, status string) string {
+	columns, lines := size(s.screen)
+	var b strings.Builder
+	b.WriteString("\x1b[H")
+	n := 0
+	for l := range strings.Lines(text) {
+		if n++; n == lines {
+			break
+		}
+		b.WriteString(clip(strings.TrimRight(l, "\n"), columns) + "\x1b[K\r\n")
+	}
+	b.WriteString("\x1b[J")
+	fmt.Fprintf(&b, "\x1b[%d;1H%s", lines, s.paint(reverse, pad(clip(status, columns), columns)))
+	return b.String()
+}

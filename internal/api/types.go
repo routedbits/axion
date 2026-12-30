@@ -47,6 +47,7 @@ type Info struct {
 	MemoryTotal    int64     `json:"memory_total_bytes"`
 	MemoryFree     int64     `json:"memory_available_bytes"`
 	TLSFingerprint string    `json:"tls_fingerprint,omitempty"`
+	SSHFingerprint string    `json:"ssh_fingerprint,omitempty"`
 	CommitDeadline time.Time `json:"commit_confirm_deadline,omitzero"`
 }
 

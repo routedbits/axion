@@ -17,6 +17,13 @@ type fakeListener struct{ addrs []string }
 
 func (f *fakeListener) Listen(a []string) error { f.addrs = a; return nil }
 
+type fakeSSH struct {
+	fakeListener
+	SSHOptions
+}
+
+func (f *fakeSSH) Configure(o SSHOptions) { f.SSHOptions = o }
+
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, Feature{}.Schema(), text)
@@ -27,7 +34,7 @@ func TestApply(t *testing.T) {
 	l := &fakeListener{}
 	f := Feature{
 		SetHostname: func(h string) error { host = h; return nil },
-		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l,
+		ResolvConf:  filepath.Join(t.TempDir(), "resolv.conf"), API: l, SSH: &fakeSSH{},
 	}
 	tests := []struct {
 		in, host, resolv string
@@ -67,4 +74,31 @@ func TestPasswordIsStoredHashed(t *testing.T) {
 func TestValidatePreventsLockout(t *testing.T) {
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, "")))
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, "system { login { user jo { class super-user; } user al { class operator; } } }")), "at least one user")
+}
+
+const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPKSUnyqMYPyoQ3ZZ0fYyCnYzSlcEHaVBQdcOB2aqNl jo@home"
+
+func TestSSH(t *testing.T) {
+	ssh := &fakeSSH{}
+	f := Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(t.TempDir(), "r"), API: &fakeListener{}, SSH: ssh}
+	const user = `login { user jo { class super-user; authentication { plain-text-password "long enough"; ssh-key "` + key + `"; } } }`
+	for _, tt := range []struct {
+		services string
+		addrs    []string
+		options  SSHOptions
+	}{
+		{"", nil, SSHOptions{}},
+		{"enable;", []string{":22"}, SSHOptions{}},
+		{"enable; port 2222; listen-address 192.0.2.1; allow-passwords; allow-classical-key-exchange;", []string{"192.0.2.1:2222"}, SSHOptions{true, true}},
+	} {
+		c := parse(t, "system { "+user+" services { ssh { "+tt.services+" } } }")
+		testutil.WantErrors(t, Feature{}.Validate(c))
+		if err := f.Apply(context.Background(), c); err != nil || !slices.Equal(ssh.addrs, tt.addrs) || ssh.SSHOptions != tt.options {
+			t.Errorf("%s: %+v, %v", tt.services, ssh, err)
+		}
+	}
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, "system { services { ssh { enable; port 8443; } api { enable; } } }")), "no user has an ssh-key", "same port")
+	if got := Ports(parse(t, "system { services { ssh { enable; } api { port 1; } } }")); !slices.Equal(got, []string{"22"}) {
+		t.Errorf("ports %v", got)
+	}
 }

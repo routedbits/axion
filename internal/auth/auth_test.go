@@ -1,11 +1,15 @@
 package auth
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/schema"
@@ -142,5 +146,30 @@ func TestClassNames(t *testing.T) {
 	}
 	if parseClass("root") != None {
 		t.Error("unknown class has rights")
+	}
+}
+
+func TestCheckKey(t *testing.T) {
+	const ed = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPKSUnyqMYPyoQ3ZZ0fYyCnYzSlcEHaVBQdcOB2aqNl"
+	weak, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaKey, err := ssh.NewPublicKey(&weak.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{ed + "  jo@home ": ed + " jo@home", ed: ed} {
+		if got, err := CheckKey(in); err != nil || got != want {
+			t.Errorf("%q: %q, %v", in, got, err)
+		}
+	}
+	for in, want := range map[string]string{
+		"hunter2": "not a public key", "command=\"x\" " + ed: "not a public key", ed + "\n" + ed: "not a public key",
+		string(ssh.MarshalAuthorizedKey(rsaKey)): "at least 3072 bits",
+	} {
+		if _, err := CheckKey(in); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v", in, err)
+		}
 	}
 }

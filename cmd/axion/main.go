@@ -96,17 +96,31 @@ func shell(ctx context.Context) error {
 		c.SetToken(strings.TrimSpace(string(b)))
 	}
 
-	if flag.NArg() > 0 {
-		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenImage, Confirm: func(string) bool { return true }}
-		return s.Run(ctx, strings.Join(flag.Args(), " "))
-	}
 	fd := int(os.Stdin.Fd())
+	line := strings.Join(flag.Args(), " ")
+	if line != "" && !(term.IsTerminal(fd) && term.IsTerminal(int(os.Stdout.Fd()))) {
+		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenImage, Confirm: func(string) bool { return true }}
+		return s.Run(ctx, line)
+	}
 	old, err := term.MakeRaw(fd)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = term.Restore(fd, old) }()
-	return cli.Interact(ctx, c, os.Stdin)
+	if line != "" {
+		return cli.Command(ctx, c, tty{}, line, cli.OpenImage)
+	}
+	return cli.Interact(ctx, c, tty{}, cli.OpenImage)
+}
+
+// tty is the terminal the program was started on.
+type tty struct{}
+
+func (tty) Read(p []byte) (int, error)  { return os.Stdin.Read(p) }
+func (tty) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
+func (tty) Size() (width, height int) {
+	width, height, _ = term.GetSize(int(os.Stdout.Fd())) // zeros mean unknown
+	return width, height
 }
 
 // waitReady gives the daemon time to start.

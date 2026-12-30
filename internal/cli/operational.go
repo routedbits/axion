@@ -10,7 +10,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/jvoss/axion/internal/api"
@@ -87,21 +86,6 @@ func hint(word, help string) func(*Shell, context.Context, []string) []config.Ca
 		}
 		return []config.Candidate{{Word: word, Help: help}}
 	}
-}
-
-// table prints rows in aligned columns.
-func (s *Shell) table(f func(row func(cells ...any))) {
-	w := tabwriter.NewWriter(s.Out, 0, 8, 2, ' ', 0)
-	f(func(cells ...any) {
-		for i, c := range cells {
-			if i > 0 {
-				_, _ = io.WriteString(w, "\t")
-			}
-			_, _ = fmt.Fprint(w, c)
-		}
-		_, _ = io.WriteString(w, "\n")
-	})
-	_ = w.Flush()
 }
 
 func showBGP(s *Shell, ctx context.Context) error {
@@ -244,6 +228,7 @@ func showSystem(s *Shell, ctx context.Context) error {
 		row("Uptime:", time.Duration(i.Uptime)*time.Second)
 		row("Memory:", fmt.Sprintf("%d MiB, %d MiB available", i.MemoryTotal>>20, i.MemoryFree>>20))
 		row("TLS fingerprint:", i.TLSFingerprint)
+		row("SSH host key:", i.SSHFingerprint)
 		if !i.CommitDeadline.IsZero() {
 			row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
 		}
@@ -409,9 +394,18 @@ func requestSoftwareRollback(s *Shell, ctx context.Context) error {
 
 // OpenImage opens a file or an HTTP(S) URL.
 func OpenImage(ctx context.Context, name string) (io.ReadCloser, error) {
+	if u, err := url.Parse(name); err != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return os.Open(name)
+	}
+	return OpenURL(ctx, name)
+}
+
+// OpenURL opens an HTTP(S) URL. Remote users have no business with the files
+// of the router.
+func OpenURL(ctx context.Context, name string) (io.ReadCloser, error) {
 	u, err := url.Parse(name)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
-		return os.Open(name)
+		return nil, fmt.Errorf("%q is not a http or https URL", name)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, name, nil)
 	if err != nil {

@@ -157,13 +157,13 @@ func TestLoad(t *testing.T) {
 func TestShowCommands(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
-		"show interfaces": {"eth0       up     up    1g/full  1500  1.50 Gbps  12.35 kbps  5       9      192.0.2.1/24", "dum0       down   down  -"},
+		"show interfaces": {"eth0       up     up    1g/full  1500  1.50 Gbps  12.35 kbps       5      9  192.0.2.1/24", "dum0       down   down  -"},
 		"show interfaces eth0": {"eth0: enabled, link is up", "last change 1m3", "3 changes", "02:00:00:00:00:01 (card: 52:54:00:00:00:01)",
 			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4242", "crc 4", "collisions 11"},
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},
 		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3: last error: Connection refused"},
 		"show wireguard":                         {"wg0: port 51820, public key PUB", "last handshake 1970", "never"},
-		"show firewall":                          {"F       T     1        60"},
+		"show firewall":                          {"F       T           1     60"},
 		"show route":                             {"*  10.0.0.0/8  BGP", "192.0.2.2 on eth0", "65001 IGP", "blackhole", "Only the first 2 routes"},
 		"show system":                            {"slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show system disks":                      {"vda", "1024 MiB"},
@@ -293,6 +293,8 @@ type typist struct {
 	out strings.Builder
 }
 
+func (*typist) Size() (width, height int) { return 100, 30 }
+
 func (t *typist) Write(b []byte) (int, error) { return t.out.Write(b) }
 
 func TestInteractiveSession(t *testing.T) {
@@ -304,7 +306,7 @@ func TestInteractiveSession(t *testing.T) {
 			"garbage\x03load merge\rsystem { name-server 192.0.2.53; }\r" + eof +
 			"commit\r" + eof + "request system reboot\ryes\rbogus\r" + eof)}
 	// Creating the first user ends the open console session.
-	err := Interact(context.Background(), c, term)
+	err := Interact(context.Background(), c, term, OpenImage)
 	out := term.out.String()
 	if !client.IsUnauthorized(err) || !strings.Contains(out, "commit complete") || !strings.Contains(out, "Possible completions") {
 		t.Fatalf("err %v\n%s", err, out)
@@ -312,7 +314,7 @@ func TestInteractiveSession(t *testing.T) {
 
 	term = &typist{Reader: strings.NewReader("\rjo\rwrong password\rjo\rwhy? because\r" +
 		"show configuration system\rrequest system reboot\ryes\rrequest system poweroff\r\rbogus\r" + eof)}
-	if err := Interact(context.Background(), c, term); err != nil {
+	if err := Interact(context.Background(), c, term, OpenImage); err != nil {
 		t.Fatal(err)
 	}
 	out = term.out.String()
@@ -329,11 +331,11 @@ func TestInteractiveSession(t *testing.T) {
 	}
 
 	term = &typist{Reader: strings.NewReader("jo\rwhy? because\rexit\r")}
-	if err := Interact(context.Background(), c, term); err != nil {
+	if err := Interact(context.Background(), c, term, OpenImage); err != nil {
 		t.Error(err)
 	}
 	for _, in := range []string{"a\rx\rb\rx\rc\rx\r", "", "a\r"} {
-		if err := Interact(context.Background(), c, &typist{Reader: strings.NewReader(in)}); err == nil {
+		if err := Interact(context.Background(), c, &typist{Reader: strings.NewReader(in)}, OpenImage); err == nil {
 			t.Errorf("%q: logged in", in)
 		}
 	}

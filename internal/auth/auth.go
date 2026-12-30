@@ -5,6 +5,7 @@ package auth
 import (
 	"crypto/pbkdf2"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/jvoss/axion/internal/config"
 )
@@ -57,6 +60,7 @@ const (
 	minPassword = 8
 	sessionLife = 12 * time.Hour
 	maxSessions = 256
+	minRSA      = 3072
 )
 
 var b64 = base64.RawStdEncoding
@@ -175,6 +179,40 @@ func (a *Authenticator) Login(name, password string) (token string, id Identity,
 		time.Sleep(a.FailDelay)
 		return "", Identity{}, ErrDenied
 	}
+	return a.Open(name), Identity{name, parseClass(u.Str("class"))}, nil
+}
+
+// CheckKey validates a public key in the format of OpenSSH.
+func CheckKey(s string) (string, error) {
+	key, comment, options, rest, err := ssh.ParseAuthorizedKey([]byte(s))
+	if err != nil || len(options) > 0 || len(rest) > 0 {
+		return "", errors.New(`not a public key, expected something like "ssh-ed25519 AAAA... name"`)
+	}
+	switch key.Type() {
+	case ssh.KeyAlgoED25519, ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521:
+	case ssh.KeyAlgoRSA:
+		if k, ok := key.(ssh.CryptoPublicKey).CryptoPublicKey().(*rsa.PublicKey); !ok || k.N.BitLen() < minRSA {
+			return "", fmt.Errorf("RSA keys need at least %d bits; better use ed25519", minRSA)
+		}
+	default:
+		return "", fmt.Errorf("keys of type %s are not supported", key.Type())
+	}
+	return strings.TrimSpace(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + " " + comment), nil
+}
+
+// HasKey tells whether a user may log in with a public key.
+func (a *Authenticator) HasKey(name string, key ssh.PublicKey) bool {
+	for _, s := range a.user(name).Get("authentication").Strs("ssh-key") {
+		k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s))
+		if err == nil && subtle.ConstantTimeCompare(k.Marshal(), key.Marshal()) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// Open opens a session for a user who has proven their identity.
+func (a *Authenticator) Open(name string) (token string) {
 	token = NewToken()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -191,7 +229,7 @@ func (a *Authenticator) Login(name, password string) (token string, id Identity,
 		delete(a.sessions, oldest)
 	}
 	a.sessions[HashToken(token)] = session{name, now.Add(sessionLife)}
-	return token, Identity{name, parseClass(u.Str("class"))}, nil
+	return token
 }
 
 // Logout ends a session.

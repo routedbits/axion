@@ -1,49 +1,140 @@
 package cli
 
 import (
-	"bufio"
 	"io"
+	"sync"
 )
 
 const (
 	ctrlC     = 0x03
 	ctrlD     = 0x04
 	eraseLine = 0x15 // Ctrl-U
+
+	maxTypeAhead = 64 << 10
 )
 
-// keys filters terminal input. The line editor would report Ctrl-D and Ctrl-C
-// again on every following read. Here, Ctrl-D at the start of a line is a
-// single end of file, and Ctrl-C erases the line.
+// keys reads the terminal all the time, also while a command runs, so that
+// Ctrl-C can interrupt it. What else is typed meanwhile is kept for later.
+//
+// It also hides two oddities of the line editor, which would report Ctrl-D and
+// Ctrl-C again on every following read. Here, Ctrl-D at the start of a line is
+// a single end of file, and Ctrl-C erases the line.
 type keys struct {
-	in *bufio.Reader
 	io.Writer
-	typing bool // something was typed on the current line
+
+	mu        sync.Mutex
+	changed   sync.Cond
+	queue     []byte
+	err       error
+	reading   bool        // someone waits for input
+	typing    bool        // something was typed on the current line
+	interrupt func()      // the running command, if any
+	live      chan<- byte // gets all keys instead of the queue
 }
 
-func newKeys(rw io.ReadWriter) *keys { return &keys{in: bufio.NewReader(rw), Writer: rw} }
+func newKeys(rw io.ReadWriter) *keys {
+	k := &keys{Writer: rw}
+	k.changed.L = &k.mu
+	go k.pump(rw)
+	return k
+}
+
+func (k *keys) pump(r io.Reader) {
+	buf := make([]byte, 256)
+	for {
+		n, err := r.Read(buf)
+		k.mu.Lock()
+		for _, b := range buf[:n] {
+			switch {
+			case b == ctrlC && k.interrupt != nil && !k.reading:
+				k.interrupt()
+			case k.live != nil:
+				select {
+				case k.live <- b:
+				default: // nobody types that fast
+				}
+			default:
+				for len(k.queue) >= maxTypeAhead {
+					k.changed.Wait()
+				}
+				k.queue = append(k.queue, b)
+			}
+		}
+		if err != nil {
+			k.err = err
+			if k.live != nil { // the user is gone
+				close(k.live)
+				k.live = nil
+			}
+		}
+		k.changed.Broadcast()
+		k.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
+// during sets what Ctrl-C calls while a command runs. nil ends that.
+func (k *keys) during(interrupt func()) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.interrupt = interrupt
+}
+
+// watch sends all keys to a channel until the returned function is called. The
+// channel is closed if there will be no more.
+func (k *keys) watch() (ch <-chan byte, done func()) {
+	c := make(chan byte, 16)
+	k.set(c)
+	return c, func() { k.set(nil) }
+}
+
+func (k *keys) set(c chan<- byte) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.err != nil && c != nil {
+		close(c)
+		c = nil
+	}
+	k.live = c
+}
 
 func (k *keys) Read(p []byte) (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.reading = true
+	for len(k.queue) == 0 && k.err == nil {
+		k.changed.Wait()
+	}
+	k.reading = false
+	if len(k.queue) == 0 {
+		return 0, k.err
+	}
+	defer k.changed.Broadcast()
 	n := 0
-	for n < len(p) && (n == 0 || k.in.Buffered() > 0) {
-		b, err := k.in.ReadByte()
-		if err != nil {
-			return n, err
+	for n < len(p) && len(k.queue) > 0 {
+		b := k.queue[0]
+		if b == ctrlD && !k.typing {
+			if n > 0 { // deliver what came before first
+				return n, nil
+			}
+			k.queue = k.queue[1:]
+			return 0, io.EOF
 		}
+		k.queue = k.queue[1:]
 		switch b {
 		case ctrlD:
-			if k.typing {
-				continue
-			}
-			if n > 0 { // deliver what came before first
-				return n, k.in.UnreadByte()
-			}
-			return 0, io.EOF
+			continue
 		case ctrlC:
 			b = eraseLine
 		}
 		k.typing = b != '\r' && b != '\n' && b != eraseLine
 		p[n] = b
 		n++
+	}
+	if n == 0 { // only ignored keys
+		return 0, nil
 	}
 	return n, nil
 }

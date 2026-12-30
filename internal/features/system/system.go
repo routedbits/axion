@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,6 +36,23 @@ type Feature struct {
 	SetHostname func(string) error
 	ResolvConf  string // path
 	API         Listener
+	SSH         SSH
+}
+
+// DefaultSSHPort is where SSH clients connect.
+const DefaultSSHPort = 22
+
+// SSH is the SSH server.
+type SSH interface {
+	Listener
+	// Configure sets options for new connections.
+	Configure(o SSHOptions)
+}
+
+// SSHOptions are deviations from the safe defaults.
+type SSHOptions struct {
+	Passwords    bool // allow passwords besides keys
+	ClassicalKEX bool // allow key exchange without post-quantum protection
 }
 
 // Name implements engine.Feature.
@@ -59,10 +77,18 @@ func (Feature) Schema() []*schema.Node {
 							h, err := auth.HashPassword(v)
 							return "encrypted-password", h, err
 						}},
+					{Name: "ssh-key", Help: "Public keys for SSH, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
 				}},
 			}},
 		}},
 		{Name: "services", Help: "Management services", Children: []*schema.Node{
+			{Name: "ssh", Help: "Command line over SSH, for users with an ssh-key", Children: []*schema.Node{
+				{Name: "enable", Help: "Accept connections", Kind: schema.Flag},
+				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
+				{Name: "port", Help: fmt.Sprintf("TCP port (default: %d)", DefaultSSHPort), Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+				{Name: "allow-passwords", Help: "Accept passwords too, not only keys", Kind: schema.Flag},
+				{Name: "allow-classical-key-exchange", Help: "Accept clients without post-quantum key exchange (before OpenSSH 9.9)", Kind: schema.Flag},
+			}},
 			{Name: "api", Help: "HTTPS API", Children: []*schema.Node{
 				{Name: "enable", Help: "Accept remote connections", Kind: schema.Flag},
 				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
@@ -79,15 +105,25 @@ func (Feature) Schema() []*schema.Node {
 // Validate implements engine.Feature.
 func (Feature) Validate(c *config.Node) []error {
 	users := c.Get("system", "login").Entries("user")
+	var errs []error
+	if s := c.Get("system", "services", "ssh"); s.Has("enable") && !slices.ContainsFunc(users, func(u *config.Node) bool {
+		return u.Get("authentication").Has("ssh-key") || s.Has("allow-passwords")
+	}) {
+		errs = append(errs, errors.New("system services ssh: no user has an ssh-key, so nobody could log in"))
+	}
+	ports := Ports(c)
+	if slices.Sort(ports); len(slices.Compact(slices.Clone(ports))) != len(ports) {
+		errs = append(errs, errors.New("system services: two services use the same port"))
+	}
 	for _, u := range users {
 		if u.Str("class") == auth.SuperUser.String() && u.Get("authentication").Has("encrypted-password") {
-			return nil
+			return errs
 		}
 	}
 	if len(users) == 0 {
-		return nil
+		return errs
 	}
-	return []error{errors.New("system login: at least one user needs class super-user and a password, or nobody can administer this router")}
+	return append(errs, errors.New("system login: at least one user needs class super-user and a password, or nobody can administer this router"))
 }
 
 // Check implements engine.Feature.
@@ -104,17 +140,20 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	for _, s := range sys.Strs("name-server") {
 		fmt.Fprintf(&resolv, "nameserver %s\n", s)
 	}
+	ssh := sys.Get("services", "ssh")
+	f.SSH.Configure(SSHOptions{Passwords: ssh.Has("allow-passwords"), ClassicalKEX: ssh.Has("allow-classical-key-exchange")})
 	return errors.Join(
 		f.SetHostname(name),
 		engine.WriteFileAtomic(f.ResolvConf, []byte(resolv.String()), 0o644),
-		f.API.Listen(listenAddrs(sys.Get("services", "api"))),
+		f.API.Listen(listenAddrs(sys.Get("services", "api"), DefaultPort)),
+		f.SSH.Listen(listenAddrs(ssh, DefaultSSHPort)),
 	)
 }
 
 // Ports lists the TCP ports on which the router offers services.
 func Ports(root *config.Node) (out []string) {
 	services := root.Get("system", "services")
-	for name, port := range map[string]int{"api": DefaultPort, "metrics": MetricsPort} {
+	for name, port := range map[string]int{"api": DefaultPort, "metrics": MetricsPort, "ssh": DefaultSSHPort} {
 		if s := services.Get(name); s.Has("enable") {
 			out = append(out, strconv.Itoa(s.Int("port", port)))
 		}
@@ -122,11 +161,11 @@ func Ports(root *config.Node) (out []string) {
 	return out
 }
 
-func listenAddrs(api *config.Node) []string {
+func listenAddrs(api *config.Node, def int) []string {
 	if !api.Has("enable") {
 		return nil
 	}
-	port := fmt.Sprint(api.Int("port", DefaultPort))
+	port := fmt.Sprint(api.Int("port", def))
 	addrs := api.Strs("listen-address")
 	if len(addrs) == 0 {
 		return []string{net.JoinHostPort("", port)}

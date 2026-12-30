@@ -143,6 +143,18 @@ func (m *Machine) Configure(context.Context, string) error { return m.call("conf
 // Listen implements system.Listener.
 func (m *Machine) Listen(a []string) error { m.Addrs = a; return nil }
 
+// SSH simulates the SSH server.
+type SSH struct {
+	Addrs   []string
+	Options system.SSHOptions
+}
+
+// Listen implements system.Listener.
+func (s *SSH) Listen(a []string) error { s.Addrs = a; return nil }
+
+// Configure implements system.SSH.
+func (s *SSH) Configure(o system.SSHOptions) { s.Options = o }
+
 // New returns a server for a machine with an empty configuration.
 func New(t testing.TB) (*api.Server, *Machine) {
 	t.Helper()
@@ -151,7 +163,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	dir := t.TempDir()
 	e, err := engine.New(engine.DirStore{Dir: filepath.Join(dir, "commits"), Keep: 50}, log,
 		routing.Feature{Daemon: m},
-		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m})
+		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}})
 	if err != nil {
 		t.Fatal(err)
 	}

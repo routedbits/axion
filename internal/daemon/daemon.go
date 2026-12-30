@@ -14,9 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/auth"
 	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/cli"
+	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/features"
 	"github.com/jvoss/axion/internal/features/firewall"
@@ -24,6 +28,7 @@ import (
 	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/platform"
+	"github.com/jvoss/axion/internal/sshd"
 )
 
 // Paths of the running system.
@@ -76,15 +81,23 @@ func run(ctx context.Context, version string, log *slog.Logger, stop func()) err
 	server.Routing, server.Firewall = router, fw
 	remote := &api.Listeners{Log: log, TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
 
+	hostKey, err := sshd.HostKey(filepath.Join(configDir, "ssh_host_key"))
+	if err != nil {
+		return err
+	}
+	server.SSHFingerprint = ssh.FingerprintSHA256(hostKey.PublicKey())
+	shell := &sshd.Server{Key: hostKey, Log: log}
+
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	e, err := engine.New(store, log, features.All(features.Backends{
 		Net: netif.Kernel{}, Shared: container, Router: router,
-		System: system.Feature{ResolvConf: resolvConf, API: remote, SetHostname: hostname(container)},
+		System: system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container)},
 	}, fw)...)
 	if err != nil {
 		return err
 	}
 	server.Engine, server.Auth = e, auth.New(e.Running)
+	shell.Auth, shell.Serve = server.Auth, commandLine(server.Auth)
 	handler := server.Handler()
 	remote.Server = api.HTTPServer(handler, log)
 
@@ -149,6 +162,26 @@ func run(ctx context.Context, version string, log *slog.Logger, stop func()) err
 			return nil
 		}
 		return err
+	}
+}
+
+// commandLine serves users who have logged in with SSH.
+func commandLine(a *auth.Authenticator) func(context.Context, *sshd.Session) error {
+	return func(ctx context.Context, s *sshd.Session) error {
+		token := a.Open(s.User)
+		defer a.Logout(token)
+		c := client.Unix(Socket)
+		c.SetToken(token)
+		switch {
+		case s.Command == "" && s.Terminal:
+			return cli.Interact(ctx, c, s, cli.OpenURL)
+		case s.Command == "":
+			return errors.New("an interactive session needs a terminal; or give a command")
+		case s.Terminal:
+			return cli.Command(ctx, c, s, s.Command, cli.OpenURL)
+		}
+		sh := &cli.Shell{Client: c, Out: s, Open: cli.OpenURL, Confirm: func(string) bool { return true }}
+		return sh.Run(ctx, s.Command)
 	}
 }
 

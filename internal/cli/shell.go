@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/config"
@@ -18,6 +20,9 @@ import (
 
 // ErrExit is returned when the user leaves the shell.
 var ErrExit = errors.New("exit")
+
+// Opener opens a file or URL.
+type Opener func(ctx context.Context, name string) (io.ReadCloser, error)
 
 // Shell runs commands.
 type Shell struct {
@@ -30,7 +35,10 @@ type Shell struct {
 	// ReadBlock reads lines until end of input, for "load".
 	ReadBlock func() (string, error)
 	// Open opens a system image by path or URL.
-	Open func(ctx context.Context, name string) (io.ReadCloser, error)
+	Open Opener
+
+	screen *screen // nil without a terminal
+	plain  bool    // no colors
 
 	configuring bool
 	path        []string // edit level
@@ -115,7 +123,26 @@ func (s *Shell) Run(ctx context.Context, line string) error {
 	if i := slices.Index(words, "|"); i >= 0 && slices.Index(words[i:], "match") == 1 {
 		return s.match(ctx, words[:i], words[i+2:])
 	}
+	if i := slices.Index(words, "|"); i >= 0 && slices.Index(words[i:], "refresh") == 1 {
+		interval, err := seconds(words[i+2:], 2)
+		if err != nil {
+			return err
+		}
+		return s.live(ctx, interval, func(ctx context.Context) error { return s.exec(ctx, words[:i]) }, nil)
+	}
 	return s.exec(ctx, words)
+}
+
+// seconds parses an optional refresh interval.
+func seconds(args []string, def int) (time.Duration, error) {
+	if len(args) == 0 {
+		return time.Duration(def) * time.Second, nil
+	}
+	n, err := strconv.Atoi(args[0])
+	if err != nil || len(args) > 1 || n < 1 || n > 60 {
+		return 0, errors.New("the interval must be from 1 to 60 seconds")
+	}
+	return time.Duration(n) * time.Second, nil
 }
 
 func (s *Shell) exec(ctx context.Context, words []string) error {
@@ -137,7 +164,8 @@ func (s *Shell) match(ctx context.Context, words, pattern []string) error {
 	out := s.Out
 	defer func() { s.Out = out }()
 	var buf strings.Builder
-	s.Out = &buf
+	s.Out, s.plain = &buf, true
+	defer func() { s.plain = false }()
 	err := s.exec(ctx, words)
 	for l := range strings.Lines(buf.String()) {
 		if strings.Contains(strings.ToLower(l), strings.ToLower(pattern[0])) {

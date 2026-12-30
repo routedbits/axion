@@ -17,10 +17,46 @@ const (
 	loginRetries = 3
 )
 
-// Interact runs an interactive session on a terminal in raw mode.
-func Interact(ctx context.Context, c *client.Client, rw io.ReadWriter) error {
-	t := term.NewTerminal(newKeys(rw), "")
-	s := &Shell{Client: c, Out: t, Open: OpenImage}
+// Terminal is a terminal in raw mode.
+type Terminal interface {
+	io.ReadWriter
+	// Size returns columns and lines, or zeros if they are unknown.
+	Size() (width, height int)
+}
+
+// size never returns zeros; a serial console does not know its size.
+func size(t Terminal) (width, height int) {
+	width, height = t.Size()
+	if width < 20 || height < 5 {
+		return 80, 24
+	}
+	return width, height
+}
+
+// crlf is output to a raw terminal without the line editor.
+type crlf struct{ io.Writer }
+
+func (w crlf) Write(p []byte) (int, error) {
+	_, err := io.WriteString(w.Writer, strings.ReplaceAll(string(p), "\n", "\r\n"))
+	return len(p), err
+}
+
+// Command runs a single command on a terminal, with live displays and Ctrl-C.
+func Command(ctx context.Context, c *client.Client, rw Terminal, line string, open Opener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	k := newKeys(rw)
+	k.during(cancel)
+	s := &Shell{Client: c, Out: crlf{rw}, Open: open, Confirm: func(string) bool { return true }, screen: &screen{rw, k}}
+	return s.Run(ctx, line)
+}
+
+// Interact runs an interactive session on a terminal. open opens system
+// images.
+func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) error {
+	k := newKeys(rw)
+	t := term.NewTerminal(k, "")
+	s := &Shell{Client: c, Out: t, Open: open, screen: &screen{rw, k}}
 	session, err := login(ctx, c, t)
 	if err != nil {
 		return err
@@ -52,7 +88,22 @@ func Interact(ctx context.Context, c *client.Client, rw io.ReadWriter) error {
 		}
 		return s.key(ctx, line, pos, key)
 	}
+	run := func(line string) error {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		k.during(cancel)
+		defer k.during(nil)
+		err := s.Run(ctx, line)
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			s.printf("^C\n")
+			return nil
+		}
+		return err
+	}
 	for {
+		if w, h := size(rw); t.SetSize(w, h) != nil {
+			return io.ErrClosedPipe
+		}
 		s.Host = "axion"
 		if i, err := client.Get[api.Info](ctx, c, "/v1/system", nil); err == nil {
 			s.Host = i.Hostname
@@ -70,7 +121,7 @@ func Interact(ctx context.Context, c *client.Client, rw io.ReadWriter) error {
 			}
 			return errors.Join(err, c.Do(ctx, "POST", "/v1/logout", nil, nil, nil))
 		default:
-			err = s.Run(ctx, line)
+			err = run(line)
 		}
 		if errors.Is(err, ErrExit) {
 			return c.Do(ctx, "POST", "/v1/logout", nil, nil, nil)

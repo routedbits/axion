@@ -41,20 +41,39 @@ func HTTPServer(h http.Handler, log *slog.Logger) *http.Server {
 	}
 }
 
-// Listeners opens and closes the sockets of an HTTPS server while it runs.
+// Listeners opens and closes the sockets of an HTTP server while it runs.
 // Connections survive the closing of their listener, so a commit that changes
 // the address still gets its answer.
 type Listeners struct {
 	Server *http.Server
-	TLS    *tls.Config
+	TLS    *tls.Config // nil for plain HTTP
 	Log    *slog.Logger
 
-	mu   sync.Mutex
-	open map[string]net.Listener
+	sockets Sockets
 }
 
 // Listen implements system.Listener.
 func (l *Listeners) Listen(addrs []string) error {
+	return l.sockets.Set(addrs, func(ln net.Listener) {
+		address := ln.Addr().String()
+		if l.TLS != nil {
+			ln = tls.NewListener(ln, l.TLS)
+		}
+		if err := l.Server.Serve(ln); err != nil && !errors.Is(err, net.ErrClosed) {
+			l.Log.Error("listener failed", "address", address, "error", err)
+		}
+	})
+}
+
+// Sockets is a set of listening TCP sockets that can change.
+type Sockets struct {
+	mu   sync.Mutex
+	open map[string]net.Listener
+}
+
+// Set replaces the set of addresses. serve runs for each new socket until it
+// is closed.
+func (l *Sockets) Set(addrs []string, serve func(net.Listener)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	want := map[string]bool{}
@@ -84,11 +103,7 @@ func (l *Listeners) Listen(addrs []string) error {
 			l.open = map[string]net.Listener{}
 		}
 		l.open[a] = ln
-		go func() {
-			if err := l.Server.Serve(tls.NewListener(ln, l.TLS)); err != nil && !errors.Is(err, net.ErrClosed) {
-				l.Log.Error("API listener failed", "address", a, "error", err)
-			}
-		}()
+		go serve(ln)
 	}
 	return errors.Join(errs...)
 }

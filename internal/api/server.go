@@ -39,6 +39,8 @@ type Server struct {
 	Log      *slog.Logger
 	// Fingerprint identifies the TLS certificate.
 	Fingerprint string
+	// SSHFingerprint identifies the SSH host key.
+	SSHFingerprint string
 }
 
 type ctxKey int
@@ -225,7 +227,7 @@ func (s *Server) Handler() http.Handler {
 
 	s.route(mux, "GET /v1/system", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		info, err := s.Platform.Info()
-		info.TLSFingerprint = s.Fingerprint
+		info.TLSFingerprint, info.SSHFingerprint = s.Fingerprint, s.SSHFingerprint
 		info.CommitDeadline = s.Engine.PendingUntil()
 		return info, err
 	})
