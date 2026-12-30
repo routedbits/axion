@@ -423,7 +423,11 @@ func (s *Shell) routeDetail(r *bird.Route) {
 	if r.Active {
 		state = s.paint(green, "active")
 	}
-	s.printf("%s, %s, %s for %s\n", s.paint(bold, r.Prefix), state, r.Protocol, age(r.Age))
+	since := ""
+	if r.Age != "" {
+		since = " for " + age(r.Age)
+	}
+	s.printf("%s, %s, %s%s\n", s.paint(bold, r.Prefix), state, r.Protocol, since)
 	var communities []string
 	for _, c := range strings.Fields(r.Communities) {
 		if name := wellKnown[c]; name != "" {

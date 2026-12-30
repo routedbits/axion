@@ -161,6 +161,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	servers := names.New(log, outbound.Resolver.LookupNetIP)
 	var nameServers func([]string)
 	if container {
+		server.LastResorts = netif.LastResorts
 		nameServers = outbound.SetServers // its /etc/resolv.conf is not ours
 	}
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}

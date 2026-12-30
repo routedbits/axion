@@ -227,7 +227,14 @@ func TestDemoteDefaultRoutes(t *testing.T) {
 			}
 		}
 	}
+	want := []DefaultRoute{{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParseAddr("10.71.0.2"), "eth71"}, {netip.MustParsePrefix("::/0"), netip.MustParseAddr("2001:db8:71::2"), "eth71"}}
+	if got := LastResorts(); !slices.Equal(got, want) {
+		t.Errorf("last resorts: %v", got)
+	}
 	ip("route", "add", "default", "via", "10.71.0.3", "dev", "eth71", "metric", "32")
+	if got := LastResorts(); !slices.Equal(got, want[1:]) {
+		t.Errorf("last resorts beside a route of our own: %v", got)
+	}
 	if out := ip("route", "get", "192.0.2.1"); !strings.Contains(out, "via 10.71.0.3") {
 		t.Errorf("the kernel uses %s", out)
 	}

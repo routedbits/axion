@@ -262,3 +262,31 @@ func DemoteDefaultRoutes() error {
 	}
 	return errors.Join(errs...)
 }
+
+// DefaultRoute is a way to everywhere.
+type DefaultRoute struct {
+	Prefix    netip.Prefix
+	Gateway   netip.Addr // may be missing
+	Interface string
+}
+
+// LastResorts returns the default routes of others that are in use, because the
+// router has none of its own, see DemoteDefaultRoutes.
+func LastResorts() (out []DefaultRoute) {
+	for i, ip := range unassigned {
+		l, err := netlink.RouteGetWithOptions(ip, &netlink.RouteGetOptions{FIBMatch: true})
+		if err != nil || len(l) != 1 || l[0].Priority != behindAll {
+			continue
+		}
+		link, err := netlink.LinkByIndex(l[0].LinkIndex)
+		if err != nil {
+			continue
+		}
+		d := DefaultRoute{Prefix: netip.PrefixFrom([]netip.Addr{netip.IPv4Unspecified(), netip.IPv6Unspecified()}[i], 0), Interface: link.Attrs().Name}
+		if gw, ok := netip.AddrFromSlice(l[0].Gw); ok {
+			d.Gateway = gw.Unmap()
+		}
+		out = append(out, d)
+	}
+	return out
+}

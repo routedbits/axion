@@ -44,19 +44,21 @@ const (
 
 // Server implements the API.
 type Server struct {
-	Engine   *engine.Engine
-	Auth     *auth.Authenticator
-	Status   Status
-	Routing  Routing
-	Firewall Firewall
-	NAT      NAT
-	Platform Platform
-	Health   Health
-	Memory   Memory
-	Clock    Clock
-	DHCP     DHCP
-	Log      *slog.Logger
-	Logs     *logs.Buffer
+	// LastResorts, if set, returns the default routes of the container runtime.
+	LastResorts func() []netif.DefaultRoute
+	Engine      *engine.Engine
+	Auth        *auth.Authenticator
+	Status      Status
+	Routing     Routing
+	Firewall    Firewall
+	NAT         NAT
+	Platform    Platform
+	Health      Health
+	Memory      Memory
+	Clock       Clock
+	DHCP        DHCP
+	Log         *slog.Logger
+	Logs        *logs.Buffer
 	// Probe examines the path to a destination, see package probe.
 	Probe    func(ctx context.Context, o probe.Options, emit func(probe.Result) error) error
 	Resolver *net.Resolver
@@ -567,5 +569,27 @@ func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if errors.Is(err, bird.ErrQuery) {
 		err = badRequest(err)
 	}
+	if err == nil && s.LastResorts != nil && query.Instance == "" && query.Neighbor == "" && query.View == "" {
+		routes = append(lastResorts(s.LastResorts(), query.For, len(routes) > 0), routes...)
+	}
 	return Routes{routes, more}, err
+}
+
+// lastResorts returns the default routes of a container runtime that answer a
+// query. BIRD does not know them, so that nobody can announce them.
+func lastResorts(l []netif.DefaultRoute, query string, found bool) (out []*bird.Route) {
+	for _, d := range l {
+		if a, err := netip.ParseAddr(query); err == nil && (found || a.Is4() != d.Prefix.Addr().Is4()) {
+			continue // there is a better match
+		}
+		if p, err := netip.ParsePrefix(query); err == nil && p != d.Prefix {
+			continue
+		}
+		hop := "dev " + d.Interface
+		if d.Gateway.IsValid() {
+			hop = d.Gateway.String() + " on " + d.Interface
+		}
+		out = append(out, &bird.Route{Prefix: d.Prefix.String(), Active: true, Type: "unicast", Protocol: "container", NextHops: []string{hop}})
+	}
+	return out
 }
