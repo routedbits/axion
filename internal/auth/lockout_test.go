@@ -3,6 +3,7 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestLockout(t *testing.T) {
 	if err := try("198.51.100.2:1000", "correct horse"); err != nil {
 		t.Errorf("somebody else is locked out: %v", err)
 	}
-	if l, total := a.Sources(); len(l) != 1 || l[0].Source != "198.51.100.1" || l[0].Failures != 3 || l[0].LockedUntil.IsZero() || total != 3 {
+	if l, total := a.Sources(); len(l) != 1 || l[0].Source != "198.51.100.1" || l[0].Failures != 3 || l[0].LockedUntil.IsZero() || l[0].Attempt != (Attempt{API, "jo"}) || total != 3 {
 		t.Errorf("sources %+v, %d", l, total)
 	}
 	// Trying in vain does not make it longer.
@@ -81,7 +82,7 @@ func TestLockout(t *testing.T) {
 func TestLockoutOfIPv6Networks(t *testing.T) {
 	a, _ := guarded(t, "")
 	for i := range defaultAttempts {
-		a.Record(fmt.Sprintf("[2001:db8:0:1::%d]:1", i+1), false)
+		a.Record(fmt.Sprintf("[2001:db8:0:1::%d]:1", i+1), Attempt{Service: SSH}, false)
 	}
 	if a.Admit("[2001:db8:0:1::ffff]:1") == nil {
 		t.Error("another address of the same network gets in")
@@ -98,7 +99,11 @@ func TestLockoutOfIPv6Networks(t *testing.T) {
 	if _, err := a.Forgive("nonsense"); err == nil {
 		t.Error("nonsense accepted")
 	}
-	a.Record("198.51.100.1:1", false)
+	// What a stranger sends must not control the terminal of the operator.
+	a.Record("198.51.100.1:1", Attempt{SSH, "\x1b[2Jroot" + strings.Repeat("x", 100)}, false)
+	if l, _ := a.Sources(); len(l) != 1 || l[0].User != "?[2Jroot"+strings.Repeat("x", 24)+"..." {
+		t.Errorf("sources %+v", l)
+	}
 	if found, _ := a.Forgive(""); !found {
 		t.Error("nothing to forgive")
 	}
@@ -129,10 +134,10 @@ func TestLockoutHoldsAgainstManyAtOnce(t *testing.T) {
 	// router forget somebody who has just been locked out.
 	for i := range maxSources + 500 {
 		*now = now.Add(time.Millisecond)
-		a.Record(fmt.Sprintf("10.%d.%d.1:1", i/256, i%256), false)
+		a.Record(fmt.Sprintf("10.%d.%d.1:1", i/256, i%256), Attempt{Service: SSH}, false)
 		if i == maxSources {
-			a.Record("198.51.100.9:1", false)
-			a.Record("198.51.100.9:1", false)
+			a.Record("198.51.100.9:1", Attempt{Service: SSH}, false)
+			a.Record("198.51.100.9:1", Attempt{Service: SSH}, false)
 		}
 	}
 	if len(a.failed) > maxSources {

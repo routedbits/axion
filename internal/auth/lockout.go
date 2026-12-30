@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jvoss/axion/internal/schema"
 )
@@ -39,6 +41,35 @@ func (e LockedOutError) Error() string {
 type failures struct {
 	count int
 	last  time.Time
+	Attempt
+}
+
+// Services that logins are for.
+const (
+	SSH = "ssh"
+	API = "api"
+)
+
+// Attempt is what somebody tried.
+type Attempt struct {
+	Service string `json:"service"`
+	User    string `json:"user,omitempty"`
+}
+
+const maxUser = 32
+
+// printable makes a name from the network fit for a terminal.
+func printable(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > maxUser {
+		return string(r[:maxUser]) + "..."
+	}
+	return s
 }
 
 // Source is an address, or an IPv6 network, with failed logins.
@@ -46,6 +77,7 @@ type Source struct {
 	Source   string    `json:"source"`
 	Failures int       `json:"failures"`
 	Last     time.Time `json:"last"`
+	Attempt            // the last one
 	// LockedUntil is missing if there were too few failures so far.
 	LockedUntil time.Time `json:"locked_until,omitzero"`
 }
@@ -94,7 +126,7 @@ func (a *Authenticator) Admit(remote string) error {
 
 // Record counts a failed login, or forgets the failures after a good one. It
 // tells whether this failure has locked the source out.
-func (a *Authenticator) Record(remote string, ok bool) (lockedOut bool) {
+func (a *Authenticator) Record(remote string, what Attempt, ok bool) (lockedOut bool) {
 	p, counts := sourceOf(remote)
 	if !counts {
 		return false
@@ -115,7 +147,8 @@ func (a *Authenticator) Record(remote string, ok bool) (lockedOut bool) {
 	if len(a.failed) >= maxSources && f.last.IsZero() {
 		a.forgetOldest(now.Add(-d))
 	}
-	f = failures{f.count + 1, now}
+	what.User = printable(what.User)
+	f = failures{f.count + 1, now, what}
 	a.failed[p] = f
 	return f.count == attempts && !isExempt(p, exempt)
 }
@@ -148,7 +181,7 @@ func (a *Authenticator) Sources() (out []Source, total uint64) {
 		if now.After(until) {
 			continue
 		}
-		s := Source{Source: p.String(), Failures: f.count, Last: f.last}
+		s := Source{Source: p.String(), Failures: f.count, Last: f.last, Attempt: f.Attempt}
 		if p.IsSingleIP() {
 			s.Source = p.Addr().String()
 		}
@@ -188,6 +221,6 @@ func (a *Authenticator) Forgive(address string) (bool, error) {
 // LoginFrom is Login for a connection from the network, with lockout.
 func (a *Authenticator) LoginFrom(remote, name, password string) (token string, id Identity, lockedOut bool, err error) {
 	// Checked again when it is this one's turn: many may try at the same time.
-	token, id, err = a.check(name, password, func() error { return a.Admit(remote) }, func(ok bool) { lockedOut = a.Record(remote, ok) })
+	token, id, err = a.check(name, password, func() error { return a.Admit(remote) }, func(ok bool) { lockedOut = a.Record(remote, Attempt{API, name}, ok) })
 	return token, id, lockedOut, err
 }

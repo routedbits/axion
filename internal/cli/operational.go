@@ -43,6 +43,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
 				{name: "optics", help: "Light levels of transceivers", run: showOptics, data: true, complete: completeCard},
 			}},
+			{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
 			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
 			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
@@ -55,7 +56,6 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "certificates", help: "Certificates from Let's Encrypt or another server", run: noArgs(showCertificates), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
-				{name: "lockouts", help: "Failed logins, and who may not try for a while", run: noArgs(showLockouts), data: true},
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
@@ -207,13 +207,13 @@ func showLockouts(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.table(func(row func(...any)) {
-			row("Source", "Failures", "Last", "Locked out until")
+			row("Source", "Failures", "Service", "Last user", "Last", "Locked out until")
 			for _, x := range l {
 				until := "-"
 				if !x.LockedUntil.IsZero() {
 					until = s.paint(red, x.LockedUntil.Format(time.DateTime))
 				}
-				row(x.Source, x.Failures, x.Last.Format(time.DateTime), until)
+				row(x.Source, x.Failures, x.Service, cmp.Or(x.User, "-"), x.Last.Format(time.DateTime), until)
 			}
 		})
 	})
@@ -228,7 +228,11 @@ func clearLockout(s *Shell, ctx context.Context, args []string) error {
 	default:
 		return errors.New("usage: clear lockout [<address>]")
 	}
-	return s.Client.Do(ctx, http.MethodPost, "/v1/system/lockouts/clear", nil, r, nil)
+	if err := s.Client.Do(ctx, http.MethodPost, "/v1/system/lockouts/clear", nil, r, nil); err != nil {
+		return err
+	}
+	s.printf("Cleared. See: show lockout\n")
+	return nil
 }
 
 func completeLockout(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {

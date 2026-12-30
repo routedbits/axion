@@ -128,7 +128,7 @@ func (s *Server) leave() {
 }
 
 // config returns the settings for a new connection.
-func (s *Server) config() *ssh.ServerConfig {
+func (s *Server) config(user *string) *ssh.ServerConfig {
 	s.mu.Lock()
 	o := s.options
 	s.mu.Unlock()
@@ -144,8 +144,9 @@ func (s *Server) config() *ssh.ServerConfig {
 			ssh.KeyAlgoED25519, ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256,
 			ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
 		},
-		MaxAuthTries:  maxTries,
-		ServerVersion: "SSH-2.0-Axion",
+		MaxAuthTries:    maxTries,
+		ServerVersion:   "SSH-2.0-Axion",
+		AuthLogCallback: func(c ssh.ConnMetadata, _ string, _ error) { *user = c.User() },
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			if !s.Auth.HasKey(c.User(), key) {
 				return nil, auth.ErrDenied
@@ -175,16 +176,18 @@ func (s *Server) config() *ssh.ServerConfig {
 func (s *Server) connection(c net.Conn) {
 	defer func() { _ = c.Close() }()
 	_ = c.SetDeadline(time.Now().Add(loginTime))
-	conn, channels, requests, err := ssh.NewServerConn(c, s.config())
+	user := "" // the last one that was tried
+	config := s.config(&user)
+	conn, channels, requests, err := ssh.NewServerConn(c, config)
 	if err != nil {
 		s.Log.Warn("SSH login failed", "from", c.RemoteAddr().String(), "error", err)
-		if s.Auth.Record(c.RemoteAddr().String(), false) {
+		if s.Auth.Record(c.RemoteAddr().String(), auth.Attempt{Service: auth.SSH, User: user}, false) {
 			s.Log.Warn("too many failed logins, refusing more for a while", "from", c.RemoteAddr().String())
 		}
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	s.Auth.Record(c.RemoteAddr().String(), true)
+	s.Auth.Record(c.RemoteAddr().String(), auth.Attempt{Service: auth.SSH}, true)
 	log := s.Log.With("user", conn.User(), "from", c.RemoteAddr().String())
 	log.Info("SSH login")
 	defer log.Info("SSH logout")

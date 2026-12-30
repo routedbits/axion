@@ -70,8 +70,16 @@ system {
   neither is anything but the login: BGP with the same address goes on.
 * A connection to SSH without a login counts too. If something monitors the port,
   put it into `exempt`.
-* `show system lockouts` shows who fails, `clear lockout 198.51.100.7` lets
-  somebody in again.
+* To see what is going on, and to let somebody in again:
+
+```
+admin@edge1> show lockout
+Source             Failures  Service  Last user  Last                 Locked out until
+198.51.100.7       6         ssh      root       2026-12-30 10:12:44  2026-12-30 10:22:44
+2001:db8:7:1::/64  2         api      jo         2026-12-30 10:09:03  -
+admin@edge1> show log | match login
+admin@edge1> clear lockout 198.51.100.7
+```
 
 Better than any of this is a service that strangers cannot reach: with an
 [input filter](firewall.md) or a [separate instance](vrf.md#management).

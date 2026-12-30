@@ -151,8 +151,8 @@ func TestShowState(t *testing.T) {
 		"show route advertised neighbor 192.0.2.2": {"10.0.0.0/8"},
 		"show route filtered 192.0.2.1":            {"None. Rejected routes are only remembered"},
 		"show instances":                           {"default   1/2  1,000,000    0            eth0 dum0", "red       0/0  0            1"},
-		"show system lockouts":                     {"No failed logins lately"},
-		"clear lockout":                            {},
+		"show lockout":                             {"No failed logins lately"},
+		"clear lockout":                            {"Cleared"},
 		"show system backup":                       {"repo    failed", "ssh-ed25519 AAAA", "connection refused"},
 		"request system backup push repo adopt":    {"Started"},
 		"show system certificates":                 {"web          valid", "CN=Fake CA", "new          missing", "new: no address for r2.example.net, next attempt"},
@@ -258,7 +258,7 @@ func TestStreamReportsErrors(t *testing.T) {
 		_ = e.Encode(api.Error{Message: "it broke"})
 	}))
 	defer srv.Close()
-	c := client.Remote(strings.TrimPrefix(srv.URL, "https://"), fmt.Sprintf("%x", sha256.Sum256(srv.Certificate().Raw)))
+	c := client.Remote(strings.TrimPrefix(srv.URL, "https://"), fingerprint(srv))
 	var got []string
 	err := client.Stream(context.Background(), c, "GET", "/", nil, nil, func(e logs.Entry) error { got = append(got, e.Message); return nil })
 	if err == nil || err.Error() != "it broke" || len(got) != 1 {
@@ -308,4 +308,8 @@ func TestJSON(t *testing.T) {
 	}
 	r.fails("clear bgp 192.0.2.2 | display json", "unexpected")
 	r.fails("show firewall rules | display json", "unexpected")
+}
+
+func fingerprint(srv *httptest.Server) string {
+	return fmt.Sprintf("%x", sha256.Sum256(srv.Certificate().Raw))
 }

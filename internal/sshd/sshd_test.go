@@ -203,4 +203,7 @@ func TestWhoMayLogIn(t *testing.T) {
 	if _, err := r.dial(nil); err == nil {
 		t.Error("a source that guesses must be locked out for a while")
 	}
+	if l, _ := r.Auth.Sources(); len(l) != 1 || l[0].Service != "ssh" || l[0].User != "jo" || l[0].LockedUntil.IsZero() {
+		t.Errorf("sources %+v", l)
+	}
 }
