@@ -49,7 +49,8 @@ image image-vm:
 	docker run --rm -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-build build/image/build.sh $(VERSION) $(VARIANT)
 
 .PHONY: e2e
-KVM ?= $(if $(wildcard /dev/kvm),--device /dev/kvm)
+# Docker may run elsewhere, so only it can tell.
+KVM ?= $(shell docker run --rm --device /dev/kvm $(GO_IMAGE) true 2>/dev/null && echo --device /dev/kvm)
 e2e: ## test the images from "make image" in virtual machines
 	$(TOOL) go run ./cmd/axtool fetch e2e
 	docker build -q -t axion-e2e -f build/e2e/Dockerfile . >/dev/null

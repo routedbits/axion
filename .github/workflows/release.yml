@@ -62,9 +62,6 @@ jobs:
             # Docker sees the workspace only.
             mv "$RUNNER_TEMP/old.qcow2" cache/old.qcow2 && old=$PWD/cache/old.qcow2
           fi
-          if docker run --rm --device /dev/kvm hello-world >/dev/null; then
-            export KVM="--device /dev/kvm"
-          fi
           make release "VERSION=${TAG#v}" "OLD=$old" NOTES=cache/notes.md
       - name: Add the files and publish
         run: |

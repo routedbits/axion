@@ -47,14 +47,8 @@ jobs:
           persist-credentials: false
       # Signed with a key that exists for this run only: not for real routers.
       - run: make image
-      # Without KVM, the processor is emulated, which takes much longer. Only
-      # Docker can tell, as the runner itself does not see the device.
-      - run: |
-          if docker run --rm --device /dev/kvm hello-world >/dev/null; then
-            make e2e KVM="--device /dev/kvm"
-          else
-            make e2e
-          fi
+      # Without KVM, the processor is emulated, which takes much longer.
+      - run: make e2e
 
   # Separate, so that nothing from a pull request runs with a token that may write.
   comment:
