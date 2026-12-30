@@ -36,6 +36,8 @@ never mismatch its modules, and an upgrade is one raw partition write.
 
 1. The signed bundle is streamed into the inactive slot; its Ed25519 signature
    covers the manifest (version, size, SHA-256). The slot is read back and re-hashed.
+   Its first 4 KiB are zero until then: GRUB does not check signatures, so it must
+   not find a file system that is not verified.
 2. `axion_try=<slot>` is written to `grubenv`. GRUB clears it *before* booting,
    so a hang, panic or power loss falls back to the old slot.
 3. Once the daemon has applied the saved configuration and BIRD answers, the slot

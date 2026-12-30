@@ -221,6 +221,7 @@ type memory struct {
 }
 
 type memPart struct {
+	written func() // called after each write
 	data    []byte
 	syncErr error
 }
@@ -228,10 +229,16 @@ type memPart struct {
 func (p *memPart) ReadAt(b []byte, off int64) (int, error) {
 	return bytes.NewReader(p.data).ReadAt(b, off)
 }
-func (p *memPart) WriteAt(b []byte, off int64) (int, error) { return copy(p.data[off:], b), nil }
-func (p *memPart) Close() error                             { return nil }
-func (p *memPart) Sync() error                              { return p.syncErr }
-func (p *memPart) Size() (int64, error)                     { return int64(len(p.data)), nil }
+func (p *memPart) WriteAt(b []byte, off int64) (int, error) {
+	n := copy(p.data[off:], b)
+	if p.written != nil {
+		p.written()
+	}
+	return n, nil
+}
+func (p *memPart) Close() error         { return nil }
+func (p *memPart) Sync() error          { return p.syncErr }
+func (p *memPart) Size() (int64, error) { return int64(len(p.data)), nil }
 
 func (m *memory) Load() (Env, error) {
 	if m.env == nil {
@@ -328,6 +335,11 @@ func TestBadUpgradeIsNotBooted(t *testing.T) {
 		if _, err := s.Upgrade(bytes.NewReader(b), false); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+		// Not only is it not selected: the boot loader cannot read it, whatever
+		// somebody selects in its menu.
+		if start := m.parts["axion-b"].data[:headLen]; !bytes.Equal(start, make([]byte, headLen)) {
+			t.Errorf("%s: a file system is left in the slot", name)
+		}
 		if s := m.boot(); s.Running != "a" {
 			t.Errorf("%s: booted", name)
 		}
@@ -336,6 +348,38 @@ func TestBadUpgradeIsNotBooted(t *testing.T) {
 	m.parts["axion-b"].syncErr = errors.New("I/O error")
 	if _, err := m.boot().Upgrade(bytes.NewReader(bundle(t, "2", 5000)), false); err == nil || m.env[envTry] != "" {
 		t.Errorf("I/O error ignored: %v", err)
+	}
+}
+
+// TestUnverifiedImageIsNeverReadable looks at the slot at each moment at which
+// the power could fail.
+func TestUnverifiedImageIsNeverReadable(t *testing.T) {
+	m := newMachine(t)
+	p := m.parts["axion-b"]
+	copy(p.data, bundle(t, "1", 5000))
+	good := bundle(t, "2", 9000)
+	readable := 0
+	p.written = func() {
+		if !bytes.Equal(p.data[:headLen], make([]byte, headLen)) {
+			readable++
+			if !bytes.Equal(p.data[:len(good)], good) {
+				t.Error("the slot is readable before all of it is there")
+			}
+		}
+	}
+	s := m.boot()
+	if _, err := s.Upgrade(iotest.OneByteReader(bytes.NewReader(good)), false); err != nil {
+		t.Fatal(err)
+	}
+	if readable != 1 {
+		t.Errorf("readable after %d writes", readable)
+	}
+	if got := m.env[envVersion+"b"]; got != "2" {
+		t.Errorf("the boot menu shows %q", got)
+	}
+	p.written = nil
+	if _, err := s.Upgrade(bytes.NewReader(bundle(t, "3", 9000)[:7000]), false); err == nil || m.env[envVersion+"b"] != "" {
+		t.Errorf("err = %v, the boot menu still shows %q", err, m.env[envVersion+"b"])
 	}
 }
 

@@ -47,7 +47,6 @@ cp /etc/ssl/certs/ca-certificates.crt "$ROOT/etc/ssl/certs/"
 cp -r "$SRC/rootfs/." "$ROOT/"
 ln -s /run/resolv/resolv.conf "$ROOT/etc/resolv.conf"
 install -m 755 "$WORK/axion" "$ROOT/usr/bin/axion"
-echo "set version=\"$VERSION\"" >"$ROOT/boot/version.cfg" # for the boot menu
 "$WORK/axtool" sbom "$OUT/$NAME.cdx.json" "$VERSION" "$WORK/axion" image boot "kernel-$KERNEL"
 install -D -m 644 "$OUT/$NAME.cdx.json" "$ROOT/usr/share/axion/sbom.json"
 chroot "$ROOT" /bin/busybox --install -s
@@ -101,7 +100,7 @@ cp /usr/lib/grub/i386-pc/boot.img "$BOOT/boot.img"
 grub-mkimage -O i386-pc -p '(,gpt2)/grub' -o "$BOOT/core.img" biosdisk $MODULES
 # shellcheck disable=SC2086
 grub-mkimage -O x86_64-efi -p /grub -o "$WORK/bootx64.efi" $MODULES
-printf '# GRUB Environment Block\naxion_default=a\n' >"$WORK/grubenv"
+printf '# GRUB Environment Block\naxion_default=a\naxion_version_a=%s\n' "$VERSION" >"$WORK/grubenv"
 head -c $((1024 - $(wc -c <"$WORK/grubenv"))) /dev/zero | tr '\0' '#' >>"$WORK/grubenv"
 mkfs.vfat -F 32 -s 1 -n AXION-ESP -C "$BOOT/esp.img" 36864 >/dev/null
 mmd -i "$BOOT/esp.img" ::/EFI ::/EFI/BOOT ::/grub
@@ -118,7 +117,7 @@ mksquashfs "$ROOT" "$WORK/axion.squashfs" -comp xz -all-root -no-xattrs -noappen
 say "ISO"
 mkdir -p "$WORK/iso/boot/grub"
 cp "$OUT/$NAME.img" "$WORK/iso/axion.img"
-cp "$SRC/grub-iso.cfg" "$WORK/iso/boot/grub/grub.cfg"
+sed "s/@VERSION@/$VERSION/" "$SRC/grub-iso.cfg" >"$WORK/iso/boot/grub/grub.cfg"
 grub-mkrescue -o "$OUT/$NAME.iso" --locales= --fonts= --themes= --compress=xz \
 	"$WORK/iso" -- -volid AXION >"$WORK/iso.log" 2>&1 || { cat "$WORK/iso.log"; exit 1; }
 

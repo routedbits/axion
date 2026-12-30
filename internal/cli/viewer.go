@@ -185,7 +185,7 @@ func (v *viewer) mark(line string) string {
 	if v.typing || v.query == "" || !contains(plain(line), v.query) {
 		return line
 	}
-	return regexp.MustCompile("(?i)"+regexp.QuoteMeta(v.query)).ReplaceAllStringFunc(plain(line), func(m string) string { return v.s.paint(reverse, m) })
+	return regexp.MustCompile("(?i)"+regexp.QuoteMeta(strings.ToValidUTF8(v.query, "\uFFFD"))).ReplaceAllStringFunc(plain(line), func(m string) string { return v.s.paint(reverse, m) })
 }
 
 var color = regexp.MustCompile("\x1b\\[[0-9;]*m")

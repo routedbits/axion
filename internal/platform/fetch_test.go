@@ -34,7 +34,7 @@ func (noEnv) Load() (image.Env, error) { return image.Env{"axion_default": "a"},
 func (noEnv) Save(image.Env) error     { return nil }
 
 func TestFetch(t *testing.T) {
-	const content = "an image"
+	content := strings.Repeat("no image", 1000)
 	sum := sha256.Sum256([]byte(content))
 	good := hex.EncodeToString(sum[:])
 	mux := http.NewServeMux()
@@ -51,7 +51,8 @@ func TestFetch(t *testing.T) {
 		s := &slot{}
 		m := &Machine{dial: dial, System: &Root{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}}
 		_, err := m.Fetch(context.Background(), url, api.UpgradeOptions{SHA256: sum})
-		return s.String(), err
+		// Until it is verified, the beginning is only in memory.
+		return strings.TrimLeft(s.String(), "\x00"), err
 	}
 	if _, err := (&Machine{}).Fetch(context.Background(), secure.URL+"/img", api.UpgradeOptions{}); !errors.Is(err, outbound.ErrInternal) {
 		t.Errorf("a service of the router itself was asked: %v", err)
@@ -65,7 +66,7 @@ func TestFetch(t *testing.T) {
 	defer func() { http.DefaultTransport = old }()
 	// The fake image is written and then refused for its missing signature.
 	for _, x := range []struct{ url, sum string }{{secure.URL + "/img", ""}, {plain.URL + "/img", good}, {secure.URL + "/insecure", good}} {
-		if got, err := fetch(x.url, x.sum); got != content || err == nil || strings.Contains(err.Error(), "checksum") {
+		if got, err := fetch(x.url, x.sum); got != content[4096:] || err == nil || strings.Contains(err.Error(), "checksum") {
 			t.Errorf("%v: wrote %q, %v", x, got, err)
 		}
 	}
@@ -86,7 +87,7 @@ func TestFetch(t *testing.T) {
 	// The same for an upload.
 	s := &slot{}
 	m := &Root{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
-	for sum, want := range map[string]string{strings.Repeat("00", 32): "the image has the checksum " + good, "abcd": "not a SHA-256", good: "read system image"} {
+	for sum, want := range map[string]string{strings.Repeat("00", 32): "the image has the checksum " + good, "abcd": "not a SHA-256", good: "not a system image"} {
 		if _, err := m.Upgrade(strings.NewReader(content), api.UpgradeOptions{SHA256: sum}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("upload with checksum %s: %v, want %q", sum, err, want)
 		}

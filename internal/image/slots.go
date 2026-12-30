@@ -1,6 +1,7 @@
 package image
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"sync"
@@ -8,8 +9,9 @@ import (
 
 // Variables in the GRUB environment, see build/image/grub.cfg.
 const (
-	envDefault = "axion_default" // slot to boot
-	envTry     = "axion_try"     // slot to boot once instead
+	envDefault = "axion_default"  // slot to boot
+	envTry     = "axion_try"      // slot to boot once instead
+	envVersion = "axion_version_" // and the slot: what the boot menu shows
 )
 
 // EnvStore gives access to the GRUB environment on disk.
@@ -26,6 +28,10 @@ type Partition interface {
 	Sync() error
 	Size() (int64, error)
 }
+
+// headLen is how much of a slot is written last. Without it, no boot loader
+// finds a file system there.
+const headLen = 4096
 
 // Slots manages the two system images on the disk.
 type Slots struct {
@@ -112,32 +118,89 @@ func (s *Slots) Upgrade(bundle io.Reader, stage bool) (*Manifest, error) {
 	if env[envDefault] != s.Running {
 		return nil, errors.New("the running system is not confirmed yet, the other slot is still needed")
 	}
-	if err := s.try(""); err != nil { // about to be damaged
+	env[envTry], env[envVersion+s.other()] = "", "" // about to be damaged
+	if err := s.Env.Save(env); err != nil {
 		return nil, err
 	}
-	if err := s.write(s.other(), bundle); err != nil {
+	m, err := s.write(s.other(), bundle)
+	if err != nil {
 		return nil, err
 	}
-	m, err := s.inspect(s.other(), Verify)
-	if err != nil || stage {
-		return m, err
+	env[envVersion+s.other()] = m.Version
+	if !stage {
+		env[envTry] = s.other()
 	}
-	return m, s.try(s.other())
+	return m, s.Env.Save(env)
 }
 
-func (s *Slots) write(slot string, bundle io.Reader) error {
+func (s *Slots) write(slot string, bundle io.Reader) (*Manifest, error) {
 	p, err := s.Open(SlotLabel(slot), true)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	m, err := writeVerified(p, bundle, s.Keys)
+	return m, errors.Join(err, p.Close())
+}
+
+// writeVerified writes a bundle such that nobody can boot it, or read files in
+// it, before it is verified: the boot loader does not check signatures. That
+// also holds if the power fails in between.
+func writeVerified(p Partition, bundle io.Reader, keys Keys) (*Manifest, error) {
 	size, err := p.Size()
-	if err == nil {
-		err = copyLimited(io.NewOffsetWriter(p, 0), bundle, size)
+	if err != nil {
+		return nil, err
 	}
-	if err == nil {
-		err = p.Sync()
+	if _, err := p.WriteAt(make([]byte, headLen), 0); err != nil {
+		return nil, err
 	}
-	return errors.Join(err, p.Close())
+	if err := p.Sync(); err != nil {
+		return nil, err
+	}
+	head := make([]byte, headLen)
+	n, err := io.ReadFull(bundle, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	head = head[:n]
+	if err := copyLimited(io.NewOffsetWriter(p, headLen), bundle, size-headLen); err != nil {
+		return nil, err
+	}
+	if err := p.Sync(); err != nil {
+		return nil, err
+	}
+	m, err := Verify(withHead{p, head}, keys)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.WriteAt(head, 0); err != nil {
+		return nil, err
+	}
+	if err := p.Sync(); err != nil {
+		return nil, err
+	}
+	written := make([]byte, len(head))
+	if _, err := p.ReadAt(written, 0); err != nil || !bytes.Equal(written, head) {
+		return nil, errors.Join(errors.New("the disk does not keep what is written to it"), err)
+	}
+	return m, nil
+}
+
+// withHead is a partition whose beginning is still in memory.
+type withHead struct {
+	io.ReaderAt
+	head []byte
+}
+
+func (w withHead) ReadAt(b []byte, off int64) (int, error) {
+	if off >= int64(len(w.head)) {
+		return w.ReaderAt.ReadAt(b, off)
+	}
+	n := copy(b, w.head[off:])
+	if n == len(b) {
+		return n, nil
+	}
+	more, err := w.ReaderAt.ReadAt(b[n:], off+int64(n))
+	return n + more, err
 }
 
 func (s *Slots) try(slot string) error {

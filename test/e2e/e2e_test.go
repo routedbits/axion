@@ -66,7 +66,6 @@ func brokenBundle(t *testing.T) string {
 	root, bundle := filepath.Join(dir, "root"), filepath.Join(dir, "broken.img")
 	command(t, "unsquashfs", "-q", "-n", "-d", root, out+"axion.img")
 	check(t, os.Remove(filepath.Join(root, "sbin/init")))
-	check(t, os.WriteFile(filepath.Join(root, "boot/version.cfg"), []byte("set version=broken\n"), 0o644))
 	command(t, "mksquashfs", root, filepath.Join(dir, "sq"), "-quiet", "-no-progress", "-comp", "gzip")
 	command(t, "go", "run", "../../cmd/axtool", "sign", "../../keys/release.key", "broken", filepath.Join(dir, "sq"), bundle)
 	return bundle
@@ -140,7 +139,7 @@ func TestLifeCycle(t *testing.T) {
 		if err := c.Upgrade(ctx, bytes.NewReader(b[:len(b)/2]), api.UpgradeOptions{}, nil); err == nil {
 			t.Error("half of an image was accepted")
 		}
-		// The boot loader looks into the damaged slot for its version.
+		// The boot loader has a damaged slot in its menu.
 		reboot(t, v, c)
 		v, c = start()
 		wantSlots(t, c, "a:ok running=true default=true next=false | b:- running=false default=false next=false")

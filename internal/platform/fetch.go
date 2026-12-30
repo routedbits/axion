@@ -81,8 +81,8 @@ func checksum(s string) ([]byte, error) {
 	return b, nil
 }
 
-// verified fails at the end of a stream with another checksum. The slot is not
-// used then: Upgrade marks it as bootable as the very last step.
+// verified fails at the end of a stream with another checksum. The slot cannot
+// be read then: Upgrade writes its beginning as the very last step.
 type verified struct {
 	r    io.Reader
 	h    hash.Hash
