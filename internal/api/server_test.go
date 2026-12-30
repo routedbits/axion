@@ -1,0 +1,216 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/apitest"
+	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/engine"
+)
+
+type rig struct {
+	t *testing.T
+	*apitest.Machine
+	srv    *api.Server
+	remote http.Handler
+	local  http.Handler
+}
+
+func newRig(t *testing.T) *rig {
+	s, m := apitest.New(t)
+	h := s.Handler()
+	return &rig{t, m, s, h, api.Local(h)}
+}
+
+func (r *rig) do(h http.Handler, token, method, path, body string) *httptest.ResponseRecorder {
+	r.t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func (r *rig) want(status int, w *httptest.ResponseRecorder, contains string) {
+	r.t.Helper()
+	if w.Code != status || !strings.Contains(w.Body.String(), contains) {
+		r.t.Errorf("got %d %s, want %d and %q", w.Code, w.Body, status, contains)
+	}
+}
+
+// withTokens commits one API token per class, named after it.
+func (r *rig) withTokens() {
+	r.t.Helper()
+	err := r.srv.Engine.Edit(func(c *config.Node) error {
+		text := "system { login { user jo { class super-user; authentication { plain-text-password correct-horse; } } } services { api { enable; "
+		for _, class := range auth.ClassNames() {
+			text += "token " + class + " { class " + class + "; hash " + auth.HashToken(class) + "; } "
+		}
+		return c.ParseText(text + "} } }")
+	})
+	if err == nil {
+		err = r.srv.Engine.Commit(context.Background(), engine.CommitOptions{})
+	}
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.Calls = nil
+}
+
+func TestEveryRouteEnforcesItsClass(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	const ro, op, su = "read-only", "operator", "super-user"
+	routes := map[string]string{
+		"POST /v1/logout": ro, "GET /v1/session": ro, "GET /v1/config": ro, "GET /v1/config/diff": ro, "GET /v1/config/history": ro,
+		"GET /v1/config/complete": ro, "PATCH /v1/config/candidate": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
+		"POST /v1/config/commit": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
+		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/counters": ro,
+		"GET /v1/system": ro, "GET /v1/system/logs": ro, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
+		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
+		"PUT /v1/system/software": op, "POST /v1/system/software/rollback": op,
+	}
+	below := map[string]string{ro: "", op: ro, su: op}
+	for route, need := range routes {
+		method, path, _ := strings.Cut(route, " ")
+		for _, h := range []http.Handler{r.remote, r.local} { // the console has no privilege once users exist
+			if w := r.do(h, "", method, path, "{}"); w.Code != http.StatusUnauthorized {
+				t.Errorf("%s without token: %d", route, w.Code)
+			}
+		}
+		if b := below[need]; b != "" {
+			if w := r.do(r.remote, b, method, path, "{}"); w.Code != http.StatusForbidden {
+				t.Errorf("%s as %s: %d", route, b, w.Code)
+			}
+		}
+		if len(r.Calls) > 0 {
+			t.Fatalf("%s had an effect without permission: %v", route, r.Calls)
+		}
+		if w := r.do(r.remote, need, method, path, "{}"); w.Code == http.StatusUnauthorized || w.Code == http.StatusForbidden || w.Code == http.StatusNotFound {
+			t.Errorf("%s as %s: %d %s", route, need, w.Code, w.Body)
+		}
+		r.Calls = nil
+	}
+}
+
+func TestConsoleIsOpenOnlyWithoutUsers(t *testing.T) {
+	r := newRig(t)
+	r.want(200, r.do(r.local, "", "GET", "/v1/session", ""), `"class":"super-user"`)
+	r.want(401, r.do(r.remote, "", "GET", "/v1/session", ""), "authentication required")
+	r.withTokens()
+	r.want(401, r.do(r.local, "", "GET", "/v1/session", ""), "authentication required")
+}
+
+func TestLoginSession(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	r.want(401, r.do(r.remote, "", "POST", "/v1/login", `{"user":"jo","password":"wrong"}`), "login incorrect")
+	w := r.do(r.remote, "", "POST", "/v1/login", `{"user":"jo","password":"correct-horse"}`)
+	var s api.Session
+	if err := json.Unmarshal(w.Body.Bytes(), &s); err != nil || s.Token == "" {
+		t.Fatal(w.Body, err)
+	}
+	r.want(200, r.do(r.remote, s.Token, "GET", "/v1/session", ""), `"user":"jo"`)
+	r.want(204, r.do(r.remote, s.Token, "POST", "/v1/logout", ""), "")
+	r.want(401, r.do(r.remote, s.Token, "GET", "/v1/session", ""), "")
+}
+
+func TestConfigurationLifeCycle(t *testing.T) {
+	r := newRig(t)
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return r.do(r.local, "", method, path, body)
+	}
+
+	r.want(204, do("PATCH", "/v1/config/candidate", `{"operations":[{"op":"set","path":["system","host-name","r1"]},{"op":"set","path":["system","name-server","192.0.2.53"]}]}`), "")
+	r.want(400, do("PATCH", "/v1/config/candidate", `{"operations":[{"op":"delete","path":["system","host-name"]},{"op":"set","path":["bogus"]}]}`), "unknown statement")
+	r.want(200, do("GET", "/v1/config?source=candidate&path=system&path=host-name", ""), "host-name r1;")
+	r.want(200, do("GET", "/v1/config/diff", ""), "+      host-name r1;\n")
+	r.want(200, do("GET", "/v1/config", ""), "")
+
+	rev := do("GET", "/v1/config?source=candidate", "").Header().Get("Axion-Revision")
+	r.want(204, do("PUT", "/v1/config/candidate?mode=merge&format=set", "set system host-name r2"), "")
+	r.want(409, do("POST", "/v1/config/commit", `{"revision":`+rev+`}`), "changed by someone else")
+	r.want(204, do("POST", "/v1/config/check", ""), "")
+	r.want(204, do("POST", "/v1/config/commit", `{"comment":"first"}`), "")
+	r.want(200, do("GET", "/v1/config?format=set", ""), "set system host-name r2\nset system name-server 192.0.2.53\n")
+	r.want(200, do("GET", "/v1/config/history", ""), `"id":0`)
+
+	r.want(204, do("PUT", "/v1/config/candidate", "system { host-name r3; }"), "")
+	r.want(204, do("POST", "/v1/config/commit", `{"confirm_minutes":5}`), "")
+	r.want(200, do("GET", "/v1/system", ""), "commit_confirm_deadline")
+	r.want(200, do("GET", "/v1/config?format=json", ""), `{"system":{"host-name":"r3"}}`)
+	r.want(204, do("POST", "/v1/config/commit", `{}`), "")
+	r.want(204, do("POST", "/v1/config/rollback", `{"id":1}`), "")
+	r.want(200, do("GET", "/v1/config/diff?from=0&to=candidate", ""), "+  host-name r2;")
+
+	r.want(204, do("PUT", "/v1/config/candidate", "system { login { user jo { class operator; } } }"), "")
+	r.want(422, do("POST", "/v1/config/commit", `{}`), "at least one user")
+	r.want(422, do("POST", "/v1/config/check", ``), "at least one user")
+}
+
+func TestReorderTerms(t *testing.T) {
+	r := newRig(t)
+	r.want(204, r.do(r.local, "", "PUT", "/v1/config/candidate", "policy-options { policy-statement P { term a; term b; } }"), "")
+	r.want(204, r.do(r.local, "", "PATCH", "/v1/config/candidate", `{"operations":[{"op":"before","path":["policy-options","policy-statement","P","term","b"],"ref":"a"}]}`), "")
+	r.want(200, r.do(r.local, "", "GET", "/v1/config?source=candidate", ""), "term b;\n        term a;")
+}
+
+func TestSecretsAreHiddenFromLowerClasses(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	for _, path := range []string{"/v1/config", "/v1/config?format=set", "/v1/config?format=json"} {
+		r.want(200, r.do(r.remote, "super-user", "GET", path, ""), "$pbkdf2")
+		w := r.do(r.remote, "operator", "GET", path, "")
+		if r.want(200, w, "SECRET-DATA"); strings.Contains(w.Body.String(), "$pbkdf2") {
+			t.Errorf("%s leaks", path)
+		}
+	}
+}
+
+func TestBadRequests(t *testing.T) {
+	r := newRig(t)
+	for _, tt := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", "/v1/config?source=x", "", 400},
+		{"GET", "/v1/config?source=99", "", 404},
+		{"GET", "/v1/config?format=xml", "", 400},
+		{"GET", "/v1/config?path=bogus", "", 400},
+		{"GET", "/v1/config?path=system", "", 404},
+		{"GET", "/v1/config?path=bogus&format=json", "", 400},
+		{"GET", "/v1/config?path=system&format=json", "", 404},
+		{"GET", "/v1/config?path=system&format=set", "", 400},
+		{"GET", "/v1/config/diff?from=x", "", 400},
+		{"PATCH", "/v1/config/candidate", `{"operations":[{"op":"frob"}]}`, 400},
+		{"PATCH", "/v1/config/candidate", `{"unknown":1}`, 400},
+		{"PATCH", "/v1/config/candidate", `{`, 400},
+		{"PUT", "/v1/config/candidate", "bogus;", 400},
+		{"PUT", "/v1/config/candidate?mode=x", "", 400},
+		{"PUT", "/v1/config/candidate?format=x", "", 400},
+		{"PUT", "/v1/config/candidate", strings.Repeat("#", 9<<20), 413},
+		{"POST", "/v1/config/commit", `x`, 400},
+		{"POST", "/v1/config/commit", `{"confirm_minutes":-1}`, 400},
+		{"POST", "/v1/config/rollback", `{"id":7}`, 404},
+		{"POST", "/v1/config/rollback", `x`, 400},
+		{"POST", "/v1/system/install", `x`, 400},
+		{"POST", "/v1/system/install", `{"disk":"vdz"}`, 500},
+		{"POST", "/v1/login", `x`, 400},
+		{"GET", "/v1/routes?limit=0", "", 400},
+		{"GET", "/v1/routes?for=bogus", "", 400},
+		{"GET", "/v1/nope", "", 404},
+	} {
+		if w := r.do(r.local, "", tt.method, tt.path, tt.body); w.Code != tt.status {
+			t.Errorf("%s %s: %d %s, want %d", tt.method, tt.path, w.Code, w.Body, tt.status)
+		}
+	}
+}

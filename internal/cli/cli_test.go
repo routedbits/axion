@@ -1,0 +1,350 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/apitest"
+	"github.com/jvoss/axion/internal/client"
+)
+
+type rig struct {
+	*Shell
+	*apitest.Machine
+	t      *testing.T
+	out    *strings.Builder
+	answer bool   // to confirmations
+	block  string // input for load
+}
+
+func socket(t *testing.T) (*client.Client, *apitest.Machine) {
+	t.Helper()
+	s, m := apitest.New(t)
+	path := filepath.Join(t.TempDir(), "sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: api.Local(s.Handler()), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return client.Unix(path), m
+}
+
+func newRig(t *testing.T) *rig {
+	c, m := socket(t)
+	r := &rig{Machine: m, t: t, out: &strings.Builder{}, answer: true}
+	r.Shell = &Shell{Client: c, Out: r.out, User: "root", Host: "r1", Open: OpenImage,
+		Confirm:   func(string) bool { return r.answer },
+		ReadBlock: func() (string, error) { return r.block, nil }}
+	return r
+}
+
+// run executes commands and returns the output of the last one.
+func (r *rig) run(lines ...string) string {
+	r.t.Helper()
+	for _, l := range lines {
+		r.out.Reset()
+		if err := r.Run(context.Background(), l); err != nil {
+			r.t.Fatalf("%s: %v", l, err)
+		}
+	}
+	return r.out.String()
+}
+
+func (r *rig) fails(line, want string) {
+	r.t.Helper()
+	if err := r.Run(context.Background(), line); err == nil || !strings.Contains(err.Error(), want) {
+		r.t.Errorf("%s: err = %v, want %q", line, err, want)
+	}
+}
+
+func (r *rig) contains(got string, want ...string) {
+	r.t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			r.t.Errorf("missing %q in:\n%s", w, got)
+		}
+	}
+}
+
+func TestConfigureSession(t *testing.T) {
+	r := newRig(t)
+	r.run("configure", "set system host-name r1", "edit protocols bgp group core")
+	if p := r.Prompt(); p != "[edit protocols bgp group core]\nroot@r1# " {
+		t.Errorf("prompt %q", p)
+	}
+	r.run("set type internal", "set neighbor 192.0.2.2 description \"to r2\"")
+	r.contains(r.run("show"), "type internal;\nneighbor 192.0.2.2 {\n    description \"to r2\";\n}\n")
+	r.fails("commit", "needs routing-options router-id")
+	r.run("top", "set routing-options router-id 192.0.2.1", "set routing-options autonomous-system 65000")
+	r.contains(r.run("show | compare"), "+  routing-options {", "+      autonomous-system 65000;")
+	r.contains(r.run("commit check"), "configuration check succeeds")
+	r.contains(r.run("commit comment \"first one\" confirmed 5"), "commit complete", "in 5 minutes")
+	r.contains(r.run("run show system"), "will be rolled back at")
+	r.contains(r.run("commit and-quit comment done"), "commit complete")
+	if p := r.Prompt(); p != "root@r1> " {
+		t.Errorf("prompt %q", p)
+	}
+	r.contains(r.run("show configuration protocols bgp"), "group core {")
+	r.contains(r.run("show configuration | display set"), "set system host-name r1\n")
+	r.contains(r.run("show configuration | display json"), `"host-name":"r1"`)
+	r.contains(r.run("show system commit"), "0", "root", "done")
+
+	r.run("configure", "delete system host-name", "commit")
+	r.contains(r.run("rollback 1", "show | compare"), "+  system {")
+	r.contains(r.run("show | compare 1"), "")
+	r.contains(r.run("exit"), "not committed")
+	r.contains(r.run("sh conf | match NEIGH"), "neighbor 192.0.2.2 {\n")
+}
+
+func TestMovingAround(t *testing.T) {
+	r := newRig(t)
+	r.run("configure", "edit policy-options policy-statement P term a", "set then accept", "up", "set term b then reject")
+	level := func(want string) {
+		t.Helper()
+		if got := strings.Join(r.path, " "); got != want {
+			t.Errorf("at %q, want %q", got, want)
+		}
+	}
+	level("policy-options policy-statement P")
+	r.run("insert term b before a")
+	r.contains(r.run("show"), "term b {\n    then {\n        reject;\n    }\n}\nterm a {")
+	r.run("up")
+	level("policy-options")
+	r.run("exit")
+	level("")
+	r.fails("up", "already at the top")
+	r.fails("edit bogus", "no such level")
+	r.fails("edit system host-name", "no such level")
+	r.fails("edit", "usage")
+	r.run("exit")
+	if r.configuring {
+		t.Error("still configuring")
+	}
+}
+
+func TestLoad(t *testing.T) {
+	r := newRig(t)
+	r.block = "system { host-name a; }"
+	r.run("configure", "load replace")
+	r.block = "set system name-server 192.0.2.53"
+	r.run("load set")
+	r.block = "system { host-name b; }"
+	r.contains(r.run("load merge"), "load complete")
+	r.contains(r.run("show"), "host-name b;", "name-server 192.0.2.53;")
+	r.block = "}"
+	r.fails("load replace", "line 1")
+	r.answer = false
+	r.run("delete")
+	r.contains(r.run("show"), "host-name b;")
+	r.answer = true
+	if out := r.run("delete", "show"); out != "" {
+		t.Errorf("left: %s", out)
+	}
+}
+
+func TestShowCommands(t *testing.T) {
+	r := newRig(t)
+	for line, want := range map[string][]string{
+		"show interfaces":                        {"eth0", "up", "1500", "192.0.2.1/24"},
+		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3: last error: Connection refused"},
+		"show wireguard":                         {"wg0: port 51820, public key PUB", "last handshake 1970", "never"},
+		"show firewall":                          {"F       T     1        60"},
+		"show route":                             {"*  10.0.0.0/8  BGP", "192.0.2.2 on eth0", "65001 IGP", "blackhole", "Only the first 2 routes"},
+		"show system":                            {"slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
+		"show system disks":                      {"vda", "1024 MiB"},
+		"show system software":                   {"9.9", "running, default", "next boot, not a system image"},
+		"show log":                               {"one\nTWO\n"},
+		"show log | match two":                   {"TWO\n"},
+		"request api-token":                      {"axt_", "set system services api token"},
+		"req wire gen":                           {"Private key: ", "Public key:  "},
+		"":                                       {""},
+		"show route 10.0.0.1 neighbor 192.0.2.2": {"10.0.0.0/8"},
+	} {
+		r.contains(r.run(line), want...)
+	}
+	r.run("show route 10.0.0.1 neighbor 192.0.2.2")
+	if r.Query.For != "10.0.0.1" || r.Query.Neighbor != "192.0.2.2" {
+		t.Errorf("query %+v", r.Query)
+	}
+	r.Live = true
+	r.contains(r.run("show system"), "ISO (not installed)")
+	r.contains(r.run("show system software"), "nothing is installed")
+}
+
+func TestRequests(t *testing.T) {
+	r := newRig(t)
+	r.answer = false
+	r.run("request system reboot", "request system install vda")
+	if len(r.Calls) != 0 {
+		t.Errorf("not confirmed, but did %v", r.Calls)
+	}
+	r.answer = true
+	r.contains(r.run("request system reboot", "request system poweroff", "request system software rollback", "request system install vda"), "Version 9.9 is installed on vda")
+	if got := strings.Join(r.Calls, ","); got != "reboot,poweroff,software rollback,install vda" {
+		t.Errorf("calls %s", got)
+	}
+	file := filepath.Join(t.TempDir(), "img")
+	if err := os.WriteFile(file, []byte("from file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.contains(r.run("request system software add "+file), "Version 9.9 is ready")
+	if r.Upgraded != "from file" {
+		t.Errorf("uploaded %q", r.Upgraded)
+	}
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.URL.Path != "/img" {
+			http.NotFound(w, q)
+			return
+		}
+		_, _ = io.WriteString(w, "from web")
+	}))
+	defer web.Close()
+	r.run("request system software add " + web.URL + "/img")
+	if r.Upgraded != "from web" {
+		t.Errorf("uploaded %q", r.Upgraded)
+	}
+	r.fails("request system software add "+web.URL+"/nope", "404")
+	r.fails("request system software add /nonexistent", "no such file")
+	r.fails("request system install vdz", "no such disk")
+}
+
+func TestUsageErrors(t *testing.T) {
+	r := newRig(t)
+	for line, want := range map[string]string{
+		"bogus": "unknown command", "re": "incomplete", "show": "incomplete", "show i x": "unexpected argument",
+		"show \"x": "not closed", "show configuration | frob": "supported here", "| match x": "missing command",
+		"show log | match": "usage", "show route a b c": "usage", "request system install": "usage",
+		"request system software add": "usage", "show system bogus": "unexpected argument",
+		"show configuration bogus": "unknown statement",
+	} {
+		r.fails(line, want)
+	}
+	r.run("configure")
+	for line, want := range map[string]string{
+		"s x": "ambiguous", "commit frob": "unexpected", "commit confirmed 0": "at least a minute", "commit comment": "usage",
+		"rollback x": "usage", "rollback 9": "no such commit", "insert term a": "usage", "show system | compare": "usage",
+		"show | frob": "supported here", "set bogus": "unknown statement", "run bogus": "unknown command",
+	} {
+		r.fails(line, want)
+	}
+	if !r.configuring {
+		t.Error("a failed run command left configuration mode")
+	}
+}
+
+func TestCompletion(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	tab := func(line, want string, cands ...string) {
+		t.Helper()
+		got, cs := r.TabComplete(ctx, line)
+		var words []string
+		for _, c := range cs {
+			words = append(words, c.Word)
+		}
+		if got != want || strings.Join(words, " ") != strings.Join(cands, " ") {
+			t.Errorf("%q: %q %q", line, got, words)
+		}
+	}
+	tab("sh", "show ")
+	tab("show in", "show interfaces ")
+	tab("show configuration sys", "show configuration system ")
+	tab("request system in", "request system install ")
+	tab("request system install ", "request system install vda ")
+	tab("request system re", "request system reboot ")
+	tab("show route ", "show route neighbor ")
+	tab("show route neighbor ", "show route neighbor ", "<address>")
+	tab("show route 10.0.0.0/8 ", "show route 10.0.0.0/8 neighbor ")
+	tab("request system software add ", "request system software add ", "<url|file>")
+	tab("bogus ", "bogus ")
+	tab("show \"", "show \"")
+	r.run("configure", "edit protocols bgp group G")
+	tab("set neighbor 192.0.2.1 pa", "set neighbor 192.0.2.1 passive ")
+	tab("set type ", "set type ", "external", "internal")
+	tab("set p", "set p", "peer-as", "passive")
+	tab("run show b", "run show bgp ")
+	tab("commit con", "commit confirmed ")
+	tab("commit confirmed ", "commit confirmed ", "<minutes>")
+	tab("commit comment ", "commit comment ", "<text>")
+	if !r.configuring {
+		t.Error("completing a run command left configuration mode")
+	}
+}
+
+// typist is a terminal with a script instead of a user.
+type typist struct {
+	io.Reader
+	out strings.Builder
+}
+
+func (t *typist) Write(b []byte) (int, error) { return t.out.Write(b) }
+
+func TestInteractiveSession(t *testing.T) {
+	c, m := socket(t)
+	const eof = "\x04"
+	term := &typist{Reader: strings.NewReader(
+		"conf\t\rset sys\thost\tr9\rshow ?\rset system login user jo class super-user\r" +
+			"set system login user jo authentication plain-text-password \"why? because\"\r" +
+			"garbage\x03load merge\rsystem { name-server 192.0.2.53; }\r" + eof +
+			"commit\r" + eof + "request system reboot\ryes\rbogus\r" + eof)}
+	// Creating the first user ends the open console session.
+	err := Interact(context.Background(), c, term)
+	out := term.out.String()
+	if !client.IsUnauthorized(err) || !strings.Contains(out, "commit complete") || !strings.Contains(out, "Possible completions") {
+		t.Fatalf("err %v\n%s", err, out)
+	}
+
+	term = &typist{Reader: strings.NewReader("\rjo\rwrong password\rjo\rwhy? because\r" +
+		"show configuration system\rrequest system reboot\ryes\rrequest system poweroff\r\rbogus\r" + eof)}
+	if err := Interact(context.Background(), c, term); err != nil {
+		t.Fatal(err)
+	}
+	out = term.out.String()
+	for _, want := range []string{"login incorrect", "jo@r1> ", "host-name r9;", "name-server 192.0.2.53;", "error: unknown command: bogus"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "because") {
+		t.Error("password was echoed")
+	}
+	if len(m.Calls) == 0 || m.Calls[len(m.Calls)-1] != "reboot" {
+		t.Errorf("calls %v", m.Calls)
+	}
+
+	term = &typist{Reader: strings.NewReader("jo\rwhy? because\rexit\r")}
+	if err := Interact(context.Background(), c, term); err != nil {
+		t.Error(err)
+	}
+	for _, in := range []string{"a\rx\rb\rx\rc\rx\r", "", "a\r"} {
+		if err := Interact(context.Background(), c, &typist{Reader: strings.NewReader(in)}); err == nil {
+			t.Errorf("%q: logged in", in)
+		}
+	}
+}
+
+func TestClientErrors(t *testing.T) {
+	c := client.Unix(filepath.Join(t.TempDir(), "none"))
+	if err := (&Shell{Client: c, Out: io.Discard}).Run(context.Background(), "show system"); err == nil || strings.Contains(err.Error(), "http") {
+		t.Errorf("err = %v", err)
+	}
+	if err := c.Do(context.Background(), "GET", "/", nil, make(chan int), nil); err == nil {
+		t.Error("sent a channel")
+	}
+	var e *client.Error
+	if errors.As(errors.New("x"), &e) || client.IsUnauthorized(nil) {
+		t.Error("misclassified")
+	}
+}

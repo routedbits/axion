@@ -19,7 +19,7 @@ const (
 
 // Interact runs an interactive session on a terminal in raw mode.
 func Interact(ctx context.Context, c *client.Client, rw io.ReadWriter) error {
-	t := term.NewTerminal(rw, "")
+	t := term.NewTerminal(newKeys(rw), "")
 	s := &Shell{Client: c, Out: t, Open: OpenImage}
 	session, err := login(ctx, c, t)
 	if err != nil {
