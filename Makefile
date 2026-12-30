@@ -69,8 +69,8 @@ container-test: ## test the container image with Docker
 	go test -tags container -count 1 -v ./test/container
 
 .PHONY: release
-release: ## test and build VERSION=1.2.3 completely, then tag it; OLD=<disk image> also tests the upgrade from it, PUBLISH=yes uploads it to GitHub
-	OLD="$(OLD)" PUBLISH="$(PUBLISH)" build/release.sh "$(if $(filter command line,$(origin VERSION)),$(VERSION))"
+release: ## test and build VERSION=1.2.3 completely, as GitHub does for a release; NOTES=<file> goes into the manual, OLD=<disk image> also tests the upgrade from it
+	OLD="$(OLD)" NOTES="$(NOTES)" build/release.sh "$(if $(filter command line,$(origin VERSION)),$(VERSION))"
 
 .PHONY: key
 key: ## create a signing key, keys/<NAME>.key, to replace the current one with later
@@ -79,10 +79,6 @@ key: ## create a signing key, keys/<NAME>.key, to replace the current one with l
 	@$(TOOL) sh -c 'go run ./cmd/axtool keygen "keys/$(NAME).key" "keys/$(NAME).pub" && chown "$$(stat -c %u:%g Makefile)" keys "keys/$(NAME).key" "keys/$(NAME).pub"'
 	@echo "Move keys/$(NAME).key to a safe place that is offline. For build/image/trusted-keys:"
 	@cat "keys/$(NAME).pub"
-
-.PHONY: publish
-publish: ## push the tag of the release VERSION=1.2.3, and upload its files to GitHub
-	build/publish.sh "$(if $(filter command line,$(origin VERSION)),$(VERSION))"
 
 .PHONY: packages
 packages: ## download all locked packages to cache/apk; keep that directory to build old versions again

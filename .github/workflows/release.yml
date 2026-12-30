@@ -1,32 +1,25 @@
-# "make release" on a runner. The images are signed with the secret RELEASE_KEY,
-# the content of keys/release.key. Whoever may push to this repository can get
-# at it.
+# Runs when a release is published on GitHub: tests and builds it, and adds the
+# files. Until that is done, the release is a draft again.
+# The images are signed with the secret RELEASE_KEY, the content of
+# keys/release.key. Whoever may push to this repository can get at it.
 name: Release
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Version such as 1.2.3, with a section in docs/releases.md
-        required: true
+  release:
+    types: [published]
 permissions:
   contents: write
 concurrency:
   group: release
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
     runs-on: routedbits-dind
     timeout-minutes: 300
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ inputs.version }}
+      GH_REPO: ${{ github.repository }}
+      ID: ${{ github.event.release.id }}
+      TAG: ${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
       - name: Install gh
         env:
           GH_VERSION: 2.99.0
@@ -36,29 +29,46 @@ jobs:
           echo "$GH_SHA256  $RUNNER_TEMP/gh.tar.gz" | sha256sum -c -
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/gh.tar.gz"
           echo "$RUNNER_TEMP/gh_${GH_VERSION}_linux_amd64/bin" >>"$GITHUB_PATH"
+      # What this token does starts no other workflow, so publishing it at the
+      # end does not begin all of this again.
+      - name: Make it a draft until its files are there
+        run: gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=true --silent
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Check that the tag is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       # The upgrade from it also shows that the key is still the same.
       - name: Fetch the last release
         run: |
-          last=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
           [ -z "$last" ] || gh release download "$last" --pattern "axion-${last#v}.qcow2" --output "$RUNNER_TEMP/old.qcow2"
-      - name: Test, build and tag
+      - name: Test and build
         env:
           RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+          BODY: ${{ github.event.release.body }}
         run: |
           [ -n "$RELEASE_KEY" ] || { echo "the secret RELEASE_KEY is missing" >&2; exit 1; }
-          mkdir -p keys
+          mkdir -p keys cache
           (umask 077; printf '%s\n' "$RELEASE_KEY" >keys/release.key)
           unset RELEASE_KEY
           trap 'rm -f keys/release.key' EXIT
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf '%s\n' "$BODY" >cache/notes.md
           old=
           if [ -e "$RUNNER_TEMP/old.qcow2" ]; then
             # Docker sees the workspace only.
-            mkdir -p cache && mv "$RUNNER_TEMP/old.qcow2" cache/old.qcow2 && old=$PWD/cache/old.qcow2
+            mv "$RUNNER_TEMP/old.qcow2" cache/old.qcow2 && old=$PWD/cache/old.qcow2
           fi
           if docker run --rm --device /dev/kvm hello-world >/dev/null; then
             export KVM="--device /dev/kvm"
           fi
-          make release "VERSION=$VERSION" "OLD=$old"
-      - run: make publish "VERSION=$VERSION"
+          make release "VERSION=${TAG#v}" "OLD=$old" NOTES=cache/notes.md
+      - name: Add the files and publish
+        run: |
+          cd out
+          mapfile -t files < <(awk '{print $2}' "axion-${TAG#v}.sha256")
+          gh release upload "$TAG" --clobber "${files[@]}" "axion-${TAG#v}.sha256"
+          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false --silent

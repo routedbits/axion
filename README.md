@@ -118,7 +118,7 @@ This needs only Docker and make. Continue with
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
 | [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |
 | [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
-| [Release notes](docs/releases.md) | What is new, and what to do before an upgrade |
+| [Release notes](docs/releases.md) | Versions, and what they promise |
 | [Maintenance](docs/maintenance.md) | Locked versions, vulnerabilities, updates |
 | [API](docs/api.md) | Automation |
 | [Containers](docs/containers.md) | Docker and containerlab |

@@ -69,21 +69,23 @@ with the same key. Run it before a release.
 
 ## Release
 
-1. Write what is new for users into [Release notes](releases.md), with the version and date:
-   `## 1.2.3 (2026-12-30)`. Between releases, collect it under `## Next`. Commit it.
-2. Make the release:
+Releases are made on GitHub, without a commit for them:
 
-```sh
-make release VERSION=1.2.3 OLD=out/axion-1.2.2.qcow2
-```
+1. On the *Releases* page, choose *Draft a new release*.
+2. Enter a new tag such as `v1.2.3`, on `main`.
+3. Choose *Generate release notes* and edit them. They list the pull requests since the last
+   release, so changes that were pushed without one are missing. Say what one has to do before an
+   upgrade, if anything.
+4. Choose *Publish release*.
 
-This runs all tests, builds all images as that version, and tests these. Only when
-everything has passed, it tags the commit as `v1.2.3` and writes the
-checksums and notes next to the images. It does not push or publish anything, unless
-you add `PUBLISH=yes`.
+The workflow *Release* then takes the release back into a draft, so that nobody sees it without
+its files. It runs all tests, builds everything as that version, tests the images and the upgrade
+from the last release, adds the files and publishes it. If something fails, it stays a draft:
+run the failed job again, or delete the draft and its tag, fix the problem, and start over.
 
-`OLD` is optional: the disk image of an earlier version, signed with the
-same key, to test the upgrade from it.
+The notes become part of the images: `help releases` shows them.
+
+To try the whole process, use a version such as `v1.2.3-rc.1` and select *Set as a pre-release*.
 
 | Number | Raise it for |
 |---|---|
@@ -95,14 +97,9 @@ All files have the version in their names, such as `out/axion-1.2.3.iso` and
 `axion-1.2.3-container.tar.gz`, with their checksums in `axion-1.2.3.sha256`. Nothing deletes older builds. `out/axion.iso` and the like are links
 to the newest one.
 
-### On GitHub
+### The signing key
 
-`make publish VERSION=1.2.3` pushes the tag of a finished release and uploads its files to
-the releases of the repository, with the notes. It needs `gh` with a login.
-
-The workflow *Release* does all of it on a runner: start it on `main` with the version, once the
-notes are there. It also tests the upgrade from the last release. It needs the signing
-key as a secret:
+The workflow needs it as a secret:
 
 ```sh
 gh secret set RELEASE_KEY <keys/release.key
@@ -110,6 +107,12 @@ gh secret set RELEASE_KEY <keys/release.key
 
 Whoever may push to the repository can get at this secret with a workflow of their own.
 Only use it if you trust all of them.
+
+### On your machine
+
+`make release VERSION=1.2.3` does the same tests and builds, but tags and publishes nothing.
+`OLD=<disk image>` adds the test of the upgrade from that version, which must be signed
+with the same key, and `NOTES=<file>` the notes.
 
 ### Names
 

@@ -1,0 +1,9 @@
+# Sections of the notes that GitHub generates for a release.
+changelog:
+  categories:
+    - title: Changes
+      labels: ["*"]
+      exclude:
+        labels: [dependencies]
+    - title: Updated dependencies
+      labels: [dependencies]
