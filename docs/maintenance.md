@@ -60,3 +60,9 @@ the new image, it goes back to the old one by itself.
 `make update` stays within the release of Alpine, which gets fixes for two years.
 For the next release, change `ALPINE` in the `Makefile` and the tags of the base
 images in the `Dockerfile`s and the `Makefile`, then do the same.
+
+## Testing an upgrade
+
+`make e2e OLD=../axion-1.0/out E2E="-run TestUpgradeFromOlder"` installs an older
+version, upgrades it, goes back and upgrades again. The older images must be signed
+with the same key. Run it before a release.

@@ -221,7 +221,13 @@ func blankDisk(t *testing.T) string {
 // installed returns a disk with the released disk image.
 func installed(t *testing.T) string {
 	t.Helper()
-	base, err := filepath.Abs(out + "axion.qcow2")
+	return overlay(t, out+"axion.qcow2")
+}
+
+// overlay returns a disk that starts with the content of an image.
+func overlay(t *testing.T, image string) string {
+	t.Helper()
+	base, err := filepath.Abs(image)
 	check(t, err)
 	f := filepath.Join(t.TempDir(), "disk.qcow2")
 	command(t, "qemu-img", "create", "-q", "-f", "qcow2", "-b", base, "-F", "qcow2", f, "1G")
