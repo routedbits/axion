@@ -79,7 +79,8 @@ make release VERSION=1.2.3 OLD=out/axion-1.2.2.qcow2
 
 This runs all tests, builds all images as that version, and tests these. Only when
 everything has passed, it tags the commit as `v1.2.3` and writes the
-checksums and notes next to the images. It does not push or publish anything.
+checksums and notes next to the images. It does not push or publish anything, unless
+you add `PUBLISH=yes`.
 
 `OLD` is optional: the disk image of an earlier version, signed with the
 same key, to test the upgrade from it.
@@ -93,6 +94,24 @@ same key, to test the upgrade from it.
 All files have the version in their names, such as `out/axion-1.2.3.iso` and
 `axion-1.2.3-container.tar.gz`, with their checksums in `axion-1.2.3.sha256`. Nothing deletes older builds. `out/axion.iso` and the like are links
 to the newest one.
+
+### On GitHub
+
+`make publish VERSION=1.2.3` pushes the tag of a finished release and uploads its files to
+the releases of the repository, with the notes. It needs `gh` with a login.
+
+The workflow *Release* does all of it on a runner: start it on `main` with the version, once the
+notes are there. It also tests the upgrade from the last release. It needs the signing
+key as a secret:
+
+```sh
+gh secret set RELEASE_KEY <keys/release.key
+```
+
+Whoever may push to the repository can get at this secret with a workflow of their own,
+and routers cannot be told to stop trusting a key. Only use it if you trust all of them.
+
+### Names
 
 Builds in between are named after the last release, such as `1.2.3-4-gabcdef0`: four
 commits later.

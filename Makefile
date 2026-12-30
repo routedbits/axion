@@ -49,7 +49,7 @@ image image-vm:
 	docker run --rm -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-build build/image/build.sh $(VERSION) $(VARIANT)
 
 .PHONY: e2e
-KVM = $(if $(wildcard /dev/kvm),--device /dev/kvm)
+KVM ?= $(if $(wildcard /dev/kvm),--device /dev/kvm)
 e2e: ## test the images from "make image" in virtual machines
 	$(TOOL) go run ./cmd/axtool fetch e2e
 	docker build -q -t axion-e2e -f build/e2e/Dockerfile . >/dev/null
@@ -69,8 +69,12 @@ container-test: ## test the container image with Docker
 	go test -tags container -count 1 -v ./test/container
 
 .PHONY: release
-release: ## test and build VERSION=1.2.3 completely, then tag it; OLD=<disk image> also tests the upgrade from it
-	OLD="$(OLD)" build/release.sh "$(if $(filter command line,$(origin VERSION)),$(VERSION))"
+release: ## test and build VERSION=1.2.3 completely, then tag it; OLD=<disk image> also tests the upgrade from it, PUBLISH=yes uploads it to GitHub
+	OLD="$(OLD)" PUBLISH="$(PUBLISH)" build/release.sh "$(if $(filter command line,$(origin VERSION)),$(VERSION))"
+
+.PHONY: publish
+publish: ## push the tag of the release VERSION=1.2.3, and upload its files to GitHub
+	build/publish.sh "$(if $(filter command line,$(origin VERSION)),$(VERSION))"
 
 .PHONY: packages
 packages: ## download all locked packages to cache/apk; keep that directory to build old versions again

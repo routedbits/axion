@@ -1,0 +1,64 @@
+# "make release" on a runner. The images are signed with the secret RELEASE_KEY,
+# the content of keys/release.key. Whoever may push to this repository can get
+# at it.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version such as 1.2.3, with a section in docs/releases.md
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: release
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: routedbits-dind
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install gh
+        env:
+          GH_VERSION: 2.99.0
+          GH_SHA256: ed4960225d2833e04a61590d9fa2b5773d147f3aa375459e5466a40c102f3832
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/gh.tar.gz" "https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_linux_amd64.tar.gz"
+          echo "$GH_SHA256  $RUNNER_TEMP/gh.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/gh.tar.gz"
+          echo "$RUNNER_TEMP/gh_${GH_VERSION}_linux_amd64/bin" >>"$GITHUB_PATH"
+      # The upgrade from it also shows that the key is still the same.
+      - name: Fetch the last release
+        run: |
+          last=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+          [ -z "$last" ] || gh release download "$last" --pattern "axion-${last#v}.qcow2" --output "$RUNNER_TEMP/old.qcow2"
+      - name: Test, build and tag
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: |
+          [ -n "$RELEASE_KEY" ] || { echo "the secret RELEASE_KEY is missing" >&2; exit 1; }
+          mkdir -p keys
+          (umask 077; printf '%s\n' "$RELEASE_KEY" >keys/release.key)
+          unset RELEASE_KEY
+          trap 'rm -f keys/release.key' EXIT
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          old=
+          if [ -e "$RUNNER_TEMP/old.qcow2" ]; then
+            # Docker sees the workspace only.
+            mkdir -p cache && mv "$RUNNER_TEMP/old.qcow2" cache/old.qcow2 && old=$PWD/cache/old.qcow2
+          fi
+          if docker run --rm --device /dev/kvm hello-world >/dev/null; then
+            export KVM="--device /dev/kvm"
+          fi
+          make release "VERSION=$VERSION" "OLD=$old"
+      - run: make publish "VERSION=$VERSION"
