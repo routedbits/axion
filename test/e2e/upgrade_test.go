@@ -25,7 +25,7 @@ func TestUpgradeFromOlder(t *testing.T) {
 	v := boot(t, args(disk, nic(port))...)
 	v.configure(management("old1"))
 	c := remote(t, port)
-	check(t, c.Load(ctx, "text", "merge", strings.NewReader(`system { services { ssh { enable; } } }
+	check(t, c.Load(ctx, "text", "merge", strings.NewReader(`system { services { ssh { enable; allow-passwords; } } }
 interfaces { dum0 { family inet { address 10.255.0.1/32; } } }
 routing-options { router-id 10.255.0.1; autonomous-system 65001; }
 protocols { bgp { group g { type external; peer-as 65002; neighbor 10.0.2.77 { authentication-key s3cret; } } } }`)))

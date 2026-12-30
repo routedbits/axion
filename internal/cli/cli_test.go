@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/apitest"
 	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/netif"
 )
 
@@ -282,20 +284,23 @@ func TestCompletion(t *testing.T) {
 	tab("sh", "show ")
 	tab("show inte", "show interfaces ")
 	tab("show interfaces du", "show interfaces dum0 ")
-	tab("show interfaces eth0 ", "show interfaces eth0 pluggables ")
+	tab("show interfaces eth0 ", "show interfaces eth0 ", "<enter>", "pluggables", "|")
+	tab("show interfaces eth0 p", "show interfaces eth0 pluggables ")
 	tab("show configuration sys", "show configuration system ")
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system reb", "request system reboot ")
-	tab("show route ", "show route ", "advertised", "filtered", "summary", "<address|prefix>", "detail", "neighbor", "instance", "|")
+	tab("show route ", "show route ", "<enter>", "advertised", "filtered", "summary", "<address|prefix>", "detail", "neighbor", "instance", "|")
 	tab("show route neighbor ", "show route neighbor 192.0.2.")
 	tab("show route 10.0.0.0/8 i", "show route 10.0.0.0/8 instance ")
 	tab("request system software add ", "request system software add ", "<url|file|->")
-	tab("request system software add x ", "request system software add x s")
+	tab("request system software add x ", "request system software add x ", "<enter>", "sha256", "stage")
 	tab("request system software add x st", "request system software add x stage ")
 	tab("show log level w", "show log level warning ")
 	tab("show log source b", "show log source bird ")
-	tab("ping ", "ping ", "<host>", "|")
+	tab("ping ", "ping ", "<host>")
+	tab("show firewall ", "show firewall ", "<enter>", "rules", "|")
+	tab("show firewall r", "show firewall rules ")
 	tab("show bgp neighbor 192.0.2.2 |", "show bgp neighbor 192.0.2.2 | ")
 	tab("show bgp | ", "show bgp | ", "display", "match", "refresh")
 	tab("show bgp | d", "show bgp | display ")
@@ -303,7 +308,7 @@ func TestCompletion(t *testing.T) {
 	tab("clear bgp neighbor 192.0.2.2 | display ", "clear bgp neighbor 192.0.2.2 | display request ")
 	tab("show bgp neighbor 192.0.2.2 d", "show bgp neighbor 192.0.2.2 detail ")
 	tab("show bgp | match ", "show bgp | match ", "<text>")
-	tab("show bgp | refresh ", "show bgp | refresh ", "<seconds>")
+	tab("show bgp | refresh ", "show bgp | refresh ", "<seconds>", "<enter>")
 	tab("show bgp | match x | ref", "show bgp | match x | refresh ")
 	tab("show configuration system | display ", "show configuration system | display ", "json", "request", "set")
 	tab("bogus | ", "bogus | ")
@@ -321,7 +326,7 @@ func TestCompletion(t *testing.T) {
 	tab("show | c", "show | compare ")
 	tab("run show bgp | display ", "run show bgp | display ", "json", "request")
 	tab("commit con", "commit confirmed ")
-	tab("commit confirmed ", "commit confirmed ", "<minutes>")
+	tab("commit confirmed ", "commit confirmed ", "<enter>", "<minutes>")
 	tab("commit comment ", "commit comment ", "<text>")
 	if !r.configuring {
 		t.Error("completing a run command left configuration mode")
@@ -393,5 +398,45 @@ func TestClientErrors(t *testing.T) {
 	var e *client.Error
 	if errors.As(errors.New("x"), &e) || client.IsUnauthorized(nil) {
 		t.Error("misclassified")
+	}
+}
+
+// TestEnterIsOffered: help must say when a command is complete, and only then.
+func TestEnterIsOffered(t *testing.T) {
+	r := newRig(t)
+	offered := func(line string) bool {
+		cands, _ := r.Complete(context.Background(), line+" ")
+		return slices.ContainsFunc(cands, func(c config.Candidate) bool { return c.Word == "<enter>" })
+	}
+	var walk func(prefix string, l []*command)
+	walk = func(prefix string, l []*command) {
+		for _, c := range l {
+			line := prefix + c.name
+			// These depend on the level, or are asked about elsewhere.
+			if c.name != "exit" && c.name != "up" && c.name != "set" && c.name != "delete" && c.name != "run" && c.name != "load" {
+				r.In = strings.NewReader("")
+				configuring, path := r.configuring, r.path
+				err := r.Run(context.Background(), line+" | display request")
+				r.configuring, r.path = configuring, path
+				works := err == nil || strings.Contains(err.Error(), "sends nothing")
+				if got := offered(line); got != works {
+					t.Errorf("%s: <enter> offered: %v, but %v", line, got, err)
+				}
+				walk(line+" ", c.sub)
+			}
+		}
+	}
+	walk("", operationalCommands)
+	r.run("configure")
+	walk("", configCommands)
+	for line, want := range map[string]bool{
+		"run show system": true, "run ping": false, "run ping 192.0.2.1": true, "run show log match": false, "run show log match match": true,
+		"run show bgp instance": false, "run show bgp | display": false, "run show bgp | display json": true, "run show bgp | match": false, "run show bgp | refresh": true,
+		"set system host-name": false, "set system host-name x": true, "commit comment": false, "commit comment x": true, "run": false, "delete": false,
+		"run show route advertised neighbor 192.0.2.2": true, "run show nonsense": false, "run show rpki x": false,
+	} {
+		if got := offered(line); got != want {
+			t.Errorf("%s: <enter> offered: %v", line, got)
+		}
 	}
 }

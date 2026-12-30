@@ -59,6 +59,8 @@ type command struct {
 	run        func(s *Shell, ctx context.Context, args []string) error
 	// data means that the command can print JSON. It does so with Shell.show.
 	data bool
+	// ready tells whether the arguments suffice; nil if none are needed.
+	ready func(args []string) bool
 	// options are only for help, complete offers them too.
 	options options
 	// complete lists candidates for the word after args.
@@ -195,6 +197,8 @@ var pipes = []config.Candidate{
 	{Word: "refresh", Help: "Repeat it on a full screen until q"},
 }
 
+var more = config.Candidate{Word: "|", Help: "Filter the output, or show it in another way"}
+
 // pipeName completes the name of a pipe if it is unique.
 func pipeName(word string) string {
 	name := word
@@ -225,16 +229,20 @@ func (s *Shell) completePipe(command, args []string) []config.Candidate {
 		}
 		return out
 	}
+	name := pipeName(args[0])
 	if len(args) > 1 {
+		if len(args) == 2 {
+			return []config.Candidate{enter("Run it"), more}
+		}
 		return nil
 	}
-	switch pipeName(args[0]) {
+	switch name {
 	case "match":
 		return []config.Candidate{{Word: "<text>", Help: "Upper and lower case are the same"}}
 	case "refresh":
-		return []config.Candidate{{Word: "<seconds>", Help: "From 1 to 60 (default: 2)"}}
+		return []config.Candidate{{Word: "<seconds>", Help: "From 1 to 60"}, enter("Every 2 seconds")}
 	case "compare":
-		return []config.Candidate{{Word: "<number>", Help: "Of an earlier configuration, see: run show system commit"}}
+		return []config.Candidate{{Word: "<number>", Help: "Of an earlier configuration, see: run show system commit"}, enter("With the active configuration")}
 	case "display":
 		var out []config.Candidate
 		if c.data || shows {
@@ -378,6 +386,26 @@ func (s *Shell) Complete(ctx context.Context, line string) (cands []config.Candi
 	return cands, partial
 }
 
+// enter says that a command is complete.
+func enter(help string) config.Candidate { return config.Candidate{Word: "<enter>", Help: help} }
+
+func atLeast(n int) func([]string) bool {
+	return func(args []string) bool { return len(args) >= n }
+}
+
+// runs tells whether a command can be run with these arguments.
+func (c *command) runs(args []string) bool {
+	if c == nil || c.run == nil || c.ready != nil && !c.ready(args) || c.complete == nil && len(args) > 0 {
+		return false
+	}
+	if n := len(args); n > 0 {
+		if o, err := c.options.find(args[n-1]); err == nil && o.value != "" && (n == 1 || !c.options.waits(args[n-2])) {
+			return false // its value is missing
+		}
+	}
+	return true
+}
+
 func (s *Shell) candidates(ctx context.Context, words []string) []config.Candidate {
 	for i := len(words) - 1; i >= 0; i-- {
 		if words[i] == "|" {
@@ -394,6 +422,10 @@ func (s *Shell) candidates(ctx context.Context, words []string) []config.Candida
 		c, cmds, words = next, next.sub, words[1:]
 	}
 	var out []config.Candidate
+	runs := c.runs(words)
+	if runs && c.name != "set" {
+		out = append(out, enter(c.help))
+	}
 	if len(words) == 0 {
 		for _, sub := range cmds {
 			out = append(out, config.Candidate{Word: sub.name, Help: sub.help})
@@ -402,8 +434,11 @@ func (s *Shell) candidates(ctx context.Context, words []string) []config.Candida
 	if c != nil && c.complete != nil {
 		out = append(out, c.complete(s, ctx, words)...)
 	}
-	if c != nil && c.run != nil && (c.data || c.name == "show" || c.name == "configuration") {
-		out = append(out, config.Candidate{Word: "|", Help: "Filter the output, or show it in another way"})
+	if runs && c.name == "set" && len(out) == 0 { // nothing can follow
+		out = append(out, enter(c.help))
+	}
+	if runs && (c.data || c.name == "show" || c.name == "configuration") {
+		out = append(out, more)
 	}
 	return out
 }
@@ -418,8 +453,8 @@ func (s *Shell) TabComplete(ctx context.Context, line string) (string, []config.
 			words = append(words, c.Word)
 		}
 	}
-	if len(words) == 0 {
-		return line, cands
+	if len(words) == 0 || partial == "" && slices.ContainsFunc(cands, func(c config.Candidate) bool { return c.Word == "<enter>" }) {
+		return line, cands // it is complete, what else there is should not come unasked
 	}
 	common := words[0]
 	for _, w := range words[1:] {

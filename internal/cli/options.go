@@ -38,6 +38,18 @@ func (o options) find(word string) (option, error) {
 	return found[0], nil
 }
 
+// has tells whether an option is there with its value.
+func (o options) has(args []string, name string) bool {
+	values, _, err := o.parse(args, 1)
+	return err == nil && values[name] != ""
+}
+
+// waits tells whether a word is an option that needs a value.
+func (o options) waits(word string) bool {
+	x, err := o.find(word)
+	return err == nil && x.value != ""
+}
+
 // parse separates options from the first arguments, of which there may be up
 // to a maximum. Keywords without value get themselves as value.
 func (o options) parse(args []string, maxPlain int) (values map[string]string, plain []string, err error) {

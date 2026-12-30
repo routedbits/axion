@@ -58,7 +58,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			}},
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
 			{name: "route", help: "Routing table", run: showRoute(""), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
-				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
@@ -83,14 +83,14 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "firewall", help: "Packet rates of the terms", run: noArgs(monitorFirewall)},
 			{name: "interfaces", help: "Bandwidth", run: monitorInterfaces, complete: completeCard},
 			{name: "log", help: "Messages as they arrive", run: monitorLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
-			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, options: trafficOptions, complete: trafficOptions.after(completeCard)},
+			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, ready: atLeast(1), options: trafficOptions, complete: trafficOptions.after(completeCard)},
 		}},
-		{name: "ping", help: "Check whether a host answers", run: ping, data: true, options: pingOptions, complete: pingOptions.after(hint("<host>", "Name or address"))},
-		{name: "traceroute", help: "Show the path to a host", run: traceroute, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
-		{name: "mtr", help: "Watch the path to a host", run: mtr, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "ping", help: "Check whether a host answers", run: ping, ready: atLeast(1), data: true, options: pingOptions, complete: pingOptions.after(hint("<host>", "Name or address"))},
+		{name: "traceroute", help: "Show the path to a host", run: traceroute, ready: atLeast(1), data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "mtr", help: "Watch the path to a host", run: mtr, ready: atLeast(1), data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
 		{name: "clear", help: "Reset something", sub: []*command{
 			{name: "bgp", help: "BGP sessions", sub: []*command{
-				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, options: clearOptions, complete: clearOptions.after(completeNeighbor)},
+				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, ready: atLeast(1), options: clearOptions, complete: clearOptions.after(completeNeighbor)},
 			}},
 			{name: "system", help: "System state", sub: []*command{
 				{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},
@@ -104,12 +104,12 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
 			{name: "system", help: "System actions", sub: []*command{
 				{name: "backup", help: "Manage copies of the configuration", sub: []*command{
-					{name: "push", help: "Push to a git repository now", run: pushBackup, complete: completeBackup},
+					{name: "push", help: "Push to a git repository now", run: pushBackup, ready: atLeast(1), complete: completeBackup},
 				}},
 				{name: "certificate", help: "Manage certificates", sub: []*command{
-					{name: "renew", help: "Obtain a certificate now", run: renewCertificate, complete: completeCertificate},
+					{name: "renew", help: "Obtain a certificate now", run: renewCertificate, ready: atLeast(1), complete: completeCertificate},
 				}},
-				{name: "install", help: "Install the system to a disk", run: requestInstall, complete: completeDisk},
+				{name: "install", help: "Install the system to a disk", run: requestInstall, ready: atLeast(1), complete: completeDisk},
 				{name: "poweroff", help: "Turn the machine off", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Power off the system?", "/v1/system/poweroff")
 				})},
@@ -120,15 +120,15 @@ func init() { // breaks the initialization cycle between commands and Shell
 					return s.Client.Do(ctx, http.MethodPost, "/v1/system/memory/resume", nil, nil, nil)
 				})},
 				{name: "clock", help: "Manage the clock", sub: []*command{
-					{name: "set", help: "Set date and time by hand", run: requestClock, complete: hint("<yyyy-mm-dd hh:mm:ss>", "Time in UTC, or like 2026-12-30T14:05:00+01:00")},
+					{name: "set", help: "Set date and time by hand", run: requestClock, ready: atLeast(1), complete: hint("<yyyy-mm-dd hh:mm:ss>", "Time in UTC, or like 2026-12-30T14:05:00+01:00")},
 				}},
 				{name: "service", help: "Manage processes", sub: []*command{
-					{name: "restart", help: "Restart a process", run: restartService, complete: completeService},
+					{name: "restart", help: "Restart a process", run: restartService, ready: atLeast(1), complete: completeService},
 				}},
 				{name: "software", help: "Manage system images", sub: []*command{
-					{name: "add", help: "Install an image into the unused slot", run: requestUpgrade,
+					{name: "add", help: "Install an image into the unused slot", run: requestUpgrade, ready: atLeast(1),
 						options: softwareOptions, complete: softwareOptions.after(hint("<url|file|->", "Signed system image; - reads it from the standard input"))},
-					{name: "boot", help: "Select the slot for the next start", run: requestBoot, complete: hint("<a|b>", "The other slot is tried once and kept if it works, the running one cancels that")},
+					{name: "boot", help: "Select the slot for the next start", run: requestBoot, ready: atLeast(1), complete: hint("<a|b>", "The other slot is tried once and kept if it works, the running one cancels that")},
 					{name: "rollback", help: "Boot the other slot next time", run: noArgs(requestSoftwareRollback)},
 				}},
 			}},

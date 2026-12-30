@@ -12,7 +12,8 @@ help configuration hold-time        a statement, wherever it is
 help search blackhole               search everything
 ```
 
-`man` does the same. `?` lists what may follow, Tab completes.
+`man` does the same. `?` lists what may follow, Tab completes. `<enter>` in the list means that the
+command can be run as it is.
 
 ## Output
 

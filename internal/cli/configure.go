@@ -24,25 +24,28 @@ func init() { // breaks the initialization cycle between commands and Shell
 		return s.completePath(ctx, s.path, args)
 	}
 	configCommands = []*command{
-		{name: "commit", help: "Activate the changes", run: runCommit, complete: completeCommit},
-		{name: "delete", help: "Remove a statement", run: editOp("delete"), complete: here},
-		{name: "edit", help: "Move to a level of the hierarchy", run: runEdit, complete: here},
+		{name: "commit", help: "Activate the changes", run: runCommit, ready: func(args []string) bool { return len(args) == 0 || args[len(args)-1] != "comment" }, complete: completeCommit},
+		{name: "delete", help: "Remove a statement", run: editOp("delete"), ready: atLeast(1), complete: here},
+		{name: "edit", help: "Move to a level of the hierarchy", run: runEdit, ready: atLeast(1), complete: here},
 		{name: "exit", help: "Go up a level or leave configuration mode", run: noArgs(runExit)},
 		{name: "help", help: "Manual of this router", run: help, complete: completeHelp},
-		{name: "insert", help: "Reorder: insert <path> before|after <name>", run: runInsert, complete: here},
+		{name: "insert", help: "Reorder: insert <path> before|after <name>", run: runInsert, ready: func(args []string) bool {
+			n := len(args)
+			return n >= 4 && (args[n-2] == "before" || args[n-2] == "after")
+		}, complete: here},
 		{name: "load", help: "Read a configuration from the terminal", sub: []*command{
-			{name: "certificate", help: "A certificate and its private key, PEM in any order", run: runLoadCertificate, complete: completeCertificate},
+			{name: "certificate", help: "A certificate and its private key, PEM in any order", run: runLoadCertificate, ready: atLeast(1), complete: completeCertificate},
 			{name: "merge", help: "Add to the candidate", run: runLoad("text", "merge")},
 			{name: "replace", help: "Replace the candidate", run: runLoad("text", "replace")},
 			{name: "set", help: "Run set and delete commands", run: runLoad("set", "merge")},
 		}},
 		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: completeCommits},
-		{name: "run", help: "Run an operational command", run: runOperational, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
+		{name: "run", help: "Run an operational command", run: runOperational, ready: func([]string) bool { return false }, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 			defer func() { s.configuring = true }()
 			s.configuring = false
 			return s.candidates(ctx, args)
 		}},
-		{name: "set", help: "Add or change a statement", run: editOp("set"), complete: here},
+		{name: "set", help: "Add or change a statement", run: editOp("set"), ready: atLeast(1), complete: here},
 		{name: "show", help: "Show the candidate (| compare: only the changes)", run: runShow, complete: here},
 		{name: "top", help: "Go to the top level", run: noArgs(func(s *Shell, _ context.Context) error { s.path = nil; return nil })},
 		{name: "up", help: "Go up one level", run: noArgs(runUp)},
