@@ -16,8 +16,14 @@ import (
 	"github.com/jvoss/axion/internal/netif"
 )
 
+// pluggables are SFP modules and the like, with light or without.
+const pluggables = "pluggables"
+
 func completeInterface(s *Shell, ctx context.Context, args []string) []config.Candidate {
-	if len(args) > 0 {
+	switch {
+	case len(args) == 1 && args[0] != "detail":
+		return []config.Candidate{{Word: pluggables, Help: "The module in it: type, light levels, temperature"}}
+	case len(args) > 0:
 		return nil
 	}
 	out := []config.Candidate{{Word: "detail", Help: "Everything about all interfaces"}}
@@ -29,19 +35,26 @@ func completeInterface(s *Shell, ctx context.Context, args []string) []config.Ca
 }
 
 func showInterfaces(s *Shell, ctx context.Context, args []string) error {
-	if len(args) > 1 {
-		return errors.New("usage: show interfaces [<name>|detail]")
+	module := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(pluggables, args[1])
+	if len(args) > 1 && !module {
+		return errors.New("usage: show interfaces [<name> [pluggables]|detail]")
 	}
 	l, err := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
 	if err != nil {
 		return err
 	}
-	name := strings.Join(args, "")
+	name := ""
+	if len(args) > 0 {
+		name = args[0]
+	}
 	if name != "" && name != "detail" {
 		l = slices.DeleteFunc(l, func(i api.Interface) bool { return i.Name != name })
 		if len(l) == 0 {
 			return fmt.Errorf("there is no interface %s", name)
 		}
+	}
+	if module {
+		return showPluggables(s, ctx, name)
 	}
 	return s.show(l, func() {
 		if name == "" {

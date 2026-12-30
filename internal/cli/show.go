@@ -507,15 +507,14 @@ func completeCard(s *Shell, ctx context.Context, args []string) (out []config.Ca
 	return out
 }
 
-func showOptics(s *Shell, ctx context.Context, args []string) error {
-	if len(args) > 1 {
-		return errors.New("usage: show interfaces optics [<name>]")
-	}
+// showPluggables describes the modules of all interfaces, or of one if there is
+// a name.
+func showPluggables(s *Shell, ctx context.Context, name string) error {
 	l, err := client.Get[[]netif.Optics](ctx, s.Client, "/v1/optics", nil)
 	if err != nil {
 		return err
 	}
-	l = slices.DeleteFunc(l, func(o netif.Optics) bool { return len(args) > 0 && args[0] != o.Interface })
+	l = slices.DeleteFunc(l, func(o netif.Optics) bool { return name != "" && name != o.Interface })
 	return s.show(l, func() {
 		for _, o := range l {
 			s.printf("%s: %s %s %s, serial number %s", s.paint(bold, o.Interface), o.Type, o.Vendor, o.Part, o.Serial)
@@ -551,7 +550,7 @@ func showOptics(s *Shell, ctx context.Context, args []string) error {
 			})
 		}
 		if len(l) == 0 {
-			s.printf("No transceiver with readable data was found.\n")
+			s.printf("No pluggable module with readable data was found.\n")
 		}
 	})
 }

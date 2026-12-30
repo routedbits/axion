@@ -65,7 +65,7 @@ show system services            processes: health, memory, restarts
 | Do packets arrive at all? | `monitor traffic eth0 filter "tcp port 179"` |
 | Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |
 | Does the firewall drop it? | `show firewall`, see `control-plane` too |
-| Is the cable or module bad? | `show interfaces eth0`, `show interfaces optics` |
+| Is the cable or module bad? | `show interfaces eth0`, `show interfaces eth0 pluggables` |
 
 Look at packets in Wireshark:
 

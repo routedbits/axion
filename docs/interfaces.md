@@ -206,9 +206,10 @@ Received traffic cannot be shaped: it has already used the line. See
 show interfaces                  all, with rates and descriptions
 show interfaces addresses        one line for each address
 show interfaces eth0             errors, drops, driver, slot, speed
-show interfaces optics           light levels, temperature of SFP modules
+show interfaces eth0 pluggables  type, light levels and temperature of its module
+show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
 monitor interfaces [eth0]        live bandwidth
 ```
 
-Optics need real hardware whose driver supports them.
+Modules need real hardware whose driver can read them.

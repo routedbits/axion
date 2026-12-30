@@ -18,7 +18,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show instances` | Routing instances (VRF) | yes |
 | `show interfaces` | Interface state | yes |
 | `show interfaces addresses` | Addresses of all interfaces | yes |
-| `show interfaces optics` | Light levels of transceivers | yes |
+| `show interfaces pluggables` | Modules in all interfaces: type, light levels, temperature | yes |
 | `show log` | Messages of the kernel, BIRD and the system | yes |
 | `show metrics` | State as Prometheus metrics |  |
 | `show nat` | Rules that translate addresses | yes |

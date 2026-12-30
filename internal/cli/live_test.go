@@ -167,8 +167,9 @@ func TestShowState(t *testing.T) {
 		"show route summary":                       {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
 		"show system services":                     {"bird     healthy    bird    7  1h1m", "axion    no answer"},
 		"show interfaces eth0.200":                 {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
-		"show interfaces optics":                   {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
-		"show interfaces optics eth1":              {"No transceiver"},
+		"show interfaces eth0 plug":                {"eth0: SFP ACME LR"},
+		"show interfaces pluggables":               {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
+		"show interfaces dum0 pluggables":          {"No pluggable module"},
 		"show firewall":                            {"Tracked connections: 12 of 1000"},
 		"show nat":                                 {"source     LAN            42", "Tracked connections: 12 of 1000"},
 		"show nat translations":                    {"tcp       10.0.0.5:51000       198.51.100.7:443      192.0.2.10:51000  -", "[fd00::80]:80    time-wait    1m5s", "Only 2 translations"},
@@ -199,7 +200,7 @@ func TestShowState(t *testing.T) {
 		"show bgp 192.0.2.77": "no neighbor", "clear bgp": "usage", "clear bgp 192.0.2.9": "no neighbor", "show log level loud": "one of",
 		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
 		"show route instance x": "no routing instance", "request system service restart": "usage", "request system service restart x": "no such service",
-		"show interfaces optics a b": "usage", "monitor interfaces a b": "usage", "show bgp a b": "unexpected", "show route advertised": "usage",
+		"show interfaces eth0 x": "usage", "show interfaces detail pluggables": "usage", "show interfaces eth7 pluggables": "no interface eth7", "show interfaces pluggables x": "unexpected", "monitor interfaces a b": "usage", "show bgp a b": "unexpected", "show route advertised": "usage",
 	} {
 		r.fails(line, want)
 	}

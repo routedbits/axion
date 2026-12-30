@@ -282,6 +282,7 @@ func TestCompletion(t *testing.T) {
 	tab("sh", "show ")
 	tab("show inte", "show interfaces ")
 	tab("show interfaces du", "show interfaces dum0 ")
+	tab("show interfaces eth0 ", "show interfaces eth0 pluggables ")
 	tab("show configuration sys", "show configuration system ")
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
