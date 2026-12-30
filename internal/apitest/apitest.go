@@ -223,6 +223,14 @@ func (m *Machine) Clear(_ context.Context, instance, neighbor string, soft bool)
 	return m.call(fmt.Sprintf("clear %q %s %v", instance, neighbor, soft))
 }
 
+// ClearCache implements api.Routing.
+func (m *Machine) ClearCache(_ context.Context, server string) error {
+	if server == "nobody" {
+		return fmt.Errorf("%w: there is no RPKI server nobody", bird.ErrQuery)
+	}
+	return m.call("clear cache " + server)
+}
+
 // Neighbors implements api.Status.
 func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 	return []netif.Neighbor{{Address: netip.MustParseAddr("192.0.2.2"), MAC: "02:00:00:00:00:02", Interface: "eth0", State: "reachable"}}, nil

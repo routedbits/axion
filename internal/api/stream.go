@@ -446,6 +446,17 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		return nil, err
 	})
+	s.route(mux, "POST /v1/rpki/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[ClearCacheRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		err = s.Routing.ClearCache(r.Context(), req.Server)
+		if errors.Is(err, bird.ErrQuery) {
+			err = badRequest(err)
+		}
+		return nil, err
+	})
 	s.route(mux, "GET /v1/nat/rules", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) { return s.NAT.Rules(r.Context()) })
 	s.route(mux, "GET /v1/nat/translations", auth.ReadOnly, s.translations)
 	s.route(mux, "GET /v1/firewall/rules", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {

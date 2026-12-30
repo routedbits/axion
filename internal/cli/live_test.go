@@ -260,6 +260,7 @@ func TestDisplayRequest(t *testing.T) {
 		"sh int eth0 | match up":                    "GET /v1/interfaces\n",
 		"show route 10.0.0.0/8":                     "GET /v1/routes?for=10.0.0.0%2F8\n",
 		"clear bgp neighbor 192.0.2.2":              "POST /v1/bgp/clear\n{\n",
+		"clear rpki server cache":                   "POST /v1/rpki/clear\n{\n",
 		"request system reboot":                     "POST /v1/system/reboot\n",
 		"request system software boot b":            "POST /v1/system/software/boot\n{\n  \"slot\": \"b\"\n}\n",
 		"request system software add - stage":       "PUT /v1/system/software?stage=true\n<the input as it is>\n",

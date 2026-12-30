@@ -137,6 +137,10 @@ Settings shared by all routing protocols.
 | `rpki server <name>` | RPKI cache, reached with the RTR protocol |
 | `rpki server <name> address <name|address>` **!** | Name or address of the server |
 | `rpki server <name> port <1..65535>` | TCP port (default: 323) |
+| `rpki server <name> version <0..1>` | Newest version of the RTR protocol to use, 0 for old servers that hang up on 1 (default: 1) |
+| `rpki server <name> refresh-time <1..86400>` | Seconds between questions for new data, instead of what the server says (default: 3600) |
+| `rpki server <name> retry-time <1..7200>` | Seconds to wait after a failure, instead of what the server says (default: 600) |
+| `rpki server <name> expire-time <600..172800>` | Seconds until the data is dropped if the server stays away, instead of what the server says (default: 7200) |
 | `rpki server <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `bmp` | Reports about BGP sessions and their routes (RFC 7854) |
 | `bmp station <name>` | Collector |

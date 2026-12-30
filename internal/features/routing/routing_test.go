@@ -276,7 +276,7 @@ routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address
 		"protocol kernel kernel4 { merge paths on limit 4; scan time 900; ipv4 { table master4; import none; export filter { if proto = \"direct1\" then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",
 		"krt_prefsrc = 2001:db8::1; policy_FIB_1();", "{0,22}",
 		"(net.type = NET_IP4 && roa_check(rpki4, net, bgp_path.last) = ROA_INVALID)",
-		"protocol rpki rpki_a_m1 {\n\tdescription \"a-1\";", "remote 192.0.2.9 port 3323;", "remote 2001:db8::9 port 323;",
+		"protocol rpki rpki_a_m1 {\n\tmax version 1;\n\tdescription \"a-1\";", "remote 192.0.2.9 port 3323;", "remote 2001:db8::9 port 323;",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -322,6 +322,8 @@ func TestValidate(t *testing.T) {
 		"slow keepalive":        {bgp("type internal; hold-time 9; neighbor 192.0.2.1 { keepalive-time 9; }"), []string{"shorter than the hold-time of 9 s"}},
 		"two sources":           {"routing-options { forwarding-table { source-address [ 192.0.2.1 192.0.2.2 ]; } }", []string{"only one per address family"}},
 		"rpki without server":   {"policy-options { policy-statement P { term T { from rpki valid; then accept; } } }", []string{"needs a server"}},
+		"rpki refresh":          {"routing-options { rpki { server a { address 192.0.2.9; refresh-time 7200; } } }", []string{"server a: refresh-time must be shorter than the expire-time of 7200 s"}},
+		"rpki retry":            {"routing-options { rpki { server a { address 192.0.2.9; retry-time 700; expire-time 600; } } }", []string{"retry-time must be shorter than the expire-time of 600 s"}},
 		"peer in kernel":        {own + "policy-options { policy-statement P { term T { from { prefix-list AS$peer-as; } then accept; } } } routing-options { forwarding-table { export P; } }", []string{`"AS0" is not defined`}},
 		"multihop internal":     {bgp("type internal; multihop 3; neighbor 192.0.2.1;"), []string{"multihop is for external"}},
 		"family of local":       {bgp("type internal; local-address 192.0.2.1; neighbor 2001:db8::1;"), []string{"another address family"}},
@@ -438,7 +440,7 @@ routing-options { router-id 1.1.1.1; autonomous-system 65000; rpki { server x { 
 	}
 	for _, want := range []string{
 		"protocol bmp bmp_a_m1 {\n\tdescription \"a-1\";\n\tvrf default;\n\tstation address ip " + relayed.Listen().String() + " port 11019;\n\tsystem name \"r1\";\n\tsystem description \"axion\";\n\tmonitoring rib in post_policy;\n}",
-		"protocol rpki rpki_x {\n\tdescription \"x\";\n\tvrf \"vrf-mgmt\";", "protocol rpki rpki_y {\n\tdescription \"y\";\n\tvrf default;",
+		"protocol rpki rpki_x {\n\tmax version 1;\n\tdescription \"x\";\n\tvrf \"vrf-mgmt\";", "protocol rpki rpki_y {\n\tmax version 1;\n\tdescription \"y\";\n\tvrf default;",
 		"protocol bmp bmp_b {\n\tdescription \"b\";\n\tvrf default;",
 		"\t\timport table on;", "\tlocal address 192.0.2.2;\n\tstation address ip 192.0.2.1 port 1790;", "\tmonitoring rib in pre_policy;\n\tmonitoring rib in post_policy;\n\ttx buffer limit 64;\n}",
 	} {
@@ -542,8 +544,8 @@ func TestServerNames(t *testing.T) {
 routing-instances { mgmt { interface eth9; } }
 interfaces { eth9 { disable; } }`)
 	_ = f.Apply(context.Background(), c) // the fake always fails
-	for _, want := range []string{"protocol rpki rpki_a {\n\tdescription", "remote 2001:db8::5 port 323;",
-		"protocol rpki rpki_b {\n\tdisabled;\n", "remote \"unknown.example.net\" port 3323;", "protocol rpki rpki_c {\n\tdescription",
+	for _, want := range []string{"protocol rpki rpki_a {\n\tmax version 1;\n\tdescription", "remote 2001:db8::5 port 323;",
+		"protocol rpki rpki_b {\n\tdisabled;\n", "remote \"unknown.example.net\" port 3323;", "protocol rpki rpki_c {\n\tmax version 1;\n\tdescription",
 		"station address ip 2001:db8::5 port 11019;", "description \"e\";\n\tvrf default;\n\tdisabled;", "description \"g\";\n\tvrf default;\n\tdisabled;"} {
 		if !strings.Contains(d.configured, want) {
 			t.Errorf("missing %q in\n%s", want, d.configured)

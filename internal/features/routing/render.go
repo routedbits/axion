@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jvoss/axion/internal/bird"
@@ -174,8 +175,17 @@ func renderRPKI(w *writer, servers []*config.Node, address lookup) {
 		if strings.HasPrefix(remote, "\"") {
 			state = "\n\tdisabled;"
 		}
-		w.line("protocol rpki %s {%s\n\tdescription \"%s\";\n\t%s\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
-			symbol("rpki_", s.Key), state, s.Key, from(s), remote, s.Int("port", 323))
+		// BIRD would begin with version 2, which only adds ASPA. Some servers that
+		// do not know it hang up without the error message that makes BIRD try an
+		// older one.
+		options := "\n\tmax version " + strconv.Itoa(s.Int("version", 1)) + ";"
+		for _, t := range []string{"refresh", "retry", "expire"} {
+			if v := s.Str(t + "-time"); v != "" {
+				options += "\n\t" + t + " keep " + v + ";"
+			}
+		}
+		w.line("protocol rpki %s {%s%s\n\tdescription \"%s\";\n\t%s\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
+			symbol("rpki_", s.Key), state, options, s.Key, from(s), remote, s.Int("port", 323))
 	}
 }
 

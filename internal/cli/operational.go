@@ -97,6 +97,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "bgp", help: "BGP sessions", sub: []*command{
 				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, ready: atLeast(1), options: clearOptions, complete: clearOptions.after(completeNeighbor)},
 			}},
+			{name: "rpki", help: "Connections to RPKI caches", sub: []*command{
+				{name: "server", help: "Connect to a cache anew and load its data again", run: clearCache, ready: atLeast(1), complete: completeCache},
+			}},
 			{name: "system", help: "System state", sub: []*command{
 				{name: "configuration-lock", help: "Let others change the configuration again, whoever has locked it", run: noArgs(clearLock)},
 				{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},

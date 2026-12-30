@@ -177,6 +177,10 @@ func (Feature) Schema() []*schema.Node {
 		list("server", "RPKI cache, reached with the RTR protocol", schema.Name,
 			&schema.Node{Name: "address", Help: "Name or address of the server", Kind: schema.Leaf, Type: schema.Host, Required: true},
 			leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535)),
+			leaf("version", "Newest version of the RTR protocol to use, 0 for old servers that hang up on 1 (default: 1)", schema.Uint(0, 1)),
+			leaf("refresh-time", "Seconds between questions for new data, instead of what the server says (default: 3600)", schema.Uint(1, 86400)),
+			leaf("retry-time", "Seconds to wait after a failure, instead of what the server says (default: 600)", schema.Uint(1, 7200)),
+			leaf("expire-time", "Seconds until the data is dropped if the server stays away, instead of what the server says (default: 7200)", schema.Uint(600, 172800)),
 			vrf.Selector()))
 	bmp := box("bmp", "Reports about BGP sessions and their routes (RFC 7854)",
 		list("station", "Collector", schema.Name,
@@ -256,6 +260,14 @@ func (Feature) Validate(c *config.Node) []error {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	validatePolicies(c, fail)
+	for _, s := range c.Get("routing-options", "rpki").Entries("server") {
+		for _, name := range []string{"refresh-time", "retry-time"} {
+			// The defaults are only the first value until the server tells its own.
+			if t, e := s.Int(name, 0), s.Int("expire-time", 7200); (s.Has(name) || s.Has("expire-time")) && max(t, 1) >= e {
+				fail("routing-options rpki server %s: %s must be shorter than the expire-time of %d s", s.Key, name, e)
+			}
+		}
+	}
 	v := validator{root: c, pc: newCompiler(c), sound: len(errs) == 0}
 	owner, distinguishers := map[string]string{}, map[string]string{}
 	for _, i := range instances(c) {

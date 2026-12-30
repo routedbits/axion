@@ -199,3 +199,21 @@ func (d Daemon) Origins(ctx context.Context, q OriginQuery) (origins []*Origin, 
 	}
 	return origins, false, nil
 }
+
+// ClearCache connects to an RPKI cache anew and drops what it has sent.
+func (d Daemon) ClearCache(ctx context.Context, server string) error {
+	l, err := d.Connections(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range l {
+		if c.Kind != RPKI || c.Name != server {
+			continue
+		}
+		if c.RPKI.Address == "" {
+			return fmt.Errorf("%w: the name of RPKI server %s was not found in DNS yet", ErrQuery, server)
+		}
+		return d.clear(ctx, c.protocol, false)
+	}
+	return fmt.Errorf("%w: there is no RPKI server %s", ErrQuery, server)
+}

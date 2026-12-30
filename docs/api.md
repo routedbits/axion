@@ -107,6 +107,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `view=received\|filtered\|advertised`, `active=true`, `limit` |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
+| `POST /v1/rpki/clear` | operator | `server`: connect anew |
 | `GET /v1/rpki/prefixes` | read-only | Which AS may announce what: `for` (address or prefix), `as`, `server`, `limit` |
 | `GET /v1/firewall/counters` | read-only | Packets per term |
 | `GET /v1/nat/rules` | read-only | Connections per NAT rule |

@@ -1,0 +1,75 @@
+// Package rtr has a small RPKI cache for tests.
+package rtr
+
+import (
+	"encoding/binary"
+	"io"
+	"net"
+	"net/netip"
+	"testing"
+)
+
+// Origin permits an AS to announce a prefix.
+type Origin struct {
+	Prefix string
+	Max    byte
+	AS     uint32
+}
+
+// Serve is an RPKI cache that speaks RTR (RFC 8210) up to a version, and always
+// sends all it has. On newer ones it hangs up without an error message, as
+// that of Cloudflare mostly does.
+func Serve(t *testing.T, newest byte, origins []Origin) netip.AddrPort {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				for {
+					head := make([]byte, 8)
+					if _, err := io.ReadFull(c, head); err != nil {
+						return
+					}
+					if n := binary.BigEndian.Uint32(head[4:]); n > 8 {
+						_, _ = io.CopyN(io.Discard, c, int64(n-8))
+					}
+					if head[0] > newest {
+						return
+					}
+					pdu := func(kind byte, body ...byte) {
+						b := []byte{head[0], kind, 0, 7, 0, 0, 0, byte(8 + len(body))}
+						if kind == 4 || kind == 6 {
+							b[3] = 0
+						}
+						_, _ = c.Write(append(b, body...))
+					}
+					pdu(3)
+					for _, o := range origins {
+						p := netip.MustParsePrefix(o.Prefix)
+						kind := byte(4)
+						if p.Addr().Is6() {
+							kind = 6
+						}
+						b := append([]byte{1, byte(p.Bits()), o.Max, 0}, p.Addr().AsSlice()...)
+						pdu(kind, binary.BigEndian.AppendUint32(b, o.AS)...)
+					}
+					end := []byte{0, 0, 0, 42}
+					if head[0] > 0 {
+						end = append(end, 0, 0, 14, 16, 0, 0, 2, 88, 0, 0, 28, 32) // 3600, 600, 7200
+					}
+					pdu(7, end...)
+				}
+			}()
+		}
+	}()
+	return netip.MustParseAddrPort(l.Addr().String())
+}

@@ -2,85 +2,24 @@ package bird
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/netip"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jvoss/axion/test/rtr"
 )
-
-type origin struct {
-	prefix string
-	max    byte
-	as     uint32
-}
-
-// cache is an RPKI cache that speaks RTR (RFC 8210) and always sends all it has.
-func cache(t *testing.T, origins []origin) netip.AddrPort {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = l.Close() })
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer func() { _ = c.Close() }()
-				for {
-					head := make([]byte, 8)
-					if _, err := io.ReadFull(c, head); err != nil {
-						return
-					}
-					if n := binary.BigEndian.Uint32(head[4:]); n > 8 {
-						_, _ = io.CopyN(io.Discard, c, int64(n-8))
-					}
-					pdu := func(kind byte, body ...byte) {
-						b := []byte{head[0], kind, 0, 7, 0, 0, 0, byte(8 + len(body))}
-						if kind == 4 || kind == 6 {
-							b[3] = 0
-						}
-						_, _ = c.Write(append(b, body...))
-					}
-					pdu(3)
-					for _, o := range origins {
-						p := netip.MustParsePrefix(o.prefix)
-						kind := byte(4)
-						if p.Addr().Is6() {
-							kind = 6
-						}
-						b := append([]byte{1, byte(p.Bits()), o.max, 0}, p.Addr().AsSlice()...)
-						pdu(kind, binary.BigEndian.AppendUint32(b, o.as)...)
-					}
-					end := []byte{0, 0, 0, 42}
-					if head[0] > 0 {
-						end = append(end, 0, 0, 14, 16, 0, 0, 2, 88, 0, 0, 28, 32) // 3600, 600, 7200
-					}
-					pdu(7, end...)
-				}
-			}()
-		}
-	}()
-	return netip.MustParseAddrPort(l.Addr().String())
-}
 
 // TestRealOrigins asks a real BIRD what two caches told it.
 func TestRealOrigins(t *testing.T) {
 	if _, err := exec.LookPath("bird"); err != nil {
 		t.Skip("needs BIRD (make test)")
 	}
-	a := cache(t, []origin{{"192.0.2.0/24", 24, 65001}, {"192.0.2.0/24", 25, 65002}, {"192.0.0.0/16", 20, 65003}, {"10.0.0.0/8", 8, 0}, {"2001:db8::/32", 48, 65001}})
-	b := cache(t, []origin{{"192.0.2.0/24", 24, 65001}, {"198.51.100.0/24", 24, 65001}})
+	a := rtr.Serve(t, 2, []rtr.Origin{{Prefix: "192.0.2.0/24", Max: 24, AS: 65001}, {Prefix: "192.0.2.0/24", Max: 25, AS: 65002}, {Prefix: "192.0.0.0/16", Max: 20, AS: 65003}, {Prefix: "10.0.0.0/8", Max: 8, AS: 0}, {Prefix: "2001:db8::/32", Max: 48, AS: 65001}})
+	b := rtr.Serve(t, 2, []rtr.Origin{{Prefix: "192.0.2.0/24", Max: 24, AS: 65001}, {Prefix: "198.51.100.0/24", Max: 24, AS: 65001}})
 	d := start(t, fmt.Sprintf(`router id 1.1.1.1; roa4 table rpki4; roa6 table rpki6; protocol device {}
 protocol rpki rpki_a { description "a"; vrf default; roa4 { table rpki4; }; roa6 { table rpki6; }; remote 127.0.0.1 port %d; }
 protocol rpki rpki_b { description "b"; roa4 { table rpki4; }; roa6 { table rpki6; }; remote 127.0.0.1 port %d; }
@@ -143,6 +82,27 @@ protocol rpki rpki_d { disabled; description "d"; roa4 { table rpki4; }; remote 
 	for _, q := range []OriginQuery{{For: "nonsense"}, {For: "fe80::1%eth0"}, {Server: "nobody"}} {
 		if _, _, err := d.Origins(ctx, q); !errors.Is(err, ErrQuery) {
 			t.Errorf("%+v: %v", q, err)
+		}
+	}
+
+	created := state["a"].Since
+	time.Sleep(1100 * time.Millisecond) // the age has a resolution of a second or better
+	if err := d.ClearCache(ctx, "a"); err != nil {
+		t.Error(err)
+	}
+	for i := 0; ; i++ {
+		l, _ := d.Connections(ctx)
+		if j := slices.IndexFunc(l, func(c *Connection) bool { return c.Name == "a" }); j >= 0 && l[j].Up && l[j].Since != created && l[j].RPKI.IPv4 == 4 {
+			break
+		}
+		if i == 100 {
+			t.Fatal("the connection did not come back")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for _, name := range []string{"d", "nobody"} {
+		if err := d.ClearCache(ctx, name); !errors.Is(err, ErrQuery) {
+			t.Errorf("clear %s: %v", name, err)
 		}
 	}
 

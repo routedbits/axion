@@ -3,11 +3,13 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
 )
@@ -90,6 +92,16 @@ func (s *Shell) cache(x bird.Connection) {
 			}
 		}
 	})
+}
+
+func clearCache(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: clear rpki server <name>")
+	}
+	if !s.Confirm("Its data is missing until it has been loaded again, so invalid routes may be accepted meanwhile. Continue?") {
+		return nil
+	}
+	return s.Client.Do(ctx, "POST", "/v1/rpki/clear", nil, api.ClearCacheRequest{Server: args[0]}, nil)
 }
 
 func completeCache(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {

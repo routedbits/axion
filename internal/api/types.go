@@ -29,6 +29,7 @@ type Routing interface {
 	Connections(ctx context.Context) ([]*bird.Connection, error)
 	Origins(ctx context.Context, q bird.OriginQuery) ([]*bird.Origin, bool, error)
 	Clear(ctx context.Context, instance, neighbor string, soft bool) error
+	ClearCache(ctx context.Context, server string) error
 }
 
 // Firewall gives access to packet counters.
@@ -82,6 +83,11 @@ type Backups interface {
 // ClearLockoutRequest lets an address log in again, or all if there is none.
 type ClearLockoutRequest struct {
 	Source string `json:"source,omitempty"`
+}
+
+// ClearCacheRequest restarts the connection to an RPKI server.
+type ClearCacheRequest struct {
+	Server string `json:"server"`
 }
 
 // ClearRequest restarts a BGP session.

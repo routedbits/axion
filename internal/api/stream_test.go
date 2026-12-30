@@ -115,12 +115,15 @@ func TestOperations(t *testing.T) {
 	r.want(204, do("POST", "/v1/bgp/clear", `{"neighbor":"192.0.2.2","soft":true}`), "")
 	r.want(400, do("POST", "/v1/bgp/clear", `{"neighbor":"192.0.2.9"}`), "no neighbor")
 	r.want(400, do("POST", "/v1/bgp/clear", `{`), "")
+	r.want(204, do("POST", "/v1/rpki/clear", `{"server":"cache"}`), "")
+	r.want(400, do("POST", "/v1/rpki/clear", `{"server":"nobody"}`), "no RPKI server")
+	r.want(400, do("POST", "/v1/rpki/clear", `{`), "")
 	r.want(404, do("POST", "/v1/services/x/restart", ""), "no such service")
 	r.want(200, do("POST", "/v1/system/software/fetch", `{"url":"https://example.org/i"}`), "9.9")
 	r.want(400, do("POST", "/v1/system/software/fetch", `[]`), "")
 	r.want(400, do("POST", "/v1/system/software/boot", `{"slot":"c"}`), "a and b")
 	r.want(400, do("PUT", "/v1/system/software?stage=maybe", ""), "true or false")
-	if got := strings.Join(r.Calls, ","); got != `clear "" 192.0.2.2 true,fetch https://example.org/i` {
+	if got := strings.Join(r.Calls, ","); got != `clear "" 192.0.2.2 true,clear cache cache,fetch https://example.org/i` {
 		t.Errorf("calls %s", got)
 	}
 }

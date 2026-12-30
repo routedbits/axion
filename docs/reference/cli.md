@@ -58,6 +58,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute` | Show the path to a host | yes |
 | `mtr` | Watch the path to a host | yes |
 | `clear bgp neighbor` | Restart the session with a neighbor |  |
+| `clear rpki server` | Connect to a cache anew and load its data again |  |
 | `clear system configuration-lock` | Let others change the configuration again, whoever has locked it |  |
 | `clear system lockout` | Let an address log in again, or all without one |  |
 | `configure` | Enter configuration mode |  |

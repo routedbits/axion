@@ -35,7 +35,7 @@ somewhat, and real VMs load much faster.
 | `keep-filtered` | Routes that a policy rejects stay in memory |
 | BMP before the policy | Keeps what neighbors sent besides what became of it |
 | Each neighbor with a full table | 250 MB |
-| `rpki server` | About 360 MB for 600,000 prefixes, and 60 MB for a second server with the same. `show rpki` has the number of yours |
+| `rpki server` | About 540 MB for the 1,050,000 prefixes of a public server in December 2026. A second server with the same data adds about a sixth |
 
 ## How it is saved
 
