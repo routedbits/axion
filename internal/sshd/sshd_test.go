@@ -108,7 +108,7 @@ func TestCommandAndTerminal(t *testing.T) {
 		case "":
 			for range 100 {
 				if w, h := s.Size(); w == 120 {
-					_, _ = fmt.Fprintf(s, "%s %v %dx%d", s.User, s.Terminal, w, h)
+					_, _ = fmt.Fprintf(s, "%s@%s %v %dx%d", s.User, s.From, s.Terminal, w, h)
 					<-ctx.Done()
 					return nil
 				}
@@ -145,8 +145,8 @@ func TestCommandAndTerminal(t *testing.T) {
 	if err := errors.Join(s.RequestPty("xterm", 24, 80, nil), s.Shell(), s.WindowChange(40, 120)); err != nil {
 		t.Fatal(err)
 	}
-	buf := make([]byte, 14)
-	if _, err := io.ReadFull(out, buf); err != nil || string(buf) != "jo true 120x40" {
+	buf := make([]byte, 24)
+	if _, err := io.ReadFull(out, buf); err != nil || string(buf) != "jo@127.0.0.1 true 120x40" {
 		t.Errorf("%q, %v", buf, err)
 	}
 }

@@ -79,6 +79,19 @@ system {
   clock, use servers in your own network.
 * The router does not offer time to others. A container has the clock of its host.
 
+## Who is logged in
+
+```
+admin@edge1> show users
+  User   Class       Service  From           Since                Idle
+  jo     read-only   api      2001:db8:7::9  2026-12-30 09:58:10  12m4s
+  admin  super-user  console  -              2026-12-30 10:02:31  3h5m
+* admin  super-user  ssh      198.51.100.20  2026-12-30 13:07:45  0s
+```
+
+`*` is you. A program that uses the API with a password stays in the list until it logs
+out, or for 12 hours. API tokens are not logins; `show log` has the changes made with them.
+
 ## Failed logins
 
 After 6 failed logins over SSH or the API, an address is refused for 10 minutes,

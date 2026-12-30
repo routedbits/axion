@@ -83,6 +83,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "version", help: "Version of axion and its main parts", run: noArgs(showVersion), data: true},
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
 			}},
+			{name: "users", help: "Who is logged in, and from where", run: noArgs(showUsers), data: true},
 			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard), data: true},
 		}},
 		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{
@@ -433,6 +434,28 @@ func showMemory(s *Shell, ctx context.Context) error {
 		if p.Stops > 0 {
 			s.printf("Last stop at %s, %d lately: %s\n", p.LastStop.Local().Format(time.DateTime), p.Stops, p.Reason)
 		}
+	})
+}
+
+func showUsers(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]auth.Login](ctx, s.Client, "/v1/users", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("  User", "Class", "Service", "From", "Since", "Idle")
+			for _, x := range l {
+				mark, since, idle := "  ", "-", "-"
+				if x.Own {
+					mark = "* "
+				}
+				if !x.Since.IsZero() {
+					since, idle = x.Since.Local().Format(time.DateTime), duration(time.Since(x.LastUsed))
+				}
+				row(mark+x.User, x.Class, x.Service, cmp.Or(x.From, "-"), since, idle)
+			}
+		})
 	})
 }
 

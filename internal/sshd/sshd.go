@@ -49,6 +49,7 @@ type Session struct {
 	io.ReadWriter
 	Errors io.Writer
 	User   string
+	From   string // address of the client
 	// Credential is what the user has logged in with.
 	Credential auth.Credential
 	// Command is empty for an interactive session.
@@ -292,7 +293,7 @@ func (s *Server) connection(c *pending) {
 		}
 		sessions.Go(func() {
 			defer func() { <-open }()
-			s.session(ctx, conn.User(), credential, channel, reqs)
+			s.session(ctx, &Session{ReadWriter: channel, Errors: channel.Stderr(), User: conn.User(), From: auth.Host(c.RemoteAddr().String()), Credential: credential}, channel, reqs)
 		})
 	}
 	cancel()
@@ -345,10 +346,9 @@ func (s *Server) serve(ctx context.Context, sess *Session) (err error) {
 	return s.Serve(ctx, sess)
 }
 
-func (s *Server) session(ctx context.Context, user string, credential auth.Credential, ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (s *Server) session(ctx context.Context, sess *Session, ch ssh.Channel, reqs <-chan *ssh.Request) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	sess := &Session{ReadWriter: ch, Errors: ch.Stderr(), User: user, Credential: credential}
 	started := false
 	done := make(chan struct{})
 	start := func() {

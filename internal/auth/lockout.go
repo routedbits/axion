@@ -49,6 +49,9 @@ type failures struct {
 const (
 	SSH = "ssh"
 	API = "api"
+	// Console is the login on the router itself. Its failures are not counted
+	// as a service of their own.
+	Console = "console"
 )
 
 // Attempt is what somebody tried.
@@ -222,11 +225,12 @@ func (a *Authenticator) Forgive(address string) (bool, error) {
 	return ok && found, nil
 }
 
-// Login checks a password for the API and opens a session.
-func (a *Authenticator) Login(remote, name, password string) (token string, id Identity, lockedOut bool, err error) {
+// Login checks a password for the API and opens a session. service says where
+// the user is, API or Console.
+func (a *Authenticator) Login(service, remote, name, password string) (token string, id Identity, lockedOut bool, err error) {
 	c, lockedOut, err := a.Verify(remote, Attempt{API, name}, password)
 	if err != nil {
 		return "", Identity{}, lockedOut, err
 	}
-	return a.Open(name, c), Identity{name, parseClass(a.user(name).Str("class"))}, false, nil
+	return a.Open(name, c, Origin{service, Host(remote)}), Identity{name, parseClass(a.user(name).Str("class"))}, false, nil
 }

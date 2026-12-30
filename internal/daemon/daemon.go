@@ -316,7 +316,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 // commandLine serves users who have logged in with SSH.
 func commandLine(a *auth.Authenticator) func(context.Context, *sshd.Session) error {
 	return func(ctx context.Context, s *sshd.Session) error {
-		token := a.Open(s.User, s.Credential)
+		token := a.Open(s.User, s.Credential, auth.Origin{Service: auth.SSH, From: s.From})
 		defer a.Logout(token)
 		c := client.Unix(Socket)
 		c.SetToken(token)

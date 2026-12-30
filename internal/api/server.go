@@ -246,6 +246,14 @@ func (s *Server) Handler() http.Handler {
 		return s.session(id, ""), nil
 	})
 
+	s.route(mux, "GET /v1/users", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		l := s.Auth.Logins(bearer(r))
+		if id := identity(r); bearer(r) == "" { // without a login, as there are no users yet
+			l = append(l, auth.Login{User: id.User, Class: id.Class.String(), Origin: auth.Origin{Service: auth.Console}, Own: true})
+		}
+		return l, nil
+	})
+
 	s.route(mux, "GET /v1/config", auth.ReadOnly, s.getConfig)
 	s.route(mux, "GET /v1/config/diff", auth.ReadOnly, s.diff)
 	s.route(mux, "GET /v1/config/history", auth.ReadOnly, s.history)
@@ -370,7 +378,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	token, id, lockedOut, err := s.Auth.Login(r.RemoteAddr, req.User, req.Password)
+	service := auth.API
+	if r.Context().Value(localKey) != nil {
+		service = auth.Console
+	}
+	token, id, lockedOut, err := s.Auth.Login(service, r.RemoteAddr, req.User, req.Password)
 	s.Log.Info("login", "user", auth.Printable(req.User), "from", r.RemoteAddr, "ok", err == nil)
 	if lockedOut {
 		s.Log.Warn("too many failed logins, refusing more for a while", "from", r.RemoteAddr)

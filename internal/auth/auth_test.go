@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,7 @@ func setup(t *testing.T) (*Authenticator, **config.Node) {
 }
 
 func login(a *Authenticator, name, password string) (string, Identity, error) {
-	token, id, _, err := a.Login("", name, password)
+	token, id, _, err := a.Login(API, "", name, password)
 	return token, id, err
 }
 
@@ -102,7 +103,7 @@ func TestSessionEndsWithItsCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withKey := a.Open("jo", KeyCredential(key))
+	withKey := a.Open("jo", KeyCredential(key), Origin{})
 	check := func(what string, wantPassword, wantKey bool) {
 		t.Helper()
 		_, err1 := a.Token(password)
@@ -145,7 +146,7 @@ func TestSessionExpires(t *testing.T) {
 func TestSessionsAreBounded(t *testing.T) {
 	a, _ := setup(t)
 	for i := range maxSessions {
-		a.sessions[fmt.Sprint(i)] = session{"jo", Credential{}, time.Now().Add(time.Hour + time.Duration(i)*time.Second)}
+		a.sessions[fmt.Sprint(i)] = session{user: "jo", expires: time.Now().Add(time.Hour + time.Duration(i)*time.Second)}
 	}
 	if _, _, err := login(a, "jo", "correct horse"); err != nil || len(a.sessions) != maxSessions {
 		t.Errorf("%d sessions, %v", len(a.sessions), err)
@@ -156,16 +157,51 @@ func TestSessionsAreBounded(t *testing.T) {
 
 	// A user who opens many ends only the own ones.
 	clear(a.sessions)
-	admin := a.Open("admin", Credential{})
-	first := a.Open("jo", Credential{})
+	admin := a.Open("admin", Credential{}, Origin{})
+	first := a.Open("jo", Credential{}, Origin{})
 	for range maxSessions {
-		a.Open("jo", Credential{})
+		a.Open("jo", Credential{}, Origin{})
 	}
 	if _, ok := a.sessions[HashToken(admin)]; !ok {
 		t.Error("somebody else lost a session")
 	}
 	if _, ok := a.sessions[HashToken(first)]; ok || len(a.sessions) != maxPerUser+1 {
 		t.Errorf("%d sessions", len(a.sessions))
+	}
+}
+
+func TestLogins(t *testing.T) {
+	a, c := setup(t)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	a.Now = func() time.Time { return now }
+	first, _, _, err := a.Login(Console, "@", "jo", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	second, _, _, err := a.Login(API, "[::ffff:192.0.2.9]:4711", "jo", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := now
+	now = now.Add(time.Minute)
+	if _, err := a.Token(second); err != nil {
+		t.Fatal(err)
+	}
+	want := []Login{
+		{User: "jo", Class: "super-user", Origin: Origin{Service: Console}, Since: opened.Add(-time.Minute), LastUsed: opened.Add(-time.Minute), Own: true},
+		{User: "jo", Class: "super-user", Origin: Origin{Service: API, From: "192.0.2.9"}, Since: opened, LastUsed: now},
+	}
+	if got := a.Logins(first); !slices.Equal(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	a.Logout(first)
+	if got := a.Logins(second); len(got) != 1 || !got[0].Own {
+		t.Errorf("after a logout: %+v", got)
+	}
+	*c = testutil.Config(t, nodes(), "")
+	if got := a.Logins(""); len(got) != 0 {
+		t.Errorf("a user who was deleted: %+v", got)
 	}
 }
 

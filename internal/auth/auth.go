@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"cmp"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
@@ -131,10 +132,53 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Origin is where a user has logged in.
+type Origin struct {
+	Service string `json:"service"`        // SSH, API or Console
+	From    string `json:"from,omitempty"` // address, unless on the console
+}
+
 type session struct {
-	user       string
-	credential Credential
-	expires    time.Time
+	user         string
+	credential   Credential
+	expires      time.Time
+	origin       Origin
+	opened, used time.Time
+}
+
+// Login is a session of a user.
+type Login struct {
+	User  string `json:"user"`
+	Class string `json:"class"`
+	Origin
+	Since    time.Time `json:"since,omitzero"`
+	LastUsed time.Time `json:"last_used,omitzero"`
+	Own      bool      `json:"own"` // of who asks
+}
+
+// Logins lists the sessions that are open, the oldest first. token is that of
+// who asks.
+func (a *Authenticator) Logins(token string) []Login {
+	own := HashToken(token)
+	out := []Login{}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for k, s := range a.sessions {
+		if a.Now().Before(s.expires) && a.Valid(s.user, s.credential) {
+			out = append(out, Login{s.user, parseClass(a.user(s.user).Str("class")).String(), s.origin, s.opened, s.used, k == own})
+		}
+	}
+	slices.SortFunc(out, func(x, y Login) int { return cmp.Or(x.Since.Compare(y.Since), strings.Compare(x.User, y.User)) })
+	return out
+}
+
+// Host is the address without the port, or "" without an address.
+func Host(remote string) string {
+	p, err := netip.ParseAddrPort(remote)
+	if err != nil {
+		return ""
+	}
+	return p.Addr().Unmap().String()
 }
 
 // Authenticator checks credentials.
@@ -276,7 +320,7 @@ func CheckKey(s string) (string, error) {
 func KeyCredential(key ssh.PublicKey) Credential { return Credential{key: string(key.Marshal())} }
 
 // Open opens a session for a user who has proven their identity.
-func (a *Authenticator) Open(name string, c Credential) (token string) {
+func (a *Authenticator) Open(name string, c Credential, o Origin) (token string) {
 	token = NewToken()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -303,7 +347,7 @@ func (a *Authenticator) Open(name string, c Credential) (token string) {
 	case len(a.sessions) >= maxSessions:
 		delete(a.sessions, oldest)
 	}
-	a.sessions[HashToken(token)] = session{name, c, now.Add(sessionLife)}
+	a.sessions[HashToken(token)] = session{name, c, now.Add(sessionLife), o, now, now}
 	return token
 }
 
@@ -321,6 +365,10 @@ func (a *Authenticator) Token(token string) (Identity, error) {
 	hash := HashToken(token)
 	a.mu.Lock()
 	s, ok := a.sessions[hash]
+	if ok {
+		s.used = a.Now()
+		a.sessions[hash] = s
+	}
 	a.mu.Unlock()
 	if ok && a.Now().Before(s.expires) {
 		if a.Valid(s.user, s.credential) {

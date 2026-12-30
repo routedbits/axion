@@ -36,7 +36,7 @@ func guarded(t *testing.T, settings string) (*Authenticator, *time.Time) {
 func TestLockout(t *testing.T) {
 	a, now := guarded(t, "lockout { attempts 3; minutes 5; exempt 192.0.2.0/24; }")
 	try := func(from, password string) error {
-		_, _, _, err := a.Login(from, "jo", password)
+		_, _, _, err := a.Login(API, from, "jo", password)
 		return err
 	}
 	var locked LockedOutError
@@ -126,7 +126,7 @@ func TestLockoutHoldsAgainstManyAtOnce(t *testing.T) {
 	checked := 0
 	for range 20 {
 		wg.Go(func() {
-			if _, _, _, err := a.Login("198.51.100.1:1", "jo", "wrong"); errors.Is(err, ErrDenied) {
+			if _, _, _, err := a.Login(API, "198.51.100.1:1", "jo", "wrong"); errors.Is(err, ErrDenied) {
 				mu.Lock()
 				checked++
 				mu.Unlock()
@@ -162,7 +162,7 @@ func TestLoginsOfOneSourceTakeTurns(t *testing.T) {
 	a.login.Lock() // as if a check took forever
 	var wg sync.WaitGroup
 	for range 6 {
-		wg.Go(func() { _, _, _, _ = a.Login("198.51.100.1:1", "jo", "wrong") })
+		wg.Go(func() { _, _, _, _ = a.Login(API, "198.51.100.1:1", "jo", "wrong") })
 	}
 	waiting := func(source string) (queued, first bool) {
 		a.mu.Lock()
@@ -188,7 +188,7 @@ func TestLoginsOfOneSourceTakeTurns(t *testing.T) {
 	}
 	order := make(chan error, 1)
 	wg.Go(func() {
-		_, _, _, err := a.Login("198.51.100.2:1", "jo", "correct horse")
+		_, _, _, err := a.Login(API, "198.51.100.2:1", "jo", "correct horse")
 		_, total := a.Sources()
 		if err == nil && total > 3 {
 			err = fmt.Errorf("%d logins of another source came first", total)
