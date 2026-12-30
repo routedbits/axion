@@ -1,0 +1,4 @@
+# Public keys that routers trust besides the one that an image is signed with.
+# Their private keys are not in use yet, and are kept offline. See "Replace the
+# signing key" in docs/maintenance.md.
+ublT1fZRWAxWZ/IUTGEkIVs9ltywHRQMWAZaERZCDRc= standby, December 2026

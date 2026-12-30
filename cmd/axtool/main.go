@@ -20,7 +20,7 @@ import (
 const usage = `Usage:
   axtool keygen <private-key> <public-key>            create a signing key unless it exists
   axtool sign <private-key> <version> <squashfs> <bundle>
-  axtool disk <public-key> <assets> <bundle> <disk-image>
+  axtool disk <public-keys> <assets> <bundle> <disk-image>
   axtool lock <alpine-release>                        write build/packages.lock with the newest versions
   axtool fetch [<set>...]                             download locked packages to cache/apk
   axtool audit                                        look for updates and known vulnerabilities
@@ -99,8 +99,8 @@ func sign(private, version, squashfs, bundle string) error {
 	return errors.Join(err, f.Close())
 }
 
-func disk(public, assets, bundle, out string) error {
-	key, err := readKey(public, ed25519.PublicKeySize)
+func disk(trusted, assets, bundle, out string) error {
+	keys, err := image.ReadKeys(trusted)
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func disk(public, assets, bundle, out string) error {
 	}
 	err = f.Truncate(image.MinDiskSize)
 	if err == nil {
-		_, err = image.Install(f, image.MinDiskSize, os.DirFS(assets), b, key, rand.Reader)
+		_, err = image.Install(f, image.MinDiskSize, os.DirFS(assets), b, keys, rand.Reader)
 	}
 	return errors.Join(err, f.Close())
 }

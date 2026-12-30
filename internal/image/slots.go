@@ -1,7 +1,6 @@
 package image
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"io"
 	"sync"
@@ -32,7 +31,7 @@ type Partition interface {
 type Slots struct {
 	// Running is the slot that was booted, or "" when not running from disk.
 	Running string
-	Key     ed25519.PublicKey
+	Keys    Keys
 	Env     EnvStore
 	Open    func(label string, write bool) (Partition, error)
 
@@ -88,12 +87,12 @@ func (s *Slots) List() ([]Slot, error) {
 	return out, nil
 }
 
-func (s *Slots) inspect(slot string, read func(io.ReaderAt, ed25519.PublicKey) (*Manifest, error)) (*Manifest, error) {
+func (s *Slots) inspect(slot string, read func(io.ReaderAt, Keys) (*Manifest, error)) (*Manifest, error) {
 	p, err := s.Open(SlotLabel(slot), false)
 	if err != nil {
 		return nil, err
 	}
-	m, err := read(p, s.Key)
+	m, err := read(p, s.Keys)
 	return m, errors.Join(err, p.Close())
 }
 

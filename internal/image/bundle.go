@@ -81,13 +81,13 @@ func WriteBundle(w io.Writer, squashfs []byte, version string, built time.Time, 
 
 // ReadManifest returns the manifest of a bundle after checking its signature,
 // but not the content.
-func ReadManifest(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, error) {
-	m, _, err := readManifest(r, key)
+func ReadManifest(r io.ReaderAt, keys Keys) (*Manifest, error) {
+	m, _, err := readManifest(r, keys)
 	return m, err
 }
 
 // readManifest also returns all that follows the file system.
-func readManifest(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, []byte, error) {
+func readManifest(r io.ReaderAt, keys Keys) (*Manifest, []byte, error) {
 	sb := make([]byte, superblockLen)
 	if _, err := r.ReadAt(sb, 0); err != nil {
 		return nil, nil, fmt.Errorf("read system image: %w", err)
@@ -109,7 +109,7 @@ func readManifest(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, []byte, erro
 		return nil, nil, fmt.Errorf("read system image: %w", err)
 	}
 	raw, sig := body[:n], body[n:]
-	if !ed25519.Verify(key, raw, sig) {
+	if !keys.verify(raw, sig) {
 		return nil, nil, errors.New("signature of the system image is not valid")
 	}
 	var m Manifest
@@ -124,8 +124,8 @@ func readManifest(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, []byte, erro
 }
 
 // Verify checks signature and content of a bundle.
-func Verify(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, error) {
-	m, trailer, err := readManifest(r, key)
+func Verify(r io.ReaderAt, keys Keys) (*Manifest, error) {
+	m, trailer, err := readManifest(r, keys)
 	if err != nil {
 		return nil, err
 	}

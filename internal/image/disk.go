@@ -2,7 +2,6 @@ package image
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -167,7 +166,7 @@ type Disk interface {
 
 // Install writes a complete system to a disk, destroying what is on it. assets
 // holds the boot loader and the initial file systems, bundle the system image.
-func Install(d Disk, diskSize int64, assets fs.FS, bundle io.Reader, key ed25519.PublicKey, random io.Reader) (*Manifest, error) {
+func Install(d Disk, diskSize int64, assets fs.FS, bundle io.Reader, keys Keys, random io.Reader) (*Manifest, error) {
 	if diskSize < MinDiskSize {
 		return nil, fmt.Errorf("disk is too small: need at least %d MiB", MinDiskSize/mib)
 	}
@@ -207,7 +206,7 @@ func Install(d Disk, diskSize int64, assets fs.FS, bundle io.Reader, key ed25519
 	if err := writePartition(d, a, bundle); err != nil {
 		return nil, err
 	}
-	m, err := Verify(io.NewSectionReader(d, offset(a), partSize(a)), key)
+	m, err := Verify(io.NewSectionReader(d, offset(a), partSize(a)), keys)
 	if err != nil {
 		return nil, err
 	}

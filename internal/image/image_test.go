@@ -42,7 +42,7 @@ func TestBundleRoundTrip(t *testing.T) {
 	for _, size := range []int{superblockLen, 4096, 5000} {
 		b := bundle(t, "1.2.3", size)
 		// On a partition, a bundle is followed by whatever was there before.
-		m, err := Verify(bytes.NewReader(append(b, "leftover"...)), pub)
+		m, err := Verify(bytes.NewReader(append(b, "leftover"...)), Keys{pub})
 		if err != nil || m.Version != "1.2.3" || m.Size%4096 != 0 {
 			t.Errorf("size %d: %+v, %v", size, m, err)
 		}
@@ -63,19 +63,19 @@ func TestVerifyRejectsTampering(t *testing.T) {
 	binary.LittleEndian.PutUint32(longManifest[8192+8:], 1<<30)
 	tests := map[string]struct {
 		data []byte
-		key  ed25519.PublicKey
+		key  Keys
 		want string
 	}{
-		"payload":       {change(3000), pub, "checksum"},
-		"magic":         {change(0), pub, "not a system image"},
-		"manifest":      {change(8192 + 20), pub, "signature"},
-		"signature":     {change(len(good) - 1), pub, "signature"},
-		"trailer":       {change(8192), pub, "not signed"},
-		"other key":     {good, otherPub, "signature"},
-		"truncated":     {good[:6000], pub, "incomplete"},
-		"empty":         {nil, pub, "read system image"},
-		"absurd size":   {resized, pub, "bad size"},
-		"long manifest": {longManifest, pub, "bad manifest"},
+		"payload":       {change(3000), Keys{pub}, "checksum"},
+		"magic":         {change(0), Keys{pub}, "not a system image"},
+		"manifest":      {change(8192 + 20), Keys{pub}, "signature"},
+		"signature":     {change(len(good) - 1), Keys{pub}, "signature"},
+		"trailer":       {change(8192), Keys{pub}, "not signed"},
+		"other key":     {good, Keys{otherPub}, "signature"},
+		"truncated":     {good[:6000], Keys{pub}, "incomplete"},
+		"empty":         {nil, Keys{pub}, "read system image"},
+		"absurd size":   {resized, Keys{pub}, "bad size"},
+		"long manifest": {longManifest, Keys{pub}, "bad manifest"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -146,7 +146,7 @@ func TestInstall(t *testing.T) {
 	const size = 1 << 30
 	d := newDisk(t, size)
 	b := bundle(t, "1", 5000)
-	m, err := Install(d, size, assets(), bytes.NewReader(b), pub, rand.Reader)
+	m, err := Install(d, size, assets(), bytes.NewReader(b), Keys{pub}, rand.Reader)
 	if err != nil || m.Version != "1" {
 		t.Fatal(m, err)
 	}
@@ -201,7 +201,7 @@ func TestInstallErrors(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			d := newDisk(t, size)
-			if _, err := Install(d, tt.size, tt.assets, bytes.NewReader(tt.bundle), pub, rand.Reader); err == nil {
+			if _, err := Install(d, tt.size, tt.assets, bytes.NewReader(tt.bundle), Keys{pub}, rand.Reader); err == nil {
 				t.Error("no error")
 			}
 			if string(at(t, d, sector, 8)) == "EFI PART" {
@@ -209,7 +209,7 @@ func TestInstallErrors(t *testing.T) {
 			}
 		})
 	}
-	if _, err := Install(newDisk(t, size), size, assets(), bytes.NewReader(good), pub, iotest.ErrReader(errors.New("x"))); err == nil {
+	if _, err := Install(newDisk(t, size), size, assets(), bytes.NewReader(good), Keys{pub}, iotest.ErrReader(errors.New("x"))); err == nil {
 		t.Error("no randomness, no error")
 	}
 }
@@ -252,7 +252,7 @@ func (m *memory) boot() *Slots {
 		slot = t
 		m.env[envTry] = ""
 	}
-	return &Slots{Running: slot, Key: pub, Env: m, Open: func(label string, _ bool) (Partition, error) {
+	return &Slots{Running: slot, Keys: Keys{pub}, Env: m, Open: func(label string, _ bool) (Partition, error) {
 		p, ok := m.parts[label]
 		if !ok {
 			return nil, os.ErrNotExist

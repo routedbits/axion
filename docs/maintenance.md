@@ -108,13 +108,37 @@ key as a secret:
 gh secret set RELEASE_KEY <keys/release.key
 ```
 
-Whoever may push to the repository can get at this secret with a workflow of their own,
-and routers cannot be told to stop trusting a key. Only use it if you trust all of them.
+Whoever may push to the repository can get at this secret with a workflow of their own.
+Only use it if you trust all of them.
 
 ### Names
 
 Builds in between are named after the last release, such as `1.2.3-4-gabcdef0`: four
 commits later.
 
-**Keep a copy of `keys/release.key`** offline. Without it, no image can be made that your
-routers accept, and whoever has it can make such images.
+## Replace the signing key
+
+Whoever has `keys/release.key` can make images that your routers accept, and without it you
+cannot make any. **Keep a copy offline.**
+
+Routers also trust the keys in `build/image/trusted-keys`. There is one in reserve, the
+standby key, so that the signing key can be replaced at any time, even if it is lost or
+stolen. **Keep the private standby key offline and away from the signing key**, never in GitHub.
+
+To replace the signing key:
+
+1. Create the next standby key: `make key NAME=standby-2027`. In `build/image/trusted-keys`,
+   replace the line of the current standby key with the new one, and commit it.
+2. Sign with the current standby key from now on: on GitHub with
+   `gh secret set RELEASE_KEY <standby.key`, for builds on your machine by copying it to
+   `keys/release.key`.
+3. Make a release and upgrade all routers to it.
+
+A router stops trusting the old key once it runs that release. Until then, it accepts
+images that are signed with either key: hurry if the old one was stolen. Afterwards, it refuses
+the images from before, also the one in its other slot. If the old key was not stolen, you can
+leave a line with its public key in `trusted-keys` for one more release, so that routers can
+still go back.
+
+A router that has missed two replacements knows neither key. Upgrade it to the release after
+the first one, then to the current one.

@@ -51,7 +51,8 @@ install -m 755 "$WORK/axion" "$ROOT/usr/bin/axion"
 install -D -m 644 "$OUT/$NAME.cdx.json" "$ROOT/usr/share/axion/sbom.json"
 chroot "$ROOT" /bin/busybox --install -s
 "$WORK/axtool" keygen "$KEYS/release.key" "$KEYS/release.pub"
-install -m 644 "$KEYS/release.pub" "$ROOT/usr/share/axion/release.pub"
+cat "$KEYS/release.pub" "$SRC/trusted-keys" >"$WORK/release.pub"
+install -m 644 "$WORK/release.pub" "$ROOT/usr/share/axion/release.pub"
 
 say "Kernel"
 [ -d "$WORK/kernel/lib/modules" ] || ln -s usr/lib "$WORK/kernel/lib"
@@ -121,7 +122,7 @@ grub-mkrescue -o "$OUT/$NAME.iso" --locales= --fonts= --themes= --compress=xz \
 	"$WORK/iso" -- -volid AXION >"$WORK/iso.log" 2>&1 || { cat "$WORK/iso.log"; exit 1; }
 
 say "Disk image"
-"$WORK/axtool" disk "$KEYS/release.pub" "$BOOT" "$OUT/$NAME.img" "$WORK/disk.raw"
+"$WORK/axtool" disk "$WORK/release.pub" "$BOOT" "$OUT/$NAME.img" "$WORK/disk.raw"
 qemu-img convert -c -O qcow2 "$WORK/disk.raw" "$OUT/$NAME.qcow2"
 
 "$SRC/../checksums.sh" "$VERSION"

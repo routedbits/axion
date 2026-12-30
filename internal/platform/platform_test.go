@@ -2,8 +2,6 @@ package platform
 
 import (
 	"context"
-	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -128,26 +126,6 @@ func TestInstallRefusals(t *testing.T) {
 	install("sr0", "no disk")
 	install("../vda", "no disk")
 	install("vdb", "no such file") // no bundle
-}
-
-func TestKey(t *testing.T) {
-	f := filepath.Join(t.TempDir(), "key")
-	pub, _, _ := ed25519.GenerateKey(nil)
-	if err := os.WriteFile(f, []byte(base64.StdEncoding.EncodeToString(pub)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if k, err := Key(f); err != nil || !k.Equal(pub) {
-		t.Error(k, err)
-	}
-	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Key(f); err == nil {
-		t.Error("bad key accepted")
-	}
-	if _, err := Key(f + "x"); err == nil {
-		t.Error("missing key accepted")
-	}
 }
 
 func TestContainerLeavesTheHostAlone(t *testing.T) {

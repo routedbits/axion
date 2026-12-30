@@ -123,7 +123,7 @@ func rootSystem(stop func()) (*platform.Root, error) {
 		return r, nil // containers have no system images to check
 	}
 	var err error
-	r.SlotSet.Key, err = platform.Key(filepath.Join(assetsDir, "release.pub"))
+	r.SlotSet.Keys, err = image.ReadKeys(filepath.Join(assetsDir, "release.pub"))
 	return r, err
 }
 

@@ -22,7 +22,7 @@ func FuzzManifest(f *testing.F) {
 	f.Add(signed)
 	f.Add(signed[:4100])
 	f.Fuzz(func(t *testing.T, in []byte) {
-		if m, err := Verify(bytes.NewReader(in), pub); err == nil && !bytes.HasPrefix(in, signed) {
+		if m, err := Verify(bytes.NewReader(in), Keys{pub}); err == nil && !bytes.HasPrefix(in, signed) {
 			t.Fatalf("accepted %+v", m)
 		}
 	})

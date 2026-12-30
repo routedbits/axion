@@ -4,10 +4,8 @@ package platform
 import (
 	"cmp"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"github.com/jvoss/axion/internal/packages"
@@ -93,19 +91,6 @@ func Cmdline(proc, name string) string {
 		}
 	}
 	return ""
-}
-
-// Key loads the public key that system images are signed with.
-func Key(file string) (ed25519.PublicKey, error) {
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return nil, err
-	}
-	k, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(k) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("%s: not an Ed25519 public key", file)
-	}
-	return k, nil
 }
 
 // SetHostname names the router. A container without a name of its own keeps the
@@ -430,7 +415,7 @@ func (m *Root) Install(_ context.Context, disk string) (*image.Manifest, error) 
 	if err != nil {
 		return nil, err
 	}
-	man, err := image.Install(d, size, os.DirFS(m.Assets), bundle, m.SlotSet.Key, rand.Reader)
+	man, err := image.Install(d, size, os.DirFS(m.Assets), bundle, m.SlotSet.Keys, rand.Reader)
 	if err == nil {
 		err = d.Sync()
 	}
