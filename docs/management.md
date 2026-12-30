@@ -42,6 +42,10 @@ quantum computers** (ML-KEM-768 with X25519).
 | Your OpenSSH is older than 9.9 and says "no matching key exchange method" | Upgrade it, or set `allow-classical-key-exchange` |
 | You want passwords as well | `allow-passwords` |
 
+If you change a password or remove a key, whoever has logged in with it is logged out
+at once from the API, and from SSH within half a minute. If that is you, log in again: with
+`commit confirmed`, confirm it from the new login.
+
 Commands work directly: `ssh admin@edge1 show bgp`, or
 `ssh admin@edge1 'show interfaces | display json' | jq`. There is no shell, no
 SFTP and no port forwarding. `show system` prints the fingerprint of the host
@@ -91,6 +95,7 @@ system {
 
 * With IPv6, the whole /64 counts as one address.
 * The time runs from the last failed login. A good login resets the count.
+* Each wrong password counts, also if a client tries several on one connection.
 * Sessions that are open, API tokens and the console are never affected, and
   neither is anything but the login: BGP with the same address goes on.
 * A connection to SSH without a login counts too. If something monitors the port,

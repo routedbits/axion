@@ -23,7 +23,7 @@ func leaf(name string) *schema.Node {
 func nodes() []*schema.Node {
 	return []*schema.Node{{Name: "system", Help: "h", Children: []*schema.Node{
 		{Name: "login", Help: "h", Children: []*schema.Node{{Name: "user", Help: "h", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-			leaf("class"), {Name: "authentication", Help: "h", Children: []*schema.Node{leaf("encrypted-password")}}}}}},
+			leaf("class"), {Name: "authentication", Help: "h", Children: []*schema.Node{leaf("encrypted-password"), {Name: "ssh-key", Help: "h", Kind: schema.LeafList, Type: schema.Text}}}}}}},
 		{Name: "services", Help: "h", Children: []*schema.Node{{Name: "api", Help: "h", Children: []*schema.Node{
 			{Name: "token", Help: "h", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{leaf("class"), leaf("hash")}}}}}},
 	}}}
@@ -43,9 +43,14 @@ func setup(t *testing.T) (*Authenticator, **config.Node) {
 	return a, &c
 }
 
+func login(a *Authenticator, name, password string) (string, Identity, error) {
+	token, id, _, err := a.Login("", name, password)
+	return token, id, err
+}
+
 func TestLogin(t *testing.T) {
 	a, _ := setup(t)
-	token, id, err := a.Login("jo", "correct horse")
+	token, id, err := login(a, "jo", "correct horse")
 	if err != nil || id != (Identity{"jo", SuperUser}) {
 		t.Fatalf("%v, %v", id, err)
 	}
@@ -57,7 +62,7 @@ func TestLogin(t *testing.T) {
 		t.Errorf("after logout: %v", err)
 	}
 	for _, c := range [][2]string{{"jo", "wrong"}, {"jo", ""}, {"nopw", ""}, {"ghost", "correct horse"}} {
-		if _, _, err := a.Login(c[0], c[1]); !errors.Is(err, ErrDenied) {
+		if _, _, err := login(a, c[0], c[1]); !errors.Is(err, ErrDenied) {
 			t.Errorf("%v: %v", c, err)
 		}
 	}
@@ -65,7 +70,7 @@ func TestLogin(t *testing.T) {
 
 func TestDeletedUserLosesSession(t *testing.T) {
 	a, c := setup(t)
-	token, _, err := a.Login("jo", "correct horse")
+	token, _, err := login(a, "jo", "correct horse")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,11 +83,53 @@ func TestDeletedUserLosesSession(t *testing.T) {
 	}
 }
 
+// Whoever has stolen a session loses it when the owner reacts.
+func TestSessionEndsWithItsCredential(t *testing.T) {
+	const ed = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPKSUnyqMYPyoQ3ZZ0fYyCnYzSlcEHaVBQdcOB2aqNl"
+	a, c := setup(t)
+	set := func(op func([]string) error, path ...string) {
+		t.Helper()
+		if err := op(append([]string{"system", "login", "user", "jo", "authentication"}, path...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	password, _, err := login(a, "jo", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set((*c).Set, "ssh-key", ed+" laptop")
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(ed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withKey := a.Open("jo", KeyCredential(key))
+	check := func(what string, wantPassword, wantKey bool) {
+		t.Helper()
+		_, err1 := a.Token(password)
+		_, err2 := a.Token(withKey)
+		if (err1 == nil) != wantPassword || (err2 == nil) != wantKey {
+			t.Errorf("%s: session of the password: %v, of the key: %v", what, err1, err2)
+		}
+	}
+	check("another key", true, true)
+	hash, err := HashPassword("something else")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set((*c).Set, "encrypted-password", hash)
+	check("another password", false, true)
+	set((*c).Delete, "ssh-key")
+	check("without the key", false, false)
+	if a.Valid("jo", Credential{}) || a.Valid("nopw", Credential{}) {
+		t.Error("nothing is a valid credential")
+	}
+}
+
 func TestSessionExpires(t *testing.T) {
 	a, _ := setup(t)
 	now := time.Unix(0, 0)
 	a.Now = func() time.Time { return now }
-	token, _, err := a.Login("jo", "correct horse")
+	token, _, err := login(a, "jo", "correct horse")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +137,7 @@ func TestSessionExpires(t *testing.T) {
 	if _, err := a.Token(token); err == nil {
 		t.Error("still valid")
 	}
-	if _, _, err = a.Login("jo", "correct horse"); err != nil || len(a.sessions) != 1 {
+	if _, _, err = login(a, "jo", "correct horse"); err != nil || len(a.sessions) != 1 {
 		t.Errorf("expired session was kept: %d, %v", len(a.sessions), err)
 	}
 }
@@ -98,9 +145,9 @@ func TestSessionExpires(t *testing.T) {
 func TestSessionsAreBounded(t *testing.T) {
 	a, _ := setup(t)
 	for i := range maxSessions {
-		a.sessions[fmt.Sprint(i)] = session{"jo", time.Now().Add(time.Hour + time.Duration(i)*time.Second)}
+		a.sessions[fmt.Sprint(i)] = session{"jo", Credential{}, time.Now().Add(time.Hour + time.Duration(i)*time.Second)}
 	}
-	if _, _, err := a.Login("jo", "correct horse"); err != nil || len(a.sessions) != maxSessions {
+	if _, _, err := login(a, "jo", "correct horse"); err != nil || len(a.sessions) != maxSessions {
 		t.Errorf("%d sessions, %v", len(a.sessions), err)
 	}
 	if _, ok := a.sessions["0"]; ok {

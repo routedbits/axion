@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -130,8 +131,9 @@ func HashToken(token string) string {
 }
 
 type session struct {
-	user    string
-	expires time.Time
+	user       string
+	credential Credential
+	expires    time.Time
 }
 
 // Authenticator checks credentials.
@@ -147,11 +149,12 @@ type Authenticator struct {
 	sessions map[string]session // by token hash
 	failed   map[netip.Prefix]failures
 	failures uint64 // since the start
+	turns    map[netip.Prefix]*turn
 }
 
 // New returns an Authenticator with safe defaults.
 func New(cfg func() *config.Node) *Authenticator {
-	return &Authenticator{Config: cfg, FailDelay: time.Second, Now: time.Now, sessions: map[string]session{}, failed: map[netip.Prefix]failures{}}
+	return &Authenticator{Config: cfg, FailDelay: time.Second, Now: time.Now, sessions: map[string]session{}, failed: map[netip.Prefix]failures{}, turns: map[netip.Prefix]*turn{}}
 }
 
 // ErrDenied does not say why, on purpose.
@@ -169,38 +172,85 @@ func (a *Authenticator) HasUsers() bool {
 // dummy makes unknown users take as long as wrong passwords.
 var dummy = passwordHash{iterations: iterations, salt: make([]byte, 16), key: make([]byte, sha256.Size)}
 
-// Login checks a password and opens a session.
-func (a *Authenticator) Login(name, password string) (token string, id Identity, err error) {
-	return a.check(name, password, func() error { return nil }, func(bool) {})
-}
-
-func (a *Authenticator) check(name, password string, admit func() error, record func(ok bool)) (token string, id Identity, err error) {
-	if err := a.verify(name, password, admit, record); err != nil {
-		if errors.Is(err, ErrDenied) {
-			time.Sleep(a.FailDelay) // without the lock, others must not wait for it
-		}
-		return "", Identity{}, err
+// Verify checks a password that came from a remote address, with lockout. It
+// returns what the login depends on, and whether this one has locked the
+// source out.
+func (a *Authenticator) Verify(remote string, what Attempt, password string) (c Credential, lockedOut bool, err error) {
+	c, lockedOut, err = a.verify(remote, what, password)
+	if errors.Is(err, ErrDenied) {
+		time.Sleep(a.FailDelay) // without the locks, others must not wait for it
 	}
-	return a.Open(name), Identity{name, parseClass(a.user(name).Str("class"))}, nil
+	return c, lockedOut, err
 }
 
-func (a *Authenticator) verify(name, password string, admit func() error, record func(ok bool)) error {
+func (a *Authenticator) verify(remote string, what Attempt, password string) (c Credential, lockedOut bool, err error) {
+	// Only one of each source waits for its turn, so that nobody can fill the
+	// queue for others.
+	defer a.queue(remote)()
 	a.login.Lock()
 	defer a.login.Unlock()
-	if err := admit(); err != nil {
-		return err
+	// Not before it is this one's turn: many may try at the same time.
+	if err := a.Admit(remote); err != nil {
+		return c, false, err
 	}
-	u := a.user(name)
-	hash, err := parseHash(u.Get("authentication").Str("encrypted-password"))
+	stored := a.user(what.User).Get("authentication").Str("encrypted-password")
+	hash, err := parseHash(stored)
 	if err != nil {
 		hash = dummy
 	}
 	ok := hash.matches(password) && err == nil
-	record(ok)
+	lockedOut = a.Record(remote, what, ok)
 	if !ok {
-		return ErrDenied
+		return c, lockedOut, ErrDenied
 	}
-	return nil
+	return Credential{password: stored}, false, nil
+}
+
+type turn struct {
+	sync.Mutex
+	users int
+}
+
+// queue waits until no other login of the same source is checked. The caller
+// must call done.
+func (a *Authenticator) queue(remote string) (done func()) {
+	p, _ := SourceOf(remote)
+	a.mu.Lock()
+	t := a.turns[p]
+	if t == nil {
+		t = &turn{}
+		a.turns[p] = t
+	}
+	t.users++
+	a.mu.Unlock()
+	t.Lock()
+	return func() {
+		t.Unlock()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if t.users--; t.users == 0 {
+			delete(a.turns, p)
+		}
+	}
+}
+
+// Credential is what somebody has logged in with. A login ends when the
+// configuration does not have it any more.
+type Credential struct {
+	password string // as it is stored
+	key      string
+}
+
+// Valid tells whether a user can still log in with a credential.
+func (a *Authenticator) Valid(name string, c Credential) bool {
+	login := a.user(name).Get("authentication")
+	if c.key != "" {
+		return slices.ContainsFunc(login.Strs("ssh-key"), func(s string) bool {
+			k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s))
+			return err == nil && subtle.ConstantTimeCompare(k.Marshal(), []byte(c.key)) == 1
+		})
+	}
+	return c.password != "" && subtle.ConstantTimeCompare([]byte(login.Str("encrypted-password")), []byte(c.password)) == 1
 }
 
 // CheckKey validates a public key in the format of OpenSSH.
@@ -221,19 +271,11 @@ func CheckKey(s string) (string, error) {
 	return strings.TrimSpace(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + " " + comment), nil
 }
 
-// HasKey tells whether a user may log in with a public key.
-func (a *Authenticator) HasKey(name string, key ssh.PublicKey) bool {
-	for _, s := range a.user(name).Get("authentication").Strs("ssh-key") {
-		k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s))
-		if err == nil && subtle.ConstantTimeCompare(k.Marshal(), key.Marshal()) == 1 {
-			return true
-		}
-	}
-	return false
-}
+// KeyCredential is the credential of somebody who has a private key.
+func KeyCredential(key ssh.PublicKey) Credential { return Credential{key: string(key.Marshal())} }
 
 // Open opens a session for a user who has proven their identity.
-func (a *Authenticator) Open(name string) (token string) {
+func (a *Authenticator) Open(name string, c Credential) (token string) {
 	token = NewToken()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -249,7 +291,7 @@ func (a *Authenticator) Open(name string) (token string) {
 	if len(a.sessions) >= maxSessions {
 		delete(a.sessions, oldest)
 	}
-	a.sessions[HashToken(token)] = session{name, now.Add(sessionLife)}
+	a.sessions[HashToken(token)] = session{name, c, now.Add(sessionLife)}
 	return token
 }
 
@@ -261,15 +303,16 @@ func (a *Authenticator) Logout(token string) {
 }
 
 // Token identifies the owner of a session or API token. Rights are looked up
-// every time, so changing or deleting a user takes effect at once.
+// every time, so changing or deleting a user takes effect at once. So does a
+// new password, or the removal of the key that was used.
 func (a *Authenticator) Token(token string) (Identity, error) {
 	hash := HashToken(token)
 	a.mu.Lock()
 	s, ok := a.sessions[hash]
 	a.mu.Unlock()
 	if ok && a.Now().Before(s.expires) {
-		if u := a.user(s.user); u != nil {
-			return Identity{s.user, parseClass(u.Str("class"))}, nil
+		if a.Valid(s.user, s.credential) {
+			return Identity{s.user, parseClass(a.user(s.user).Str("class"))}, nil
 		}
 		return Identity{}, ErrDenied
 	}

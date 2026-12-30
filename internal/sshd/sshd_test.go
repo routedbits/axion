@@ -12,6 +12,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,9 +39,10 @@ func signer(t *testing.T) ssh.Signer {
 
 type rig struct {
 	*Server
-	t    *testing.T
-	addr string
-	key  ssh.Signer
+	t       *testing.T
+	addr    string
+	key     ssh.Signer
+	running *atomic.Pointer[config.Node]
 }
 
 func start(t *testing.T, serve func(context.Context, *Session) error) *rig {
@@ -60,13 +62,15 @@ func start(t *testing.T, serve func(context.Context, *Session) error) *rig {
 	}
 	c := testutil.Config(t, system.Feature{}.Schema(), fmt.Sprintf(`system { login { user jo { class super-user; authentication {
   encrypted-password %q; ssh-key %q; } } } }`, hash, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key.PublicKey())))))
-	a := auth.New(func() *config.Node { return c })
+	running := &atomic.Pointer[config.Node]{}
+	running.Store(c)
+	a := auth.New(running.Load)
 	a.FailDelay = 0
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{&Server{Auth: a, Key: host, Log: slog.New(slog.DiscardHandler), Serve: serve}, t, l.Addr().String(), key}
+	r := &rig{&Server{Auth: a, Key: host, Log: slog.New(slog.DiscardHandler), Serve: serve, Keepalive: 20 * time.Millisecond}, t, l.Addr().String(), key, running}
 	_ = l.Close()
 	if err := r.Listen([]string{r.addr}); err != nil {
 		t.Fatal(err)
@@ -205,5 +209,119 @@ func TestWhoMayLogIn(t *testing.T) {
 	}
 	if l, _ := r.Auth.Sources(); len(l) != 1 || l[0].Service != "ssh" || l[0].User != "jo" || l[0].LockedUntil.IsZero() {
 		t.Errorf("sources %+v", l)
+	}
+}
+
+// Each guess counts, however many of them are made on one connection.
+func TestEachPasswordCounts(t *testing.T) {
+	r := start(t, func(context.Context, *Session) error { return nil })
+	r.Configure(system.SSHOptions{Passwords: true})
+	guesses := 0
+	guess := func(c *ssh.ClientConfig) {
+		c.Auth = []ssh.AuthMethod{ssh.RetryableAuthMethod(ssh.PasswordCallback(func() (string, error) { guesses++; return "wrong", nil }), 3)}
+	}
+	for range 2 {
+		if _, err := r.dial(guess); err == nil {
+			t.Fatal("wrong password accepted")
+		}
+	}
+	if l, _ := r.Auth.Sources(); guesses != 6 || len(l) != 1 || l[0].Failures != 6 || l[0].LockedUntil.IsZero() {
+		t.Errorf("%d guesses, sources %+v", guesses, l)
+	}
+}
+
+// Taking a key away ends what was opened with it.
+func TestRemovedKeyEndsConnection(t *testing.T) {
+	ended := make(chan struct{})
+	r := start(t, func(ctx context.Context, s *Session) error {
+		_, _ = io.WriteString(s, "ready")
+		<-ctx.Done()
+		close(ended)
+		return nil
+	})
+	c := r.must(nil)
+	s, err := c.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := s.StdoutPipe()
+	if err := s.Shell(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(out, make([]byte, 5)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-ended:
+		t.Fatal("ended without a reason")
+	default:
+	}
+	changed := r.running.Load().Clone()
+	if err := changed.Delete([]string{"system", "login", "user", "jo", "authentication", "ssh-key"}); err != nil {
+		t.Fatal(err)
+	}
+	r.running.Store(changed)
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the connection outlived its key")
+	}
+}
+
+// Clients that never log in cannot keep others out.
+func TestIdleClients(t *testing.T) {
+	r := start(t, func(context.Context, *Session) error { return nil })
+	idle := func(from string) net.Conn {
+		t.Helper()
+		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(from)}}
+		c, err := d.Dial("tcp", r.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	served := func(c net.Conn) bool {
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_, err := io.ReadFull(c, make([]byte, 7)) // SSH-2.0
+		return err == nil
+	}
+	for i := range maxPerSource {
+		if !served(idle("127.0.0.2")) {
+			t.Fatalf("connection %d was refused", i)
+		}
+	}
+	if served(idle("127.0.0.2")) {
+		t.Error("one source has too many places")
+	}
+	for i := range 2 * maxPending {
+		if !served(idle(fmt.Sprintf("127.0.1.%d", i+1))) {
+			t.Fatalf("source %d was refused", i)
+		}
+	}
+	r.must(nil)
+	if n := func() int { r.mu.Lock(); defer r.mu.Unlock(); return len(r.pending) }(); n > maxPending {
+		t.Errorf("%d clients wait", n)
+	}
+	// They have lost their places to others, and have not guessed.
+	if l, _ := r.Auth.Sources(); len(l) != 0 {
+		t.Errorf("sources %+v", l)
+	}
+}
+
+// Users who are logged in do not wait behind those who are not, but there is a
+// limit for them, too.
+func TestTooManyConnections(t *testing.T) {
+	r := start(t, func(context.Context, *Session) error { return nil })
+	for range maxConnections {
+		r.must(nil)
+	}
+	c, err := r.dial(nil)
+	if err == nil {
+		defer func() { _ = c.Close() }()
+		if _, err = c.NewSession(); err == nil {
+			t.Error("one more")
+		}
 	}
 }

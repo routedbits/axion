@@ -310,7 +310,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	token, id, lockedOut, err := s.Auth.LoginFrom(r.RemoteAddr, req.User, req.Password)
+	token, id, lockedOut, err := s.Auth.Login(r.RemoteAddr, req.User, req.Password)
 	s.Log.Info("login", "user", req.User, "from", r.RemoteAddr, "ok", err == nil)
 	if lockedOut {
 		s.Log.Warn("too many failed logins, refusing more for a while", "from", r.RemoteAddr)

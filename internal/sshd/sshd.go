@@ -4,6 +4,7 @@
 package sshd
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -14,7 +15,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,9 +31,13 @@ import (
 )
 
 const (
-	loginTime      = 30 * time.Second
-	maxTries       = 3
+	loginTime = 30 * time.Second
+	maxTries  = 3
+	// Those who have logged in, and those who have not, do not take places
+	// from each other.
 	maxConnections = 32
+	maxPending     = 32
+	maxPerSource   = 8 // of the latter
 	keepalive      = 30 * time.Second
 	keepaliveLost  = 3
 )
@@ -40,6 +47,8 @@ type Session struct {
 	io.ReadWriter
 	Errors io.Writer
 	User   string
+	// Credential is what the user has logged in with.
+	Credential auth.Credential
 	// Command is empty for an interactive session.
 	Command string
 	// Terminal is set if the client has one. It is in raw mode.
@@ -69,11 +78,22 @@ type Server struct {
 	Log  *slog.Logger
 	// Serve runs a session until it ends.
 	Serve func(ctx context.Context, s *Session) error
+	// Keepalive is how often to check that the client is there and may still
+	// be, 0 for the default.
+	Keepalive time.Duration
 
 	listeners api.Sockets
 	mu        sync.Mutex
 	options   system.SSHOptions
 	active    int
+	pending   []*pending // the oldest first
+}
+
+// pending is a client that has not logged in yet.
+type pending struct {
+	net.Conn
+	source  netip.Prefix
+	evicted bool // to make room for another one
 }
 
 // Listen implements system.Listener.
@@ -97,28 +117,54 @@ func (s *Server) accept(l net.Listener) {
 			time.Sleep(time.Second)
 			continue
 		}
-		if !s.admit(c.RemoteAddr()) {
+		if p := s.admit(c); p != nil {
+			go s.connection(p)
+		} else {
 			_ = c.Close()
-			continue
 		}
-		go func() {
-			defer s.leave()
-			s.connection(c)
-		}()
 	}
 }
 
-func (s *Server) admit(from net.Addr) bool {
-	if s.Auth.Admit(from.String()) != nil {
-		return false
+// admit gives a new client the time to log in, or returns nil. If there are too
+// many, the one that takes the longest has to go: whoever wants to keep others
+// out must open connections faster than they can log in.
+func (s *Server) admit(c net.Conn) *pending {
+	if s.Auth.Admit(c.RemoteAddr().String()) != nil {
+		return nil
 	}
+	p := &pending{Conn: c}
+	p.source, _ = auth.SourceOf(c.RemoteAddr().String())
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.active >= maxConnections {
-		return false
+	same := 0
+	for _, o := range s.pending {
+		if o.source == p.source {
+			same++
+		}
+	}
+	if same >= maxPerSource {
+		return nil
+	}
+	if len(s.pending) >= maxPending {
+		s.pending[0].evicted = true
+		_ = s.pending[0].Close()
+		s.pending = s.pending[1:]
+	}
+	s.pending = append(s.pending, p)
+	return p
+}
+
+// enter ends the login of a client. It tells whether the client has a place
+// now, which must be returned with leave, or had to go.
+func (s *Server) enter(p *pending, ok bool) (entered, evicted bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = slices.DeleteFunc(s.pending, func(o *pending) bool { return o == p })
+	if p.evicted || !ok || s.active >= maxConnections {
+		return false, p.evicted
 	}
 	s.active++
-	return true
+	return true, false
 }
 
 func (s *Server) leave() {
@@ -127,8 +173,9 @@ func (s *Server) leave() {
 	s.active--
 }
 
-// config returns the settings for a new connection.
-func (s *Server) config(user *string) *ssh.ServerConfig {
+// config returns the settings for a new connection. It notes the last user that
+// was tried, whether passwords were, and what the login succeeded with.
+func (s *Server) config(from net.Conn, user *string, guessed *bool, credential *auth.Credential) *ssh.ServerConfig {
 	s.mu.Lock()
 	o := s.options
 	s.mu.Unlock()
@@ -148,10 +195,15 @@ func (s *Server) config(user *string) *ssh.ServerConfig {
 		ServerVersion:   "SSH-2.0-Axion",
 		AuthLogCallback: func(c ssh.ConnMetadata, _ string, _ error) { *user = c.User() },
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			if !s.Auth.HasKey(c.User(), key) {
+			// Whether the client has the private key is checked after this.
+			if !s.Auth.Valid(c.User(), auth.KeyCredential(key)) {
 				return nil, auth.ErrDenied
 			}
 			return nil, nil
+		},
+		VerifiedPublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey, p *ssh.Permissions, _ string) (*ssh.Permissions, error) {
+			*credential = auth.KeyCredential(key)
+			return p, nil
 		},
 	}
 	if o.Banner != "" {
@@ -162,10 +214,12 @@ func (s *Server) config(user *string) *ssh.ServerConfig {
 	}
 	if o.Passwords {
 		c.PasswordCallback = func(c ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
-			token, _, err := s.Auth.Login(c.User(), string(password))
-			if err == nil {
-				s.Auth.Logout(token) // sessions get their own
+			*guessed = true
+			got, lockedOut, err := s.Auth.Verify(from.RemoteAddr().String(), auth.Attempt{Service: auth.SSH, User: c.User()}, string(password))
+			if lockedOut {
+				s.Log.Warn("too many failed logins, refusing more for a while", "from", from.RemoteAddr().String())
 			}
+			*credential = got
 			return nil, err
 		}
 	}
@@ -173,19 +227,32 @@ func (s *Server) config(user *string) *ssh.ServerConfig {
 	return c
 }
 
-func (s *Server) connection(c net.Conn) {
+func (s *Server) connection(c *pending) {
 	defer func() { _ = c.Close() }()
 	_ = c.SetDeadline(time.Now().Add(loginTime))
 	user := "" // the last one that was tried
-	config := s.config(&user)
+	guessed := false
+	var credential auth.Credential
+	config := s.config(c, &user, &guessed, &credential)
 	conn, channels, requests, err := ssh.NewServerConn(c, config)
+	entered, evicted := s.enter(c, err == nil)
+	if evicted {
+		s.Log.Warn("SSH login given up for newer ones", "from", c.RemoteAddr().String())
+		return
+	}
 	if err != nil {
 		s.Log.Warn("SSH login failed", "from", c.RemoteAddr().String(), "error", err)
-		if s.Auth.Record(c.RemoteAddr().String(), auth.Attempt{Service: auth.SSH, User: user}, false) {
+		// Wrong passwords have been counted, one by one.
+		if !guessed && s.Auth.Record(c.RemoteAddr().String(), auth.Attempt{Service: auth.SSH, User: user}, false) {
 			s.Log.Warn("too many failed logins, refusing more for a while", "from", c.RemoteAddr().String())
 		}
 		return
 	}
+	if !entered {
+		s.Log.Warn("too many SSH connections", "user", conn.User(), "from", c.RemoteAddr().String())
+		return
+	}
+	defer s.leave()
 	_ = c.SetDeadline(time.Time{})
 	s.Auth.Record(c.RemoteAddr().String(), auth.Attempt{Service: auth.SSH}, true)
 	log := s.Log.With("user", conn.User(), "from", c.RemoteAddr().String())
@@ -195,7 +262,7 @@ func (s *Server) connection(c net.Conn) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go ssh.DiscardRequests(requests)
-	go s.probe(ctx, conn)
+	go s.probe(ctx, conn, credential)
 	var sessions sync.WaitGroup
 	open := make(chan struct{}, 4)
 	for ch := range channels {
@@ -215,18 +282,19 @@ func (s *Server) connection(c net.Conn) {
 		}
 		sessions.Go(func() {
 			defer func() { <-open }()
-			s.session(ctx, conn.User(), channel, reqs)
+			s.session(ctx, conn.User(), credential, channel, reqs)
 		})
 	}
 	cancel()
 	sessions.Wait()
 }
 
-// probe closes connections to clients that have disappeared.
-func (s *Server) probe(ctx context.Context, conn ssh.Conn) {
+// probe closes connections to clients that have disappeared, and of users who
+// could not log in like that any more.
+func (s *Server) probe(ctx context.Context, conn ssh.Conn, credential auth.Credential) {
 	answers := make(chan struct{}, 1)
 	lost := 0
-	t := time.NewTicker(keepalive)
+	t := time.NewTicker(cmp.Or(s.Keepalive, keepalive))
 	defer t.Stop()
 	for {
 		select {
@@ -236,6 +304,11 @@ func (s *Server) probe(ctx context.Context, conn ssh.Conn) {
 			lost = 0
 			continue
 		case <-t.C:
+		}
+		if !s.Auth.Valid(conn.User(), credential) {
+			s.Log.Info("the password or key of an SSH login is not valid any more", "user", conn.User())
+			_ = conn.Close()
+			return
 		}
 		if lost++; lost > keepaliveLost {
 			_ = conn.Close()
@@ -251,10 +324,10 @@ func (s *Server) probe(ctx context.Context, conn ssh.Conn) {
 	}
 }
 
-func (s *Server) session(ctx context.Context, user string, ch ssh.Channel, reqs <-chan *ssh.Request) {
+func (s *Server) session(ctx context.Context, user string, credential auth.Credential, ch ssh.Channel, reqs <-chan *ssh.Request) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	sess := &Session{ReadWriter: ch, Errors: ch.Stderr(), User: user}
+	sess := &Session{ReadWriter: ch, Errors: ch.Stderr(), User: user, Credential: credential}
 	started := false
 	done := make(chan struct{})
 	start := func() {

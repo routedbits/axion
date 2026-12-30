@@ -82,9 +82,9 @@ type Source struct {
 	LockedUntil time.Time `json:"locked_until,omitzero"`
 }
 
-// sourceOf turns the address of a connection into what is counted. The console
+// SourceOf turns the address of a connection into what is counted. The console
 // and other local connections have none.
-func sourceOf(remote string) (netip.Prefix, bool) {
+func SourceOf(remote string) (netip.Prefix, bool) {
 	ap, err := netip.ParseAddrPort(remote)
 	if err != nil {
 		return netip.Prefix{}, false
@@ -110,7 +110,7 @@ func isExempt(p netip.Prefix, exempt []string) bool {
 // Admit returns a LockedOutError if a connection comes from a source that has
 // failed too often.
 func (a *Authenticator) Admit(remote string) error {
-	p, ok := sourceOf(remote)
+	p, ok := SourceOf(remote)
 	if !ok {
 		return nil
 	}
@@ -127,7 +127,7 @@ func (a *Authenticator) Admit(remote string) error {
 // Record counts a failed login, or forgets the failures after a good one. It
 // tells whether this failure has locked the source out.
 func (a *Authenticator) Record(remote string, what Attempt, ok bool) (lockedOut bool) {
-	p, counts := sourceOf(remote)
+	p, counts := SourceOf(remote)
 	if !counts {
 		return false
 	}
@@ -212,15 +212,17 @@ func (a *Authenticator) Forgive(address string) (bool, error) {
 		}
 		ip = p.Addr()
 	}
-	p, ok := sourceOf(netip.AddrPortFrom(ip, 1).String())
+	p, ok := SourceOf(netip.AddrPortFrom(ip, 1).String())
 	_, found := a.failed[p]
 	delete(a.failed, p)
 	return ok && found, nil
 }
 
-// LoginFrom is Login for a connection from the network, with lockout.
-func (a *Authenticator) LoginFrom(remote, name, password string) (token string, id Identity, lockedOut bool, err error) {
-	// Checked again when it is this one's turn: many may try at the same time.
-	token, id, err = a.check(name, password, func() error { return a.Admit(remote) }, func(ok bool) { lockedOut = a.Record(remote, Attempt{API, name}, ok) })
-	return token, id, lockedOut, err
+// Login checks a password for the API and opens a session.
+func (a *Authenticator) Login(remote, name, password string) (token string, id Identity, lockedOut bool, err error) {
+	c, lockedOut, err := a.Verify(remote, Attempt{API, name}, password)
+	if err != nil {
+		return "", Identity{}, lockedOut, err
+	}
+	return a.Open(name, c), Identity{name, parseClass(a.user(name).Str("class"))}, false, nil
 }
