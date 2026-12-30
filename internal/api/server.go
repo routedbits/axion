@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/jvoss/axion/internal/auth"
@@ -31,7 +30,8 @@ import (
 )
 
 const (
-	maxJSON = 1 << 20
+	maxJSON  = 1 << 20
+	maxLogin = 4 << 10
 	// MaxConfig is the size of the largest configuration that is accepted.
 	MaxConfig        = 8 << 20
 	defaultRoutes    = 1000
@@ -66,8 +66,11 @@ type Server struct {
 	Fingerprint string
 	// SSHFingerprint identifies the SSH host key.
 	SSHFingerprint string
+	// RevokeInterval is how often the rights of open streams are checked, 0
+	// for the default.
+	RevokeInterval time.Duration
 
-	streams atomic.Int32
+	streams, expensive quota
 }
 
 type ctxKey int
@@ -75,6 +78,7 @@ type ctxKey int
 const (
 	localKey ctxKey = iota
 	identityKey
+	connKey
 )
 
 // Local marks requests that arrive on the console socket.
@@ -158,10 +162,21 @@ type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 // text is a value that is sent as it is.
 type text struct{ contentType, body string }
 
+// expensive are the requests that take much memory or time for a short question.
+var expensive = map[string]bool{
+	"GET /v1/routes":           true,
+	"GET /v1/nat/translations": true,
+	"GET /v1/system/software":  true,
+	"GET /v1/config/history":   true,
+}
+
 func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h handler) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var v any
+		costs := expensive[pattern]
+		done := func() {}
+		defer func() { done() }() // when the answer has been sent
 		err := func() (err error) {
 			if need > auth.None {
 				id, err := s.authenticate(r)
@@ -171,7 +186,14 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 				if id.Class < need {
 					return failure{http.StatusForbidden, fmt.Errorf("class %s may not do this", id.Class)}
 				}
+				trust(r.Context())
 				r = r.WithContext(context.WithValue(r.Context(), identityKey, id))
+				if costs {
+					if err := s.expensive.wait(r.Context(), id.User); err != nil {
+						return err
+					}
+					done = func() { s.expensive.give(id.User) }
+				}
 				if r.Method != http.MethodGet {
 					s.Log.Info("request", "user", id.User, "method", r.Method, "path", r.URL.Path, "from", r.RemoteAddr)
 				}
@@ -199,6 +221,8 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 
 // Handler returns the API.
 func (s *Server) Handler() http.Handler {
+	s.streams.perUser, s.streams.total = 8, 32
+	s.expensive.perUser, s.expensive.total = 2, 4
 	mux := http.NewServeMux()
 	s.route(mux, "POST /v1/login", auth.None, s.login)
 	s.route(mux, "GET /v1/banner", auth.None, func(http.ResponseWriter, *http.Request) (any, error) {
@@ -308,12 +332,17 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
+	// Those who may not try do not get to send anything, or to fill the log.
+	if err := s.Auth.Admit(r.RemoteAddr); err != nil {
+		return nil, err
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxLogin)
 	req, err := body[LoginRequest](w, r)
 	if err != nil {
 		return nil, err
 	}
 	token, id, lockedOut, err := s.Auth.Login(r.RemoteAddr, req.User, req.Password)
-	s.Log.Info("login", "user", req.User, "from", r.RemoteAddr, "ok", err == nil)
+	s.Log.Info("login", "user", auth.Printable(req.User), "from", r.RemoteAddr, "ok", err == nil)
 	if lockedOut {
 		s.Log.Warn("too many failed logins, refusing more for a while", "from", r.RemoteAddr)
 	}
@@ -348,13 +377,14 @@ func (s *Server) source(name string) (*config.Node, error) {
 
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	c, err := s.source(q.Get("source"))
-	if err != nil {
-		return nil, err
-	}
+	var c *config.Node
+	var err error
 	if q.Get("source") == "candidate" {
-		_, rev := s.Engine.Candidate()
+		var rev uint64
+		c, rev = s.Engine.Candidate()
 		w.Header().Set("Axion-Revision", strconv.FormatUint(rev, 10))
+	} else if c, err = s.source(q.Get("source")); err != nil {
+		return nil, err
 	}
 	path, o := q["path"], options(r)
 	switch q.Get("format") {

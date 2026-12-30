@@ -34,6 +34,7 @@ import (
 func HTTPServer(h http.Handler, log *slog.Logger) *http.Server {
 	return &http.Server{
 		Handler:           h,
+		ConnContext:       withConn,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,
 		WriteTimeout:      2 * time.Minute, // a commit may take a while
@@ -55,6 +56,7 @@ type Listeners struct {
 	Certificates func(name, server string) *tls.Certificate
 
 	sockets     Sockets
+	pool        pool
 	certificate atomic.Pointer[string]
 }
 
@@ -105,6 +107,7 @@ func serverName(h *tls.ClientHelloInfo) string {
 func (l *Listeners) Listen(addrs []string) error {
 	return l.sockets.Set(addrs, func(ln net.Listener) {
 		address := ln.Addr().String()
+		ln = clients{ln, &l.pool}
 		if c := l.tls(); c != nil {
 			ln = tls.NewListener(ln, c)
 		}

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +12,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jvoss/axion/internal/auth"
@@ -23,7 +26,6 @@ import (
 )
 
 const (
-	maxStreams    = 32
 	defaultLogs   = 200
 	maxLogs       = 10000
 	lookupTimeout = 2 * time.Second
@@ -33,9 +35,8 @@ const (
 	contentTypePcap  = "application/vnd.tcpdump.pcap"
 )
 
-// revokeInterval is how often the rights of open streams are checked. It is
-// shorter in tests.
-var revokeInterval = 5 * time.Second
+// revokeInterval is how often the rights of open streams are checked.
+const revokeInterval = 5 * time.Second
 
 // stream is an answer without known end. It is sent while it is produced.
 type stream struct {
@@ -62,33 +63,44 @@ type flusher struct {
 	c *http.ResponseController
 }
 
+// writeTime is how long a client may take for a part of a stream. It must not
+// keep its place by not reading.
+const writeTime = 30 * time.Second
+
 func (f flusher) Write(b []byte) (int, error) {
+	_ = f.c.SetWriteDeadline(time.Now().Add(writeTime)) // keep the default if unsupported
 	n, err := f.ResponseWriter.Write(b)
 	return n, errors.Join(err, f.c.Flush())
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, v stream) {
-	if s.streams.Add(1) > maxStreams {
-		s.streams.Add(-1)
+	user := identity(r).User
+	if !s.streams.take(user) {
 		reply(w, http.StatusServiceUnavailable, Error{"too many streams are open"})
 		return
 	}
-	defer s.streams.Add(-1)
+	defer s.streams.give(user)
 	c := http.NewResponseController(w)
 	_ = errors.Join(c.SetWriteDeadline(time.Time{}), c.SetReadDeadline(time.Time{})) // keep the default if unsupported
 	w.Header().Set("Content-Type", v.contentType)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go s.revoke(ctx, r, cancel)
+	go s.revoke(ctx, r, func() {
+		cancel()
+		_ = c.SetWriteDeadline(time.Now()) // it may be waiting for the client
+	})
 	if err := v.run(ctx, flusher{w, c}); err != nil && ctx.Err() == nil {
 		s.Log.Warn("stream ended", "path", r.URL.Path, "error", err)
+	}
+	if ctx.Err() == nil {
+		_ = c.SetWriteDeadline(time.Now().Add(writeTime)) // for the end
 	}
 }
 
 // revoke ends a stream when its user loses the right to it.
 func (s *Server) revoke(ctx context.Context, r *http.Request, cancel func()) {
 	class := identity(r).Class
-	t := time.NewTicker(revokeInterval)
+	t := time.NewTicker(cmp.Or(s.RevokeInterval, revokeInterval))
 	defer t.Stop()
 	for {
 		select {
@@ -135,9 +147,9 @@ func (s *Server) logs(_ http.ResponseWriter, r *http.Request) (any, error) {
 	var last []logs.Entry
 	pos := uint64(0)
 	if limit > 0 {
-		last, pos = s.Logs.Last(f, limit)
+		last, pos = s.Logs.Last(r.Context(), f, limit)
 	} else {
-		_, pos = s.Logs.Last(f, 1)
+		_, pos = s.Logs.Last(r.Context(), logs.All, 1)
 	}
 	if q.Get("follow") == "" {
 		return append([]logs.Entry{}, last...), nil
@@ -433,12 +445,28 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	})
 }
 
+const metricsAge = time.Second
+
 // MetricsHandler serves metrics without login, for a listener of its own.
 func (s *Server) MetricsHandler() http.Handler {
 	mux := http.NewServeMux()
+	// Anybody may ask, so many who do at the same time share an answer.
+	var mu sync.Mutex
+	var last []byte
+	var at time.Time
+	collect := func(ctx context.Context) []byte {
+		mu.Lock()
+		defer mu.Unlock()
+		if time.Since(at) > metricsAge {
+			var b bytes.Buffer
+			_ = s.Collect(context.WithoutCancel(ctx)).WriteText(&b) // a buffer takes everything
+			last, at = b.Bytes(), time.Now()
+		}
+		return last
+	}
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", contentTypePlain)
-		_ = s.Collect(r.Context()).WriteText(w) // the client is gone if this fails
+		_, _ = w.Write(collect(r.Context())) // the client is gone if this fails
 	})
 	return mux
 }

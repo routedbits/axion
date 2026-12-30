@@ -56,7 +56,7 @@ func TestSearch(t *testing.T) {
 		"no result": {pattern("^up"), 99, ""},
 	}
 	for name, tt := range tests {
-		if got, _ := b.Last(tt.f, tt.limit); messages(got) != tt.want {
+		if got, _ := b.Last(t.Context(), tt.f, tt.limit); messages(got) != tt.want {
 			t.Errorf("%s: %q, want %q", name, messages(got), tt.want)
 		}
 	}
@@ -71,7 +71,7 @@ func TestSearch(t *testing.T) {
 func TestFollow(t *testing.T) {
 	b := NewBuffer(DefaultSize)
 	add(b, Axion, Info, "old")
-	_, pos := b.Last(All, 1)
+	_, pos := b.Last(t.Context(), All, 1)
 	warnings := Filter{Level: Warning}
 	go func() {
 		add(b, Axion, Info, "ignored")
@@ -97,7 +97,7 @@ func TestFollow(t *testing.T) {
 func TestSizeIsLimited(t *testing.T) {
 	b := NewBuffer(3 * (overhead + 1))
 	add(b, Axion, Info, "1", "2", "3", "4", "5")
-	got, _ := b.Last(All, 99)
+	got, _ := b.Last(t.Context(), All, 99)
 	if messages(got) != "3 4 5" || got[0].Seq != 3 {
 		t.Errorf("kept %v", got)
 	}
@@ -106,12 +106,12 @@ func TestSizeIsLimited(t *testing.T) {
 		t.Errorf("%v, next %d, lost %d", got, next, lost)
 	}
 	b.Resize(overhead + 1)
-	if got, _ := b.Last(All, 99); messages(got) != "5" {
+	if got, _ := b.Last(t.Context(), All, 99); messages(got) != "5" {
 		t.Errorf("after resize %v", got)
 	}
 	b.Resize(DefaultSize)
 	add(b, Axion, Info, strings.Repeat("ä", maxMessage))
-	if got, _ := b.Last(All, 1); len(got[0].Message) > maxMessage+3 || !strings.HasSuffix(got[0].Message, "ä...") {
+	if got, _ := b.Last(t.Context(), All, 1); len(got[0].Message) > maxMessage+3 || !strings.HasSuffix(got[0].Message, "ä...") {
 		t.Error("long message not cut")
 	}
 }
@@ -192,7 +192,7 @@ func TestReadKernel(t *testing.T) {
 		"garbage", "x,1,2;y", "1,2;z",
 		"4,340,6000000,-,caller=T1;axion IN/drop: IN=eth0 SRC=192.0.2.1\n",
 	}, boot, b)
-	got, _ := b.Last(All, 99)
+	got, _ := b.Last(t.Context(), All, 99)
 	if len(got) != 2 {
 		t.Fatalf("%+v", got)
 	}
@@ -215,7 +215,7 @@ func TestHandler(t *testing.T) {
 	log.With("user", "jo").WithGroup("g").Warn("login", "error", fmt.Errorf("a b"), "n", 1)
 	log.Error("bad")
 	log.Info("good")
-	got, _ := b.Last(All, 99)
+	got, _ := b.Last(t.Context(), All, 99)
 	want := []Entry{{Level: Warning, Message: `login user=jo g.error="a b" g.n=1`}, {Level: Error, Message: "bad"}, {Level: Info, Message: "good"}}
 	if len(got) != len(want) {
 		t.Fatalf("%+v", got)

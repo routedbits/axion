@@ -103,6 +103,9 @@ func checkURL(s string) (string, error) {
 	if u.User != nil {
 		return "", errors.New("put user and password into their own settings")
 	}
+	if u.RawQuery != "" { // which may be a token, and is not treated as a secret
+		return "", errors.New("the URL cannot have parameters after a question mark")
+	}
 	return s, nil
 }
 

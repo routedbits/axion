@@ -143,7 +143,7 @@ func TestParseAcceptsCompactAndCommentedInput(t *testing.T) {
 
 func TestParseErrorsNameTheLine(t *testing.T) {
 	tests := map[string]struct{ in, want string }{
-		"unknown":          {"system {\n  bogus 1;\n}", `line 2: system bogus 1: unknown statement "bogus"`},
+		"unknown":          {"system {\n  bogus 1;\n}", `line 2: system bogus ...: unknown statement "bogus"`},
 		"unknown block":    {"\nbogus {\n}", "line 2: bogus: unknown statement"},
 		"bad value":        {"interfaces {\neth0 {\nmtu 5;\n}\n}", "line 3: interfaces eth0 mtu 5:"},
 		"missing semi":     {"system {\nhost-name a\n}", `line 2: missing ";"`},
@@ -493,4 +493,32 @@ func FuzzParseText(f *testing.F) {
 			t.Fatal("output does not round-trip")
 		}
 	})
+}
+
+// Errors end up in the log and with users who may not see secrets.
+func TestErrorsDoNotContainSecrets(t *testing.T) {
+	long := "hunter2" + strings.Repeat("x", 300)
+	for _, text := range []string{
+		"system { new-secret hunter2; }", "system { new { key hunter2; } }", "system { secret " + long + "; }", "system { secret hunter2 hunter2; }",
+		`system { plain "bad" hunter2; }`, "system { plain " + long + "; }",
+	} {
+		n := New(testSchema(t))
+		if err := n.ParseText(text); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%.40s: %v", text, err)
+		}
+	}
+	for _, line := range []string{"set system new-secret hunter2", "set system secret " + long, "set system secret a hunter2"} {
+		if err := New(testSchema(t)).ParseSet(line); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%.40s: %v", line, err)
+		}
+	}
+	for _, text := range []string{`{"system":{"new-secret":"hunter2"}}`, `{"system":{"secret":"` + long + `"}}`} {
+		if err := New(testSchema(t)).ParseJSON([]byte(text)); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%.40s: %v", text, err)
+		}
+	}
+	// Others help to find the mistake.
+	if err := New(testSchema(t)).ParseText("neighbor 192.0.2.1 { peer-as x7; }"); err == nil || !strings.Contains(err.Error(), "neighbor 192.0.2.1 peer-as x7") {
+		t.Error(err)
+	}
 }

@@ -59,8 +59,8 @@ type Attempt struct {
 
 const maxUser = 32
 
-// printable makes a name from the network fit for a terminal.
-func printable(s string) string {
+// Printable makes a name from the network fit for a terminal.
+func Printable(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return '?'
@@ -137,7 +137,7 @@ func (a *Authenticator) Record(remote string, what Attempt, ok bool) (lockedOut 
 	now := a.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	what.User = printable(what.User)
+	what.User = Printable(what.User)
 	f := a.failed[p]
 	if ok {
 		if !f.mixed && f.User == what.User {

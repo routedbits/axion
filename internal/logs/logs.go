@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 	"sync"
@@ -158,18 +159,39 @@ func (f *Filter) accepts(e *Entry) bool {
 		(f.Match == nil || f.Match.MatchString(e.Message))
 }
 
+// searchBatch is how many messages are looked at in one go. The buffer is not
+// locked meanwhile: a slow pattern must not stop those who write messages.
+const searchBatch = 256
+
 // Last returns the newest messages, oldest first, and the position after them
-// for Next.
-func (b *Buffer) Last(f Filter, limit int) (out []Entry, pos uint64) {
+// for Next. If ctx ends, some may be missing.
+func (b *Buffer) Last(ctx context.Context, f Filter, limit int) (out []Entry, pos uint64) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	for i := len(b.entries) - 1; i >= 0 && len(out) < limit; i-- {
-		if f.accepts(&b.entries[i]) {
-			out = append(out, b.entries[i])
+	pos = b.next
+	b.mu.Unlock()
+	for before := pos; len(out) < limit && ctx.Err() == nil; {
+		b.mu.Lock()
+		end := b.index(before)
+		batch := slices.Clone(b.entries[max(end-searchBatch, 0):end])
+		b.mu.Unlock()
+		if len(batch) == 0 {
+			break
 		}
+		for i := len(batch) - 1; i >= 0 && len(out) < limit; i-- {
+			if f.accepts(&batch[i]) {
+				out = append(out, batch[i])
+			}
+		}
+		before = batch[0].Seq
 	}
 	slices.Reverse(out)
-	return out, b.next
+	return out, pos
+}
+
+// index finds the first message at or after a position.
+func (b *Buffer) index(pos uint64) int {
+	i, _ := slices.BinarySearchFunc(b.entries, pos, func(e Entry, p uint64) int { return cmp.Compare(e.Seq, p) })
+	return i
 }
 
 // Next waits for messages at or after a position. lost is the number of
@@ -177,25 +199,31 @@ func (b *Buffer) Last(f Filter, limit int) (out []Entry, pos uint64) {
 func (b *Buffer) Next(ctx context.Context, f Filter, pos uint64, limit int) (out []Entry, next, lost uint64, err error) {
 	for {
 		b.mu.Lock()
-		first := b.next - uint64(len(b.entries))
-		if pos < first {
+		if first := b.next - uint64(len(b.entries)); pos < first {
 			lost += first - pos
 			pos = first
 		}
-		start, _ := slices.BinarySearchFunc(b.entries, pos, func(e Entry, p uint64) int { return cmp.Compare(e.Seq, p) })
-		for _, e := range b.entries[start:] {
+		start := b.index(pos)
+		batch := slices.Clone(b.entries[start:min(start+searchBatch, len(b.entries))])
+		changed := b.changed
+		b.mu.Unlock()
+		for i := range batch {
 			if len(out) == limit {
 				break
 			}
-			pos = e.Seq + 1
-			if f.accepts(&e) {
-				out = append(out, e)
+			pos = batch[i].Seq + 1
+			if f.accepts(&batch[i]) {
+				out = append(out, batch[i])
 			}
 		}
-		changed := b.changed
-		b.mu.Unlock()
-		if len(out) > 0 || lost > 0 {
+		if len(out) == limit || len(batch) == 0 && (len(out) > 0 || lost > 0) {
 			return out, pos, lost, nil
+		}
+		if ctx.Err() != nil {
+			return nil, pos, 0, ctx.Err()
+		}
+		if len(batch) > 0 {
+			continue // there may be more
 		}
 		select {
 		case <-ctx.Done():
@@ -208,10 +236,18 @@ func (b *Buffer) Next(ctx context.Context, f Filter, pos uint64, limit int) (out
 // ErrPattern is returned for unusable search patterns.
 var ErrPattern = errors.New("invalid pattern")
 
+const maxPattern = 1000 // instructions
+
 // Pattern compiles a search pattern. Case does not matter.
 func Pattern(s string) (*regexp.Regexp, error) {
 	if s == "" {
 		return nil, nil
+	}
+	// Short patterns can stand for very long ones, such as (.*a.*){900}.
+	if p, err := syntax.Parse("(?i)"+s, syntax.Perl); err == nil {
+		if prog, err := syntax.Compile(p.Simplify()); err == nil && len(prog.Inst) > maxPattern {
+			return nil, fmt.Errorf("%w: it is too complicated", ErrPattern)
+		}
 	}
 	re, err := regexp.Compile("(?i)" + s)
 	if err != nil {

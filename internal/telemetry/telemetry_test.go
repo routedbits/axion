@@ -155,7 +155,7 @@ func TestLoki(t *testing.T) {
 	}
 	time.Sleep(20 * time.Millisecond)
 	// One message about the failure, one about the recovery.
-	own, _ := x.Buffer.Last(logs.Filter{Level: logs.Debug, Sources: []string{logs.Axion}}, 99)
+	own, _ := x.Buffer.Last(t.Context(), logs.Filter{Level: logs.Debug, Sources: []string{logs.Axion}}, 99)
 	if b, _ := json.Marshal(own); len(own) != 2 || !strings.Contains(own[0].Message, "503") || !strings.Contains(own[1].Message, "works again") {
 		t.Errorf("logged %s", b)
 	}
@@ -195,7 +195,7 @@ func TestRemoteWrite(t *testing.T) {
 	if x.tasks["remote-write p"] != running {
 		t.Error("restarted without a change")
 	}
-	own, _ := x.Buffer.Last(logs.Filter{Level: logs.Error}, 99)
+	own, _ := x.Buffer.Last(t.Context(), logs.Filter{Level: logs.Error}, 99)
 	if len(own) != 1 || !strings.Contains(own[0].Message, "out of order") {
 		t.Errorf("logged %+v", own)
 	}

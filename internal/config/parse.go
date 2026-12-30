@@ -176,7 +176,7 @@ func (p *parser) statement(path []string, depth int) error {
 			// Creates list entries that have an empty block and rejects
 			// unknown names where they are written.
 			if err := p.root.set(full, true); err != nil {
-				return fail(fmt.Errorf("%s: %w", strings.Join(full, " "), err))
+				return fail(fmt.Errorf("%s: %w", strings.Join(shown(p.root.Schema, full), " "), err))
 			}
 			if err := p.block(full, depth+1); err != nil {
 				return err
@@ -254,7 +254,7 @@ func (n *Node) jsonValue(path []string, v any) error {
 		return n.Set(append(path, fmt.Sprintf("%.0f", v)))
 	case map[string]any:
 		if err := n.set(path, true); err != nil {
-			return fmt.Errorf("%s: %w", strings.Join(path, " "), err)
+			return fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err)
 		}
 		return n.fromJSON(path, v)
 	case []any:

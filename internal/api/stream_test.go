@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/logs"
 )
 
@@ -62,20 +61,6 @@ func TestFollowLogs(t *testing.T) {
 	next("three")
 	r.Log.Append(logs.Entry{Time: time.Now(), Source: "x", Message: "news"})
 	next("news")
-}
-
-func TestStreamsAreLimited(t *testing.T) {
-	r := newRig(t)
-	r.withTokens()
-	srv := httptest.NewServer(r.remote)
-	t.Cleanup(srv.Close) // after the streams
-	for i := range 33 {
-		_, resp := open(t, srv, "read-only", "/v1/logs?follow=1")
-		if want := map[bool]int{true: 200, false: 503}[i < 32]; resp.StatusCode != want {
-			t.Fatalf("stream %d: %s", i+1, resp.Status)
-		}
-	}
-	srv.CloseClientConnections()
 }
 
 func TestProbe(t *testing.T) {
@@ -157,8 +142,8 @@ func TestBannerIsPublic(t *testing.T) {
 }
 
 func TestStreamEndsWithItsUser(t *testing.T) {
-	defer api.SetRevokeInterval(20 * time.Millisecond)()
 	r := newRig(t)
+	r.srv.RevokeInterval = 20 * time.Millisecond
 	r.withTokens()
 	srv := httptest.NewServer(r.remote)
 	t.Cleanup(srv.Close) // after the streams

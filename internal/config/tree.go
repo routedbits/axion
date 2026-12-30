@@ -40,12 +40,36 @@ func (n *Node) Clone() *Node {
 // Equal reports whether two trees hold the same configuration.
 func (n *Node) Equal(o *Node) bool { return Text(n, Options{}) == Text(o, Options{}) }
 
-// Set adds or replaces the statement named by path.
+// Set adds or replaces the statement named by path. Errors do not contain
+// values that are secret, or may be: they are logged, and shown to users who
+// may not see them.
 func (n *Node) Set(path []string) error {
 	if err := n.set(path, false); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(path, " "), err)
+		return fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err)
 	}
 	return nil
+}
+
+// confidential tells whether a value must not be shown. What is stored in
+// another form, such as a password, is a secret before that.
+func confidential(s *schema.Node) bool { return s.Secret || s.Transform != nil }
+
+// shown returns the part of a path that may be in an error.
+func shown(s *schema.Node, path []string) []string {
+	for i := 0; i < len(path); i++ {
+		c := s.Child(path[i])
+		hide := c == nil || confidential(c)
+		switch {
+		case hide && i+1 < len(path):
+			return append(slices.Clone(path[:i+1]), "...")
+		case hide || c.Kind != schema.Container && c.Kind != schema.List:
+			return path
+		case c.Kind == schema.List:
+			i++
+		}
+		s = c
+	}
+	return path
 }
 
 func (n *Node) set(path []string, allowEmpty bool) error {
@@ -106,12 +130,18 @@ func (n *Node) setValues(s *schema.Node, args []string) error {
 	if len(args) == 0 {
 		return errors.New("incomplete statement: missing " + s.Type.Hint())
 	}
+	if s.Kind == schema.Leaf && len(args) > 1 && confidential(s) {
+		return errors.New("unexpected text after the value")
+	}
 	if s.Kind == schema.Leaf && len(args) > 1 {
 		return fmt.Errorf("unexpected %q", args[1])
 	}
 	vals := make([]string, 0, len(args))
 	for _, a := range args {
 		v, err := s.Type.Parse(a)
+		if err != nil && confidential(s) && strings.Contains(err.Error(), strings.Trim(strconv.Quote(a), `"`)) {
+			err = errors.New("not a valid " + strings.Trim(s.Type.Hint(), "<>"))
+		}
 		if err != nil {
 			return err
 		}
