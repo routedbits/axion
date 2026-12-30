@@ -81,9 +81,8 @@ routing-instances {
 ## Management
 
 SSH, the API and metrics accept connections in the default instance only. The
-connections that the router makes (DNS, image downloads, certificates, logs,
-metrics, BMP) use it too. `management-instance` moves all of this into another
-instance:
+connections that the router makes (DNS, image downloads, certificates) use
+it too. `management-instance` moves all of this into another instance:
 
 ```junos
 interfaces {
@@ -111,6 +110,56 @@ system {
     management-instance mgmt;
 }
 ```
+
+Connections to servers that you configure do not follow `management-instance`.
+Each names its own `routing-instance`. Without that statement, or with
+`routing-instance default`, it uses the default instance:
+
+```junos
+interfaces {
+    eth0 {
+        family inet {
+            dhcp;
+        }
+    }
+}
+routing-instances {
+    mgmt {
+        interface eth0;
+    }
+}
+system {
+    management-instance mgmt;
+}
+routing-options {
+    router-id 192.0.2.10;
+    autonomous-system 65000;
+    rpki {
+        server cache {
+            address 198.51.100.61;
+            routing-instance default;
+        }
+    }
+    bmp {
+        station collector1 {
+            address 198.51.100.60;
+            routing-instance mgmt;
+        }
+    }
+}
+telemetry {
+    logging {
+        syslog central {
+            address 198.51.100.62;
+            routing-instance mgmt;
+        }
+    }
+}
+```
+
+This holds for BMP stations, RPKI servers, syslog, Loki and remote write. Names
+of servers are looked up with the `name-server` of the router, through the
+management instance.
 
 Moving the interface you are connected through cuts the connection for a
 moment. Use `commit confirmed 3`, connect again, and `commit`.

@@ -65,4 +65,25 @@ func TestConnectionsStayInTheirInstance(t *testing.T) {
 	c, err := Dialer().Dial("tcp", l.Addr().String())
 	must(err)
 	_ = c.Close()
+
+	// A connection with an instance of its own does not follow the device for
+	// management, in both directions.
+	if _, err := DialerIn("").Dial("tcp", l.Addr().String()); err == nil {
+		t.Error("the default instance reached the management instance")
+	}
+	SetDevice("")
+	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hi") })}
+	go func() { _ = srv.Serve(l) }()
+	defer func() { _ = srv.Close() }()
+	get := func(device string) error {
+		resp, err := (&http.Client{Transport: Transport(device)}).Get("http://" + l.Addr().String())
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	must(get("vrf-mgmt"))
+	if get("") == nil {
+		t.Error("HTTP from the default instance reached the management instance")
+	}
 }

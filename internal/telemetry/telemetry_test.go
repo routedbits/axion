@@ -20,6 +20,7 @@ import (
 
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/metrics"
+	"github.com/jvoss/axion/internal/testutil"
 )
 
 func init() { firstPause = 10 * time.Millisecond }
@@ -218,5 +219,19 @@ func TestWithPath(t *testing.T) {
 		if got := withPath(in, "/push"); got != want {
 			t.Errorf("%s: %s", in, got)
 		}
+	}
+}
+
+func TestDestinationsUseTheirInstance(t *testing.T) {
+	testutil.RequireNamespace(t)
+	// Binding to an instance that is not there says so, which shows that it is
+	// tried; whether bound connections arrive is tested in package outbound.
+	s := syslogConn{Syslog: Syslog{Address: "192.0.2.1:514", Transport: UDP, Instance: "absent"}}
+	if _, err := s.dial(context.Background()); err == nil || !strings.Contains(err.Error(), "no such device") {
+		t.Errorf("syslog: %v", err)
+	}
+	e := Endpoint{URL: "http://192.0.2.1", Instance: "absent"}
+	if err := e.post(context.Background(), "/", nil); err == nil || !strings.Contains(err.Error(), "no such device") {
+		t.Errorf("HTTP: %v", err)
 	}
 }

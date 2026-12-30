@@ -69,7 +69,7 @@ func shell(ctx context.Context) error {
 		flag.PrintDefaults()
 	}
 	router := flag.String("router", "", "address of a remote router")
-	fingerprint := flag.String("fingerprint", "", "certificate fingerprint of the remote router (see: show system)")
+	fingerprint := flag.String("fingerprint", "", "certificate fingerprint of the remote router (see: show system); not needed if it has a public certificate")
 	tokenFile := flag.String("token-file", "", "file with an API token, instead of a login")
 	flag.Parse()
 

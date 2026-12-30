@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/features/interfaces"
+	"github.com/jvoss/axion/internal/relay"
 	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/testutil"
 	"github.com/jvoss/axion/internal/vrf"
@@ -359,7 +362,7 @@ func (f *fakeDaemon) Configure(_ context.Context, c string) error {
 
 func TestFeaturePassesErrorsOn(t *testing.T) {
 	d := &fakeDaemon{}
-	f, c := Feature{d}, parse(t, full)
+	f, c := Feature{Daemon: d, SetStations: func([]relay.Station) {}}, parse(t, full)
 	if f.Check(context.Background(), c) == nil || f.Apply(context.Background(), c) == nil {
 		t.Error("error lost")
 	}
@@ -376,7 +379,7 @@ func TestRealBird(t *testing.T) {
 	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.conf")}
 	for _, text := range []string{"", full, policies} {
 		conf := Render(parse(t, text))
-		if err := (Feature{d}).Check(context.Background(), parse(t, text)); err != nil {
+		if err := (Feature{Daemon: d, SetStations: func([]relay.Station) {}}).Check(context.Background(), parse(t, text)); err != nil {
 			t.Errorf("%v\n%s", err, conf)
 		}
 	}
@@ -387,13 +390,20 @@ func TestRealBird(t *testing.T) {
 
 func TestRenderBMP(t *testing.T) {
 	c := testutil.Config(t, append(Feature{}.Schema(), &schema.Node{Name: "system", Help: "h", Children: []*schema.Node{
-		{Name: "management-instance", Help: "h", Kind: schema.Leaf, Type: schema.Text}, {Name: "host-name", Help: "h", Kind: schema.Leaf, Type: schema.Text}}}),
-		`system { host-name r1; management-instance mgmt; }
+		{Name: "host-name", Help: "h", Kind: schema.Leaf, Type: schema.Text}}}),
+		`system { host-name r1; }
+routing-instances { mgmt; }
 protocols { bgp { group g { type internal; neighbor 192.0.2.9; } } }
-routing-options { router-id 1.1.1.1; autonomous-system 65000; bmp { station a-1 { address 2001:db8::1; } station b { address 192.0.2.1; port 1790; local-address 192.0.2.2; monitor [ pre-policy post-policy ]; buffer-limit 64; } } }`)
+routing-options { router-id 1.1.1.1; autonomous-system 65000; rpki { server x { address 192.0.2.5; routing-instance mgmt; } server y { address 192.0.2.6; routing-instance default; } } bmp { station a-1 { address 2001:db8::1; routing-instance mgmt; } station b { address 192.0.2.1; port 1790; local-address 192.0.2.2; monitor [ pre-policy post-policy ]; buffer-limit 64; } } }`)
 	got := Render(c)
+	relayed := relay.Station{Name: "a-1", Instance: "mgmt", Address: netip.MustParseAddrPort("[2001:db8::1]:11019")}
+	if l := stations(c); !slices.Equal(l, []relay.Station{relayed}) {
+		t.Errorf("relayed: %v", l)
+	}
 	for _, want := range []string{
-		"protocol bmp bmp_a_m1 {\n\tdescription \"a-1\";\n\tvrf \"vrf-mgmt\";\n\tstation address ip 2001:db8::1 port 11019;\n\tsystem name \"r1\";\n\tsystem description \"axion\";\n\tmonitoring rib in post_policy;\n}",
+		"protocol bmp bmp_a_m1 {\n\tdescription \"a-1\";\n\tvrf default;\n\tstation address ip " + relayed.Listen().String() + " port 11019;\n\tsystem name \"r1\";\n\tsystem description \"axion\";\n\tmonitoring rib in post_policy;\n}",
+		"protocol rpki rpki_x {\n\tdescription \"x\";\n\tvrf \"vrf-mgmt\";", "protocol rpki rpki_y {\n\tdescription \"y\";\n\tvrf default;",
+		"protocol bmp bmp_b {\n\tdescription \"b\";\n\tvrf default;",
 		"\t\timport table on;", "\tlocal address 192.0.2.2;\n\tstation address ip 192.0.2.1 port 1790;", "\tmonitoring rib in pre_policy;\n\tmonitoring rib in post_policy;\n\ttx buffer limit 64;\n}",
 	} {
 		if !strings.Contains(got, want) {

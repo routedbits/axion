@@ -162,6 +162,38 @@ func TestOperations(t *testing.T) {
 		ssh.eventually(t, "show bgp 192.0.2.2", "Established")
 	})
 
+	t.Run("BMP from an instance", func(t *testing.T) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		check(t, err)
+		defer l.Close()
+		first := make(chan byte, 10)
+		go func() {
+			for {
+				station, err := l.Accept()
+				if err != nil {
+					return
+				}
+				b := make([]byte, 1)
+				if _, err := station.Read(b); err == nil {
+					first <- b[0]
+				}
+				defer station.Close()
+			}
+		}()
+		_, port, _ := net.SplitHostPort(l.Addr().String())
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader(`routing-options { bmp { station outside { address 10.0.2.2; port `+port+`; routing-instance mgmt; } } }`)))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		select {
+		case version := <-first:
+			if version != 3 {
+				t.Errorf("BMP version %d", version)
+			}
+		case <-time.After(patience):
+			t.Error("nothing arrives at the station")
+		}
+		ssh.eventually(t, "show bmp", "Established")
+	})
+
 	// The file server is outside of the virtual machine, reached from the
 	// management instance.
 	t.Run("download of an image", func(t *testing.T) {

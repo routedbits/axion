@@ -10,8 +10,10 @@ import (
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/metrics"
+	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/telemetry"
 	"github.com/jvoss/axion/internal/testutil"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 type fake struct {
@@ -24,18 +26,21 @@ func (f *fake) Configure(c telemetry.Config) { f.Config = c }
 func (f *fake) UseCertificate(n string)      { f.certificate = n }
 func (f *fake) Listen(a []string) error      { f.addrs = a; return nil }
 
+// instances stands in for the feature that owns them.
+var instances = &schema.Node{Name: "routing-instances", Help: "h", Kind: schema.List, Type: vrf.NameType}
+
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
-	return testutil.Config(t, Feature{}.Schema(), text)
+	return testutil.Config(t, append(Feature{}.Schema(), instances), text)
 }
 
 func TestApply(t *testing.T) {
-	c := parse(t, `telemetry {
+	c := parse(t, `routing-instances { mgmt; logs; } telemetry {
   logging { buffer-size 128;
-    syslog a { address logs.example.net; }
-    syslog b { address 2001:db8::1; transport tls; level error; source [ kernel bird ]; }
-    loki c { url https://loki.example.net/loki/api/v1/push; tenant t; username u; password p; label site { value "FRA 1"; } } }
-  metrics { remote-write d { url https://mimir.example.net/api/v1/push; bearer-token x; interval 30; } scrape { enable; listen-address 192.0.2.1; } } }`)
+    syslog a { address logs.example.net; routing-instance default; }
+    syslog b { address 2001:db8::1; transport tls; routing-instance logs; level error; source [ kernel bird ]; }
+    loki c { url https://loki.example.net/loki/api/v1/push; tenant t; username u; password p; routing-instance mgmt; label site { value "FRA 1"; } } }
+  metrics { remote-write d { url https://mimir.example.net/api/v1/push; bearer-token x; interval 30; routing-instance mgmt; } scrape { enable; listen-address 192.0.2.1; } } }`)
 	testutil.WantErrors(t, Feature{}.Validate(c))
 	f := &fake{}
 	if err := (Feature{f, f}).Apply(context.Background(), c); err != nil {
@@ -46,11 +51,11 @@ func TestApply(t *testing.T) {
 		Hostname: "axion", BufferSize: 128 << 10,
 		Syslog: []telemetry.Syslog{
 			{Name: "a", Address: "logs.example.net:514", Transport: "udp", Selection: all},
-			{Name: "b", Address: "[2001:db8::1]:6514", Transport: "tls", Selection: telemetry.Selection{Level: logs.Error, Sources: []string{"kernel", "bird"}}},
+			{Name: "b", Address: "[2001:db8::1]:6514", Transport: "tls", Instance: "logs", Selection: telemetry.Selection{Level: logs.Error, Sources: []string{"kernel", "bird"}}},
 		},
-		Loki: []telemetry.Loki{{Name: "c", Endpoint: telemetry.Endpoint{URL: "https://loki.example.net/loki/api/v1/push", Tenant: "t", Username: "u", Password: "p"},
+		Loki: []telemetry.Loki{{Name: "c", Endpoint: telemetry.Endpoint{URL: "https://loki.example.net/loki/api/v1/push", Tenant: "t", Username: "u", Password: "p", Instance: "mgmt"},
 			Selection: all, Labels: []metrics.Label{{Name: "site", Value: "FRA 1"}}}},
-		Prometheus: []telemetry.RemoteWrite{{Name: "d", Endpoint: telemetry.Endpoint{URL: "https://mimir.example.net/api/v1/push", BearerToken: "x"}, Interval: 30 * time.Second}},
+		Prometheus: []telemetry.RemoteWrite{{Name: "d", Endpoint: telemetry.Endpoint{URL: "https://mimir.example.net/api/v1/push", BearerToken: "x", Instance: "mgmt"}, Interval: 30 * time.Second}},
 	}
 	if !reflect.DeepEqual(f.Config, want) || !slices.Equal(f.addrs, []string{"192.0.2.1:9100"}) {
 		t.Errorf("got  %+v %v\nwant %+v", f.Config, f.addrs, want)
@@ -66,6 +71,7 @@ func TestApply(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
+	testutil.WantErrors(t, config.Validate(parse(t, `telemetry { logging { syslog a { address x; routing-instance typo; } } }`)), `"typo" is not defined`)
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, `telemetry { logging {
   loki a { url https://x; username u; }
   loki b { url https://x; username u; password p; bearer-token t; }

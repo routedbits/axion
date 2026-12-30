@@ -17,6 +17,7 @@ import (
 	"github.com/jvoss/axion/internal/metrics"
 	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/telemetry"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // DefaultPort is where Prometheus can collect metrics, if that is enabled.
@@ -60,6 +61,7 @@ func (Feature) Schema() []*schema.Node {
 			leaf("username", "User for basic authentication", schema.Text),
 			secret(leaf("password", "Password for basic authentication", schema.Text)),
 			secret(leaf("bearer-token", "Token, instead of user and password", schema.Text)),
+			vrf.Selector(),
 			labels(),
 		}, more...)
 	}
@@ -76,6 +78,7 @@ func (Feature) Schema() []*schema.Node {
 				required(leaf("address", "Name or address of the server", schema.Text)),
 				leaf("port", "Port (default: 514, with tls: 6514)", schema.Uint(1, 65535)),
 				leaf("transport", "Transport (default: udp)", schema.Enum(telemetry.UDP, telemetry.TCP, telemetry.TLS)),
+				vrf.Selector(),
 			}, selection()...)},
 			{Name: "loki", Help: "Grafana Loki", Kind: schema.List, Type: schema.Name, Children: push(selection()...)},
 		}},
@@ -161,7 +164,7 @@ func Translate(c *config.Node) telemetry.Config {
 		BufferSize: log.Int("buffer-size", logs.DefaultSize>>10) << 10,
 	}
 	endpoint := func(n *config.Node) telemetry.Endpoint {
-		return telemetry.Endpoint{URL: n.Str("url"), Tenant: n.Str("tenant"), Username: n.Str("username"), Password: n.Str("password"), BearerToken: n.Str("bearer-token")}
+		return telemetry.Endpoint{URL: n.Str("url"), Tenant: n.Str("tenant"), Username: n.Str("username"), Password: n.Str("password"), BearerToken: n.Str("bearer-token"), Instance: vrf.Selected(n)}
 	}
 	labels := func(n *config.Node) (l []metrics.Label) {
 		for _, x := range n.Entries("label") {
@@ -182,7 +185,7 @@ func Translate(c *config.Node) telemetry.Config {
 		if transport == telemetry.TLS {
 			port = 6514
 		}
-		out.Syslog = append(out.Syslog, telemetry.Syslog{Name: n.Key, Transport: transport, Selection: selection(n),
+		out.Syslog = append(out.Syslog, telemetry.Syslog{Name: n.Key, Transport: transport, Instance: vrf.Selected(n), Selection: selection(n),
 			Address: net.JoinHostPort(n.Str("address"), strconv.Itoa(n.Int("port", port)))})
 	}
 	for _, n := range log.Entries("loki") {

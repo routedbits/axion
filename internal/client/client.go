@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -73,14 +74,18 @@ func Remote(address, fingerprint string) *Client {
 			// below takes the place of the usual verification.
 			InsecureSkipVerify: true, //nolint:gosec // see above
 			VerifyConnection: func(cs tls.ConnectionState) error {
-				sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
-				if got := hex.EncodeToString(sum[:]); got != want {
+				if got := fingerprintOf(cs.PeerCertificates[0]); got != want {
 					return fmt.Errorf("the router's certificate has fingerprint %s", got)
 				}
 				return nil
 			},
 		},
 	}}}
+}
+
+func fingerprintOf(c *x509.Certificate) string {
+	sum := sha256.Sum256(c.Raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // SetToken sets the session or API token to use.
@@ -119,6 +124,11 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err // the URL means nothing to users
+		}
+		var untrusted *tls.CertificateVerificationError
+		if errors.As(err, &untrusted) && len(untrusted.UnverifiedCertificates) > 0 {
+			return fmt.Errorf("%w\nThe router's certificate has fingerprint %s. If that is what \"show system\" says on the router, use it with -fingerprint",
+				err, fingerprintOf(untrusted.UnverifiedCertificates[0]))
 		}
 		return err
 	}

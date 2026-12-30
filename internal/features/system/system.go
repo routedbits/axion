@@ -105,7 +105,7 @@ func (Feature) Schema() []*schema.Node {
 		{Name: "host-name", Help: "Name of this router", Kind: schema.Leaf,
 			Type: schema.Match("<host-name>", `[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?`)},
 		{Name: "name-server", Help: "DNS resolvers", Kind: schema.LeafList, Type: schema.Address},
-		{Name: "management-instance", Help: "Routing instance for SSH, API, DNS, downloads, logs and metrics", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
+		{Name: "management-instance", Help: "Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance)", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
 		{Name: "login", Help: "User accounts and messages", Children: []*schema.Node{
 			{Name: "banner", Help: "Text before the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
 			{Name: "message", Help: "Text after the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},

@@ -368,15 +368,16 @@ func (s *Shell) inline(l string) string {
 func wrap(text string, columns int) (out []string) {
 	line, color := "", ""
 	for _, w := range strings.Split(text, " ") {
-		if line != "" && width(line)+1+width(w) > columns {
+		switch {
+		case line == "":
+			line = w
+		case width(line)+1+width(w) > columns:
 			if color != "" {
 				line += "\x1b[0m"
 			}
 			out = append(out, line)
 			line = color + w
-		} else if line == "" {
-			line = w
-		} else {
+		default:
 			line += " " + w
 		}
 		for rest := w; ; {

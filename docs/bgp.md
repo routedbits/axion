@@ -373,7 +373,8 @@ routing-options {
   as received; the router then keeps a copy of all of them, which takes about as
   much memory again. Both can be combined.
 * Reports about advertised routes (Adj-RIB-Out) are not possible with BIRD.
-* The connection uses the [management instance](vrf.md) if there is one.
+* The connection uses the default instance. `routing-instance mgmt` on the
+  station selects [another one](vrf.md#management).
 * `show bmp` shows the connection.
 
 ## Displays

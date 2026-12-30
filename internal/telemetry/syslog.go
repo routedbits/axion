@@ -10,6 +10,7 @@ import (
 
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/outbound"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // Transports of syslog.
@@ -26,6 +27,7 @@ type Syslog struct {
 	Name, Hostname string
 	Address        string // host:port
 	Transport      string
+	Instance       string // routing instance, "" for the default one
 	Selection
 }
 
@@ -44,10 +46,11 @@ func (s *syslogConn) close() {
 func (s *syslogConn) dial(ctx context.Context) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
+	dialer := outbound.DialerIn(vrf.Device(s.Instance))
 	if s.Transport == TLS {
-		return (&tls.Dialer{NetDialer: outbound.Dialer(), Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", s.Address)
+		return (&tls.Dialer{NetDialer: dialer, Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", s.Address)
 	}
-	return outbound.Dialer().DialContext(ctx, s.Transport, s.Address)
+	return dialer.DialContext(ctx, s.Transport, s.Address)
 }
 
 func (s *syslogConn) send(ctx context.Context, entries []logs.Entry) (err error) {

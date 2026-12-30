@@ -38,7 +38,10 @@ make image      # out/axion.iso, out/axion.qcow2, out/axion.img
 make container  # axion:latest
 ```
 
-Both need only Docker and make. Continue with
+For real hardware, `make image KERNEL=lts` writes images with more drivers to
+`out/lts/`.
+
+This needs only Docker and make. Continue with
 [Getting started](docs/getting-started.md).
 
 ## Documentation

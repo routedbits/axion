@@ -37,6 +37,7 @@ import (
 	"github.com/jvoss/axion/internal/outbound"
 	"github.com/jvoss/axion/internal/platform"
 	"github.com/jvoss/axion/internal/probe"
+	"github.com/jvoss/axion/internal/relay"
 	"github.com/jvoss/axion/internal/sshd"
 	export "github.com/jvoss/axion/internal/telemetry"
 )
@@ -132,7 +133,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
 	server.DHCP = leases
 	e, err := engine.New(store, log, features.All(features.Backends{
-		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router,
+		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, BMP: &relay.Relay{Log: log},
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw)...)

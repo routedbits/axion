@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -46,13 +47,34 @@ func Bind(c syscall.RawConn, device string) error {
 	return errors.Join(c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), device) }), err)
 }
 
-// Dialer returns a dialer for new connections.
-func Dialer() *net.Dialer {
+// Dialer returns a dialer for the router's own management: names, downloads,
+// certificates.
+func Dialer() *net.Dialer { return dialer(Device) }
+
+// DialerIn returns a dialer that uses a given device, "" for none. Names are
+// still looked up like everywhere else.
+func DialerIn(device string) *net.Dialer { return dialer(func() string { return device }) }
+
+// transports has an HTTP transport per device, so that connections are reused.
+var transports sync.Map
+
+// Transport returns the HTTP transport that uses a given device, "" for none.
+func Transport(device string) http.RoundTripper {
+	if t, ok := transports.Load(device); ok {
+		return t.(*http.Transport)
+	}
+	n := http.DefaultTransport.(*http.Transport).Clone()
+	n.DialContext = DialerIn(device).DialContext
+	t, _ := transports.LoadOrStore(device, n)
+	return t.(*http.Transport)
+}
+
+func dialer(device func() string) *net.Dialer {
 	return &net.Dialer{Timeout: 15 * time.Second, Resolver: Resolver, Control: func(network, address string, c syscall.RawConn) error {
 		if h, _, _ := net.SplitHostPort(address); net.ParseIP(h).IsLoopback() {
 			return nil
 		}
-		return Bind(c, Device())
+		return Bind(c, device())
 	}}
 }
 

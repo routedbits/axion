@@ -46,6 +46,28 @@ func Of(root *config.Node, ifname string) string {
 	return ""
 }
 
+const selector = "routing-instance"
+
+// Selector is the statement that says which instance a connection to a server
+// uses.
+func Selector() *schema.Node {
+	return &schema.Node{Name: selector, Help: "Routing instance to connect from (default: default)", Kind: schema.Leaf, Type: NameType,
+		Ref: []string{"routing-instances"}, RefName: func(v string) string {
+			if v == Default {
+				return ""
+			}
+			return v
+		}}
+}
+
+// Selected returns the instance that a Selector in n names.
+func Selected(n *config.Node) string {
+	if v := n.Str(selector); v != Default {
+		return v
+	}
+	return ""
+}
+
 // Device returns the name of the kernel device for an instance, or "" for the
 // default one.
 func Device(name string) string {

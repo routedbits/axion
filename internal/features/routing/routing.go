@@ -13,6 +13,7 @@ import (
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/prefixlist"
+	"github.com/jvoss/axion/internal/relay"
 	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/vrf"
 )
@@ -24,7 +25,12 @@ type Daemon interface {
 }
 
 // Feature implements engine.Feature.
-type Feature struct{ Daemon Daemon }
+type Feature struct {
+	Daemon Daemon
+	// SetStations tells which BMP stations are in routing instances, where
+	// BIRD cannot reach them on its own.
+	SetStations func([]relay.Station)
+}
 
 // Name implements engine.Feature.
 func (Feature) Name() string { return "routing" }
@@ -36,6 +42,7 @@ func (f Feature) Check(ctx context.Context, c *config.Node) error {
 
 // Apply implements engine.Feature.
 func (f Feature) Apply(ctx context.Context, c *config.Node) error {
+	f.SetStations(stations(c))
 	return f.Daemon.Configure(ctx, Render(c))
 }
 
@@ -138,11 +145,13 @@ func (Feature) Schema() []*schema.Node {
 	rpki := box("rpki", "Validation of route origins",
 		list("server", "RPKI cache, reached with the RTR protocol", schema.Name,
 			&schema.Node{Name: "address", Help: "Address of the server", Kind: schema.Leaf, Type: schema.Address, Required: true},
-			leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535))))
+			leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535)),
+			vrf.Selector()))
 	bmp := box("bmp", "Reports about BGP sessions and their routes (RFC 7854)",
 		list("station", "Collector", schema.Name,
 			&schema.Node{Name: "address", Help: "Address of the collector", Kind: schema.Leaf, Type: schema.Address, Required: true},
 			leaf("port", fmt.Sprintf("TCP port (default: %d)", bmpPort), schema.Uint(1, 65535)),
+			vrf.Selector(),
 			leaf("local-address", "Address of this router to use", schema.Address),
 			leafList("monitor", "Routes to report: as received, which needs memory for a copy, or after the import policies (default: post-policy)", schema.Enum(prePolicy, postPolicy)),
 			leaf("buffer-limit", "MiB to keep for a slow collector before the connection is closed (default: 1024)", schema.Uint(1, 4096))))

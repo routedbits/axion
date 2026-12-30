@@ -10,6 +10,7 @@ import (
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/features/telemetry"
 	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/relay"
 )
 
 // Backends connect the features to the machine.
@@ -17,6 +18,8 @@ type Backends struct {
 	Net    netif.Backend
 	Shared bool // the network cards, see interfaces.Feature
 	Router routing.Daemon
+	// BMP reaches stations in routing instances.
+	BMP *relay.Relay
 	// DHCP runs the clients of the interfaces.
 	DHCP      *dhcp.Manager
 	System    system.Feature
@@ -35,7 +38,7 @@ func All(b Backends, fw *firewall.Feature) []engine.Feature {
 	return []engine.Feature{
 		fw,
 		ifs,
-		routing.Feature{Daemon: b.Router},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure},
 		b.System,
 		b.Telemetry,
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/netif"
+	"github.com/jvoss/axion/internal/relay"
 	"github.com/jvoss/axion/internal/vrf"
 )
 
@@ -150,8 +151,8 @@ func renderRPKI(w *writer, servers []*config.Node) {
 	}
 	w.line("roa4 table rpki4;\nroa6 table rpki6;")
 	for _, s := range servers {
-		w.line("protocol rpki %s {\n\tdescription \"%s\";\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
-			symbol("rpki_", s.Key), s.Key, s.Str("address"), s.Int("port", 323))
+		w.line("protocol rpki %s {\n\tdescription \"%s\";\n\t%s\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
+			symbol("rpki_", s.Key), s.Key, from(s), s.Str("address"), s.Int("port", 323))
 	}
 }
 
@@ -172,14 +173,40 @@ func beforePolicy(root *config.Node) bool {
 	return false
 }
 
-func renderBMP(w *writer, root *config.Node) {
-	from := instance{Instance: vrf.Instance{Name: root.Get("system").Str("management-instance")}}
-	for _, s := range root.Get("routing-options", "bmp").Entries("station") {
-		w.line("protocol bmp %s {\n\tdescription \"%s\";\n\t%s", symbol("bmp_", s.Key), s.Key, from.vrf())
-		if a := s.Str("local-address"); a != "" {
-			w.line("\tlocal address %s;", a)
+// from is the instance that a connection to a server uses.
+func from(server *config.Node) string {
+	return instance{Instance: vrf.Instance{Name: vrf.Selected(server)}}.vrf()
+}
+
+// station returns the address of a BMP station, and whether it needs the relay.
+func station(n *config.Node) (s relay.Station, relayed bool) {
+	s = relay.Station{Name: n.Key, Instance: vrf.Selected(n)}
+	a, _ := netip.ParseAddr(n.Str("address")) // validated by the schema
+	s.Address = netip.AddrPortFrom(a, uint16(n.Int("port", bmpPort)))
+	s.Local, _ = netip.ParseAddr(n.Str("local-address")) // may be missing
+	return s, s.Instance != ""
+}
+
+func stations(root *config.Node) (out []relay.Station) {
+	for _, n := range root.Get("routing-options", "bmp").Entries("station") {
+		if s, relayed := station(n); relayed {
+			out = append(out, s)
 		}
-		w.line("\tstation address ip %s port %d;", s.Str("address"), s.Int("port", bmpPort))
+	}
+	return out
+}
+
+func renderBMP(w *writer, root *config.Node) {
+	for _, s := range root.Get("routing-options", "bmp").Entries("station") {
+		w.line("protocol bmp %s {\n\tdescription \"%s\";\n\tvrf default;", symbol("bmp_", s.Key), s.Key)
+		to, relayed := station(s)
+		if relayed {
+			to.Address, to.Local = netip.AddrPortFrom(to.Listen(), relay.Port), netip.Addr{}
+		}
+		if to.Local.IsValid() {
+			w.line("\tlocal address %s;", to.Local)
+		}
+		w.line("\tstation address ip %s port %d;", to.Address.Addr(), to.Address.Port())
 		w.line("\tsystem name \"%s\";\n\tsystem description \"axion\";", cmp.Or(root.Get("system").Str("host-name"), "axion"))
 		monitor := s.Strs("monitor")
 		if len(monitor) == 0 {

@@ -20,6 +20,8 @@ import (
 
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/metrics"
+	"github.com/jvoss/axion/internal/outbound"
+	"github.com/jvoss/axion/internal/vrf"
 )
 
 // Endpoint is where and how to push over HTTP.
@@ -28,9 +30,8 @@ type Endpoint struct {
 	Username, Password string
 	BearerToken        string
 	Tenant             string // X-Scope-OrgID of Loki and Mimir
+	Instance           string // routing instance, "" for the default one
 }
-
-var httpClient = &http.Client{Timeout: 30 * time.Second}
 
 // withPath completes a URL that names only a server.
 func withPath(raw, path string) string {
@@ -60,7 +61,8 @@ func (e *Endpoint) post(ctx context.Context, path string, body []byte, headers .
 	case e.Username != "":
 		req.SetBasicAuth(e.Username, e.Password)
 	}
-	resp, err := httpClient.Do(req)
+	c := http.Client{Timeout: 30 * time.Second, Transport: outbound.Transport(vrf.Device(e.Instance))}
+	resp, err := c.Do(req)
 	if err != nil {
 		return err
 	}

@@ -125,7 +125,7 @@ func TestPublicCertificate(t *testing.T) {
 	}
 	// seen returns the fingerprint of the certificate for a name.
 	seen := func(address, name string) string {
-		c, err := tls.Dial("tcp", address, &tls.Config{ServerName: name, InsecureSkipVerify: true}) //nolint:gosec // it is looked at below
+		c, err := tls.Dial("tcp", address, &tls.Config{ServerName: name, InsecureSkipVerify: true})
 		if err != nil {
 			return err.Error()
 		}
@@ -161,7 +161,7 @@ func TestPublicCertificate(t *testing.T) {
 		t.Error(err)
 	}
 	// Without a fingerprint, the authority must be known.
-	if _, err := client.Get[string](context.Background(), client.Remote(secure, ""), "/", nil); err == nil {
-		t.Error("an unknown authority was accepted")
+	if _, err := client.Get[string](context.Background(), client.Remote(secure, ""), "/", nil); err == nil || !strings.Contains(err.Error(), "fingerprint "+ownPrint) {
+		t.Errorf("an unknown authority must be refused, with its fingerprint: %v", err)
 	}
 }

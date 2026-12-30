@@ -31,6 +31,7 @@ import (
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/probe"
+	"github.com/jvoss/axion/internal/relay"
 )
 
 // Machine simulates the system below the API and records what is asked of it.
@@ -297,7 +298,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	log := slog.New(slog.DiscardHandler)
 	dir := t.TempDir()
 	e, err := engine.New(engine.DirStore{Dir: filepath.Join(dir, "commits"), Keep: 50}, log,
-		routing.Feature{Daemon: m},
+		routing.Feature{Daemon: m, SetStations: func([]relay.Station) {}},
 		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: func(string) []string { return nil }})
 	if err != nil {
 		t.Fatal(err)

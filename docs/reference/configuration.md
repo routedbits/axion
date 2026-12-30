@@ -91,10 +91,12 @@ Settings shared by all routing protocols.
 | `rpki server <name>` | RPKI cache, reached with the RTR protocol |
 | `rpki server <name> address <address>` **!** | Address of the server |
 | `rpki server <name> port <1..65535>` | TCP port (default: 323) |
+| `rpki server <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `bmp` | Reports about BGP sessions and their routes (RFC 7854) |
 | `bmp station <name>` | Collector |
 | `bmp station <name> address <address>` **!** | Address of the collector |
 | `bmp station <name> port <1..65535>` | TCP port (default: 11019) |
+| `bmp station <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `bmp station <name> local-address <address>` | Address of this router to use |
 | `bmp station <name> monitor [ pre-policy \| post-policy ]` | Routes to report: as received, which needs memory for a copy, or after the import policies (default: post-policy) |
 | `bmp station <name> buffer-limit <1..4096>` | MiB to keep for a slow collector before the connection is closed (default: 1024) |
@@ -452,7 +454,7 @@ Host settings.
 |---|---|
 | `host-name <host-name>` | Name of this router |
 | `name-server [ <address> ]` | DNS resolvers |
-| `management-instance <instance>` | Routing instance for SSH, API, DNS, downloads, logs and metrics |
+| `management-instance <instance>` | Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance) |
 | `login` | User accounts and messages |
 | `login banner <text>` | Text before the login, with \n for new lines |
 | `login message <text>` | Text after the login, with \n for new lines |
@@ -495,6 +497,7 @@ Logs and metrics.
 | `logging syslog <name> address <text>` **!** | Name or address of the server |
 | `logging syslog <name> port <1..65535>` | Port (default: 514, with tls: 6514) |
 | `logging syslog <name> transport udp \| tcp \| tls` | Transport (default: udp) |
+| `logging syslog <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `logging syslog <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Least severe level to send (default: info) |
 | `logging syslog <name> source [ <name> ]` | Only these sources, such as kernel, bird, firewall, axion |
 | `logging loki <name>` | Grafana Loki |
@@ -503,6 +506,7 @@ Logs and metrics.
 | `logging loki <name> username <text>` | User for basic authentication |
 | `logging loki <name> password <text>` | Password for basic authentication |
 | `logging loki <name> bearer-token <text>` | Token, instead of user and password |
+| `logging loki <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `logging loki <name> label <label>` | Additional label |
 | `logging loki <name> label <label> value <text>` **!** | Value of the label |
 | `logging loki <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Least severe level to send (default: info) |
@@ -514,6 +518,7 @@ Logs and metrics.
 | `metrics remote-write <name> username <text>` | User for basic authentication |
 | `metrics remote-write <name> password <text>` | Password for basic authentication |
 | `metrics remote-write <name> bearer-token <text>` | Token, instead of user and password |
+| `metrics remote-write <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `metrics remote-write <name> label <label>` | Additional label |
 | `metrics remote-write <name> label <label> value <text>` **!** | Value of the label |
 | `metrics remote-write <name> interval <5..3600>` | Seconds between samples (default: 15) |
