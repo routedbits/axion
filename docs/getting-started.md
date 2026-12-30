@@ -15,7 +15,7 @@ to the newest build:
 |---|---|
 | `axion.iso` | Boot from a (virtual) CD, try it, install to disk |
 | `axion.qcow2` | Disk image with the system already installed |
-| `axion.img` | Signed image for upgrades |
+| `axion.img` | Signed image for [upgrades](operations.md#upgrade) |
 
 The first build creates a signing key in `keys/`. Keep a copy in a safe place:
 routers only accept upgrades signed with it.

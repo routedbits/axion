@@ -171,18 +171,66 @@ container instead.
 
 ## Upgrade
 
-There are two slots. An upgrade goes to the unused one and is tried once.
+The configuration stays, and the previous version remains on the disk. Routing stops
+while the router restarts, so choose the time or see
+[Install now, boot later](#install-now-boot-later).
+
+**1. Install the new image.** It is the file `axion-<version>.img`, not the ISO. From your
+computer, over SSH:
 
 ```
-request system software add https://example.net/axion.img
-request system reboot
+ssh admin@edge1 'request system software add -' < axion-1.5.0.img
 ```
+
+Or on the router, which downloads it from a web server:
+
+```
+admin@edge1> request system software add https://example.net/axion-1.5.0.img
+```
+
+**2. Restart.** What runs does not change before that:
+
+```
+admin@edge1> request system reboot
+```
+
+The boot menu on the console shows the version in each slot and which one starts:
+
+```
+*Axion 1.5.0 (slot b)
+ Axion 1.4.0 (slot a)
+ Recovery: Axion 1.5.0 (slot b) without its configuration
+```
+
+**3. Check it.** After a minute, log in again:
+
+```
+admin@edge1> show system version
+admin@edge1> show system software
+admin@edge1> show bgp summary
+```
+
+**If something is wrong,** go back to the version before:
+
+```
+admin@edge1> request system software rollback
+admin@edge1> request system reboot
+```
+
+If the new version does not start at all, the router goes back by itself after the next
+start. Without a login, select the other slot in the boot menu.
+
+A container is upgraded with a new [container image](containers.md) instead.
+
+### Where images come from
+
+There are two slots. An upgrade goes to the unused one and is tried once.
 
 | Source | |
 |---|---|
 | `https://...` | The certificate is checked |
 | `http://... sha256 <checksum>` | Only with a checksum |
-| `-` | Standard input: `ssh admin@edge1 request system software add - < axion.img`; `sha256 <checksum>` is possible |
+| `-` | Standard input, as in step 1; `sha256 <checksum>` is possible |
 
 Only super-users can change images. Downloads from the router itself and from link-local
 addresses are refused.
