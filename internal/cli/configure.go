@@ -40,13 +40,13 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "set", help: "Run set and delete commands", run: runLoad("set", "merge")},
 		}},
 		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: completeCommits},
-		{name: "run", help: "Run an operational command", run: runOperational, ready: func([]string) bool { return false }, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
+		{name: "run", help: "Run a command of operational mode, such as: run show interfaces", run: runOperational, ready: func([]string) bool { return false }, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 			defer func() { s.configuring = true }()
 			s.configuring = false
 			return s.candidates(ctx, args)
 		}},
 		{name: "set", help: "Add or change a statement", run: editOp("set"), ready: atLeast(1), complete: here},
-		{name: "show", help: "Show the candidate (| compare: only the changes)", run: runShow, complete: here},
+		{name: "show", help: "Show the candidate (| compare: only the changes); for the state of the router use run show", run: runShow, complete: here},
 		{name: "top", help: "Go to the top level", run: noArgs(func(s *Shell, _ context.Context) error { s.path = nil; return nil })},
 		{name: "up", help: "Go up one level", run: noArgs(runUp)},
 	}
@@ -60,7 +60,7 @@ func editOp(op string) func(*Shell, context.Context, []string) error {
 		if op == "delete" && len(path) == 0 && !s.Confirm("Delete the entire configuration?") {
 			return nil
 		}
-		return s.Client.Edit(ctx, api.Operation{Op: op, Path: path})
+		return s.changed(s.Client.Edit(ctx, api.Operation{Op: op, Path: path}))
 	}
 }
 
@@ -69,7 +69,7 @@ func runInsert(s *Shell, ctx context.Context, args []string) error {
 	if n < 4 || args[n-2] != "before" && args[n-2] != "after" {
 		return errors.New("usage: insert <path> before|after <name>")
 	}
-	return s.Client.Edit(ctx, api.Operation{Op: args[n-2], Path: s.abs(args[:n-2]), Ref: args[n-1]})
+	return s.changed(s.Client.Edit(ctx, api.Operation{Op: args[n-2], Path: s.abs(args[:n-2]), Ref: args[n-1]}))
 }
 
 func runEdit(s *Shell, ctx context.Context, args []string) error {
@@ -107,14 +107,38 @@ func runExit(s *Shell, ctx context.Context) error {
 	return s.leave(ctx)
 }
 
+// changed notes that this session has changed the candidate, if it worked.
+func (s *Shell) changed(err error) error {
+	s.edited = s.edited || err == nil
+	return err
+}
+
+// leave ends configuration mode. Changes that are not committed would be
+// activated by the next commit of anybody, so they are discarded, unless the
+// user wants to stay. Whoever changed nothing leaves those of others alone.
 func (s *Shell) leave(ctx context.Context) error {
 	diff, err := s.Client.Diff(ctx, "running", "candidate")
-	if err == nil && diff != "" {
-		s.printf("The candidate has changes that are not committed. They are kept.\n")
+	switch lost := s.unlock != nil && !s.holdsLock(); {
+	case err != nil:
+		return err
+	case diff == "" || lost:
+	case !s.edited:
+		s.printf("The candidate has changes of somebody else that are not committed. They are kept.\n")
+	default:
+		question := "Your changes are not committed. Discard them and leave?"
+		if s.unlock == nil {
+			question = "The candidate has changes that are not committed, by you and maybe by others. Discard all of them and leave?"
+		}
+		if !s.Confirm(question) {
+			return nil
+		}
+		if err := s.Client.Rollback(ctx, 0); err != nil {
+			return err
+		}
 	}
 	s.release(ctx)
-	s.configuring, s.path = false, nil
-	return err
+	s.configuring, s.edited, s.path = false, false, nil
+	return nil
 }
 
 func runShow(s *Shell, ctx context.Context, args []string) error {
@@ -148,7 +172,7 @@ func runRollback(s *Shell, ctx context.Context, args []string) error {
 			return errors.New("usage: rollback [<number>]")
 		}
 	}
-	if err := s.Client.Rollback(ctx, id); err != nil {
+	if err := s.changed(s.Client.Rollback(ctx, id)); err != nil {
 		return err
 	}
 	s.printf("load complete\n")
@@ -209,6 +233,7 @@ func runCommit(s *Shell, ctx context.Context, args []string) error {
 	if err := s.Client.Commit(ctx, req); err != nil {
 		return err
 	}
+	s.edited = false
 	s.printf("commit complete\n")
 	if req.ConfirmMinutes > 0 {
 		s.printf("It will be rolled back in %d minutes unless you commit again.\n", req.ConfirmMinutes)
@@ -226,7 +251,7 @@ func runLoad(format, mode string) func(*Shell, context.Context, []string) error 
 		if err != nil {
 			return err
 		}
-		if err := s.Client.Load(ctx, format, mode, strings.NewReader(in)); err != nil {
+		if err := s.changed(s.Client.Load(ctx, format, mode, strings.NewReader(in))); err != nil {
 			return err
 		}
 		s.printf("load complete\n")
@@ -259,7 +284,7 @@ func runLoadCertificate(s *Shell, ctx context.Context, args []string) error {
 	if old, err := client.Get[string](ctx, s.Client, "/v1/config", url.Values{"source": {"candidate"}, "path": append(slices.Clone(path), "acme")}); err == nil && old != "" {
 		ops = append(ops, api.Operation{Op: "delete", Path: append(slices.Clone(path), "acme")})
 	}
-	if err := s.Client.Edit(ctx, append(ops, set("chain", chain), set("private-key", key))...); err != nil {
+	if err := s.changed(s.Client.Edit(ctx, append(ops, set("chain", chain), set("private-key", key))...)); err != nil {
 		return err
 	}
 	leaf := pair.Leaf

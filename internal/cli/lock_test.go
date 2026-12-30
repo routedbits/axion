@@ -43,11 +43,44 @@ func TestExclusive(t *testing.T) {
 	run("set system host-name theirs", "") // free as soon as the holder has left
 
 	// Somebody clears it.
-	r.contains(r.run("configure exclusive"), "already has changes")
+	r.fails("configure exclusive", "not committed")
+	run("rollback 0", "")
+	r.run("configure exclusive", "set system host-name unfinished")
 	r.contains(run("run clear system configuration-lock", ""), "Cleared")
 	r.fails("commit", "exclusive access to the configuration has ended")
+	if s := run("show", ""); !strings.Contains(s, "host-name mine") {
+		t.Errorf("unfinished changes are still there: %s", s)
+	}
 	run("commit", "")
 	r.run("exit", "configure", "set system host-name again", "commit", "exit")
+}
+
+// TestLeaveExclusive asks before it discards something.
+func TestLeaveExclusive(t *testing.T) {
+	r := newRig(t)
+	r.run("configure exclusive", "set system host-name unfinished")
+	r.answer = false
+	r.run("exit")
+	r.run("exit | display request") // does nothing
+	r.contains(r.run("show"), "unfinished")
+	r.contains(r.run("run show system configuration-lock"), "root")
+	r.answer = true
+	r.run("exit")
+	r.contains(r.run("show system configuration-lock"), "Nobody")
+	if s := r.run("configure", "show"); strings.Contains(s, "unfinished") {
+		t.Errorf("kept: %s", s)
+	}
+	r.run("exit", "configure exclusive")
+	r.answer = false
+	r.run("exit") // nothing to ask about
+	r.contains(r.run("show system configuration-lock"), "Nobody")
+
+	// The terminal goes away, also while the question waits.
+	term := &typist{Reader: strings.NewReader("configure exclusive\rset system host-name x\rexit\r")}
+	if err := Interact(context.Background(), r.Client, term, nil); err != nil {
+		t.Error(err)
+	}
+	r.contains(r.run("show system configuration-lock"), "Nobody")
 }
 
 // TestLockEndsWithItsHolder: no session can leave a lock behind.
@@ -103,4 +136,48 @@ func TestRoutesOfNeighbor(t *testing.T) {
 	}
 	r.fails("show bgp neighbor 192.0.2.2 nonsense", "unexpected argument")
 	r.fails("show route received", "neighbor <address>")
+}
+
+// TestLeaveSharedCandidate: only who has changed something may lose it.
+func TestLeaveSharedCandidate(t *testing.T) {
+	r := newRig(t)
+	c := *r.Client
+	var out strings.Builder
+	asked := 0
+	other := &Shell{Client: &c, Out: &out, Confirm: func(string) bool { asked++; return true }}
+	run := func(lines ...string) {
+		t.Helper()
+		for _, l := range lines {
+			if err := other.Run(context.Background(), l); err != nil {
+				t.Errorf("%s: %v", l, err)
+			}
+		}
+	}
+	candidate := func() string { t.Helper(); return r.run("show") }
+
+	r.run("configure", "set system host-name unfinished")
+	run("configure", "show", "exit")
+	if asked != 0 || !strings.Contains(out.String(), "somebody else") || !strings.Contains(candidate(), "unfinished") {
+		t.Errorf("who only looks: asked %d times, %s, left %s", asked, out.String(), candidate())
+	}
+	run("configure", "set system login message xx", "commit", "exit")
+	if asked != 0 {
+		t.Error("asked after a commit")
+	}
+	run("configure", "set system login message yy", "exit")
+	if asked != 1 || strings.Contains(candidate(), "message yy") {
+		t.Errorf("asked %d times, left %s", asked, candidate())
+	}
+}
+
+func TestOperationalCommandWhileConfiguring(t *testing.T) {
+	r := newRig(t)
+	r.run("configure")
+	r.contains(r.run("run show interfaces"), "eth0")
+	r.fails("ping 192.0.2.9", "use: run ping 192.0.2.9")
+	r.fails("clear system lockout", "use: run clear system lockout")
+	r.fails("nonsense", "unknown command: nonsense")
+	if !r.configuring {
+		t.Error("no longer configuring")
+	}
 }

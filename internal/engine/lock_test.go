@@ -11,7 +11,7 @@ import (
 )
 
 func TestLock(t *testing.T) {
-	f := newFixture(t, DirStore{Dir: t.TempDir()})
+	f := setup(t)
 	ctx := context.Background()
 	// change does everything that a lock is about.
 	change := func(lock string) []error {
@@ -60,6 +60,10 @@ func TestLock(t *testing.T) {
 		t.Errorf("clear again: %v", err)
 	}
 
+	all("an edit", []error{f.Edit("", func(c *config.Node) error { return c.Set([]string{"a", "theirs"}) })}, "")
+	if _, err := f.Lock("bob", "x"); !errors.Is(err, ErrChanged) {
+		t.Errorf("with changes of others: %v", err)
+	}
 	if err := f.Commit(ctx, CommitOptions{Confirm: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +74,12 @@ func TestLock(t *testing.T) {
 	if l, err = f.Lock("bob", "x"); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.Edit(l.ID, func(c *config.Node) error { return c.Set([]string{"a", "unfinished"}) }); err != nil {
+		t.Fatal(err)
+	}
 	f.Unlock(l.ID)
+	if c, _ := f.Candidate(); c.Str("a") == "unfinished" {
+		t.Error("changes that were not committed are kept")
+	}
 	all("after unlocking", change(""), "")
 }

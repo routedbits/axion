@@ -92,9 +92,9 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `load replace` | Replace the candidate |  |
 | `load set` | Run set and delete commands |  |
 | `rollback` | Load an earlier configuration (0: the active one) |  |
-| `run` | Run an operational command |  |
+| `run` | Run a command of operational mode, such as: run show interfaces |  |
 | `set` | Add or change a statement |  |
-| `show` | Show the candidate (\| compare: only the changes) |  |
+| `show` | Show the candidate (\| compare: only the changes); for the state of the router use run show |  |
 | `top` | Go to the top level |  |
 | `up` | Go up one level |  |
 

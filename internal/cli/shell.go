@@ -48,9 +48,11 @@ type Shell struct {
 	once   bool    // live displays draw a single frame
 
 	configuring bool
-	deadline    time.Time // of a commit that is not confirmed yet
-	path        []string  // edit level
-	unlock      func()    // ends the lock on the configuration, nil without one
+	deadline    time.Time     // of a commit that is not confirmed yet
+	path        []string      // edit level
+	unlock      func()        // ends the lock on the configuration, nil without one
+	edited      bool          // the candidate, since the last commit of this session
+	unlocked    chan struct{} // closed when it has ended
 }
 
 // command is a node of the command tree.
@@ -321,6 +323,13 @@ func seconds(args []string, def int) (time.Duration, error) {
 func (s *Shell) exec(ctx context.Context, words []string) error {
 	c, args, err := resolve(s.commands(), words)
 	if err != nil {
+		if s.configuring && len(words) > 0 {
+			if _, unknown := lookup(configCommands, words[0]); unknown != nil {
+				if _, _, elsewhere := resolve(operationalCommands, words); elsewhere == nil {
+					return fmt.Errorf("%s is not a command of configuration mode, use: run %s", words[0], strings.Join(words, " "))
+				}
+			}
+		}
 		return err
 	}
 	return c.run(s, ctx, args)

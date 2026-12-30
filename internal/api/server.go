@@ -119,7 +119,7 @@ func statusOf(err error) int {
 		return http.StatusUnauthorized
 	case errors.As(err, &locked):
 		return http.StatusLocked
-	case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrLockLost), errors.Is(err, engine.ErrPending), errors.Is(err, engine.ErrNoLock):
+	case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrLockLost), errors.Is(err, engine.ErrPending), errors.Is(err, engine.ErrNoLock), errors.Is(err, engine.ErrChanged):
 		return http.StatusConflict
 	case errors.Is(err, engine.ErrInvalid):
 		return http.StatusUnprocessableEntity

@@ -131,6 +131,10 @@ a part fails, the configuration before is restored.
 | `run show system rollback compare 5 2` | The difference between two of them |
 | `rollback 1`, then `commit` | The configuration before the last commit |
 | `rollback 0` | Forget the changes in the candidate |
+| `exit` | Leave. Asks before it discards changes that you have not committed |
+
+`run` works with every command of operational mode, such as `run show interfaces` or
+`run ping 192.0.2.1`. Without it, `show` is about the candidate.
 
 The numbers count back from the newest commit, which is 0. Press `?` or Tab
 behind `rollback` for a list with the dates. `rollback 3` only fills the

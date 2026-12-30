@@ -117,7 +117,16 @@ func TestConfigureSession(t *testing.T) {
 	r.fails("run show system rollback 7", "no such commit")
 	r.contains(r.run("rollback 1", "show | compare"), "+  system {")
 	r.contains(r.run("show | compare 1"), "")
-	r.contains(r.run("exit"), "not committed")
+	r.answer = false
+	if r.run("exit"); !r.configuring {
+		t.Error("left, although the answer was no")
+	}
+	r.answer = true
+	r.run("exit")
+	r.contains(r.run("configure", "show | compare", "exit"), "")
+	if s := r.run("show configuration"); strings.Contains(s, "host-name") {
+		t.Errorf("changed without a commit: %s", s)
+	}
 	r.contains(r.run("sh conf | match NEIGH"), "neighbor 192.0.2.2 {\n")
 }
 

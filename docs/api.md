@@ -72,7 +72,8 @@ api -X POST -H "Axion-Lock: $ID" $AXION/v1/config/commit -d '{}'
 kill %1                                            # unlocks it
 ```
 
-Others get status 423 for changes. You get 409 if somebody has cleared your lock.
+When the lock ends, changes that are not committed are discarded. Others get status 423 for
+changes. Locking fails with 409 if the candidate has open changes already. You get 409 if somebody has cleared your lock.
 
 ## Requests
 

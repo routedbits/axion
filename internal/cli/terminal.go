@@ -74,9 +74,11 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 	}
 	s.User = session.User
 	s.welcome(ctx, session)
+	gone := false // the user, while a question waited
 	s.Confirm = func(q string) bool {
 		t.SetPrompt(q + " [yes,no] (no) ")
 		l, err := t.ReadLine()
+		gone = gone || errors.Is(err, io.EOF)
 		return err == nil && strings.EqualFold(strings.TrimSpace(l), "yes")
 	}
 	s.ReadBlock = func() (string, error) {
@@ -147,7 +149,7 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		default:
 			err = run(line)
 		}
-		if errors.Is(err, ErrExit) {
+		if gone || errors.Is(err, ErrExit) {
 			return c.Logout(ctx)
 		}
 		if err != nil {

@@ -28,7 +28,9 @@ func runExclusive(s *Shell, ctx context.Context) error {
 	// It outlives this command.
 	held, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	got, ended := make(chan api.Lock, 1), make(chan error, 1)
+	over := make(chan struct{})
 	go func(c client.Client) {
+		defer close(over)
 		ended <- client.Stream(held, &c, "POST", "/v1/config/lock", nil, nil, func(l api.Lock) error {
 			got <- l // there is only one
 			return nil
@@ -37,7 +39,7 @@ func runExclusive(s *Shell, ctx context.Context) error {
 	select {
 	case l := <-got:
 		s.Client.SetLock(l.ID)
-		s.unlock = cancel
+		s.unlock, s.unlocked = cancel, over
 	case err := <-ended:
 		cancel()
 		if err == nil {
@@ -49,11 +51,21 @@ func runExclusive(s *Shell, ctx context.Context) error {
 		return ctx.Err()
 	}
 	s.configuring, s.path = true, nil
-	s.printf("Nobody else can change the configuration until you leave configuration mode.\n")
-	if diff, err := s.Client.Diff(ctx, "running", "candidate"); err == nil && diff != "" {
-		s.printf("Warning: the candidate already has changes that are not committed, see: show | compare\n")
-	}
+	s.printf("Nobody else can change the configuration until you leave configuration mode.\nChanges that you have not committed by then are discarded.\n")
 	return nil
+}
+
+// holdsLock tells whether the lock is there and nobody has cleared it.
+func (s *Shell) holdsLock() bool {
+	if s.unlock == nil {
+		return false
+	}
+	select {
+	case <-s.unlocked:
+		return false
+	default:
+		return true
+	}
 }
 
 // release gives up the lock, if there is one.
@@ -65,7 +77,9 @@ func (s *Shell) release(ctx context.Context) {
 	// end of the connection does it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_ = s.Client.Do(ctx, "DELETE", "/v1/config/lock", nil, nil, nil)
+	if err := s.Client.Do(ctx, "DELETE", "/v1/config/lock", nil, nil, nil); errors.Is(err, client.ErrNotSent) {
+		return // only shown, so it still has the lock
+	}
 	s.unlock()
 	s.unlock = nil
 	s.Client.SetLock("")
@@ -92,6 +106,6 @@ func clearLock(s *Shell, ctx context.Context) error {
 	if err := s.Client.Do(ctx, "DELETE", "/v1/config/lock", nil, nil, nil); err != nil {
 		return err
 	}
-	s.printf("Cleared. Changes that were not committed are still in the candidate.\n")
+	s.printf("Cleared. Changes that were not committed are discarded.\n")
 	return nil
 }
