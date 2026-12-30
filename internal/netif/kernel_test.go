@@ -2,19 +2,16 @@ package netif
 
 import (
 	"net/netip"
-	"os"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/jvoss/axion/internal/testutil"
 )
 
-// These tests change the network configuration, so they only run inside a
-// network namespace of their own: see "make test".
 func requireNamespace(t *testing.T) Kernel {
 	t.Helper()
-	if os.Getenv("AXION_NETNS") == "" {
-		t.Skip("needs a private network namespace (make test)")
-	}
+	testutil.RequireNamespace(t)
 	return Kernel{}
 }
 

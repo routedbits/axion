@@ -1,0 +1,178 @@
+package firewall
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/features/prefixlist"
+	"github.com/jvoss/axion/internal/testutil"
+)
+
+func parse(t *testing.T, text string) *config.Node {
+	t.Helper()
+	return testutil.Config(t, append((&Feature{}).Schema(), prefixlist.Schema()...), text)
+}
+
+// one renders a filter with a single term and returns its rules.
+func one(t *testing.T, term string) []string {
+	t.Helper()
+	c := parse(t, `policy-options {
+  prefix-list MIXED { prefix [ 10.0.0.0/8 10.1.0.0/16 2001:db8::/32 ]; }
+  prefix-list NONE;
+} firewall { filter F { term T { `+term+` } } }`)
+	return rules(c, "F", c.Get("firewall").Entry("filter", "F").Entry("term", "T"))
+}
+
+func TestRules(t *testing.T) {
+	tests := map[string]struct {
+		term string
+		want []string
+	}{
+		"match all": {"then accept;", []string{"accept"}},
+		"stateful":  {"from { state [ established related ]; } then accept;", []string{"ct state { established, related } accept"}},
+		"interfaces": {"from { interface eth0; out-interface [ wg0 wg1 ]; } then discard;",
+			[]string{"iifname { eth0 } oifname { wg0, wg1 } drop"}},
+		"ports are merged": {"from { protocol tcp; destination-port [ 100-200 22 150-300 ]; } then accept;",
+			[]string{"meta l4proto { tcp } th dport { 22, 100-300 } accept"}},
+		"source port": {"from { protocol udp; source-port 53; } then accept;",
+			[]string{"meta l4proto { udp } th sport { 53 } accept"}},
+		"family only": {"from { family inet6; } then reject;", []string{"meta nfproto ipv6 reject"}},
+		"one address": {"from { source-address 192.0.2.0/24; } then accept;",
+			[]string{"meta nfproto ipv4 ip saddr { 192.0.2.0/24 } accept"}},
+		"both families, covered prefix dropped": {"from { destination-prefix-list MIXED; } then accept;",
+			[]string{"meta nfproto ipv4 ip daddr { 10.0.0.0/8 } accept", "meta nfproto ipv6 ip6 daddr { 2001:db8::/32 } accept"}},
+		"family restricts list": {"from { family inet6; source-prefix-list MIXED; } then accept;",
+			[]string{"meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } accept"}},
+		"any":               {"from { source-address 0.0.0.0/0; } then accept;", []string{"meta nfproto ipv4 accept"}},
+		"empty list":        {"from { source-prefix-list NONE; } then accept;", nil},
+		"families disagree": {"from { source-address 10.0.0.0/8; destination-address 2001:db8::/32; } then accept;", nil},
+		"non-terminal actions": {"from { limit 10; } then { count; log; }",
+			[]string{`limit rate 10/second burst 10 packets counter name c_F/T log prefix "axion F/T: "`}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := one(t, tt.term); !slices.Equal(got, tt.want) {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+const full = `
+policy-options { prefix-list MGMT { prefix [ 192.0.2.0/24 2001:db8::/32 ]; } }
+firewall {
+  input PROTECT; forward TRANSIT; output PROTECT;
+  filter PROTECT {
+    term established { from { state [ established related ]; } then accept; }
+    term mgmt { from { source-prefix-list MGMT; protocol tcp; destination-port [ 8443 8000-9000 ]; } then { count; log; accept; } }
+    term ping { from { protocol [ icmp icmpv6 ]; limit 10; } then accept; }
+  }
+  filter TRANSIT { default-action accept; term bad-1.x { from { state invalid; interface eth0; out-interface wg0; } then { count; discard; } } }
+  filter UNUSED { default-action reject; }
+}`
+
+func TestRenderStructure(t *testing.T) {
+	got := Render(parse(t, full))
+	for _, want := range []string{
+		"table inet axion\ndelete table inet axion\ntable inet axion {\n",
+		"type filter hook input priority filter; policy accept;\n\t\tiif lo accept\n\t\ticmpv6 type",
+		"type filter hook forward priority filter; policy accept;\n\t\tjump f_TRANSIT\n",
+		"limit rate 10/second burst 10 packets accept\n\t\tdrop\n\t}", // default action
+		"chain f_UNUSED {\n\t\treject\n\t}",
+		"counter c_TRANSIT/bad-1.x { }",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if got := Render(parse(t, "")); got != "table inet axion\ndelete table inet axion\n" {
+		t.Errorf("without firewall: %q", got)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, full)))
+	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, `firewall { input A; output B;
+  filter A { term a; term b { then { accept; reject; } } term c { from { destination-port 22; } then accept; }
+    term d { from { protocol [ tcp icmp ]; source-port 22; } then accept; }
+    term e { from { out-interface eth0; } then accept; } }
+  filter B { term f { from { interface eth0; } then accept; } } }`)),
+		"term a: has no action", "term b: accept, discard and reject exclude", "term c: matching ports needs",
+		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known")
+}
+
+func TestApplyLoadsOnlyChanges(t *testing.T) {
+	var calls [][]string
+	var fail error
+	f := &Feature{Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		return nil, fail
+	}}
+	ctx, c := context.Background(), parse(t, full)
+	step := func(what string, wantCalls int, wantErr bool) {
+		t.Helper()
+		calls = nil
+		if err := f.Apply(ctx, c); (err != nil) != wantErr || len(calls) != wantCalls {
+			t.Errorf("%s: err=%v calls=%v", what, err, calls)
+		}
+	}
+	step("first", 1, false)
+	step("unchanged", 0, false)
+	c = parse(t, "")
+	fail = errors.New("no")
+	step("failure", 1, true)
+	fail = nil
+	c = parse(t, full)
+	step("state is unknown after a failure", 1, false)
+
+	calls = nil
+	if err := f.Check(ctx, c); err != nil || !slices.Contains(calls[0], "-c") {
+		t.Errorf("Check must be a dry run: %v %v", err, calls)
+	}
+}
+
+func TestCountersErrors(t *testing.T) {
+	for name, run := range map[string]NFT{
+		"failure": func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("x") },
+		"garbage": func(context.Context, string, ...string) ([]byte, error) { return []byte("{"), nil },
+	} {
+		if _, err := (&Feature{Run: run}).Counters(context.Background()); err == nil {
+			t.Error(name)
+		}
+	}
+}
+
+// TestRealNFT loads the ruleset into the kernel. It needs its own network
+// namespace, see "make test".
+func TestRealNFT(t *testing.T) {
+	testutil.RequireNamespace(t)
+	if _, err := exec.LookPath("nft"); err != nil {
+		t.Skip("nft is not installed")
+	}
+	ctx := context.Background()
+	f := &Feature{Run: Exec}
+	for _, text := range []string{"", full, ""} {
+		c := parse(t, text)
+		if err := f.Check(ctx, c); err != nil {
+			t.Fatalf("%v\n%s", err, Render(c))
+		}
+		if err := f.Apply(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.Counters(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text == full && (len(got) != 2 || !slices.Contains(got, Counter{Filter: "TRANSIT", Term: "bad-1.x"})) {
+			t.Errorf("counters: %+v", got)
+		}
+	}
+	if _, err := Exec(ctx, "bogus", "-f", "-"); err == nil || !strings.Contains(err.Error(), "syntax error") {
+		t.Errorf("err = %v", err)
+	}
+}

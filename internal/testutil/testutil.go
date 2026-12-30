@@ -3,6 +3,7 @@ package testutil
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -35,5 +36,14 @@ func WantErrors(t testing.TB, errs []error, want ...string) {
 		if !strings.Contains(errs[i].Error(), w) {
 			t.Errorf("error %q does not contain %q", errs[i], w)
 		}
+	}
+}
+
+// RequireNamespace skips tests that would change the host's network. "make
+// test" runs them in a container that has its own.
+func RequireNamespace(t testing.TB) {
+	t.Helper()
+	if os.Getenv("AXION_NETNS") == "" {
+		t.Skip("needs a private network namespace (make test)")
 	}
 }

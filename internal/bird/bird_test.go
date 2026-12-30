@@ -1,0 +1,247 @@
+package bird
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// serve answers every command with the same reply and records the commands.
+func serve(t *testing.T, greeting, reply string) (Daemon, chan string) {
+	t.Helper()
+	dir := t.TempDir()
+	d := Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf")}
+	l, err := net.Listen("unix", d.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	cmds := make(chan string, 10)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(greeting))
+			cmd, _ := bufio.NewReader(c).ReadString('\n')
+			cmds <- strings.TrimSpace(cmd)
+			_, _ = c.Write([]byte(reply))
+			_ = c.Close()
+		}
+	}()
+	return d, cmds
+}
+
+const hello = "0001 BIRD 3.4.1 ready.\n"
+
+const sessions = `2002-Name       Proto      Table      State  Since         Info
+1002-static4    Static     master4    up     00:48:58.002  
+1006-  Created:            00:48:58.002
+   Channel ipv4
+     Routes:         3 imported, 0 exported, 3 preferred
+ 
+1002-bgp_a      BGP        ---        up     00:49:01.933  Established   
+1006-  Description:        ACME: east
+   BGP state:          Established
+     Neighbor address: 127.0.0.2
+     Neighbor AS:      4200000001
+     Local AS:         65000
+   Channel ipv4
+     State:          UP
+     Routes:         5 imported, 1 filtered, 4 exported, 2 preferred
+   Channel ipv6
+     Routes:         0 imported, 0 exported, 0 preferred
+ 
+1002-bgp_c      BGP        ---        start  00:48:58.002  Active        Socket: Connection refused
+1006-  BGP state:          Active
+     Neighbor address: fe80::2%eth0
+     Last error:       Socket: Connection refused
+ 
+0000 
+`
+
+func TestSessions(t *testing.T) {
+	d, cmds := serve(t, hello, sessions)
+	got, err := d.Sessions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []*Session{
+		{Neighbor: "127.0.0.2", PeerAS: 4200000001, LocalAS: 65000, Description: "ACME: east", State: "Established", Since: "00:49:01.933",
+			Families: []*Family{{"inet", 5, 1, 4, 2}, {Name: "inet6"}}},
+		{Neighbor: "fe80::2%eth0", State: "Active", Since: "00:48:58.002", LastError: "Socket: Connection refused", Families: []*Family{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v %+v", got[0], got[1])
+	}
+	if c := <-cmds; c != "show protocols all" {
+		t.Errorf("sent %q", c)
+	}
+}
+
+const routes = "1007-Table master4:\n" +
+	" 10.9.0.0/16          blackhole [static4 00:48:58.002] * (200)\n" +
+	"1012-\tpreference: 200\n \tsource: static\n" +
+	"1008-\tInternal route handling values: 0L 5G 0S id 1\n" +
+	"1007-                     unicast [bgp_b 00:49:01.933 from 127.0.0.1] (100/10) [AS65000i]\n" +
+	" \tvia 192.0.2.1 on eth0 weight 1\n \tvia 192.0.2.2 on eth1 weight 1\n" +
+	"1012-\tsource: BGP\n \tbgp_origin: IGP\n \tbgp_path: 65000 65001\n \tbgp_med: 5\n \tbgp_local_pref: 100\n" +
+	" \tbgp_community: (65000,1) (65000,2)\n \tbgp_large_community: (65000, 1, 2)\n" +
+	"1007-\n Table master6:\n 2001:db8::/48      unicast [direct1 00:49:12.886] * (240)\n \tdev eth0\n1012-\tsource: device\n0000 \n"
+
+func TestRoutes(t *testing.T) {
+	d, cmds := serve(t, hello, routes)
+	got, more, err := d.Routes(context.Background(), RouteQuery{Limit: 3})
+	if err != nil || more {
+		t.Fatal(err, more)
+	}
+	want := []*Route{
+		{Prefix: "10.9.0.0/16", Active: true, Type: "blackhole", Protocol: "static", Preference: 200, NextHops: []string{}, Age: "00:48:58.002"},
+		{Prefix: "10.9.0.0/16", Type: "unicast", Protocol: "BGP", Preference: 100, From: "127.0.0.1", Age: "00:49:01.933",
+			NextHops: []string{"192.0.2.1 on eth0 weight 1", "192.0.2.2 on eth1 weight 1"}, ASPath: "65000 65001", Origin: "IGP",
+			LocalPref: "100", MED: "5", Communities: "65000:1 65000:2 65000:1:2"},
+		{Prefix: "2001:db8::/48", Active: true, Type: "unicast", Protocol: "device", Preference: 240, NextHops: []string{"dev eth0"}, Age: "00:49:12.886"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		for _, r := range got {
+			t.Errorf("got %+v", r)
+		}
+	}
+	<-cmds
+	if got, more, err = d.Routes(context.Background(), RouteQuery{Limit: 1}); err != nil || !more || len(got) != 1 {
+		t.Errorf("limit: %d routes, more=%v, %v", len(got), more, err)
+	}
+}
+
+func TestRouteQueries(t *testing.T) {
+	for _, tt := range []struct {
+		q    RouteQuery
+		want string // "" means rejected
+	}{
+		{RouteQuery{}, "show route all"},
+		{RouteQuery{For: "192.0.2.1"}, "show route for 192.0.2.1 all"},
+		{RouteQuery{For: "192.0.2.1/24"}, "show route 192.0.2.0/24 all"},
+		{RouteQuery{Neighbor: "2001:db8::1"}, "show route all protocol bgp_2001_db8__1"},
+		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route all protocol bgp_fe80__1"},
+		{RouteQuery{For: "x\nconfigure"}, ""},
+		{RouteQuery{For: "fe80::1%x\ny"}, ""},
+		{RouteQuery{Neighbor: "bogus"}, ""},
+	} {
+		d, cmds := serve(t, hello, "8001 Network not found\n")
+		got, _, err := d.Routes(context.Background(), tt.q)
+		if tt.want == "" {
+			if err == nil {
+				t.Errorf("%+v accepted", tt.q)
+			}
+			continue
+		}
+		if err != nil || len(got) != 0 {
+			t.Errorf("%+v: %v, %v", tt.q, got, err)
+		}
+		if c := <-cmds; c != tt.want {
+			t.Errorf("%+v: sent %q, want %q", tt.q, c, tt.want)
+		}
+	}
+}
+
+func TestProtocolErrors(t *testing.T) {
+	for name, tt := range map[string][2]string{
+		"garbage greeting": {"hi\n", ""},
+		"garbage code":     {"12x4 hello\n", ""},
+		"closed early":     {hello, "0002-Reading\n"},
+	} {
+		d, _ := serve(t, tt[0], tt[1])
+		if err := d.Ping(context.Background()); err == nil {
+			t.Error(name)
+		}
+	}
+	d, _ := serve(t, hello, "+async\n0013 up\n")
+	if err := d.Ping(context.Background()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestConfigureReportsRefusalAndGivesUp(t *testing.T) {
+	d, _ := serve(t, hello, "0002-Reading\n8002 line 1: syntax error\n")
+	var refused *Error
+	if err := d.Configure(context.Background(), "x"); !errors.As(err, &refused) || !strings.Contains(err.Error(), "syntax error") {
+		t.Errorf("err = %v", err)
+	}
+	gone := Daemon{Socket: filepath.Join(t.TempDir(), "none"), Config: d.Config, StartTimeout: 150 * time.Millisecond}
+	if err := gone.Configure(context.Background(), "x"); err == nil {
+		t.Error("no daemon, no error")
+	}
+	gone.StartTimeout = time.Hour
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := gone.Configure(ctx, "x"); err == nil {
+		t.Error("cancelled, no error")
+	}
+	gone.Config = "/nonexistent/bird.conf"
+	if gone.Configure(ctx, "x") == nil || gone.Check(ctx, "x") == nil {
+		t.Error("unwritable, no error")
+	}
+}
+
+// TestRealDaemon drives an actual BIRD.
+func TestRealDaemon(t *testing.T) {
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("bird is not installed (make test)")
+	}
+	dir := t.TempDir()
+	d := Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf"), StartTimeout: 10 * time.Second}
+	const base = "router id 1.1.1.1;\nprotocol device {}\n"
+	ctx := context.Background()
+	if err := d.Check(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	boot := filepath.Join(dir, "boot.conf")
+	d2 := d
+	d2.Config = boot
+	d2.Socket = filepath.Join(dir, "none")
+	d2.StartTimeout = 0
+	_ = d2.Configure(ctx, base) // only writes the file
+	cmd := exec.Command("bird", "-f", "-c", d.Config, "-s", d.Socket, "-P", filepath.Join(dir, "pid"))
+	if err := exec.Command("cp", boot, d.Config).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	n := netip.MustParseAddr("192.0.2.1")
+	conf := base + "protocol static static4 { ipv4; route 10.0.0.0/8 blackhole; }\n" +
+		"protocol bgp " + ProtocolName(n) + " { disabled; local as 65000; neighbor 192.0.2.1 as 65001; ipv4 { import none; export none; }; }\n"
+	if err := d.Configure(ctx, conf); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Ping(ctx); err != nil {
+		t.Error(err)
+	}
+	var s []*Session
+	for range 50 { // reconfiguration is asynchronous
+		if s, _ = d.Sessions(ctx); len(s) == 1 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(s) != 1 || s[0].Neighbor != "192.0.2.1" || s[0].PeerAS != 65001 || s[0].State != "Down" {
+		t.Errorf("sessions: %+v", s)
+	}
+	r, _, err := d.Routes(ctx, RouteQuery{For: "10.1.2.3"})
+	if err != nil || len(r) != 1 || r[0].Type != "blackhole" || r[0].Protocol != "static" {
+		t.Errorf("routes: %+v, %v", r, err)
+	}
+	if r, _, err = d.Routes(ctx, RouteQuery{For: "99.1.2.3"}); err != nil || len(r) != 0 {
+		t.Errorf("no route: %+v, %v", r, err)
+	}
+}
