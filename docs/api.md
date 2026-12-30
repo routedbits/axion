@@ -82,6 +82,8 @@ fails with status 409 if someone else was faster.
 | `POST /v1/system/reboot` | operator | |
 | `POST /v1/system/poweroff` | operator | |
 | `POST /v1/system/api-token` | super-user | Generate a token |
+| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories |
+| `POST /v1/system/backup/{name}/push` | super-user | Push now; `?adopt=true` continues a branch of somebody else |
 | `GET /v1/system/certificates` | read-only | From an ACME server |
 | `POST /v1/system/certificates/{name}/renew` | operator | Try now |
 | `GET /v1/system/disks` | operator | Installation targets |

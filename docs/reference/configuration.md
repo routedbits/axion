@@ -484,6 +484,14 @@ Host settings.
 | `services api token <name>` | Token for automation (see: request api-token) |
 | `services api token <name> class read-only \| operator \| super-user` **!** | Permissions |
 | `services api token <name> hash <sha256>` **!** | SHA-256 of the token |
+| `backup <name>` | Git repository that gets each saved configuration |
+| `backup <name> url <url>` **!** | Repository, https:// or git@host:path |
+| `backup <name> branch <branch>` | Branch, only for this router (default: the host name) |
+| `backup <name> username <text>` | User for https (default: git) |
+| `backup <name> password <text>` | Password or access token for https |
+| `backup <name> host-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys of the server for ssh, in quotes |
+| `backup <name> include-secrets` | Also store passwords and keys; whoever can read the repository can use them |
+| `backup <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 
 ## telemetry
 

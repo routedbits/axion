@@ -52,7 +52,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 			}},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
 				{name: "certificates", help: "Certificates from Let's Encrypt or another server", run: noArgs(showCertificates), data: true},
-				{name: "commit", help: "Commit history", run: noArgs(showCommits), data: true},
+				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
+				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
+				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
@@ -79,6 +81,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "request", help: "Perform an action", sub: []*command{
 			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
 			{name: "system", help: "System actions", sub: []*command{
+				{name: "backup", help: "Manage copies of the configuration", sub: []*command{
+					{name: "push", help: "Push to a git repository now", run: pushBackup, complete: completeBackup},
+				}},
 				{name: "certificate", help: "Manage certificates", sub: []*command{
 					{name: "renew", help: "Obtain a certificate now", run: renewCertificate, complete: completeCertificate},
 				}},
@@ -183,20 +188,6 @@ func showSystem(s *Shell, ctx context.Context) error {
 			row("SSH host key:", i.SSHFingerprint)
 			if !i.CommitDeadline.IsZero() {
 				row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
-			}
-		})
-	})
-}
-
-func showCommits(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]api.Commit](ctx, s.Client, "/v1/config/history", nil)
-	if err != nil {
-		return err
-	}
-	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			for _, c := range l {
-				row(c.ID, c.Time.Format(time.DateTime), c.User, c.Comment)
 			}
 		})
 	})

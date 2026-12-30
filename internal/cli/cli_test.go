@@ -101,6 +101,16 @@ func TestConfigureSession(t *testing.T) {
 	r.contains(r.run("show system commit"), "0", "root", "done")
 
 	r.run("configure", "delete system host-name", "commit")
+	// What a commit has changed, and what an earlier one would change.
+	r.contains(r.run("run show system commit 0"), "Commit 0", "-      host-name r1;")
+	r.contains(r.run("run show system commit 1"), "done", "oldest commit")
+	r.contains(r.run("run show system rollback 1"), "+      host-name r1;")
+	r.contains(r.run("run show system rollback compare 1 0"), "-      host-name r1;")
+	r.contains(r.run("run show system rollback 0"), "No differences")
+	r.contains(r.run("run show system rollback 1 | display json"), `"from": "running"`, `"to": "1"`, "host-name r1")
+	r.fails("run show system commit 7", "no commit 7")
+	r.fails("run show system rollback compare 1", "usage")
+	r.fails("run show system rollback 7", "no such commit")
 	r.contains(r.run("rollback 1", "show | compare"), "+  system {")
 	r.contains(r.run("show | compare 1"), "")
 	r.contains(r.run("exit"), "not committed")

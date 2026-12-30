@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/jvoss/axion/internal/backup"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/dhcp"
@@ -61,6 +62,12 @@ type DHCP interface{ Leases() []dhcp.Lease }
 type Certificates interface {
 	Status() []certs.Status
 	Renew(name string) error
+}
+
+// Backups copies configurations to git repositories.
+type Backups interface {
+	Status() []backup.Status
+	Push(name string, adopt bool) error
 }
 
 // ClearRequest restarts a BGP session.

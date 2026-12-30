@@ -18,6 +18,7 @@ import (
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/backup"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/collector"
@@ -137,6 +138,23 @@ func (m *Machine) Restart(name string) error {
 
 // UseCertificate implements system.SecureListener.
 func (*Machine) UseCertificate(string) {}
+
+// Backups implements api.Backups.
+type Backups struct{ M *Machine }
+
+// Status implements api.Backups.
+func (Backups) Status() []backup.Status {
+	return []backup.Status{{Name: "repo", URL: "git@git.example.net:me/routers.git", Branch: "r1", Commit: "0123456789abcdef", Pushed: time.Unix(0, 0).UTC(),
+		Waiting: 2, Error: "connection refused", NextAttempt: time.Now().Add(time.Minute), PublicKey: "ssh-ed25519 AAAA"}}
+}
+
+// Push implements api.Backups.
+func (b Backups) Push(name string, adopt bool) error {
+	if name != "repo" {
+		return backup.ErrUnknown
+	}
+	return b.M.call(fmt.Sprintf("push %s %v", name, adopt))
+}
 
 // Status implements api.Certificates.
 func (*Machine) Status() []certs.Status {
@@ -311,7 +329,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, DHCP: m, Certificates: m, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, Platform: m, Health: m, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Certificates: m, Log: log}.Collect}, m
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: Backups{m}, Log: log}.Collect}, m
 }

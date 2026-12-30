@@ -24,6 +24,7 @@ type Sources struct {
 	Health       api.Health
 	Logs         *logs.Buffer
 	Certificates api.Certificates
+	Backups      api.Backups
 	Log          *slog.Logger
 }
 
@@ -54,7 +55,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"optics", s.optics},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -131,6 +132,14 @@ func (s Sources) certificates(_ context.Context, m *metrics.Set) error {
 		if !c.NotAfter.IsZero() {
 			m.Add("axion_certificate_expiry_seconds", metrics.Gauge, "Unix time at which the certificate expires", float64(c.NotAfter.Unix()), "certificate", c.Name)
 		}
+	}
+	return nil
+}
+
+func (s Sources) backups(_ context.Context, m *metrics.Set) error {
+	for _, b := range s.Backups.Status() {
+		m.Add("axion_backup_success", metrics.Gauge, "Whether the last push to a git repository worked", boolean(b.Error == ""), "backup", b.Name)
+		m.Add("axion_backup_waiting_commits", metrics.Gauge, "Saved configurations that are not pushed yet", float64(b.Waiting), "backup", b.Name)
 	}
 	return nil
 }

@@ -31,7 +31,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "replace", help: "Replace the candidate", run: runLoad("text", "replace")},
 			{name: "set", help: "Run set and delete commands", run: runLoad("set", "merge")},
 		}},
-		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: hint("<number>", "See: run show system commit")},
+		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: completeCommits},
 		{name: "run", help: "Run an operational command", run: runOperational, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 			defer func() { s.configuring = true }()
 			s.configuring = false
@@ -118,7 +118,7 @@ func runShow(s *Shell, ctx context.Context, args []string) error {
 			from = rest[0]
 		}
 		out, err := s.Client.Diff(ctx, from, "candidate")
-		s.printf("%s", out)
+		s.printf("%s", s.paintDiff(out))
 		return err
 	}
 	path, format, err := display(args)

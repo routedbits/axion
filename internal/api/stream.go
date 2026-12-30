@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/backup"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/logs"
@@ -353,6 +354,14 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/system/certificates/{name}/renew", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		err := s.Certificates.Renew(r.PathValue("name"))
 		if errors.Is(err, certs.ErrUnknown) {
+			err = badRequest(err)
+		}
+		return nil, err
+	})
+	s.route(mux, "GET /v1/system/backup", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Backups.Status(), nil })
+	s.route(mux, "POST /v1/system/backup/{name}/push", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		err := s.Backups.Push(r.PathValue("name"), r.URL.Query().Get("adopt") == "true")
+		if errors.Is(err, backup.ErrUnknown) {
 			err = badRequest(err)
 		}
 		return nil, err

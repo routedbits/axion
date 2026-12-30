@@ -155,7 +155,11 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 		return s.live(ctx, interval, func(ctx context.Context) error { return s.pipe(ctx, command) }, nil)
 	case "display":
 		if len(args) == 1 && args[0] == "json" {
-			if c, plain, err := resolve(s.commands(), command); err == nil && c.data {
+			c, plain, err := resolve(s.commands(), command)
+			if err == nil && s.configuring && c.name == "run" {
+				c, plain, err = resolve(operationalCommands, plain)
+			}
+			if err == nil && c.data {
 				s.json = true
 				defer func() { s.json = false }()
 				return c.run(s, ctx, plain)

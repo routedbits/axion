@@ -139,6 +139,54 @@ telemetry {
 
 SSH does not use certificates of this kind; compare its fingerprint.
 
+## Backup to git
+
+Each configuration that is saved can be pushed to a git repository, on GitHub,
+GitLab, Gitea or any server with git over https or ssh:
+
+```junos
+system {
+    host-name edge1;
+    backup {
+        github {
+            url git@github.com:example/routers.git;
+            host-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        }
+        internal {
+            url https://git.example.net/network/routers.git;
+            password "access token";
+            branch backup/edge1;
+        }
+    }
+}
+```
+
+* A push follows each `commit`, and with `commit confirmed` the second `commit`
+  that makes it permanent. What goes back by itself is never pushed.
+* The git commit has the user, the time and the comment of the commit on the
+  router. If the server cannot be reached, commits wait and are pushed later,
+  all of them and in order.
+* Each router has **a branch of its own**, named like the host, with the file
+  `axion.conf`. It never forces a push. If the branch has commits of somebody
+  else, nothing happens until you allow it with
+  `request system backup push github adopt`; those commits stay in the history,
+  but their files are not in the newest version any more.
+* **Passwords and keys are left out**, and appear as `SECRET-DATA`. After loading
+  such a backup, set them again. `include-secrets` stores them too: only use it
+  with a private repository, as git never forgets.
+
+With **ssh** the router uses a key of its own. `show system backup` prints it;
+allow it to write, on GitHub under *Settings, Deploy keys*. Without `host-key`,
+the error message tells the key of the server: compare it with the one that the
+operator of the server publishes, then configure it. The one above is that of
+GitHub.
+
+With **https**, `password` is an access token that may write to this repository
+only (GitHub: a fine-grained token with *Contents: read and write*).
+
+The connection uses the default instance unless there is a
+[`routing-instance`](vrf.md#management).
+
 ## Messages
 
 ```junos
@@ -239,5 +287,6 @@ telemetry {
 | `axion_bgp_session_up == 0` | A session is down |
 | `rate(axion_interface_errors_total[5m]) > 0` | Errors on an interface |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
+| `axion_backup_success == 0` | The configuration cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service crashed |

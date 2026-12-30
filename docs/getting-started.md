@@ -122,9 +122,20 @@ a part fails, the configuration before is restored.
 | `commit check` | Only check |
 | `commit confirmed 5` | Go back in 5 minutes unless you `commit` again. **Use it for everything that may lock you out** |
 | `commit comment "new peer"` | Leave a note |
-| `run show system commit` | History |
+| `run show system commit` | History: the last 50 commits, with date, user and comment |
+| `run show system commit 3` | What commit 3 changed |
+| `run show system rollback 3` | What would change if you went back to commit 3 |
+| `run show system rollback compare 5 2` | The difference between two of them |
 | `rollback 1`, then `commit` | The configuration before the last commit |
 | `rollback 0` | Forget the changes in the candidate |
+
+The numbers count back from the newest commit, which is 0. Press `?` or Tab
+behind `rollback` for a list with the dates. `rollback 3` only fills the
+candidate: look at it with `show | compare`, change it further if you want, and
+`commit`. That is a new commit, so nothing is ever lost by going back.
+
+Commits are kept on the router. To keep them [in a git
+repository](management.md#backup-to-git) as well takes a few lines.
 
 A confirmed commit that nobody confirms is undone by a reboot as well.
 

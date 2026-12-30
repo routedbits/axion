@@ -2,8 +2,10 @@
 package features
 
 import (
+	"github.com/jvoss/axion/internal/backup"
 	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/engine"
+	backupfeature "github.com/jvoss/axion/internal/features/backup"
 	"github.com/jvoss/axion/internal/features/firewall"
 	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/routing"
@@ -21,8 +23,10 @@ type Backends struct {
 	// BMP reaches stations in routing instances.
 	BMP *relay.Relay
 	// DHCP runs the clients of the interfaces.
-	DHCP      *dhcp.Manager
-	System    system.Feature
+	DHCP   *dhcp.Manager
+	System system.Feature
+	// Backup pushes configurations to git repositories.
+	Backup    *backup.Manager
 	Telemetry telemetry.Feature
 }
 
@@ -41,5 +45,6 @@ func All(b Backends, fw *firewall.Feature) []engine.Feature {
 		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure},
 		b.System,
 		b.Telemetry,
+		backupfeature.Feature{Configure: b.Backup.Configure},
 	}
 }

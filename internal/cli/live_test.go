@@ -151,6 +151,8 @@ func TestShowState(t *testing.T) {
 		"show route advertised neighbor 192.0.2.2": {"10.0.0.0/8"},
 		"show route filtered 192.0.2.1":            {"None. Rejected routes are only remembered"},
 		"show instances":                           {"default   1/2  1,000,000    0            eth0 dum0", "red       0/0  0            1"},
+		"show system backup":                       {"repo    failed", "ssh-ed25519 AAAA", "connection refused"},
+		"request system backup push repo adopt":    {"Started"},
 		"show system certificates":                 {"web          valid", "CN=Fake CA", "new          missing", "new: no address for r2.example.net, next attempt"},
 		"request system certificate renew web":     {"Started"},
 		"show rpki":                                {"cache  up Established"},

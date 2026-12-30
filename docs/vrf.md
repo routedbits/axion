@@ -157,7 +157,8 @@ telemetry {
 }
 ```
 
-This holds for BMP stations, RPKI servers, syslog, Loki and remote write. Names
+This holds for BMP stations, RPKI servers, syslog, Loki, remote write and
+backups to git. Names
 of servers are looked up with the `name-server` of the router, through the
 management instance.
 

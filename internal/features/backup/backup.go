@@ -1,0 +1,94 @@
+// Package backup configures git repositories that get each configuration.
+package backup
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/backup"
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/schema"
+	"github.com/jvoss/axion/internal/vrf"
+)
+
+const defaultHostname = "axion"
+
+// Feature implements engine.Feature.
+type Feature struct {
+	// Configure sets the destinations.
+	Configure func([]backup.Destination)
+}
+
+// Name implements engine.Feature.
+func (Feature) Name() string { return "backup" }
+
+// Schema implements engine.Feature.
+func (Feature) Schema() []*schema.Node {
+	leaf := func(name, help string, t schema.Type) *schema.Node {
+		return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: t}
+	}
+	url := leaf("url", "Repository, https:// or git@host:path", schema.Func("<url>", func(s string) (string, error) {
+		_, err := backup.ParseURL(s)
+		return s, err
+	}))
+	url.Required = true
+	password := leaf("password", "Password or access token for https", schema.Text)
+	password.Secret = true
+	return []*schema.Node{{Name: "system", Help: "Host name, users and management services", Children: []*schema.Node{
+		{Name: "backup", Help: "Git repository that gets each saved configuration", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			url,
+			leaf("branch", "Branch, only for this router (default: the host name)", schema.Match("<branch>", `[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9_-]+)*`)),
+			leaf("username", "User for https (default: git)", schema.Text),
+			password,
+			{Name: "host-key", Help: "Public keys of the server for ssh, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
+			{Name: "include-secrets", Help: "Also store passwords and keys; whoever can read the repository can use them", Kind: schema.Flag},
+			vrf.Selector(),
+		}},
+	}}}
+}
+
+// Validate implements engine.Feature.
+func (Feature) Validate(c *config.Node) (errs []error) {
+	seen := map[string]string{}
+	for _, d := range Translate(c) {
+		if other, ok := seen[d.URL+" "+d.Branch]; ok {
+			errs = append(errs, fmt.Errorf("system backup %s: %s uses the same branch", d.Name, other))
+		}
+		seen[d.URL+" "+d.Branch] = d.Name
+		u, err := backup.ParseURL(d.URL)
+		if err != nil {
+			continue // reported by the schema
+		}
+		if u.Scheme == "ssh" && (d.Username != "" || d.Password != "") {
+			errs = append(errs, fmt.Errorf("system backup %s: username and password are for https; with ssh the router uses its key", d.Name))
+		}
+		if u.Scheme == "https" && len(d.HostKeys) > 0 {
+			errs = append(errs, fmt.Errorf("system backup %s: host-key is for ssh", d.Name))
+		}
+	}
+	return errs
+}
+
+// Check implements engine.Feature.
+func (Feature) Check(context.Context, *config.Node) error { return nil }
+
+// Apply implements engine.Feature.
+func (f Feature) Apply(_ context.Context, c *config.Node) error {
+	f.Configure(Translate(c))
+	return nil
+}
+
+// Translate reads the destinations from a configuration.
+func Translate(c *config.Node) (out []backup.Destination) {
+	host := cmp.Or(c.Get("system").Str("host-name"), defaultHostname)
+	for _, n := range c.Get("system").Entries("backup") {
+		out = append(out, backup.Destination{
+			Name: n.Key, URL: n.Str("url"), Branch: cmp.Or(n.Str("branch"), strings.ToLower(host)), Username: n.Str("username"), Password: n.Str("password"),
+			HostKeys: n.Strs("host-key"), IncludeSecrets: n.Has("include-secrets"), Instance: vrf.Selected(n), Hostname: host,
+		})
+	}
+	return out
+}

@@ -62,7 +62,6 @@ func brokenBundle(t *testing.T) string {
 	dir := t.TempDir()
 	root, bundle := filepath.Join(dir, "root"), filepath.Join(dir, "broken.img")
 	command(t, "unsquashfs", "-q", "-n", "-d", root, out+"axion.img")
-	check(t, os.WriteFile(filepath.Join(root, "sbin/init"), []byte("not a program"), 0o755)) // replaced below if a link
 	check(t, os.Remove(filepath.Join(root, "sbin/init")))
 	command(t, "mksquashfs", root, filepath.Join(dir, "sq"), "-quiet", "-no-progress", "-comp", "gzip")
 	command(t, "go", "run", "../../cmd/axtool", "sign", "../../keys/release.key", "broken", filepath.Join(dir, "sq"), bundle)

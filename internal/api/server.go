@@ -54,6 +54,7 @@ type Server struct {
 	// Collect gathers metrics.
 	Collect      func(ctx context.Context) *metrics.Set
 	Certificates Certificates
+	Backups      Backups
 	// Fingerprint identifies the TLS certificate.
 	Fingerprint string
 	// SSHFingerprint identifies the SSH host key.

@@ -19,11 +19,13 @@ import (
 
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/auth"
+	"github.com/jvoss/axion/internal/backup"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/cli"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/collector"
+	"github.com/jvoss/axion/internal/config"
 	"github.com/jvoss/axion/internal/dhcp"
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/features"
@@ -109,18 +111,20 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	if container {
 		watch.Watchdog, watch.NoRestart = "", platform.ErrContainer
 	}
+	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
+	backups := &backup.Manager{Dir: configDir, Log: log, History: store.List, Key: func() (ssh.Signer, error) { return sshd.HostKey(filepath.Join(configDir, "backup.key")) }}
 	certificates := &certs.Manager{Dir: filepath.Join(configDir, "acme"), Log: log, HTTP: http.DefaultClient,
 		Listen: func(ctx context.Context) (net.Listener, error) {
 			return api.ListenOn(ctx, strconv.Itoa(system.ChallengePort))
 		}}
-	sources := collector.Sources{Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Logs: buffer, Certificates: certificates, Log: log}
+	sources := collector.Sources{Status: monitor, Routing: router, Firewall: fw, Platform: machine, Health: watch, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
 	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
 	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
 	remote := &api.Listeners{Log: log, TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
 
 	remote.Certificates, scrape.Certificates = certificates.Get, certificates.Get
-	server.Certificates = certificates
+	server.Certificates, server.Backups = certificates, backups
 
 	hostKey, err := sshd.HostKey(filepath.Join(configDir, "ssh_host_key"))
 	if err != nil {
@@ -129,16 +133,20 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	server.SSHFingerprint = ssh.FingerprintSHA256(hostKey.PublicKey())
 	shell := &sshd.Server{Key: hostKey, Log: log}
 
-	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
 	server.DHCP = leases
-	e, err := engine.New(store, log, features.All(features.Backends{
-		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, BMP: &relay.Relay{Log: log},
+	e, err := engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
+		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, BMP: &relay.Relay{Log: log}, Backup: backups,
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw)...)
 	if err != nil {
 		return err
+	}
+	backups.Hide = func(text string) (string, error) {
+		c := config.New(e.Running().Schema)
+		err := c.ParseText(text)
+		return config.Text(c, config.Options{HideSecrets: true}), err
 	}
 	leases.Changed = func() {
 		if err := e.Reapply(ctx); err != nil {
@@ -198,6 +206,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	go func() { errs <- api.HTTPServer(api.Local(handler), log).Serve(local) }()
 	go watch.Run(ctx)
 	go certificates.Run(ctx)
+	go backups.Run(ctx)
 	log.Info("ready", "version", version, "slot", machine.SlotSet.Running)
 
 	if !recovery {
