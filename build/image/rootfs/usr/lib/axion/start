@@ -8,7 +8,7 @@ mount -t tmpfs -o nosuid,nodev,noexec,size=8m,mode=755 var /var
 mkdir -p /var/run /var/log /run/resolv
 
 # Before the network drivers, so that every interface starts with these values.
-modprobe ipv6
+sysctl -q -p /etc/sysctl.d/network.conf
 sysctl -q -p /etc/sysctl.conf
 find /sys/devices -name modalias -exec cat {} + | sort -u | xargs modprobe -qa 2>/dev/null
 ip link set lo up

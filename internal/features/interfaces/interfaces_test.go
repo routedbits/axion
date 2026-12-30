@@ -59,6 +59,19 @@ func (f *fakeNet) SetMTU(n string, m int) error {
 func (f *fakeNet) SetUp(n string, up bool) error {
 	return f.do("up", n, func(l *netif.Link) { l.Up = up })
 }
+func (f *fakeNet) SetMAC(n, mac string) error {
+	// Like a card that has to go down for it.
+	return f.do("mac", n, func(l *netif.Link) {
+		l.MAC = mac
+		l.Addresses = slices.DeleteFunc(l.Addresses, func(p netip.Prefix) bool { return p.Addr().Is6() })
+	})
+}
+func (f *fakeNet) SetLinkMode(n string, m netif.LinkMode) error {
+	if l := find(f.links, n); l == nil || l.Hardware == nil {
+		return netif.ErrLinkMode
+	}
+	return f.do("mode", n, func(l *netif.Link) { l.Hardware = &netif.Hardware{PermanentMAC: l.Hardware.PermanentMAC, LinkMode: m} })
+}
 func (f *fakeNet) AddAddress(n string, a netip.Prefix) error {
 	return f.do("add", n, func(l *netif.Link) { l.Addresses = append(l.Addresses, a) })
 }
@@ -105,7 +118,7 @@ func parse(t *testing.T, text string) *config.Node {
 
 func apply(t *testing.T, n *fakeNet, text string) error {
 	t.Helper()
-	return Feature{n}.Apply(context.Background(), parse(t, text))
+	return Feature{Net: n}.Apply(context.Background(), parse(t, text))
 }
 
 func TestApplyReachesDesiredState(t *testing.T) {
@@ -189,7 +202,7 @@ func TestOneFailureDoesNotStopTheOthers(t *testing.T) {
 
 func TestCheck(t *testing.T) {
 	n := newKernel()
-	check := func(text string) error { return Feature{n}.Check(context.Background(), parse(t, text)) }
+	check := func(text string) error { return Feature{Net: n}.Check(context.Background(), parse(t, text)) }
 	if err := check(full); err != nil {
 		t.Error(err)
 	}
@@ -199,6 +212,86 @@ func TestCheck(t *testing.T) {
 	n.listErr = errors.New("no netlink")
 	if check(full) == nil || apply(t, n, full) == nil {
 		t.Error("list error ignored")
+	}
+}
+
+func TestMACType(t *testing.T) {
+	for _, bad := range []string{"", "x", "02:00:00:00:00", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "01:00:5e:00:00:01", "02:00:00:00:00:00:00:01"} {
+		if _, err := macType.Parse(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"eth0": true, "eth12": true, "dum0": true, "wg7": true,
+		"eth": false, "eth01": false, "ETH0": false, "eth0.100": false, "eth10000": false,
+		"enp3s0": false, "ens18": false, "lo": false, "dummy0": false, "wg-office": false, "rename0": false,
+	} {
+		if _, err := NameType.Parse(name); (err == nil) != ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestSharedCards(t *testing.T) {
+	n := &fakeNet{links: []netif.Link{
+		{Name: "eth0", Kind: netif.Ethernet, MTU: 1500, Up: true, Addresses: prefixes("172.20.20.2/24")},
+		{Name: "eth1", Kind: netif.Ethernet, MTU: 1500},
+	}}
+	f := Feature{Net: n, Shared: map[string]bool{}}
+	step := func(text string, eth0, eth1 []netip.Prefix) {
+		t.Helper()
+		if err := f.Apply(context.Background(), parse(t, text)); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(n.links[0].Addresses, eth0) || !slices.Equal(n.links[1].Addresses, eth1) {
+			t.Errorf("addresses %v and %v, want %v and %v", n.links[0].Addresses, n.links[1].Addresses, eth0, eth1)
+		}
+	}
+	theirs, ours := prefixes("172.20.20.2/24"), prefixes("192.0.2.1/24")
+	step("interfaces { eth1 { family inet { address 192.0.2.1/24; } } }", theirs, ours)
+	step("", theirs, nil) // cleaned up behind ourselves
+	n.links[1].Addresses = prefixes("198.51.100.1/24")
+	step("", theirs, prefixes("198.51.100.1/24"))
+	step("interfaces { eth0 { family inet { address 192.0.2.1/24; } } }", ours, prefixes("198.51.100.1/24"))
+}
+
+func TestCard(t *testing.T) {
+	const own = "52:54:00:00:00:01"
+	auto := netif.LinkMode{Speed: 1000, Duplex: "full", Autoneg: true}
+	n := &fakeNet{links: []netif.Link{{
+		Name: "eth0", Kind: netif.Ethernet, MTU: 1500, Up: true, MAC: own, Addresses: prefixes("2001:db8::1/64"),
+		Hardware: &netif.Hardware{PermanentMAC: own, LinkMode: auto},
+	}}}
+	step := func(text, mac string, mode netif.LinkMode, log ...string) {
+		t.Helper()
+		n.log = nil
+		if err := apply(t, n, text); err != nil {
+			t.Fatal(err)
+		}
+		if l := n.links[0]; l.MAC != mac || l.Hardware.LinkMode != mode {
+			t.Errorf("mac %s mode %+v, want %s %+v", l.MAC, l.Hardware.LinkMode, mac, mode)
+		}
+		if !slices.Equal(n.log, log) {
+			t.Errorf("log %q, want %q", n.log, log)
+		}
+	}
+	const v6 = " family inet6 { address 2001:db8::1/64; } } }"
+	step("interfaces { eth0 {"+v6, own, auto)
+	fixed := "interfaces { eth0 { mac-address 02-00-00-00-00-AA; speed 100m; duplex half;" + v6
+	half := netif.LinkMode{Speed: 100, Duplex: "half"}
+	step(fixed, "02:00:00:00:00:aa", half, "mac eth0", "mode eth0", "add eth0") // the lost address is back
+	step(fixed, "02:00:00:00:00:aa", half)
+	step("interfaces { eth0 { speed 1g;"+v6, own, netif.LinkMode{Speed: 1000, Duplex: "full"}, "mac eth0", "mode eth0", "add eth0")
+	step("", own, netif.LinkMode{Autoneg: true}, "mode eth0", "del eth0", "up eth0")
+
+	for _, op := range []string{"mac", "mode"} {
+		n.fail, n.links[0].Hardware = op, &netif.Hardware{PermanentMAC: own, LinkMode: auto}
+		if err := apply(t, n, fixed); err == nil || !strings.Contains(err.Error(), "eth0: ") {
+			t.Errorf("%s: err = %v", op, err)
+		}
 	}
 }
 
@@ -217,6 +310,9 @@ func TestValidate(t *testing.T) {
 		"same LL is ok":  {"interfaces { eth0 { family inet6 { address fe80::1/64; } } eth1 { family inet6 { address fe80::1/64; } } }", nil},
 		"small v6 mtu":   {"interfaces { eth0 { mtu 1000; family inet6 { address 2001:db8::1/64; } } }", []string{"1280"}},
 		"wg on ethernet": {"interfaces { eth0 { wireguard { private-key " + k1 + "; } } }", []string{"only wgN"}},
+		"mac on dummy":   {"interfaces { dum0 { mac-address 02:00:00:00:00:01; speed 1g; } }", []string{"mac-address is only", "speed is only"}},
+		"lonely duplex":  {"interfaces { eth0 { duplex half; } }", []string{"needs a speed"}},
+		"fast half":      {"interfaces { eth0 { speed 10g; duplex half; } }", []string{"half duplex"}},
 		"wg without":     {"interfaces { wg0; }", []string{"section is missing"}},
 		"same peer key":  {wg("peer a { public-key " + k2 + "; } peer b { public-key " + k2 + "; }"), []string{"same public-key"}},
 		"same allowed":   {wg("peer a { allowed-ips 10.0.0.0/8; } peer b { allowed-ips 10.0.0.0/8; }"), []string{"claimed by peers a and b"}},

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -44,16 +43,23 @@ const (
 
 // Run runs the daemon until ctx ends or it fails.
 func Run(ctx context.Context, version string, log *slog.Logger) error {
+	return run(ctx, version, log, nil)
+}
+
+// run also serves containers, where stop ends the container. On a machine it
+// is nil.
+func run(ctx context.Context, version string, log *slog.Logger, stop func()) error {
+	container := stop != nil
 	// Trade a little CPU for memory: the daemon is idle most of the time.
 	debug.SetGCPercent(30)
 
 	key, err := platform.Key(filepath.Join(assetsDir, "release.pub"))
-	if err != nil {
+	if err != nil && !container { // containers have no system images to check
 		return err
 	}
 	machine := &platform.Machine{
 		Version: version, Proc: "/proc", Sys: "/sys", Dev: "/dev", Work: runDir,
-		Assets: filepath.Join(assetsDir, "boot"), Bundle: liveBundle, Commits: filepath.Join(configDir, "commits"),
+		Assets: filepath.Join(assetsDir, "boot"), Bundle: liveBundle, Config: configDir, Stop: stop,
 	}
 	machine.SlotSet = &image.Slots{
 		Running: platform.Cmdline("/proc", "axion.slot"), Key: key, Open: machine.OpenSlot, Env: platform.Env{Machine: machine},
@@ -63,16 +69,17 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	server := &api.Server{Status: netif.Kernel{}, Platform: machine, Log: log, Fingerprint: fingerprint}
+	monitor := netif.NewMonitor(netif.Kernel{})
+	server := &api.Server{Status: monitor, Platform: machine, Log: log, Fingerprint: fingerprint}
 	router := bird.Daemon{Socket: filepath.Join(birdDir, "bird.ctl"), Config: filepath.Join(birdDir, "bird.conf"), StartTimeout: 20 * time.Second}
 	fw := &firewall.Feature{Run: firewall.Exec}
 	server.Routing, server.Firewall = router, fw
 	remote := &api.Listeners{Log: log, TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
 
-	store := engine.DirStore{Dir: machine.Commits, Keep: keepCommits}
+	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	e, err := engine.New(store, log, features.All(features.Backends{
-		Net: netif.Kernel{}, Router: router,
-		System: system.Feature{ResolvConf: resolvConf, API: remote, SetHostname: func(s string) error { return syscall.Sethostname([]byte(s)) }},
+		Net: netif.Kernel{}, Shared: container, Router: router,
+		System: system.Feature{ResolvConf: resolvConf, API: remote, SetHostname: hostname(container)},
 	}, fw)...)
 	if err != nil {
 		return err
@@ -85,6 +92,13 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 	if recovery {
 		log.Warn("recovery mode: the saved configuration is not applied")
 	}
+	if container {
+		if err := seed(e); err != nil {
+			log.Error("the startup configuration is not usable", "file", startupConf, "error", err)
+		}
+	} else {
+		nameCards(e, log)
+	}
 	bootErr := e.Boot(ctx, recovery)
 	if _, err := os.Stat(configLost); err == nil {
 		bootErr = errors.Join(errors.New("the configuration partition is not usable, changes will be lost"), bootErr)
@@ -92,6 +106,22 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 	if bootErr != nil {
 		log.Error("startup configuration has problems", "error", bootErr)
 	}
+
+	go monitor.Run(ctx)
+	go func() {
+		err := netif.WatchCards(ctx, func(names []string) {
+			log.Info("new network cards", "names", names)
+			if !container {
+				nameCards(e, log)
+			}
+			if err := e.Reapply(ctx); err != nil {
+				log.Error("cannot configure everything", "error", err)
+			}
+		})
+		if err != nil {
+			log.Error("new network cards will not be noticed", "error", err)
+		}
+	}()
 
 	local, err := listenLocal()
 	if err != nil {
@@ -102,7 +132,14 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 	log.Info("ready", "version", version, "slot", machine.SlotSet.Running)
 
 	if !recovery {
-		go confirmSlot(ctx, machine, router, bootErr, log)
+		go func() {
+			healthy := func(ctx context.Context) error { return errors.Join(bootErr, router.Ping(ctx)) }
+			if !settle(ctx, machine.SlotSet, healthy, confirmPeriod, log) {
+				if err := machine.Reboot(); err != nil {
+					log.Error("reboot failed", "error", err)
+				}
+			}
+		}()
 	}
 	select {
 	case <-ctx.Done():
@@ -112,6 +149,31 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 			return nil
 		}
 		return err
+	}
+}
+
+func hostname(container bool) func(string) error {
+	return func(name string) error {
+		if container && name == system.DefaultHostname {
+			return nil // keep the name that the container was given
+		}
+		err := syscall.Sethostname([]byte(name))
+		if container && errors.Is(err, syscall.EPERM) {
+			return nil // decided by the runtime
+		}
+		return err
+	}
+}
+
+// nameCards must run before any interface is configured.
+func nameCards(e *engine.Engine, log *slog.Logger) {
+	saved, err := e.At(0)
+	if err != nil {
+		log.Warn("cannot read the saved configuration to reserve interface names", "error", err)
+	}
+	reserved := func(name string) bool { return err != nil || saved.Entry("interfaces", name) != nil }
+	if err := netif.NameCards("/sys", filepath.Join(configDir, "cards.json"), reserved); err != nil {
+		log.Error("interface names may have changed", "error", err)
 	}
 }
 
@@ -126,32 +188,4 @@ func listenLocal() (net.Listener, error) {
 		return nil, err
 	}
 	return l, os.Chmod(Socket, 0o600)
-}
-
-// confirmSlot keeps a new system image if the router works with it, and
-// returns to the previous one otherwise.
-func confirmSlot(ctx context.Context, m *platform.Machine, router bird.Daemon, bootErr error, log *slog.Logger) {
-	ok, err := m.SlotSet.Confirmed()
-	if ok {
-		return
-	}
-	if err == nil {
-		err = bootErr
-	}
-	for end := time.Now().Add(confirmPeriod); err == nil; {
-		if err = router.Ping(ctx); err == nil {
-			if err = m.SlotSet.Confirm(); err == nil {
-				log.Info("new system image confirmed", "slot", m.SlotSet.Running)
-				return
-			}
-		}
-		if time.Now().Before(end) {
-			err = nil
-		}
-		time.Sleep(time.Second)
-	}
-	log.Error("new system image does not work, returning to the previous one", "error", err)
-	if err := m.Reboot(); err != nil {
-		log.Error(fmt.Sprintf("reboot failed: %v", err))
-	}
 }

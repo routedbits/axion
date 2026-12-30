@@ -22,12 +22,59 @@ type Link struct {
 	MTU       int            `json:"mtu"`
 	MAC       string         `json:"mac,omitempty"`
 	Addresses []netip.Prefix `json:"addresses"`
-	RxBytes   uint64         `json:"rx_bytes"`
-	TxBytes   uint64         `json:"tx_bytes"`
-	RxPackets uint64         `json:"rx_packets"`
-	TxPackets uint64         `json:"tx_packets"`
-	RxErrors  uint64         `json:"rx_errors"`
-	TxErrors  uint64         `json:"tx_errors"`
+	Counters
+	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
+	// CarrierChanges counts how often the link went up or down.
+	CarrierChanges int `json:"carrier_changes"`
+	// Set by Monitor.
+	LastChange time.Time `json:"last_change,omitzero"` // of the carrier, if seen
+	Rates      *Rates    `json:"rates,omitempty"`
+}
+
+// Counters count since the interface exists.
+type Counters struct {
+	RxBytes    uint64 `json:"rx_bytes"`
+	TxBytes    uint64 `json:"tx_bytes"`
+	RxPackets  uint64 `json:"rx_packets"`
+	TxPackets  uint64 `json:"tx_packets"`
+	RxErrors   uint64 `json:"rx_errors"` // includes the kinds below
+	TxErrors   uint64 `json:"tx_errors"`
+	RxDropped  uint64 `json:"rx_dropped"`
+	TxDropped  uint64 `json:"tx_dropped"`
+	Multicast  uint64 `json:"rx_multicast"`
+	RxCRC      uint64 `json:"rx_crc_errors"`
+	RxFrame    uint64 `json:"rx_frame_errors"`
+	RxLength   uint64 `json:"rx_length_errors"`
+	RxOverrun  uint64 `json:"rx_overruns"` // the card or its queue was full
+	TxCarrier  uint64 `json:"tx_carrier_errors"`
+	TxAborted  uint64 `json:"tx_aborted_errors"`
+	TxOverrun  uint64 `json:"tx_overruns"`
+	Collisions uint64 `json:"collisions"`
+}
+
+// Hardware describes a network card.
+type Hardware struct {
+	Slot         string `json:"slot"`
+	Driver       string `json:"driver,omitempty"`
+	PermanentMAC string `json:"permanent_mac,omitempty"`
+	LinkMode
+}
+
+// LinkMode is how a card talks to the other end of the cable. Virtual cards
+// often do not know.
+type LinkMode struct {
+	Speed   int    `json:"speed_mbps,omitempty"` // 0 if unknown
+	Duplex  string `json:"duplex,omitempty"`     // "full", "half" or unknown
+	Autoneg bool   `json:"autoneg"`
+}
+
+// Rates are averages over the last seconds.
+type Rates struct {
+	Seconds   float64 `json:"seconds"` // the period
+	RxBits    float64 `json:"rx_bits_per_second"`
+	TxBits    float64 `json:"tx_bits_per_second"`
+	RxPackets float64 `json:"rx_packets_per_second"`
+	TxPackets float64 `json:"tx_packets_per_second"`
 }
 
 // Tunnel is the desired configuration of a WireGuard interface.
@@ -71,6 +118,9 @@ type Backend interface {
 	Delete(name string) error
 	SetMTU(name string, mtu int) error
 	SetUp(name string, up bool) error
+	SetMAC(name, mac string) error
+	// SetLinkMode sets speed and duplex, or negotiates them if Autoneg is set.
+	SetLinkMode(name string, m LinkMode) error
 	AddAddress(name string, a netip.Prefix) error
 	DelAddress(name string, a netip.Prefix) error
 	SetTunnel(name string, t Tunnel) error

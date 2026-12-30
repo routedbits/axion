@@ -42,6 +42,7 @@ type Info struct {
 	Version        string    `json:"version"`
 	Kernel         string    `json:"kernel"`
 	Slot           string    `json:"slot"` // "" when running from the ISO
+	Container      bool      `json:"container"`
 	Uptime         int64     `json:"uptime_seconds"`
 	MemoryTotal    int64     `json:"memory_total_bytes"`
 	MemoryFree     int64     `json:"memory_available_bytes"`
@@ -132,6 +133,12 @@ type InstallRequest struct {
 // Error is the body of every failed request.
 type Error struct {
 	Message string `json:"error"`
+}
+
+// Interface is an interface with its description from the configuration.
+type Interface struct {
+	netif.Link
+	Description string `json:"description,omitempty"`
 }
 
 // Status bundles read-only access to interfaces.

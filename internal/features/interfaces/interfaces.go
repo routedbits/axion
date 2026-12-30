@@ -2,9 +2,11 @@
 package interfaces
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -16,13 +18,56 @@ import (
 )
 
 // Feature implements engine.Feature.
-type Feature struct{ Net netif.Backend }
+type Feature struct {
+	Net netif.Backend
+	// Shared, if not nil, means that somebody else manages network cards as
+	// well, such as a container runtime. Cards that are not configured are
+	// then left alone, except those in the map: the feature notes there which
+	// ones it configured before.
+	Shared map[string]bool
+}
 
 // Name implements engine.Feature.
 func (Feature) Name() string { return "interfaces" }
 
 // NameType accepts the names of configurable interfaces.
 var NameType = schema.Match("<ethN|dumN|wgN>", `(eth|dum|wg)(0|[1-9][0-9]{0,3})`)
+
+// speeds in Mbit/s.
+var speeds = []struct {
+	name string
+	mbps int
+}{
+	{"10m", 10}, {"100m", 100}, {"1g", 1000}, {"2.5g", 2500}, {"5g", 5000}, {"10g", 10000},
+	{"25g", 25000}, {"40g", 40000}, {"50g", 50000}, {"100g", 100000},
+}
+
+func speedNames() (names []string) {
+	for _, s := range speeds {
+		names = append(names, s.name)
+	}
+	return names
+}
+
+func mbps(name string) int {
+	for _, s := range speeds {
+		if s.name == name {
+			return s.mbps
+		}
+	}
+	return 0
+}
+
+var macType = schema.Func("<xx:xx:xx:xx:xx:xx>", func(s string) (string, error) {
+	mac, err := net.ParseMAC(s)
+	if err != nil || len(mac) != 6 {
+		return "", fmt.Errorf("%q is not a MAC address", s)
+	}
+	if mac[0]&1 != 0 || slices.Max(mac) == 0 {
+		return "", fmt.Errorf("%s is not the address of a single card", mac)
+	}
+	return mac.String(), nil
+})
 
 func kindOf(name string) string {
 	switch {
@@ -42,6 +87,9 @@ func (Feature) Schema() []*schema.Node {
 			{Name: "description", Help: "Free text", Kind: schema.Leaf, Type: schema.Text},
 			{Name: "disable", Help: "Keep the interface down", Kind: schema.Flag},
 			{Name: "mtu", Help: "Maximum packet size in bytes", Kind: schema.Leaf, Type: schema.Uint(576, 9216)},
+			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN only)", Kind: schema.Leaf, Type: macType},
+			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
+			{Name: "duplex", Help: "Duplex mode for a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
 			{
 				Name: "family", Help: "Protocol family", Kind: schema.List, Type: schema.Enum("inet", "inet6"),
 				Children: []*schema.Node{
@@ -92,6 +140,19 @@ func (Feature) Validate(c *config.Node) []error {
 			if f.Key == "inet6" && len(f.Children) > 0 && i.Int("mtu", 1500) < 1280 {
 				fail("IPv6 needs an mtu of at least 1280")
 			}
+		}
+		if kindOf(i.Key) != netif.Ethernet {
+			for _, name := range []string{"mac-address", "speed", "duplex"} {
+				if i.Has(name) {
+					fail("%s is only possible on ethN interfaces", name)
+				}
+			}
+		}
+		if i.Has("duplex") && !i.Has("speed") {
+			fail("duplex needs a speed, both are negotiated otherwise")
+		}
+		if i.Str("duplex") == "half" && mbps(i.Str("speed")) > 1000 {
+			fail("half duplex is not possible at this speed")
 		}
 		wg := i.Get("wireguard")
 		if kindOf(i.Key) != netif.WireGuard {
@@ -165,7 +226,10 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			continue
 		}
 		if l.Kind == netif.Ethernet {
-			note(l.Name, f.disable(l))
+			if f.Shared == nil || f.Shared[l.Name] {
+				note(l.Name, f.disable(l))
+				delete(f.Shared, l.Name)
+			}
 		} else {
 			note(l.Name, f.Net.Delete(l.Name))
 		}
@@ -176,8 +240,38 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	return errors.Join(errs...)
 }
 
+// setCard sets what belongs to the card itself. Whatever is not configured
+// returns to what the card brings along.
+func (f Feature) setCard(l netif.Link, mac, speed, duplex string) error {
+	h := l.Hardware
+	if h == nil {
+		h = &netif.Hardware{}
+	}
+	if mac == "" {
+		mac = h.PermanentMAC
+	}
+	var errs []error
+	if mac != "" && mac != l.MAC {
+		if err := f.Net.SetMAC(l.Name, mac); err != nil {
+			errs = append(errs, fmt.Errorf("mac-address %s: %w", mac, err))
+		}
+	}
+	switch want := (netif.LinkMode{Speed: mbps(speed), Duplex: cmp.Or(duplex, "full")}); {
+	case speed != "" && h.LinkMode != want:
+		if err := f.Net.SetLinkMode(l.Name, want); err != nil {
+			errs = append(errs, fmt.Errorf("speed %s: %w", speed, err))
+		}
+	case speed == "" && !h.Autoneg:
+		// Cards that cannot negotiate stay as they are.
+		if err := f.Net.SetLinkMode(l.Name, netif.LinkMode{Autoneg: true}); err != nil && !errors.Is(err, netif.ErrLinkMode) {
+			errs = append(errs, fmt.Errorf("negotiate the speed: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.syncAddresses(l.Name, l.Addresses, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.syncAddresses(l.Name, l.Addresses, nil)}
 	if l.Up {
 		errs = append(errs, f.Net.SetUp(l.Name, false))
 	}
@@ -194,6 +288,22 @@ func (f Feature) configure(i *config.Node, l *netif.Link) error {
 			return err
 		}
 		l = &netif.Link{Name: i.Key}
+	}
+	if kind == netif.Ethernet {
+		if f.Shared != nil {
+			f.Shared[i.Key] = true
+		}
+		if err := f.setCard(*l, i.Str("mac-address"), i.Str("speed"), i.Str("duplex")); err != nil {
+			return err
+		}
+		// Some cards restart for this and lose IPv6 addresses.
+		links, err := f.Net.Links()
+		if err != nil {
+			return err
+		}
+		if l = find(links, i.Key); l == nil {
+			return errors.New("does not exist anymore")
+		}
 	}
 	mtu := 1500
 	if kind == netif.WireGuard {

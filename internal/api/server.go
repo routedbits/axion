@@ -197,7 +197,16 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	s.route(mux, "GET /v1/interfaces", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
-		return s.Status.Links()
+		links, err := s.Status.Links()
+		out := make([]Interface, 0, len(links))
+		for _, l := range links {
+			i := Interface{Link: l}
+			if c := s.Engine.Running().Entry("interfaces", l.Name); c != nil {
+				i.Description = c.Str("description")
+			}
+			out = append(out, i)
+		}
+		return out, err
 	})
 	s.route(mux, "GET /v1/wireguard", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.Status.Tunnels()

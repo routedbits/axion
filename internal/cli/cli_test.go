@@ -157,7 +157,10 @@ func TestLoad(t *testing.T) {
 func TestShowCommands(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
-		"show interfaces":                        {"eth0", "up", "1500", "192.0.2.1/24"},
+		"show interfaces": {"eth0       up     up    1g/full  1500  1.50 Gbps  12.35 kbps  5       9      192.0.2.1/24", "dum0       down   down  -"},
+		"show interfaces eth0": {"eth0: enabled, link is up", "last change 1m3", "3 changes", "02:00:00:00:00:01 (card: 52:54:00:00:00:01)",
+			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4242", "crc 4", "collisions 11"},
+		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},
 		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3: last error: Connection refused"},
 		"show wireguard":                         {"wg0: port 51820, public key PUB", "last handshake 1970", "never"},
 		"show firewall":                          {"F       T     1        60"},
@@ -180,7 +183,7 @@ func TestShowCommands(t *testing.T) {
 	}
 	r.Live = true
 	r.contains(r.run("show system"), "ISO (not installed)")
-	r.contains(r.run("show system software"), "nothing is installed")
+	r.contains(r.run("show system software"), "No system image is installed")
 }
 
 func TestRequests(t *testing.T) {
@@ -223,7 +226,7 @@ func TestRequests(t *testing.T) {
 func TestUsageErrors(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string]string{
-		"bogus": "unknown command", "re": "incomplete", "show": "incomplete", "show i x": "unexpected argument",
+		"bogus": "unknown command", "re": "incomplete", "show": "incomplete", "show i x": "no interface x", "show i x y": "usage",
 		"show \"x": "not closed", "show configuration | frob": "supported here", "| match x": "missing command",
 		"show log | match": "usage", "show route a b c": "usage", "request system install": "usage",
 		"request system software add": "usage", "show system bogus": "unexpected argument",
@@ -260,6 +263,7 @@ func TestCompletion(t *testing.T) {
 	}
 	tab("sh", "show ")
 	tab("show in", "show interfaces ")
+	tab("show interfaces e", "show interfaces eth0 ")
 	tab("show configuration sys", "show configuration system ")
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")

@@ -46,19 +46,20 @@ say "Kernel"
 KVER=$(basename "$(echo "$WORK"/kernel/lib/modules/*)")
 KMOD=$WORK/kernel/lib/modules/$KVER
 cp "$WORK/kernel/boot/vmlinuz-virt" "$ROOT/boot/vmlinuz"
-depmod -b "$WORK/kernel" "$KVER"
+depmod -b "$WORK/kernel" "$KVER" 2>/dev/null
 # modules <list> <destination root>: copies modules with their dependencies
 modules() {
 	mkdir -p "$2/lib/modules/$KVER"
 	grep -v '^#' "$1" | while read -r m; do
-		modprobe -d "$WORK/kernel" -S "$KVER" --show-depends "$m" >"$WORK/deps" 2>/dev/null || { echo "    no module $m" >&2; continue; }
+		modprobe -d "$WORK/kernel" -S "$KVER" --show-depends "$m" >"$WORK/deps" || { echo "no module $m" >"$WORK/failed"; continue; }
 		sed -n "s|^insmod .*/lib/modules/$KVER/\([^ ]*\).*|\1|p" "$WORK/deps"
 	done | sort -u | while read -r f; do
 		mkdir -p "$2/lib/modules/$KVER/$(dirname "$f")"
 		cp "$KMOD/$f" "$2/lib/modules/$KVER/$f"
 	done
 	cp "$KMOD/modules.builtin" "$KMOD/modules.order" "$2/lib/modules/$KVER/"
-	depmod -b "$2" "$KVER"
+	depmod -b "$2" "$KVER" 2>/dev/null # it misses files that are of no use here
+	[ ! -e "$WORK/failed" ] || { cat "$WORK/failed" >&2; exit 1; }
 }
 modules "$SRC/modules-system" "$ROOT"
 
@@ -69,7 +70,8 @@ modules "$SRC/modules-boot" "$INITRD"
 cp /bin/busybox.static "$INITRD/bin/busybox"
 for a in $("$INITRD/bin/busybox" --list); do [ "$a" = busybox ] || ln -s busybox "$INITRD/bin/$a"; done
 install -m 755 "$SRC/init" "$INITRD/init"
-(cd "$INITRD" && find . | sort | cpio -o -H newc --quiet) | xz -9 --check=crc32 >"$ROOT/boot/initramfs"
+# The kernel needs memory for the whole dictionary while unpacking.
+(cd "$INITRD" && find . | sort | cpio -o -H newc --quiet) | xz --check=crc32 --lzma2=preset=9e,dict=2MiB >"$ROOT/boot/initramfs"
 
 say "Boot loader"
 BOOT=$ROOT/usr/share/axion/boot
@@ -98,7 +100,6 @@ mkdir -p "$WORK/iso/boot/grub"
 cp "$OUT/axion.img" "$WORK/iso/axion.img"
 cp "$SRC/grub-iso.cfg" "$WORK/iso/boot/grub/grub.cfg"
 grub-mkrescue -o "$OUT/axion.iso" --locales= --fonts= --themes= --compress=xz \
-	--install-modules="part_gpt part_msdos iso9660 fat normal linux squash4 loopback test echo reboot halt serial terminal configfile minicmd" \
 	"$WORK/iso" -- -volid AXION >"$WORK/iso.log" 2>&1 || { cat "$WORK/iso.log"; exit 1; }
 
 say "Disk image"

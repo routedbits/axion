@@ -13,6 +13,7 @@ import (
 // Backends connect the features to the machine.
 type Backends struct {
 	Net    netif.Backend
+	Shared bool // the network cards, see interfaces.Feature
 	Router routing.Daemon
 	System system.Feature
 }
@@ -20,9 +21,13 @@ type Backends struct {
 // All returns the features in the order in which they are applied. The
 // firewall comes first, so that no address is ever reachable without it.
 func All(b Backends, fw *firewall.Feature) []engine.Feature {
+	ifs := interfaces.Feature{Net: b.Net}
+	if b.Shared {
+		ifs.Shared = map[string]bool{}
+	}
 	return []engine.Feature{
 		fw,
-		interfaces.Feature{Net: b.Net},
+		ifs,
 		routing.Feature{Daemon: b.Router},
 		b.System,
 	}

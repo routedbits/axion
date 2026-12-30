@@ -8,16 +8,13 @@ hv_netvsc
 xen-netfront
 ena
 gve
-igbvf
 ixgbevf
 iavf
-8139cp
 virtio_rng
 virtio_balloon
 # Interfaces
 dummy
 wireguard
-ipv6
 # TCP MD5 for BGP
 md5
 # Firewall
@@ -34,5 +31,5 @@ nf_reject_ipv6
 # EFI system partition
 vfat
 nls_cp437
-nls_iso8859-1
+nls_ascii
 nls_utf8

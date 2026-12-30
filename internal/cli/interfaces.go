@@ -1,0 +1,161 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/netif"
+)
+
+func completeInterface(s *Shell, ctx context.Context, args []string) []config.Candidate {
+	if len(args) > 0 {
+		return nil
+	}
+	out := []config.Candidate{{Word: "detail", Help: "Everything about all interfaces"}}
+	l, _ := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
+	for _, i := range l {
+		out = append(out, config.Candidate{Word: i.Name, Help: i.Description})
+	}
+	return out
+}
+
+func showInterfaces(s *Shell, ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return errors.New("usage: show interfaces [<name>|detail]")
+	}
+	l, err := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		s.interfaceTable(l)
+		return nil
+	}
+	found := false
+	for _, i := range l {
+		if args[0] == "detail" || args[0] == i.Name {
+			if found {
+				s.printf("\n")
+			}
+			s.interfaceDetail(i)
+			found = true
+		}
+	}
+	if !found && args[0] != "detail" {
+		return fmt.Errorf("there is no interface %s", args[0])
+	}
+	return nil
+}
+
+func upDown(b bool) string {
+	if b {
+		return "up"
+	}
+	return "down"
+}
+
+func addresses(l netif.Link) string {
+	var out []string
+	for _, a := range l.Addresses {
+		out = append(out, a.String())
+	}
+	return strings.Join(out, " ")
+}
+
+func (s *Shell) interfaceTable(l []api.Interface) {
+	s.table(func(row func(...any)) {
+		row("Interface", "Admin", "Link", "Speed", "MTU", "Input", "Output", "Errors", "Drops", "Addresses")
+		for _, i := range l {
+			speed, in, out := "-", "-", "-"
+			if h := i.Hardware; h != nil && h.Speed > 0 {
+				speed = speedName(h.Speed) + "/" + h.Duplex
+			}
+			if r := i.Rates; r != nil {
+				in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
+			}
+			row(i.Name, upDown(i.Up), upDown(i.Carrier), speed, i.MTU, in, out, i.RxErrors+i.TxErrors, i.RxDropped+i.TxDropped, addresses(i.Link))
+		}
+	})
+}
+
+func (s *Shell) interfaceDetail(i api.Interface) {
+	state := "disabled"
+	if i.Up {
+		state = "enabled"
+	}
+	changes := fmt.Sprintf("%d changes", i.CarrierChanges)
+	if !i.LastChange.IsZero() {
+		changes = fmt.Sprintf("last change %s ago, %s", time.Since(i.LastChange).Round(time.Second), changes)
+	}
+	s.printf("%s: %s, link is %s (%s)\n", i.Name, state, upDown(i.Carrier), changes)
+	s.table(func(row func(...any)) {
+		if i.Description != "" {
+			row("  Description:", i.Description)
+		}
+		row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
+		mac := i.MAC
+		if h := i.Hardware; h != nil {
+			if h.PermanentMAC != "" && h.PermanentMAC != mac {
+				mac += " (card: " + h.PermanentMAC + ")"
+			}
+			mode := "unknown to the card"
+			if h.Speed > 0 {
+				how := "fixed"
+				if h.Autoneg {
+					how = "negotiated"
+				}
+				mode = fmt.Sprintf("%s, %s duplex, %s", speedName(h.Speed), h.Duplex, how)
+			}
+			row("  Speed:", mode)
+			row("  Slot:", h.Slot+", driver "+h.Driver)
+		}
+		if mac != "" {
+			row("  MAC address:", mac)
+		}
+		if len(i.Addresses) > 0 {
+			row("  Addresses:", addresses(i.Link))
+		}
+	})
+	s.table(func(row func(...any)) {
+		if r := i.Rates; r != nil {
+			row(fmt.Sprintf("  Rate (%.0f s)", r.Seconds), "Input", "Output")
+			row("    Bits", si(r.RxBits, "bps"), si(r.TxBits, "bps"))
+			row("    Packets", si(r.RxPackets, "pps"), si(r.TxPackets, "pps"))
+		}
+		row("  Total", "Input", "Output")
+		row("    Bytes", i.RxBytes, i.TxBytes)
+		row("    Packets", i.RxPackets, i.TxPackets)
+		row("    Errors", i.RxErrors, i.TxErrors)
+		row("    Drops", i.RxDropped, i.TxDropped)
+	})
+	s.printf("  Input errors: crc %d, frame %d, length %d, overrun %d; multicast %d\n", i.RxCRC, i.RxFrame, i.RxLength, i.RxOverrun, i.Multicast)
+	s.printf("  Output errors: carrier %d, aborted %d, overrun %d; collisions %d\n", i.TxCarrier, i.TxAborted, i.TxOverrun, i.Collisions)
+}
+
+// speedName writes a speed like the configuration does.
+func speedName(mbps int) string {
+	if mbps < 1000 {
+		return fmt.Sprintf("%dm", mbps)
+	}
+	return fmt.Sprintf("%gg", float64(mbps)/1000)
+}
+
+// si writes a rate with a decimal prefix.
+func si(v float64, unit string) string {
+	for _, prefix := range []string{"", "k", "M", "G"} {
+		if v < 1000 {
+			if prefix == "" {
+				return fmt.Sprintf("%.0f %s", v, unit)
+			}
+			return fmt.Sprintf("%.2f %s%s", v, prefix, unit)
+		}
+		v /= 1000
+	}
+	return fmt.Sprintf("%.2f T%s", v, unit)
+}

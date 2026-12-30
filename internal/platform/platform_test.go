@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -144,5 +145,27 @@ func TestKey(t *testing.T) {
 	}
 	if _, err := Key(f + "x"); err == nil {
 		t.Error("missing key accepted")
+	}
+}
+
+func TestContainerLeavesTheHostAlone(t *testing.T) {
+	m := machine(t)
+	m.SlotSet.Running = ""
+	stopped := make(chan bool, 2)
+	m.Stop = func() { stopped <- true }
+	if i, err := m.Info(); err != nil || !i.Container {
+		t.Errorf("%+v, %v", i, err)
+	}
+	if d, err := m.Disks(); err != nil || len(d) != 0 {
+		t.Errorf("offers the disks of the host: %v, %v", d, err)
+	}
+	if _, err := m.Install(context.Background(), "vdb"); !errors.Is(err, ErrContainer) {
+		t.Errorf("install: %v", err)
+	}
+	for _, f := range []func() error{m.Reboot, m.PowerOff} {
+		if err := f(); err != nil {
+			t.Error(err)
+		}
+		<-stopped
 	}
 }

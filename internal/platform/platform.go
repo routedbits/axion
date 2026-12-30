@@ -32,10 +32,16 @@ type Machine struct {
 	Dev     string // /dev
 	Assets  string // boot loader images and key
 	Bundle  string // the system image on the ISO, when booted from it
-	Commits string // directory of the commit history
+	Config  string // configuration partition
 	Work    string // for temporary mounts
 	SlotSet *image.Slots
+	// Stop, if set, means that the system is a container: its images and the
+	// disks belong to the host. It ends the container.
+	Stop func()
 }
+
+// ErrContainer is returned for what only a machine can do.
+var ErrContainer = errors.New("not possible in a container")
 
 // Cmdline returns the value of a kernel command line parameter.
 func Cmdline(proc, name string) string {
@@ -71,7 +77,7 @@ func (m *Machine) Info() (api.Info, error) {
 	up, _ := strconv.ParseInt(seconds, 10, 64)
 	return api.Info{
 		Hostname: host, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.SlotSet.Running,
-		Uptime: up, MemoryTotal: total, MemoryFree: available,
+		Container: m.Stop != nil, Uptime: up, MemoryTotal: total, MemoryFree: available,
 	}, errors.Join(err, err2, err3, err4)
 }
 
@@ -112,10 +118,18 @@ func later(name string) error {
 }
 
 // Reboot implements api.Platform.
-func (*Machine) Reboot() error { return later("reboot") }
+func (m *Machine) Reboot() error { return m.leave("reboot") }
 
 // PowerOff implements api.Platform.
-func (*Machine) PowerOff() error { return later("poweroff") }
+func (m *Machine) PowerOff() error { return m.leave("poweroff") }
+
+func (m *Machine) leave(command string) error {
+	if m.Stop != nil {
+		time.AfterFunc(time.Second, m.Stop)
+		return nil
+	}
+	return later(command)
+}
 
 var notDisks = regexp.MustCompile(`^(loop|ram|zram|sr|fd|dm-|md|nbd)`)
 
@@ -126,6 +140,9 @@ func (m *Machine) readSys(parts ...string) string {
 
 // Disks implements api.Platform.
 func (m *Machine) Disks() ([]api.Disk, error) {
+	if m.Stop != nil {
+		return []api.Disk{}, nil
+	}
 	entries, err := os.ReadDir(filepath.Join(m.Sys, "block"))
 	if err != nil {
 		return nil, err
@@ -260,6 +277,9 @@ func (e Env) Save(env image.Env) error {
 
 // Install implements api.Platform.
 func (m *Machine) Install(_ context.Context, disk string) (*image.Manifest, error) {
+	if m.Stop != nil {
+		return nil, ErrContainer
+	}
 	if m.SlotSet.Running != "" {
 		return nil, errors.New("the system is already installed; boot the ISO to install it to another disk")
 	}
@@ -296,11 +316,11 @@ func (m *Machine) Install(_ context.Context, disk string) (*image.Manifest, erro
 	if err := errors.Join(err, d.Close()); err != nil {
 		return nil, err
 	}
-	return man, m.copyCommits(disk)
+	return man, m.copyConfig(disk)
 }
 
-// copyCommits takes the configuration along to the installed system.
-func (m *Machine) copyCommits(disk string) error {
+// copyConfig takes the configuration, the TLS key and the interface names along to the installed system.
+func (m *Machine) copyConfig(disk string) error {
 	var dev string
 	var err error
 	for range 50 { // the kernel announces new partitions asynchronously
@@ -315,11 +335,18 @@ func (m *Machine) copyCommits(disk string) error {
 		return err
 	}
 	return m.mounted(dev, "ext4", func(dir string) error {
-		if _, err := os.Stat(m.Commits); errors.Is(err, os.ErrNotExist) {
-			return nil
+		entries, err := os.ReadDir(m.Config)
+		errs := []error{err}
+		for _, e := range entries {
+			from, to := filepath.Join(m.Config, e.Name()), filepath.Join(dir, e.Name())
+			if e.IsDir() {
+				errs = append(errs, os.CopyFS(to, os.DirFS(from)))
+				continue
+			}
+			b, err := os.ReadFile(from)
+			errs = append(errs, err, os.WriteFile(to, b, 0o600))
 		}
-		err := os.CopyFS(filepath.Join(dir, filepath.Base(m.Commits)), os.DirFS(m.Commits))
 		unix.Sync()
-		return err
+		return errors.Join(errs...)
 	})
 }

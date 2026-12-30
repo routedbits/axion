@@ -1,0 +1,387 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/bird"
+	"github.com/jvoss/axion/internal/client"
+	"github.com/jvoss/axion/internal/features/firewall"
+	"github.com/jvoss/axion/internal/image"
+	"github.com/jvoss/axion/internal/netif"
+)
+
+var ctx = context.Background()
+
+func slots(t *testing.T, c *client.Client) string {
+	t.Helper()
+	l, err := client.Get[[]image.Slot](ctx, c, "/v1/system/software", nil)
+	check(t, err)
+	var s []string
+	for _, x := range l {
+		version := "-"
+		if x.Manifest != nil {
+			version = "ok"
+		}
+		s = append(s, fmt.Sprintf("%s:%s running=%v default=%v next=%v", x.Name, version, x.Running, x.Default, x.Next))
+	}
+	return strings.Join(s, " | ")
+}
+
+func wantSlots(t *testing.T, c *client.Client, want string) {
+	t.Helper()
+	got := ""
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+		if got = slots(t, c); got == want {
+			return
+		}
+	}
+	t.Fatalf("slots:\n%s\nwant:\n%s", got, want)
+}
+
+func reboot(t *testing.T, v *vm, c *client.Client) {
+	t.Helper()
+	check(t, c.Do(ctx, "POST", "/v1/system/reboot", nil, nil, nil))
+	v.wait() // QEMU runs with -no-reboot
+}
+
+// brokenBundle is a correctly signed image whose user space does not start.
+func brokenBundle(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	root, bundle := filepath.Join(dir, "root"), filepath.Join(dir, "broken.img")
+	command(t, "unsquashfs", "-q", "-n", "-d", root, out+"axion.img")
+	check(t, os.WriteFile(filepath.Join(root, "sbin/init"), []byte("not a program"), 0o755)) // replaced below if a link
+	check(t, os.Remove(filepath.Join(root, "sbin/init")))
+	command(t, "mksquashfs", root, filepath.Join(dir, "sq"), "-quiet", "-no-progress", "-comp", "gzip")
+	command(t, "go", "run", "../../cmd/axtool", "sign", "../../keys/release.key", "broken", filepath.Join(dir, "sq"), bundle)
+	return bundle
+}
+
+// TestLifeCycle follows a router from the ISO through upgrades.
+func TestLifeCycle(t *testing.T) {
+	const port = "18443"
+	disk := drive(blankDisk(t))
+
+	iso := boot(t, args(disk, nic(port), []string{"-cdrom", out + "axion.iso", "-boot", "d"})...)
+	iso.configure(management("edge1"))
+	c := remote(t, port)
+	i, err := client.Get[api.Info](ctx, c, "/v1/system", nil)
+	check(t, err)
+	if i.Slot != "" || i.Hostname != "edge1" {
+		t.Errorf("live system: %+v", i)
+	}
+	t.Logf("live system: %d of %d MiB available", i.MemoryFree>>20, i.MemoryTotal>>20)
+	m, err := client.Post[image.Manifest](ctx, c, "/v1/system/install", api.InstallRequest{Disk: "vda"})
+	check(t, err)
+	t.Logf("installed version %s", m.Version)
+	reboot(t, iso, c)
+
+	start := func() (*vm, *client.Client) {
+		v := boot(t, args(disk, nic(port))...)
+		return v, remote(t, port)
+	}
+	v, c := start() // the configuration came along, or there would be no API
+	wantSlots(t, c, "a:ok running=true default=true next=false | b:- running=false default=false next=false")
+	i, err = client.Get[api.Info](ctx, c, "/v1/system", nil)
+	check(t, err)
+	t.Logf("installed system: %d of %d MiB available", i.MemoryFree>>20, i.MemoryTotal>>20)
+	v.console() // asks for a login now
+	v.send("admin\r")
+	v.expect("Password: ")
+	v.send(password + "\r")
+	v.expect("admin@edge1> ")
+
+	t.Run("tampered image is refused", func(t *testing.T) {
+		b, err := os.ReadFile(out + "axion.img")
+		check(t, err)
+		b[len(b)/2] ^= 1
+		if err := c.Upgrade(ctx, bytes.NewReader(b), nil); err == nil || !strings.Contains(err.Error(), "checksum") {
+			t.Errorf("err = %v", err)
+		}
+		wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
+	})
+
+	upgrade := func(file string) {
+		t.Helper()
+		f, err := os.Open(file)
+		check(t, err)
+		defer f.Close()
+		check(t, c.Upgrade(ctx, f, nil))
+	}
+
+	// An image that crashes: one attempt, then back to the old one.
+	upgrade(brokenBundle(t))
+	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=true")
+	reboot(t, v, c)
+	broken := boot(t, args(disk, nic(port))...)
+	broken.expect(`slot b`)
+	broken.expect(`Kernel panic|not syncing`)
+	broken.wait()
+	v, c = start()
+	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
+
+	// A good image confirms itself and stays.
+	upgrade(out + "axion.img")
+	reboot(t, v, c)
+	v, c = start()
+	wantSlots(t, c, "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
+	reboot(t, v, c)
+	v, c = start()
+	wantSlots(t, c, "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
+
+	// And back.
+	check(t, c.Do(ctx, "POST", "/v1/system/software/rollback", nil, nil, nil))
+	reboot(t, v, c)
+	_, c = start()
+	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
+}
+
+func TestUEFI(t *testing.T) {
+	fw := []string{"-bios", "/usr/share/OVMF/OVMF.fd", "-m", "256"} // the firmware takes its share
+	t.Run("disk", func(t *testing.T) {
+		disk := drive(installed(t))
+		v := boot(t, args(fw, disk, nic("18453"))...)
+		v.configure(management("efi1"))
+		c := remote(t, "18453")
+		wantSlots(t, c, "a:ok running=true default=true next=false | b:- running=false default=false next=false")
+		f, err := os.Open(out + "axion.img")
+		check(t, err)
+		defer f.Close()
+		check(t, c.Upgrade(ctx, f, nil))
+		reboot(t, v, c)
+		boot(t, args(fw, disk, nic("18453"))...)
+		wantSlots(t, remote(t, "18453"), "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
+	})
+	t.Run("iso", func(t *testing.T) {
+		boot(t, args(fw, []string{"-cdrom", out + "axion.iso"})...).console()
+	})
+}
+
+func TestRecoveryAndImmutability(t *testing.T) {
+	disk := drive(installed(t))
+	v := boot(t, args(disk, nic("18463"))...)
+	v.configure(management("lost1"))
+	reboot(t, v, remote(t, "18463"))
+
+	v = boot(t, args(disk, nic("18463"))...)
+	v.expect("Recovery")
+	v.send("\x1b[B\x1b[B\r") // third entry of the boot menu
+	v.console()              // no login
+	v.run("show system commit", "configure", "rollback 0")
+	v.send("show system\r")
+	v.expect("host-name lost1")
+}
+
+const routerConfig = `
+interfaces {
+  eth1 { family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; } }
+  dum0 { family inet { address 10.255.0.%[1]d/32; } }
+  wg0 {
+    family inet { address 10.99.0.%[1]d/24; }
+    wireguard { private-key %[3]s; listen-port 51820;
+      peer other { public-key %[4]s; endpoint 192.0.2.%[2]d:51820; allowed-ips [ 10.0.0.0/8 ]; persistent-keepalive 5; } }
+  }
+}
+routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; static { 10.%[1]d.0.0/16 { discard; } 10.250.0.0/16 { discard; } } }
+policy-options {
+  prefix-list AS65001 { prefix 10.1.0.0/16; }
+  prefix-list AS65002 { prefix 10.2.0.0/16; }
+  community SEEN { members 65535:1; }
+  policy-statement PEER-IN { parameter pref { default 100; }
+    term mine { from { prefix-list AS$peer-as; neighbor-as $peer-as; } then { local-preference $pref; community { add SEEN; } accept; } } }
+  policy-statement OUT { term all { from { protocol static; } then accept; } }
+}
+protocols { bgp { group fabric { type external; peer-as 6500%[2]d; authentication-key s3cret; hold-time 9; export OUT;
+  neighbor 10.99.0.%[2]d { import PEER-IN(pref=250); }
+  neighbor 2001:db8::%[2]d { family inet; family inet6; } } } }
+firewall { input PROTECT; filter PROTECT {
+  term established { from { state [ established related ]; } then accept; }
+  term api { from { interface eth0; protocol tcp; destination-port 8443; } then accept; }
+  term wireguard { from { interface eth1; protocol udp; destination-port 51820; } then { count; accept; } }
+  term bgp { from { interface [ wg0 eth1 ]; protocol tcp; destination-port 179; } then { count; accept; } }
+} }
+`
+
+// TestTwoRouters peers two routers over a WireGuard tunnel and over IPv6.
+func TestTwoRouters(t *testing.T) {
+	k1, p1, err := netif.GenerateKey()
+	check(t, err)
+	k2, p2, err := netif.GenerateKey()
+	check(t, err)
+	link := func(mode, mac string) []string {
+		return []string{"-netdev", "socket,id=link," + mode + "=127.0.0.1:18499", "-device", "virtio-net-pci,netdev=link,mac=52:54:00:00:01:" + mac}
+	}
+	v1 := boot(t, args(drive(installed(t)), nic("18471"), link("listen", "01"))...)
+	time.Sleep(time.Second) // the other end connects to it
+	v2 := boot(t, args(drive(installed(t)), nic("18472"), link("connect", "02"))...)
+
+	var routers []*client.Client
+	for i, v := range []*vm{v1, v2} {
+		v.configure(management(fmt.Sprintf("r%d", i+1)))
+		c := remote(t, fmt.Sprintf("1847%d", i+1))
+		key, pub := k1, p2
+		if i == 1 {
+			key, pub = k2, p1
+		}
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader(fmt.Sprintf(routerConfig, i+1, 2-i, key, pub))))
+		check(t, c.Commit(ctx, api.CommitRequest{Comment: "peering"}))
+		routers = append(routers, c)
+	}
+
+	r1 := routers[0]
+	established := func(want int) {
+		t.Helper()
+		var l []bird.Session
+		for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+			l, err = client.Get[[]bird.Session](ctx, r1, "/v1/bgp/sessions", nil)
+			check(t, err)
+			n := 0
+			for _, s := range l {
+				if s.State == "Established" {
+					n++
+				}
+			}
+			if n == want {
+				return
+			}
+		}
+		t.Fatalf("want %d sessions, got %+v", want, l)
+	}
+	established(2)
+
+	var routes api.Routes
+	for end := time.Now().Add(patience); time.Now().Before(end) && len(routes.Routes) == 0; time.Sleep(time.Second) {
+		routes, err = r1.Routes(ctx, "10.2.3.4", "", 0)
+		check(t, err)
+	}
+	if len(routes.Routes) != 1 {
+		t.Fatalf("routes: %+v", routes)
+	}
+	r := routes.Routes[0]
+	if r.Prefix != "10.2.0.0/16" || r.ASPath != "65002" || r.LocalPref != "250" || r.Communities != "65535:1" || len(r.NextHops) != 1 || !strings.Contains(r.NextHops[0], "wg0") {
+		t.Errorf("route: %+v", r)
+	}
+	// 10.250.0.0/16 is not in the peer's prefix list.
+	filtered, err := r1.Routes(ctx, "10.250.0.0/16", "10.99.0.2", 0)
+	check(t, err)
+	if len(filtered.Routes) != 0 {
+		t.Errorf("policy let a foreign prefix in: %+v", filtered.Routes)
+	}
+
+	tunnels, err := client.Get[[]netif.TunnelStatus](ctx, r1, "/v1/wireguard", nil)
+	check(t, err)
+	if len(tunnels) != 1 || len(tunnels[0].Peers) != 1 || tunnels[0].Peers[0].LastHandshake.IsZero() {
+		t.Errorf("tunnels: %+v", tunnels)
+	}
+	counters, err := client.Get[[]firewall.Counter](ctx, routers[1], "/v1/firewall/counters", nil)
+	check(t, err)
+	if len(counters) != 2 {
+		t.Errorf("counters: %+v", counters)
+	}
+
+	// A change elsewhere must not disturb the sessions.
+	before, err := client.Get[[]bird.Session](ctx, r1, "/v1/bgp/sessions", nil)
+	check(t, err)
+	check(t, r1.Edit(ctx, api.Operation{Op: "set", Path: []string{"interfaces", "dum1", "family", "inet", "address", "10.255.1.1/32"}}))
+	check(t, r1.Commit(ctx, api.CommitRequest{}))
+	after, err := client.Get[[]bird.Session](ctx, r1, "/v1/bgp/sessions", nil)
+	check(t, err)
+	for i := range before {
+		if before[i].Since != after[i].Since {
+			t.Errorf("session %s was reset", before[i].Neighbor)
+		}
+	}
+
+	// Cutting off the own access is undone by commit confirmed.
+	check(t, r1.Edit(ctx, api.Operation{Op: "delete", Path: []string{"interfaces", "eth0"}}))
+	short, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_ = r1.Commit(short, api.CommitRequest{ConfirmMinutes: 1}) // the answer cannot arrive
+	short2, cancel2 := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel2()
+	if _, err := client.Get[api.Info](short2, r1, "/v1/system", nil); err == nil {
+		t.Error("still reachable, the change had no effect")
+	}
+	r1 = remote(t, "18471")
+	established(2)
+
+	i, err := client.Get[api.Info](ctx, r1, "/v1/system", nil)
+	check(t, err)
+	t.Logf("with BGP, WireGuard and firewall: %d of %d MiB available", i.MemoryFree>>20, i.MemoryTotal>>20)
+}
+
+// TestInterfaceNames moves network cards around between boots.
+func TestInterfaceNames(t *testing.T) {
+	const port = "18481"
+	disk := drive(installed(t))
+	card := func(id, slot, mac, options string) []string {
+		return []string{"-netdev", "user,id=" + id + options, "-device", "virtio-net-pci,netdev=" + id + ",addr=" + slot + ",mac=52:54:00:00:02:" + mac}
+	}
+	uplink := ",hostfwd=tcp:127.0.0.1:" + port + "-10.0.2.15:8443"
+	want := func(c *client.Client, want string) {
+		t.Helper()
+		l, err := client.Get[[]netif.Link](ctx, c, "/v1/interfaces", nil)
+		check(t, err)
+		var s []string
+		for _, x := range l {
+			s = append(s, x.Name+"="+x.MAC[len(x.MAC)-2:])
+		}
+		slices.Sort(s)
+		if got := strings.Join(s, " "); got != want {
+			t.Errorf("interfaces %q, want %q", got, want)
+		}
+	}
+
+	v := boot(t, args(disk, []string{"-nic", "none"}, card("up", "0x10", "aa", uplink))...)
+	v.configure(management("names"))
+	c := remote(t, port)
+	want(c, "eth0=aa")
+	reboot(t, v, c)
+
+	// The kernel finds the new card first and would call it eth0. In that
+	// case the API would not be reachable.
+	v = boot(t, args(disk, []string{"-nic", "none"}, card("new", "0x8", "bb", ""), card("up", "0x10", "aa", uplink))...)
+	c = remote(t, port)
+	want(c, "eth0=aa eth1=bb")
+	reboot(t, v, c)
+
+	// The same machine as a clone: other addresses in the same slots.
+	boot(t, args(disk, []string{"-nic", "none"}, card("new", "0x8", "dd", ""), card("up", "0x10", "cc", uplink))...)
+	c = remote(t, port)
+	want(c, "eth0=cc eth1=dd")
+
+	// Settings of the card itself.
+	set := func(op string, path ...string) {
+		t.Helper()
+		check(t, c.Edit(ctx, api.Operation{Op: op, Path: append([]string{"interfaces", "eth1"}, path...)}))
+	}
+	set("set", "mac-address", "02:00:00:00:00:ee")
+	set("set", "speed", "1g")
+	check(t, c.Commit(ctx, api.CommitRequest{}))
+	want(c, "eth0=cc eth1=ee")
+	l, err := client.Get[[]api.Interface](ctx, c, "/v1/interfaces", nil)
+	check(t, err)
+	if h := l[1].Hardware; h == nil || h.Speed != 1000 || h.Duplex != "full" || h.Driver != "virtio_net" || h.PermanentMAC != "52:54:00:00:02:dd" {
+		t.Errorf("hardware %+v", h)
+	}
+	set("delete", "mac-address")
+	check(t, c.Commit(ctx, api.CommitRequest{}))
+	want(c, "eth0=cc eth1=dd")
+	time.Sleep(6 * time.Second)
+	l, err = client.Get[[]api.Interface](ctx, c, "/v1/interfaces", nil)
+	check(t, err)
+	if r := l[0].Rates; r == nil || r.RxBits <= 0 || r.TxPackets <= 0 {
+		t.Errorf("rates %+v", r) // the test itself causes traffic
+	}
+}

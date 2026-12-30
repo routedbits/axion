@@ -33,7 +33,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 					return s.completePath(ctx, nil, args)
 				}},
 			{name: "firewall", help: "Firewall counters", run: noArgs(showFirewall)},
-			{name: "interfaces", help: "Interface state", run: noArgs(showInterfaces)},
+			{name: "interfaces", help: "Interface state", run: showInterfaces, complete: completeInterface},
 			{name: "log", help: "System log", run: noArgs(showLog)},
 			{name: "route", help: "Routing table", run: showRoute, complete: completeRoute},
 			{name: "system", help: "System information", run: noArgs(showSystem), sub: []*command{
@@ -171,31 +171,6 @@ func showFirewall(s *Shell, ctx context.Context) error {
 	return nil
 }
 
-func upDown(b bool) string {
-	if b {
-		return "up"
-	}
-	return "down"
-}
-
-func showInterfaces(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]netif.Link](ctx, s.Client, "/v1/interfaces", nil)
-	if err != nil {
-		return err
-	}
-	s.table(func(row func(...any)) {
-		row("Interface", "Admin", "Link", "MTU", "Rx packets", "Tx packets", "Errors", "Addresses")
-		for _, i := range l {
-			var addrs []string
-			for _, a := range i.Addresses {
-				addrs = append(addrs, a.String())
-			}
-			row(i.Name, upDown(i.Up), upDown(i.Carrier), i.MTU, i.RxPackets, i.TxPackets, i.RxErrors+i.TxErrors, strings.Join(addrs, " "))
-		}
-	})
-	return nil
-}
-
 func showLog(s *Shell, ctx context.Context) error {
 	out, err := client.Get[string](ctx, s.Client, "/v1/system/logs", nil)
 	s.printf("%s", out)
@@ -255,8 +230,11 @@ func showSystem(s *Shell, ctx context.Context) error {
 		return err
 	}
 	from := "ISO (not installed)"
-	if i.Slot != "" {
+	switch {
+	case i.Slot != "":
 		from = "slot " + i.Slot
+	case i.Container:
+		from = "container image"
 	}
 	s.table(func(row func(...any)) {
 		row("Host name:", i.Hostname)
@@ -306,7 +284,7 @@ func showSoftware(s *Shell, ctx context.Context) error {
 		return err
 	}
 	if len(l) == 0 {
-		s.printf("Running from the ISO, nothing is installed.\n")
+		s.printf("No system image is installed on this machine.\n")
 		return nil
 	}
 	s.table(func(row func(...any)) {

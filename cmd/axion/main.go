@@ -29,6 +29,7 @@ var version = "development"
 const usage = `Usage:
   axion [-router host[:port] -fingerprint sha256 [-token-file file]] [command...]
   axion daemon
+  axion container   the whole router, as first process of a container
 
 Without a command, an interactive session is started. Without -router, the
 local router is managed.
@@ -39,9 +40,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
 	var err error
-	if len(os.Args) == 2 && os.Args[1] == "daemon" {
+	switch {
+	case len(os.Args) == 2 && os.Args[1] == "daemon":
 		err = daemon.Run(ctx, version, logger())
-	} else {
+	case len(os.Args) == 2 && os.Args[1] == "container":
+		err = daemon.Container(ctx, version, logger)
+	default:
 		err = shell(ctx)
 	}
 	if err != nil {

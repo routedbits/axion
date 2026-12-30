@@ -368,3 +368,39 @@ func TestParseFormats(t *testing.T) {
 		t.Error("xml accepted")
 	}
 }
+
+func TestSeed(t *testing.T) {
+	store := DirStore{t.TempDir(), 5}
+	f := newFixture(t, store)
+	for _, bad := range []string{"a {", "a invalid;"} {
+		if err := f.Seed(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	for _, text := range []string{"a first;", "a second;"} { // the second one is too late
+		if err := f.Seed(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.wantState("", "") // only Boot applies it
+	newFixture(t, store).wantState("first", "")
+}
+
+func TestReapply(t *testing.T) {
+	f := setup(t)
+	f.set("a", "1")
+	f.set("b", "2")
+	f.commit(CommitOptions{})
+	f.set("a", "candidate")
+	f.a.state, f.b.state = "changed", "changed"
+	if err := f.Reapply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.wantState("1", "2")
+	f.b.state = "changed"
+	f.a.fail["1"] = errors.New("kernel said no")
+	if err := f.Reapply(context.Background()); err == nil || !strings.Contains(err.Error(), "a: kernel said no") {
+		t.Errorf("err = %v", err)
+	}
+	f.wantState("1", "2") // b was still repaired
+}

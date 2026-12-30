@@ -1,11 +1,16 @@
 package netif
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -14,10 +19,12 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
+const sysfs = "/sys"
+
 // Kernel is the Backend for the running system.
 type Kernel struct{}
 
-// Links implements Backend. The loopback interface is not listed.
+// Links implements Backend. Only kinds that can be configured are listed.
 func (Kernel) Links() ([]Link, error) {
 	links, err := netlink.LinkList()
 	if err != nil {
@@ -26,7 +33,7 @@ func (Kernel) Links() ([]Link, error) {
 	var out []Link
 	for _, l := range links {
 		a := l.Attrs()
-		if a.Flags&net.FlagLoopback != 0 {
+		if a.Flags&net.FlagLoopback != 0 || kind(l) == "" {
 			continue
 		}
 		link := Link{
@@ -35,9 +42,24 @@ func (Kernel) Links() ([]Link, error) {
 			Addresses: []netip.Prefix{},
 		}
 		if s := a.Statistics; s != nil {
-			link.RxBytes, link.TxBytes = s.RxBytes, s.TxBytes
-			link.RxPackets, link.TxPackets = s.RxPackets, s.TxPackets
-			link.RxErrors, link.TxErrors = s.RxErrors, s.TxErrors
+			link.Counters = Counters{
+				RxBytes: s.RxBytes, TxBytes: s.TxBytes, RxPackets: s.RxPackets, TxPackets: s.TxPackets,
+				RxErrors: s.RxErrors, TxErrors: s.TxErrors, RxDropped: s.RxDropped, TxDropped: s.TxDropped,
+				Multicast: s.Multicast, RxCRC: s.RxCrcErrors, RxFrame: s.RxFrameErrors, RxLength: s.RxLengthErrors,
+				RxOverrun: s.RxOverErrors + s.RxFifoErrors + s.RxMissedErrors,
+				TxCarrier: s.TxCarrierErrors, TxAborted: s.TxAbortedErrors, TxOverrun: s.TxFifoErrors, Collisions: s.Collisions,
+			}
+		}
+		link.CarrierChanges, _ = strconv.Atoi(readLine(filepath.Join(sysfs, "class/net", a.Name, "carrier_changes")))
+		if slot := slotOf(sysfs, a.Name); slot != "" {
+			h := &Hardware{Slot: path.Base(slot), PermanentMAC: a.PermHWAddr.String()}
+			if d, err := os.Readlink(filepath.Join(sysfs, "class/net", a.Name, "device/driver")); err == nil {
+				h.Driver = filepath.Base(d)
+			}
+			if m, err := getLinkSettings(a.Name); err == nil {
+				h.LinkMode = m.mode()
+			}
+			link.Hardware = h
 		}
 		addrs, err := netlink.AddrList(l, netlink.FAMILY_ALL)
 		if err != nil {
@@ -48,15 +70,22 @@ func (Kernel) Links() ([]Link, error) {
 		}
 		out = append(out, link)
 	}
+	slices.SortFunc(out, func(a, b Link) int {
+		return cmp.Or(cmp.Compare(order(a), order(b)), cmp.Compare(len(a.Name), len(b.Name)), cmp.Compare(a.Name, b.Name))
+	})
 	return out, nil
 }
+
+func order(l Link) int { return slices.Index([]string{Ethernet, Dummy, WireGuard}, l.Kind) }
 
 func kind(l netlink.Link) string {
 	switch l.Type() {
 	case Dummy, WireGuard:
 		return l.Type()
+	case "device", "veth", "macvlan": // the latter in containers
+		return Ethernet
 	}
-	return Ethernet
+	return "" // such as the fallback tunnels that some modules create
 }
 
 func toPrefix(n net.IPNet) netip.Prefix {
@@ -104,6 +133,32 @@ func (Kernel) SetUp(name string, up bool) error {
 		return withLink(name, netlink.LinkSetUp)
 	}
 	return withLink(name, netlink.LinkSetDown)
+}
+
+// SetMAC implements Backend. Cards that cannot change their address while they
+// are active are interrupted.
+func (k Kernel) SetMAC(name, mac string) error {
+	hw, err := net.ParseMAC(mac)
+	if err != nil {
+		return err
+	}
+	set := func(l netlink.Link) error { return netlink.LinkSetHardwareAddr(l, hw) }
+	if err = withLink(name, set); !errors.Is(err, unix.EBUSY) {
+		return err
+	}
+	if err := k.SetUp(name, false); err != nil {
+		return err
+	}
+	return errors.Join(withLink(name, set), k.SetUp(name, true))
+}
+
+// SetLinkMode implements Backend.
+func (Kernel) SetLinkMode(name string, m LinkMode) error {
+	s, err := getLinkSettings(name)
+	if err != nil {
+		return err
+	}
+	return s.set(name, m)
 }
 
 // AddAddress implements Backend.

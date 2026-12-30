@@ -38,7 +38,20 @@ func (m *Machine) call(s string) error { m.Calls = append(m.Calls, s); return ni
 
 // Links implements api.Status.
 func (*Machine) Links() ([]netif.Link, error) {
-	return []netif.Link{{Name: "eth0", Up: true, MTU: 1500, RxPackets: 7, Addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}}}, nil
+	return []netif.Link{
+		{
+			Name: "eth0", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, MAC: "02:00:00:00:00:01", CarrierChanges: 3,
+			Addresses:  []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")},
+			LastChange: time.Now().Add(-90 * time.Second),
+			Counters:   netif.Counters{RxPackets: 7, RxBytes: 4242, RxErrors: 5, RxCRC: 4, TxDropped: 9, Collisions: 11},
+			Hardware: &netif.Hardware{
+				Slot: "0000:00:03.0", Driver: "e1000", PermanentMAC: "52:54:00:00:00:01",
+				LinkMode: netif.LinkMode{Speed: 1000, Duplex: "full", Autoneg: true},
+			},
+			Rates: &netif.Rates{Seconds: 30, RxBits: 1.5e9, TxBits: 12345, RxPackets: 250000, TxPackets: 12},
+		},
+		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
+	}, nil
 }
 
 // Tunnels implements api.Status.

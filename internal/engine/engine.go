@@ -119,6 +119,35 @@ func (e *Engine) Boot(ctx context.Context, recovery bool) error {
 	return errors.Join(errs...)
 }
 
+// Seed saves a configuration as the first commit, for Boot to apply. It does
+// nothing if there are commits already.
+func (e *Engine) Seed(text string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	commits, err := e.store.List()
+	if err != nil || len(commits) > 0 {
+		return err
+	}
+	tree := config.New(e.schema)
+	if err := tree.ParseText(text); err != nil {
+		return err
+	}
+	if err := e.validate(tree); err != nil {
+		return err
+	}
+	return e.persist(tree, CommitOptions{Comment: "startup configuration"})
+}
+
+// Reapply applies the active configuration again, after something in the
+// system changed.
+func (e *Engine) Reapply(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, applyTimeout)
+	defer cancel()
+	return e.revert(ctx, e.running, nil)
+}
+
 func (e *Engine) resetCandidate(c *config.Node) {
 	e.candidate = c.Clone()
 	e.revision++
@@ -276,7 +305,7 @@ func (e *Engine) revert(ctx context.Context, c *config.Node, cause error) error 
 	errs := []error{cause}
 	for _, f := range e.features {
 		if err := f.Apply(ctx, c); err != nil {
-			errs = append(errs, fmt.Errorf("while restoring the previous configuration: %s: %w", f.Name(), err))
+			errs = append(errs, fmt.Errorf("while restoring the configuration: %s: %w", f.Name(), err))
 		}
 	}
 	return errors.Join(errs...)
