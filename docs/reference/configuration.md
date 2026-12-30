@@ -133,6 +133,23 @@ Settings shared by all routing protocols.
 | `static <prefix/length> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
 | `static <prefix/length> discard` | Drop packets silently |
 | `static <prefix/length> reject` | Drop packets and tell the sender |
+| `static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
+| `static <prefix/length> check enable` | Send pings to each next-hop |
+| `static <prefix/length> check address <address>` | Host behind the next-hop to ping instead |
+| `static <prefix/length> check interval <1..60>` | Seconds between pings (default: 1) |
+| `static <prefix/length> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
+| `static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
+| `static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
+| `static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
+| `static <prefix/length> backup <1..4> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
+| `static <prefix/length> backup <1..4> discard` | Drop packets silently |
+| `static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
+| `static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
+| `static <prefix/length> backup <1..4> check enable` | Send pings to each next-hop |
+| `static <prefix/length> backup <1..4> check address <address>` | Host behind the next-hop to ping instead |
+| `static <prefix/length> backup <1..4> check interval <1..60>` | Seconds between pings (default: 1) |
+| `static <prefix/length> backup <1..4> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
+| `static <prefix/length> backup <1..4> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `rpki` | Validation of route origins |
 | `rpki server <name>` | RPKI cache, reached with the RTR protocol |
 | `rpki server <name> address <name|address>` **!** | Name or address of the server |
@@ -373,6 +390,23 @@ Separate routing tables (VRF).
 | `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
 | `routing-instances <instance> routing-options static <prefix/length> discard` | Drop packets silently |
 | `routing-instances <instance> routing-options static <prefix/length> reject` | Drop packets and tell the sender |
+| `routing-instances <instance> routing-options static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
+| `routing-instances <instance> routing-options static <prefix/length> check enable` | Send pings to each next-hop |
+| `routing-instances <instance> routing-options static <prefix/length> check address <address>` | Host behind the next-hop to ping instead |
+| `routing-instances <instance> routing-options static <prefix/length> check interval <1..60>` | Seconds between pings (default: 1) |
+| `routing-instances <instance> routing-options static <prefix/length> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
+| `routing-instances <instance> routing-options static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> discard` | Drop packets silently |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check enable` | Send pings to each next-hop |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check address <address>` | Host behind the next-hop to ping instead |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check interval <1..60>` | Seconds between pings (default: 1) |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `routing-instances <instance> protocols` | Routing protocols |
 | `routing-instances <instance> protocols bgp` | Border Gateway Protocol |
 | `routing-instances <instance> protocols bgp group <name>` | Neighbors with common settings |

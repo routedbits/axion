@@ -105,6 +105,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/bgp/sessions` | read-only | Sessions |
 | `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
 | `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` |
+| `GET /v1/routes/checks` | read-only | Whether the gateways of static routes answer |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
 | `POST /v1/rpki/clear` | operator | `server`: connect anew |

@@ -35,6 +35,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show neighbors` | Hosts on connected networks (ARP, ND) | yes |
 | `show route` | Routing table | yes |
 | `show route advertised` | Routes that are sent to a neighbor | yes |
+| `show route checks` | Whether the gateways of static routes answer | yes |
 | `show route filtered` | Routes that an import policy has rejected (needs keep-filtered) | yes |
 | `show route received` | Routes as a neighbor sent them, before any policy (needs keep-filtered) | yes |
 | `show route summary` | Size of the routing tables | yes |
