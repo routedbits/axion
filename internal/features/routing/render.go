@@ -22,10 +22,11 @@ type writer struct {
 
 func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
 
-// Render writes the complete BIRD configuration.
-func Render(c *config.Node) string { return render(c, false) }
+// Render writes the complete BIRD configuration, in which servers with a name
+// are disabled.
+func Render(c *config.Node) string { return render(c, false, unknown) }
 
-func render(c *config.Node, held bool) string {
+func render(c *config.Node, held bool, address func(name string) netip.Addr) string {
 	w := &writer{}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
@@ -39,7 +40,7 @@ func render(c *config.Node, held bool) string {
 	w.line("timeformat protocol \"%%FT%%TZ\";")
 	w.line("timeformat route \"%%FT%%TZ\";")
 	w.line("protocol device { }")
-	renderRPKI(w, opts.Get("rpki").Entries("server"))
+	renderRPKI(w, opts.Get("rpki").Entries("server"), address)
 	renderBMP(w, c)
 	pc, protocols := newCompiler(c), &writer{held: held}
 	// Tables come first, because instances may import from each other.
@@ -151,14 +152,27 @@ func learned(family *config.Node) bool { return family.Has("dhcp") || family.Has
 // table, and only repairs what somebody else has broken.
 const kernelScan = 900
 
-func renderRPKI(w *writer, servers []*config.Node) {
+func renderRPKI(w *writer, servers []*config.Node, address func(name string) netip.Addr) {
 	if len(servers) == 0 {
 		return
 	}
 	w.line("roa4 table rpki4;\nroa6 table rpki6;")
 	for _, s := range servers {
-		w.line("protocol rpki %s {\n\tdescription \"%s\";\n\t%s\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
-			symbol("rpki_", s.Key), s.Key, from(s), s.Str("address"), s.Int("port", 323))
+		remote := s.Str("address")
+		if _, err := netip.ParseAddr(remote); err != nil {
+			if a := address(remote); a.IsValid() {
+				remote = a.String()
+			} else {
+				// BIRD could look it up, but would stand still meanwhile.
+				remote = "\"" + remote + "\""
+			}
+		}
+		state := ""
+		if strings.HasPrefix(remote, "\"") {
+			state = "\n\tdisabled;"
+		}
+		w.line("protocol rpki %s {%s\n\tdescription \"%s\";\n\t%s\n\troa4 { table rpki4; };\n\troa6 { table rpki6; };\n\tremote %s port %d;\n}",
+			symbol("rpki_", s.Key), state, s.Key, from(s), remote, s.Int("port", 323))
 	}
 }
 

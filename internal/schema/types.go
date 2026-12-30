@@ -226,3 +226,17 @@ func parsePrefix(s string) (netip.Prefix, error) {
 	}
 	return p, nil
 }
+
+// Host is the name or the address of a server.
+var Host = Func("<name|address>", func(s string) (string, error) {
+	if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
+		return a.String(), nil
+	}
+	s = strings.ToLower(s)
+	if len(s) > 253 || !hostName.MatchString(s) {
+		return "", fmt.Errorf("%q is neither a name nor an address", s)
+	}
+	return s, nil
+})
+
+var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)

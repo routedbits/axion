@@ -12,6 +12,7 @@ import (
 
 	"github.com/jvoss/axion/internal/certs"
 	"github.com/jvoss/axion/internal/config"
+	"github.com/jvoss/axion/internal/schema"
 	"github.com/jvoss/axion/internal/testutil"
 )
 
@@ -197,7 +198,7 @@ func TestNTP(t *testing.T) {
 		t.Errorf("got %q, %v", got, err)
 	}
 	for _, bad := range []string{"a_b", "1.2.3", "-x.org", "a..b"} {
-		if _, err := serverType.Parse(bad); err == nil {
+		if _, err := schema.Host.Parse(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}

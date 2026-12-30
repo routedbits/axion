@@ -135,7 +135,7 @@ Settings shared by all routing protocols.
 | `static <prefix/length> reject` | Drop packets and tell the sender |
 | `rpki` | Validation of route origins |
 | `rpki server <name>` | RPKI cache, reached with the RTR protocol |
-| `rpki server <name> address <address>` **!** | Address of the server |
+| `rpki server <name> address <name|address>` **!** | Name or address of the server |
 | `rpki server <name> port <1..65535>` | TCP port (default: 323) |
 | `rpki server <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `bmp` | Reports about BGP sessions and their routes (RFC 7854) |

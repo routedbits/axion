@@ -32,6 +32,16 @@ type Feature struct {
 	SetStations func([]relay.Station)
 	// Held, if set, tells whether BGP must stay down for want of memory.
 	Held func() bool
+	// Names, if set, knows the addresses of servers with a name.
+	Names Names
+}
+
+// Names looks up names without making anybody wait.
+type Names interface {
+	// Configure sets the names that are needed.
+	Configure(names []string)
+	// Address returns the zero address as long as it is unknown.
+	Address(name string) netip.Addr
 }
 
 // Name implements engine.Feature.
@@ -45,7 +55,24 @@ func (f Feature) Check(ctx context.Context, c *config.Node) error {
 // Apply implements engine.Feature.
 func (f Feature) Apply(ctx context.Context, c *config.Node) error {
 	f.SetStations(stations(c))
-	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held()))
+	address := unknown
+	if f.Names != nil {
+		f.Names.Configure(serverNames(c))
+		address = f.Names.Address
+	}
+	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address))
+}
+
+func unknown(string) netip.Addr { return netip.Addr{} }
+
+// serverNames lists the RPKI servers that are not given by address.
+func serverNames(c *config.Node) (out []string) {
+	for _, s := range c.Get("routing-options", "rpki").Entries("server") {
+		if _, err := netip.ParseAddr(s.Str("address")); err != nil {
+			out = append(out, s.Str("address"))
+		}
+	}
+	return out
 }
 
 func leaf(name, help string, t schema.Type) *schema.Node {
@@ -147,7 +174,7 @@ func (Feature) Schema() []*schema.Node {
 	}
 	rpki := box("rpki", "Validation of route origins",
 		list("server", "RPKI cache, reached with the RTR protocol", schema.Name,
-			&schema.Node{Name: "address", Help: "Address of the server", Kind: schema.Leaf, Type: schema.Address, Required: true},
+			&schema.Node{Name: "address", Help: "Name or address of the server", Kind: schema.Leaf, Type: schema.Host, Required: true},
 			leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535)),
 			vrf.Selector()))
 	bmp := box("bmp", "Reports about BGP sessions and their routes (RFC 7854)",

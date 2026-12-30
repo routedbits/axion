@@ -40,6 +40,7 @@ import (
 	"github.com/jvoss/axion/internal/health"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/memguard"
+	"github.com/jvoss/axion/internal/names"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/outbound"
 	"github.com/jvoss/axion/internal/platform"
@@ -157,10 +158,11 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	server.SSHFingerprint = ssh.FingerprintSHA256(hostKey.PublicKey())
 	shell := &sshd.Server{Key: hostKey, Log: log}
 
+	servers := names.New(log, outbound.Resolver.LookupNetIP)
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
-		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups,
+		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups,
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(machine), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
@@ -171,6 +173,11 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		c := config.New(e.Running().Schema)
 		err := c.ParseText(text)
 		return config.Text(c, config.Options{HideSecrets: true}), err
+	}
+	servers.Changed = func() {
+		if err := e.Reapply(ctx); err != nil {
+			log.Error("cannot use the new address of a server", "error", err)
+		}
 	}
 	leases.Changed = func() {
 		if err := e.Reapply(ctx); err != nil {
@@ -245,6 +252,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	go func() { errs <- api.HTTPServer(api.Local(handler), log).Serve(local) }()
 	go watch.Run(ctx)
 	go ntp.Run(ctx)
+	go servers.Run(ctx)
 	if container {
 		// Whoever runs the container limits its memory, and the pressure is
 		// that of the whole host.

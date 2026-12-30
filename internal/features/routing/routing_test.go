@@ -291,7 +291,7 @@ func checkWithBird(t *testing.T, conf string) {
 	if _, err := exec.LookPath("bird"); err != nil {
 		t.Skip("needs BIRD (make test)")
 	}
-	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.conf")}
+	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.configured")}
 	if err := d.Check(context.Background(), conf); err != nil {
 		t.Errorf("%v\n%s", err, conf)
 	}
@@ -377,7 +377,7 @@ func TestRealBird(t *testing.T) {
 	if _, err := exec.LookPath("bird"); err != nil {
 		t.Skip("bird is not installed (make test)")
 	}
-	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.conf")}
+	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.configured")}
 	for _, text := range []string{"", full, policies} {
 		conf := Render(parse(t, text))
 		if err := (Feature{Daemon: d, SetStations: func([]relay.Station) {}}).Check(context.Background(), parse(t, text)); err != nil {
@@ -514,11 +514,34 @@ routing-options { router-id 10.0.0.1; autonomous-system 65000; }
 func TestHeldForWantOfMemory(t *testing.T) {
 	c := parse(t, `routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 198.51.100.0/24 { discard; } } }
 protocols { bgp { group g { type internal; neighbor 192.0.2.2; listen-range 203.0.113.0/24; } } }`)
-	got := render(c, true)
+	got := render(c, true, unknown)
 	if strings.Count(got, "\tdisabled;") != 2 || !strings.Contains(got, "198.51.100.0/24") {
 		t.Errorf("rendered:\n%s", got)
 	}
 	if strings.Contains(Render(c), "disabled") {
 		t.Error("disabled without a reason")
 	}
+}
+
+type book map[string]netip.Addr
+
+func (book) Configure([]string) {}
+
+func (b book) Address(name string) netip.Addr { return b[name] }
+
+func TestServerNames(t *testing.T) {
+	d := &fakeDaemon{}
+	f := Feature{Daemon: d, SetStations: func([]relay.Station) {}, Names: book{"known.example.net": netip.MustParseAddr("2001:db8::5")}}
+	c := parse(t, `routing-options { rpki { server a { address known.example.net; } server b { address unknown.example.net; port 3323; } server c { address 192.0.2.1; } } }`)
+	_ = f.Apply(context.Background(), c) // the fake always fails
+	for _, want := range []string{"protocol rpki rpki_a {\n\tdescription", "remote 2001:db8::5 port 323;",
+		"protocol rpki rpki_b {\n\tdisabled;\n", "remote \"unknown.example.net\" port 3323;", "protocol rpki rpki_c {\n\tdescription"} {
+		if !strings.Contains(d.configured, want) {
+			t.Errorf("missing %q in\n%s", want, d.configured)
+		}
+	}
+	if got := serverNames(c); !slices.Equal(got, []string{"known.example.net", "unknown.example.net"}) {
+		t.Errorf("names %q", got)
+	}
+	checkWithBird(t, d.configured)
 }

@@ -345,6 +345,11 @@ clear bgp neighbor 192.0.2.1 soft                      exchange the routes again
 
 Every `rpki server` is a cache such as
 [Routinator](https://routinator.docs.nlnetlabs.nl) that speaks RTR.
+`address` is an address or a DNS name; names need `system name-server`. The router
+looks them up again every five minutes and follows a change. If DNS fails, it keeps
+the last address. As long as a name was never found, the server is `down` in
+`show rpki`, and the log says why.
+
 `from rpki invalid` matches in policies; when the data of the cache changes,
 routes are evaluated again. `show rpki` shows the connections. As long as no
 cache answers, all routes are `unknown`, so reject `invalid` and not
