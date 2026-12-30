@@ -271,6 +271,10 @@ func TestLab(t *testing.T) {
 	// The management interface is not configured and stays as it was.
 	eventually(t, names[0], "show interfaces eth0", "10.98.1.11/24")
 	docker(t, "exec", names[0], "ping", "-c1", "-W5", "10.98.1.12")
+	// Its default route is there, but behind those of the router.
+	if out := docker(t, "exec", names[0], "ip", "route", "show", "default"); !strings.Contains(out, "dev eth0") || !strings.Contains(out, "metric 65536") {
+		t.Errorf("default route: %q", out)
+	}
 	docker(t, "exec", names[0], "ping", "-c1", "-W5", "10.255.0.2")
 	eventually(t, names[0], "show system commit", "startup configuration")
 	eventually(t, names[0], "show system disks", "Disk")

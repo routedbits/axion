@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/jvoss/axion/internal/dhcp"
+	"github.com/jvoss/axion/internal/testutil"
 	"github.com/jvoss/axion/internal/vrf"
 )
 
@@ -201,4 +203,35 @@ func TestLeaseGivesWay(t *testing.T) {
 	if l := link(t, k, "veth-c"); slices.Contains(l.Dynamic, static) || !slices.Contains(l.Addresses, static) {
 		t.Errorf("addresses %v, dynamic %v", l.Addresses, l.Dynamic)
 	}
+}
+
+func TestDemoteDefaultRoutes(t *testing.T) {
+	testutil.RequireNamespace(t)
+	cable(t, "eth71", "eth72")
+	must(t, Kernel{}.AddAddress("eth71", netip.MustParsePrefix("10.71.0.1/24")))
+	must(t, Kernel{}.AddAddress("eth71", netip.MustParsePrefix("2001:db8:71::1/64")))
+	ip := func(args ...string) string {
+		b, err := exec.Command("ip", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("ip %v: %v %s", args, err, b)
+		}
+		return string(b)
+	}
+	ip("route", "replace", "default", "via", "10.71.0.2", "dev", "eth71")
+	ip("-6", "route", "replace", "default", "via", "2001:db8:71::2", "dev", "eth71")
+	for range 2 { // it may be done again
+		must(t, DemoteDefaultRoutes())
+		for _, f := range []string{"-4", "-6"} {
+			if out := ip(f, "route", "show", "default"); strings.Count(out, "default") != 1 || !strings.Contains(out, "metric 65536") {
+				t.Errorf("%s: %s", f, out)
+			}
+		}
+	}
+	ip("route", "add", "default", "via", "10.71.0.3", "dev", "eth71", "metric", "32")
+	if out := ip("route", "get", "192.0.2.1"); !strings.Contains(out, "via 10.71.0.3") {
+		t.Errorf("the kernel uses %s", out)
+	}
+	ip("route", "del", "default", "metric", "32")
+	ip("route", "del", "default")
+	ip("-6", "route", "del", "default")
 }

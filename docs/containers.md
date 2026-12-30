@@ -13,6 +13,11 @@ docker exec -it r1 axion
 * The configuration is kept in `/config`. If there is none,
   `/config/startup.conf` is loaded at the first start.
 * Interfaces that are not configured are left alone, as they belong to Docker.
+  That is why a container without any configuration has an address and reaches the
+  internet: Docker gives it a default route. It is the last resort, behind every
+  default route of the router, and `show route` does not list it. Configure the
+  interface to take over its addresses; Docker's route goes away with them. A
+  machine that boots axion has no address until you configure one.
 * With more than one network, Docker may swap the interfaces when it restarts a
   container. Give them names (Docker 28 or later):
   `docker network connect --driver-opt com.docker.network.endpoint.ifname=eth1 NETWORK r1`.

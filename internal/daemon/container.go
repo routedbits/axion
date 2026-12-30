@@ -15,6 +15,7 @@ import (
 
 	"github.com/jvoss/axion/internal/engine"
 	"github.com/jvoss/axion/internal/logs"
+	"github.com/jvoss/axion/internal/netif"
 )
 
 const (
@@ -40,6 +41,9 @@ func Container(ctx context.Context) error {
 	log := slog.New(logs.Handler(logs.NewBuffer(4<<10), os.Stdout))
 	if out, err := exec.CommandContext(ctx, "sysctl", "-q", "-p", networkSysctls).CombinedOutput(); err != nil {
 		log.Warn("cannot change all network settings, the container needs more privileges to forward packets", "output", string(out))
+	}
+	if err := netif.DemoteDefaultRoutes(); err != nil {
+		log.Warn("the default route of the container runtime may take precedence over those of this router", "error", err)
 	}
 	if err := prepareBird(); err != nil {
 		return err
