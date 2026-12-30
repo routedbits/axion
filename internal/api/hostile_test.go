@@ -144,7 +144,7 @@ func TestIdleConnections(t *testing.T) {
 	from := func(host int) *net.Dialer {
 		return &net.Dialer{Timeout: 5 * time.Second, LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, byte(host))}}
 	}
-	client := &http.Client{Transport: &http.Transport{DialContext: from(200).DialContext, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // a test
+	client := &http.Client{Transport: &http.Transport{DialContext: from(200).DialContext, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	ask := func() error {
 		req, err := http.NewRequest("GET", "https://"+address+"/v1/session", nil)
 		if err != nil {

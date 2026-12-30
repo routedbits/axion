@@ -52,6 +52,7 @@ import (
 
 // Paths of the running system.
 const (
+	bootRetry  = 30 * time.Second
 	Socket     = "/run/axion/api.sock"
 	runDir     = "/run/axion"
 	configDir  = "/config"
@@ -205,6 +206,20 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	}
 	if bootErr != nil {
 		log.Error("startup configuration has problems", "error", bootErr)
+		// Above all, the router must not stay without its firewall.
+		go func() {
+			for t := time.NewTicker(bootRetry); ; {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+				if e.Reapply(ctx) == nil {
+					log.Info("the configuration is applied completely now")
+					return
+				}
+			}
+		}()
 	}
 
 	go monitor.Run(ctx)

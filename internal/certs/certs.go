@@ -18,6 +18,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -25,10 +26,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/acme"
+	"golang.org/x/net/netutil"
 
 	"github.com/jvoss/axion/internal/engine"
 )
@@ -275,6 +278,9 @@ func (m *Manager) attempt(ctx context.Context, e *entry) {
 	cert, err := m.obtain(ctx, e.Request)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err != nil && len(err.Error()) > maxError {
+		err = errors.New(strings.ToValidUTF8(err.Error()[:maxError], "") + "...")
+	}
 	if e.err = err; err != nil {
 		e.pause = min(max(firstRetry, e.pause*2), lastRetry)
 		e.next = time.Now().Add(e.pause)
@@ -285,12 +291,41 @@ func (m *Manager) attempt(ctx context.Context, e *entry) {
 	m.Log.Info("new certificate", "certificate", e.Name, "domains", e.Domains, "until", cert.Leaf.NotAfter.Format(time.RFC3339))
 }
 
+const (
+	maxError    = 1 << 10
+	maxACME     = 8 << 20
+	maxCheckers = 256
+)
+
+// limited returns a client that reads no more than a server has reason to send.
+// The ACME library reads everything.
+func limited(c *http.Client) *http.Client {
+	l := *c
+	l.Transport = limitedTransport{cmp.Or(c.Transport, http.DefaultTransport)}
+	return &l
+}
+
+type limitedTransport struct{ http.RoundTripper }
+
+func (t limitedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Accept-Encoding", "identity") // a small answer must not become a large one
+	resp, err := t.RoundTripper.RoundTrip(r)
+	if err == nil {
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.LimitReader(resp.Body, maxACME), resp.Body}
+	}
+	return resp, err
+}
+
 func (m *Manager) obtain(ctx context.Context, r Request) (*tls.Certificate, error) {
 	account, err := m.accountKey(r.Directory)
 	if err != nil {
 		return nil, err
 	}
-	c := &acme.Client{Key: account, DirectoryURL: r.Directory, HTTPClient: m.HTTP, UserAgent: "axion"}
+	c := &acme.Client{Key: account, DirectoryURL: r.Directory, HTTPClient: limited(m.HTTP), UserAgent: "axion"}
 	contact := &acme.Account{}
 	if r.Email != "" {
 		contact.Contact = []string{"mailto:" + r.Email}
@@ -303,7 +338,7 @@ func (m *Manager) obtain(ctx context.Context, r Request) (*tls.Certificate, erro
 	if err != nil {
 		return nil, fmt.Errorf("order: %w", err)
 	}
-	if err := m.authorize(ctx, c, r.DNS, order.AuthzURLs); err != nil {
+	if err := m.authorize(ctx, c, r.Domains, r.DNS, order.AuthzURLs); err != nil {
 		return nil, err
 	}
 	if order, err = c.WaitOrder(ctx, order.URI); err != nil {
@@ -325,7 +360,7 @@ func (m *Manager) obtain(ctx context.Context, r Request) (*tls.Certificate, erro
 }
 
 // authorize proves that the domains belong to the user.
-func (m *Manager) authorize(ctx context.Context, c *acme.Client, dns DNS, urls []string) error {
+func (m *Manager) authorize(ctx context.Context, c *acme.Client, domains []string, dns DNS, urls []string) error {
 	kind, over := "http-01", "HTTP"
 	if dns.Token != "" {
 		kind, over = "dns-01", "DNS"
@@ -341,6 +376,9 @@ func (m *Manager) authorize(ctx context.Context, c *acme.Client, dns DNS, urls [
 		}
 		if a.Status == acme.StatusValid {
 			continue
+		}
+		if !slices.ContainsFunc(domains, func(d string) bool { return strings.EqualFold(strings.TrimPrefix(d, "*."), a.Identifier.Value) }) {
+			return fmt.Errorf("the server wants a check for %.253q, which nobody asked for", a.Identifier.Value)
 		}
 		i := slices.IndexFunc(a.Challenges, func(x *acme.Challenge) bool { return x.Type == kind })
 		if i < 0 {
@@ -395,7 +433,7 @@ func (m *Manager) serve(ctx context.Context, answers map[string]string) (stop fu
 	if err != nil {
 		return nil, fmt.Errorf("open the port for the check: %w", err)
 	}
-	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10,
+	srv := &http.Server{ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10,
 		ErrorLog: slog.NewLogLogger(m.Log.Handler(), slog.LevelDebug),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			answer, ok := answers[r.URL.Path]
@@ -405,7 +443,8 @@ func (m *Manager) serve(ctx context.Context, answers map[string]string) (stop fu
 			}
 			_, _ = w.Write([]byte(answer))
 		})}
-	go func() { _ = srv.Serve(l) }()
+	srv.SetKeepAlivesEnabled(false) // anybody can connect
+	go func() { _ = srv.Serve(netutil.LimitListener(l, maxCheckers)) }()
 	return func() { _ = srv.Close() }, nil
 }
 

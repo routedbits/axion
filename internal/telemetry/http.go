@@ -61,7 +61,9 @@ func (e *Endpoint) post(ctx context.Context, path string, body []byte, headers .
 	case e.Username != "":
 		req.SetBasicAuth(e.Username, e.Password)
 	}
-	c := http.Client{Timeout: 30 * time.Second, Transport: outbound.Transport(vrf.Device(e.Instance))}
+	c := http.Client{Timeout: 30 * time.Second, Transport: outbound.Transport(vrf.Device(e.Instance)),
+		// Credentials go only where they were configured for.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
 	if err != nil {
 		return err
@@ -138,6 +140,7 @@ type RemoteWrite struct {
 const backlog = 120
 
 func shipMetrics(ctx context.Context, r RemoteWrite, collect func(context.Context) *metrics.Set, log *slog.Logger) {
+	var refused time.Time
 	queue := make(chan []byte, backlog)
 	collected := make(chan struct{})
 	defer func() { <-collected }()
@@ -169,7 +172,7 @@ func shipMetrics(ctx context.Context, r RemoteWrite, collect func(context.Contex
 		case <-ctx.Done():
 			return
 		case body := <-queue:
-			retry(ctx, log, func(ctx context.Context) error {
+			retry(ctx, log, &refused, func(ctx context.Context) error {
 				return r.post(ctx, "/api/v1/write", body, "Content-Type", "application/x-protobuf",
 					"Content-Encoding", "snappy", "X-Prometheus-Remote-Write-Version", "0.1.0")
 			})

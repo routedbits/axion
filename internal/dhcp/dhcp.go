@@ -226,7 +226,9 @@ func (m *Manager) supervise(ctx context.Context, c Client) {
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		cmd.WaitDelay = 2 * time.Second
 		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
-		out, err := cmd.CombinedOutput()
+		var out tail
+		cmd.Stdout, cmd.Stderr = &out, &out
+		err := cmd.Run()
 		if ctx.Err() != nil {
 			return
 		}
@@ -237,6 +239,19 @@ func (m *Manager) supervise(ctx context.Context, c Client) {
 		case <-time.After(retry):
 		}
 	}
+}
+
+// tail keeps the end of what is written. Clients run for months.
+type tail []byte
+
+const maxTail = 1 << 10
+
+func (t *tail) Write(b []byte) (int, error) {
+	*t = append(*t, b...)
+	if n := len(*t) - maxTail; n > 0 {
+		*t = append((*t)[:0], (*t)[n:]...)
+	}
+	return len(b), nil
 }
 
 func lastLine(s string) string {

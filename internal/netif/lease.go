@@ -3,6 +3,7 @@ package netif
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -57,10 +58,27 @@ func dynamic(a netlink.Addr) bool { return a.Flags&unix.IFA_F_PERMANENT == 0 }
 func (k Kernel) SetLease(d dhcp.Lease) error {
 	return withLink(d.Interface, func(l netlink.Link) error {
 		n := toIPNet(d.Address)
-		seconds := max(int(time.Until(d.Expires).Seconds()), 1)
+		static, err := netlink.AddrList(l, netlink.FAMILY_ALL)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(static, func(a netlink.Addr) bool { return !dynamic(a) && toPrefix(*a.IPNet).Addr() == d.Address.Addr() }) {
+			// It would get a lifetime, and be gone with the lease.
+			return fmt.Errorf("address %s is configured on the interface already", d.Address.Addr())
+		}
+		// The largest number means forever, which is for static addresses.
+		seconds := min(max(int(time.Until(d.Expires).Seconds()), 1), math.MaxInt32)
 		addr := &netlink.Addr{IPNet: &n, ValidLft: seconds, PreferedLft: seconds}
+		routes := d.Routes
 		if d.Address.Addr().Is6() {
 			addr.Flags = unix.IFA_F_NODAD
+		} else {
+			// The kernel would prefer the route to this network to all others,
+			// also to those of BGP. So it is added with the ones below.
+			addr.Flags = unix.IFA_F_NOPREFIXROUTE
+			if !d.Address.IsSingleIP() {
+				routes = append([]dhcp.Route{{Destination: d.Address.Masked()}}, routes...)
+			}
 		}
 		if err := netlink.AddrReplace(l, addr); err != nil {
 			return fmt.Errorf("address %s: %w", d.Address, err)
@@ -78,12 +96,12 @@ func (k Kernel) SetLease(d dhcp.Lease) error {
 					}
 				}
 			}
-			if err := dropRoutes(l, d.Instance, netlink.FAMILY_V4, RouteDHCP, d.Routes); err != nil {
+			if err := dropRoutes(l, d.Instance, netlink.FAMILY_V4, RouteDHCP, routes); err != nil {
 				return err
 			}
 		}
 		var errs []error
-		for _, r := range d.Routes {
+		for _, r := range routes {
 			dst := toIPNet(r.Destination)
 			route := &netlink.Route{LinkIndex: l.Attrs().Index, Dst: &dst, Table: table(d.Instance), Protocol: RouteDHCP, Priority: learnedMetric, Src: d.Address.Addr().AsSlice()}
 			if r.Gateway.IsValid() {

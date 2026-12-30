@@ -379,20 +379,26 @@ func (m *Machine) copyConfig(disk string) error {
 		return err
 	}
 	return m.mounted(dev, "ext4", func(dir string) error {
-		entries, err := os.ReadDir(m.Config)
-		errs := []error{err}
-		for _, e := range entries {
-			from, to := filepath.Join(m.Config, e.Name()), filepath.Join(dir, e.Name())
-			if e.IsDir() {
-				errs = append(errs, os.CopyFS(to, os.DirFS(from)))
-				continue
-			}
-			b, err := os.ReadFile(from)
-			errs = append(errs, err, os.WriteFile(to, b, 0o600))
-		}
+		err := copyPrivate(m.Config, dir)
 		unix.Sync()
-		return errors.Join(errs...)
+		return err
 	})
+}
+
+// copyPrivate copies a directory with keys and passwords, for root only.
+func copyPrivate(from, to string) error {
+	entries, err := os.ReadDir(from)
+	errs := []error{err}
+	for _, e := range entries {
+		from, to := filepath.Join(from, e.Name()), filepath.Join(to, e.Name())
+		if e.IsDir() {
+			errs = append(errs, os.MkdirAll(to, 0o700), copyPrivate(from, to))
+			continue
+		}
+		b, err := os.ReadFile(from)
+		errs = append(errs, err, os.WriteFile(to, b, 0o600))
+	}
+	return errors.Join(errs...)
 }
 
 // Packages implements api.Platform.

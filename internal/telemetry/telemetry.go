@@ -109,6 +109,8 @@ const (
 	batchSize  = 500
 	batchDelay = time.Second // gives messages time to gather
 	maxPause   = time.Minute
+	// refusedAgain is how often to say that a destination refuses data.
+	refusedAgain = 10 * time.Minute
 )
 
 // firstPause is how long to wait after the first failure. Changed in tests.
@@ -122,7 +124,7 @@ func (p permanent) Unwrap() error { return p.error }
 // retry calls send until it succeeds, fails for good, or ctx ends. It logs
 // when a destination stops working and when it works again, but not every
 // attempt: these messages are shipped as well.
-func retry(ctx context.Context, log *slog.Logger, send func(context.Context) error) {
+func retry(ctx context.Context, log *slog.Logger, refused *time.Time, send func(context.Context) error) {
 	failed := false
 	for pause := firstPause; ; pause = min(2*pause, maxPause) {
 		err := send(ctx)
@@ -131,7 +133,12 @@ func retry(ctx context.Context, log *slog.Logger, send func(context.Context) err
 		case ctx.Err() != nil:
 			return
 		case errors.As(err, &final):
-			log.Error("refused, data is lost", "error", err)
+			// This message is sent as well. If it is refused, too, that must
+			// not make another one.
+			if time.Since(*refused) > refusedAgain {
+				log.Error("refused, data is lost", "error", err)
+				*refused = time.Now()
+			}
 			return
 		case err == nil:
 			if failed {
@@ -154,6 +161,7 @@ func retry(ctx context.Context, log *slog.Logger, send func(context.Context) err
 // after the last one. The buffer is the queue: what it forgets while a
 // destination does not work is lost.
 func shipLogs(ctx context.Context, b *logs.Buffer, f logs.Filter, pos uint64, send func(context.Context, []logs.Entry) error, log *slog.Logger) uint64 {
+	var refused time.Time
 	for {
 		entries, next, lost, err := b.Next(ctx, f, pos, batchSize)
 		if err != nil {
@@ -163,7 +171,7 @@ func shipLogs(ctx context.Context, b *logs.Buffer, f logs.Filter, pos uint64, se
 			log.Warn("messages were overwritten before they could be sent", "count", lost)
 		}
 		if len(entries) > 0 {
-			retry(ctx, log, func(ctx context.Context) error { return send(ctx, entries) })
+			retry(ctx, log, &refused, func(ctx context.Context) error { return send(ctx, entries) })
 		}
 		if ctx.Err() != nil {
 			return pos // possibly sent twice, but not lost

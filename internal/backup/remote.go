@@ -80,7 +80,16 @@ func (m *Manager) open(ctx context.Context, d *Destination) (session, error) {
 	if transport == nil {
 		transport = outbound.Transport(vrf.Device(d.Instance))
 	}
-	return &httpSession{ctx: ctx, d: d, base: strings.TrimSuffix(u.String(), "/"), client: http.Client{Transport: transport}}, nil
+	return &httpSession{ctx: ctx, d: d, base: strings.TrimSuffix(u.String(), "/"), client: http.Client{Transport: transport, CheckRedirect: sameServer}}, nil
+}
+
+// sameServer allows redirects, such as after a repository was renamed, but only
+// where the password and the configuration may go.
+func sameServer(r *http.Request, via []*http.Request) error {
+	if r.URL.Scheme != "https" || r.URL.Host != via[0].URL.Host || len(via) > 5 {
+		return fmt.Errorf("the git server redirects to %s://%s, which is not followed", r.URL.Scheme, r.URL.Host)
+	}
+	return nil
 }
 
 type httpSession struct {

@@ -75,6 +75,9 @@ interfaces {
 | `family inet6 dhcp` | An additional address by DHCPv6; the default route still comes from router advertisements |
 
 * `show dhcp` lists the leases. Static addresses may be used as well.
+* The network of a lease has the same low preference as its other routes. But a server
+  may send routes to any network, and more specific ones win: use `dhcp` only where you
+  trust the segment.
 * Name servers from DHCP are used if `system name-server` is not set.
 * Learned routes have the lowest preference: static and BGP routes for the same
   prefix win. They are never advertised to BGP neighbors.

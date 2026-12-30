@@ -160,3 +160,45 @@ func TestRouterAdvertisements(t *testing.T) {
 	}
 	must(t, k.SetAdvertised("veth-c", false, false)) // changes nothing
 }
+
+// A DHCP server decides neither about addresses that are configured nor about
+// networks that BGP or somebody else has a route to.
+func TestLeaseGivesWay(t *testing.T) {
+	k := requireNamespace(t)
+	cable(t, "veth-c", "veth-s")
+	must(t, k.Create("up0", Dummy))
+	t.Cleanup(func() { _ = k.Delete("up0") })
+	must(t, k.AddAddress("up0", netip.MustParsePrefix("172.16.0.1/24")))
+	must(t, k.SetUp("up0", true))
+	up, err := netlink.LinkByName("up0")
+	must(t, err)
+	network := toIPNet(netip.MustParsePrefix("10.0.5.0/24"))
+	must(t, netlink.RouteAdd(&netlink.Route{Dst: &network, Gw: net.ParseIP("172.16.0.2"), LinkIndex: up.Attrs().Index, Priority: 32, Protocol: unix.RTPROT_BIRD}))
+	lease := func(address string) dhcp.Lease {
+		return dhcp.Lease{Interface: "veth-c", Address: netip.MustParsePrefix(address), Expires: time.Now().Add(time.Hour)}
+	}
+	over := func(address string) string {
+		routes, err := netlink.RouteGet(net.ParseIP(address))
+		must(t, err)
+		l, err := netlink.LinkByIndex(routes[0].LinkIndex)
+		must(t, err)
+		return l.Attrs().Name
+	}
+	must(t, k.SetLease(lease("10.0.5.77/24")))
+	if got := over("10.0.5.9"); got != "up0" {
+		t.Errorf("the network of the lease goes to %s", got)
+	}
+	must(t, k.SetLease(lease("10.0.6.77/24")))
+	if got := over("10.0.6.9"); got != "veth-c" {
+		t.Errorf("a network that nobody else has goes to %s", got)
+	}
+
+	static := netip.MustParsePrefix("192.0.2.10/24")
+	must(t, k.AddAddress("veth-c", static))
+	if err := k.SetLease(lease(static.String())); err == nil {
+		t.Error("a static address was leased")
+	}
+	if l := link(t, k, "veth-c"); slices.Contains(l.Dynamic, static) || !slices.Contains(l.Addresses, static) {
+		t.Errorf("addresses %v, dynamic %v", l.Addresses, l.Dynamic)
+	}
+}

@@ -265,22 +265,31 @@ func (c *Client) ask(ctx context.Context, servers []string, instance string) []S
 
 // choose finds the sources whose possible times overlap, and among them the
 // one that knows it best. They must be more than half of those that answer.
+// If there are several names, each has one vote, no matter how many addresses it
+// stands for: whoever controls one of them must not outvote the others.
 func choose(sources []Source) (Source, error) {
 	type edge struct {
-		at   time.Duration
-		open bool
+		at    time.Duration
+		open  bool
+		voter string
 	}
+	single := !slices.ContainsFunc(sources, func(s Source) bool { return s.Name != sources[0].Name })
+	voters := map[string]int{} // and how many of their sources have the time in question
 	var edges []edge
-	answers := 0
 	var why []string
 	for _, s := range sources {
 		if s.Error != "" {
 			why = append(why, fmt.Sprintf("%s: %s", cmp.Or(s.Address, s.Name), s.Error))
 			continue
 		}
-		answers++
-		edges = append(edges, edge{s.Offset - s.distance, true}, edge{s.Offset + s.distance, false})
+		voter := s.Name
+		if single {
+			voter = s.Address
+		}
+		voters[voter] = 0
+		edges = append(edges, edge{s.Offset - s.distance, true, voter}, edge{s.Offset + s.distance, false, voter})
 	}
+	answers := len(voters)
 	if answers == 0 {
 		return Source{}, fmt.Errorf("no usable server: %s", strings.Join(why, "; "))
 	}
@@ -297,10 +306,15 @@ func choose(sources []Source) (Source, error) {
 	var from, to time.Duration
 	for i, e := range edges {
 		if !e.open {
-			now--
+			if voters[e.voter]--; voters[e.voter] == 0 {
+				now--
+			}
 			continue
 		}
-		if now++; now > most {
+		if voters[e.voter]++; voters[e.voter] == 1 {
+			now++
+		}
+		if now > most {
 			most, from, to = now, e.at, edges[i+1].at // the last edge is never an opening one
 		}
 	}
