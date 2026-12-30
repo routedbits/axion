@@ -148,7 +148,7 @@ func (s *Shell) Run(ctx context.Context, line string) error {
 		return nil
 	}
 	if s.pages(words) {
-		return s.paged(ctx, func() error { return s.pipe(ctx, words) })
+		return s.paged(ctx, strings.Join(words, " "), func() error { return s.pipe(ctx, words) })
 	}
 	return s.pipe(ctx, words)
 }

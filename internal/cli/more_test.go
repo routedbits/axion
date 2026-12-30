@@ -56,6 +56,27 @@ func TestLongOutput(t *testing.T) {
 		t.Errorf("%q", s)
 	}
 	enter("exit\r", "root@r1> ")
+	// Going back shows all of it on another screen, and so does a search.
+	const own, back = "\x1b[?1049h", "\x1b[?1049l"
+	enter("show system\r", stop)
+	if s := enter("\x1b[B", stop); strings.Count(s, "\n") != 1 || strings.Contains(s, own) {
+		t.Errorf("down is not one line: %q", s)
+	}
+	enter("\x1b[A", "arrows, ")
+	if s := enter("\x1b[F", "100%"); !strings.Contains(s, last) {
+		t.Errorf("not the end: %q", s)
+	}
+	if s := enter("q", "root@r1> "); !strings.Contains(s, back) {
+		t.Errorf("%q", s)
+	}
+	enter("show system\r", stop)
+	enter("/", "Search: _")
+	enter("ssh hosx\x7ft\r", "\x1b[7mSSH host\x1b[0m")
+	enter("n", `No more "ssh host" below`)
+	enter("N", `No more "ssh host" above`)
+	enter("/\x1b", "arrows, ") // never mind
+	enter("q", "root@r1> ")
+
 	enter("show system\r", stop)
 	_ = c.keys.Close() // the user is gone
 	select {

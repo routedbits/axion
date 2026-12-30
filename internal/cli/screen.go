@@ -50,18 +50,24 @@ func width(text string) int {
 }
 
 // clip cuts a line to a number of columns and keeps its colors.
-func clip(line string, columns int) string {
-	if width(line) <= columns {
+func clip(line string, columns int) string { return window(line, 0, columns) }
+
+// window cuts out some columns of a line and keeps its colors.
+func window(line string, first, columns int) string {
+	if first == 0 && width(line) <= columns {
 		return line
 	}
 	var b strings.Builder
-	n, escape := 0, false
+	n, escape := -first, false
 	for _, r := range line {
 		switch {
 		case r == 0x1b:
 			escape = true
 		case escape:
 			escape = r != 'm'
+		case n < 0:
+			n++
+			continue
 		case n == columns:
 			continue
 		default:

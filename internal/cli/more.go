@@ -8,15 +8,19 @@ import (
 )
 
 // pager is output that stops whenever the screen is full. Unlike the manual, it
-// stays in the history of the terminal, to scroll back and to copy.
+// stays in the history of the terminal, to scroll back and to copy. Who wants to
+// go back or to search gets all of it in a viewer.
 type pager struct {
 	s    *Shell
 	ctx  context.Context
 	out  io.Writer
-	line []byte // so far, without its end
-	rows int    // since the user has pressed a key
-	all  bool   // do not stop any more
-	quit bool   // the user has seen enough
+	line []byte   // so far, without its end
+	rows int      // since the user has pressed a key
+	all  bool     // do not stop any more
+	past []string // all lines, for the viewer
+	view string   // the key that asked for the viewer
+	at   int      // first line on the screen at that time
+	quit bool     // the user has seen enough
 }
 
 func (m *pager) Write(b []byte) (int, error) {
@@ -36,10 +40,17 @@ func (m *pager) flush() {
 	if len(line) == 0 || m.quit {
 		return
 	}
+	m.past = append(m.past, strings.TrimRight(string(line), "\n"))
+	if m.view != "" {
+		return
+	}
 	columns, lines := size(m.s.screen)
 	rows := max(1, (width(strings.TrimRight(string(line), "\n"))+columns-1)/columns)
 	if m.rows > 0 && m.rows+rows > lines-1 && !m.all {
 		if m.wait(); m.quit {
+			return
+		} else if m.view != "" {
+			m.at = max(0, len(m.past)-lines)
 			return
 		}
 	}
@@ -50,23 +61,30 @@ func (m *pager) flush() {
 func (m *pager) wait() {
 	pressed, done := m.s.screen.keys.watch()
 	defer done()
-	_, _ = io.WriteString(m.s.screen, m.s.paint(reverse, " more: space page, enter line, G to the end, q quit "))
+	_, _ = io.WriteString(m.s.screen, m.s.paint(reverse, " more: space/enter forward, arrows, / search, G to the end, q quit "))
 	defer func() { _, _ = io.WriteString(m.s.screen, "\r\x1b[K") }()
+	var keys keyReader
 	for {
 		select {
 		case <-m.ctx.Done(): // Ctrl-C
 			m.quit = true
 			return
 		case b, ok := <-pressed:
-			switch {
-			case !ok || b == 'q' || b == 'Q':
+			if !ok {
 				m.quit = true
-			case b == ' ' || b == 'f':
+				return
+			}
+			switch key := keys.next(b); key {
+			case "q", "Q":
+				m.quit = true
+			case " ", "f", keyPageDown:
 				m.rows = 0
-			case b == '\r' || b == '\n' || b == 'j':
+			case "\r", "\n", "j", keyDown:
 				m.rows-- // room for one
-			case b == 'G':
+			case "G", keyEnd:
 				m.all = true
+			case "b", "k", "g", "/", keyUp, keyPageUp, keyHome, keyLeft, keyRight:
+				m.view = key
 			default:
 				continue
 			}
@@ -98,7 +116,7 @@ func noMore(words []string) bool {
 }
 
 // paged runs f with output that stops when the screen is full.
-func (s *Shell) paged(ctx context.Context, f func() error) error {
+func (s *Shell) paged(ctx context.Context, title string, f func() error) error {
 	m := &pager{s: s, ctx: ctx, out: s.Out}
 	s.Out = m
 	defer func() { s.Out = m.out }()
@@ -106,6 +124,9 @@ func (s *Shell) paged(ctx context.Context, f func() error) error {
 	m.flush()
 	if m.quit {
 		return nil // whatever became of the rest
+	}
+	if m.view != "" {
+		(&viewer{s: s, title: title, lines: m.past, at: m.at}).run(ctx, m.view)
 	}
 	return err
 }

@@ -27,7 +27,9 @@ command can be run as it is.
 | `\| display set` | Configuration as `set` commands |
 
 In a session, long output of `show` stops when the screen is full. Space goes on by a
-page, Enter by a line, `G` to the end, and `q` leaves the rest out. What was printed
+page, Enter or the down arrow by a line, `G` to the end, and `q` leaves the rest out.
+The up arrow goes back, and `/` searches: `n` finds the next line, `N` the one before. The
+left and right arrows show the rest of long lines. What was printed
 stays in the history of your terminal. To copy everything, add `| no-more`.
 
 Scripts and single commands never stop.

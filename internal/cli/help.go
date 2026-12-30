@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -463,51 +462,6 @@ func (s *Shell) page(ctx context.Context, title string, write func()) error {
 		s.printf("%s", b.String())
 		return nil
 	}
-	pressed, done := s.screen.keys.watch()
-	defer done()
-	_, _ = io.WriteString(s.screen, "\x1b[?1049h\x1b[?25l")
-	defer func() { _, _ = io.WriteString(s.screen, "\x1b[?25h\x1b[?1049l") }()
-	at, escape := 0, ""
-	for {
-		_, h := size(s.screen)
-		body := h - 1
-		at = max(0, min(at, len(lines)-body))
-		end := min(at+body, len(lines))
-		_, _ = io.WriteString(s.screen, s.frame(strings.Join(lines[at:end], "\n"),
-			fmt.Sprintf(" %s  |  %d%%  |  q quit  space/b page  up/down line  g/G start/end ", title, end*100/len(lines))))
-		var b byte
-		select {
-		case <-ctx.Done():
-			return nil // Ctrl-C
-		case k, more := <-pressed:
-			if !more {
-				return nil
-			}
-			b = k
-		}
-		key := string(b)
-		if escape != "" || b == 0x1b { // arrow keys are three bytes, page keys four
-			escape += key
-			if len(escape) < 3 || escape[len(escape)-1] >= '0' && escape[len(escape)-1] <= '9' {
-				continue
-			}
-			key, escape = escape, ""
-		}
-		switch key {
-		case "q", "Q":
-			return nil
-		case " ", "f", "\x1b[6~":
-			at += body - 1
-		case "b", "\x1b[5~":
-			at -= body - 1
-		case "j", "\r", "\x1b[B", "\x1bOB":
-			at++
-		case "k", "\x1b[A", "\x1bOA":
-			at--
-		case "g", "\x1b[H":
-			at = 0
-		case "G", "\x1b[F":
-			at = len(lines)
-		}
-	}
+	(&viewer{s: s, title: title, lines: lines}).run(ctx, "")
+	return nil
 }
