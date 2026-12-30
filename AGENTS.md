@@ -35,6 +35,7 @@ before a change that crosses packages.
 | `internal/privileged` | The few operations that run as root, for the daemon that does not |
 | `internal/memguard` | Stops BGP before the machine hangs for want of memory |
 | `internal/clock` | NTP client |
+| `internal/gateway` | Pings the gateways of static routes |
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
 | `build/` | Images; `build/image/modules-*` lists the kernel modules that ship |
@@ -62,6 +63,18 @@ before a change that crosses packages.
 * Nothing is installed or downloaded by a tag or without a version: new packages
   go to `build/packages.txt`, then `make update`.
 * Secrets are marked `Secret` in the schema and never logged.
+
+## Working with others
+
+* Never push to `main`. One branch and pull request per subject, see
+  [CONTRIBUTING.md](CONTRIBUTING.md). Its title follows the rules for commit messages.
+* Do not push, open pull requests, tag or release unless you were asked to.
+* **Documentation is for users and developers of the router.** No plans, specifications,
+  reports, summaries of sessions or files of agent tools in the repository, whatever a skill
+  or plugin suggests. Decisions that matter later go to `docs/architecture.md`, a comment or
+  the commit message.
+* Change what the task needs. Mention other problems instead of fixing them on the way.
+* Keep `docs/` in step with behavior, in the same pull request.
 
 ## Tests
 

@@ -130,5 +130,5 @@ This needs only Docker and make. Continue with
 ## Development
 
 `make test` runs unit and integration tests with the real BIRD, nftables and
-kernel; `make e2e` boots the images in virtual machines. See
-[AGENTS.md](AGENTS.md) for conventions, for people and agents alike.
+kernel; `make e2e` boots the images in virtual machines. [CONTRIBUTING.md](CONTRIBUTING.md)
+says how to take part, [AGENTS.md](AGENTS.md) has the conventions, for people and agents alike.

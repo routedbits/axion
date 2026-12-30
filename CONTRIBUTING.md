@@ -1,0 +1,50 @@
+# Contributing
+
+You need Docker, make and, for quick tests, Go (the version in `go.mod`). Everything else
+is downloaded with locked versions.
+
+## Your first change
+
+```sh
+git clone git@github.com:routedbits/axion.git && cd axion
+go test ./...            # seconds; skips what needs BIRD or a network of its own
+make container           # a router to play with, see docs/containers.md
+git switch -c my-change
+# change something, with a test
+make lint test           # what CI runs too, minutes
+git push -u origin my-change && gh pr create
+```
+
+[AGENTS.md](AGENTS.md) has the rules for code, tests and commit messages, and says where
+things are. It is for people and for coding agents alike (`CLAUDE.md` is a link to it).
+
+## How we work together
+
+* **`main` always works.** Changes come as pull requests, and are merged when CI passes and
+  somebody else has had a look.
+* **One subject per pull request.** The title follows the rules for commit messages, because
+  the release notes are made of titles. Say what a user notices, and how you tested it.
+* **Ask first** in an issue if a change is large, breaks existing configurations or adds a
+  dependency.
+* **A bug report** has the output of `show system version`, the part of the configuration
+  that matters, and what you expected. `show configuration` shows passwords and
+  keys to super-users: remove them.
+* Problems with security do not belong in an issue. Write to a maintainer directly.
+
+## Try it in a virtual machine
+
+```sh
+make image                                   # out/axion.iso, .qcow2 and .img
+make e2e E2E="-run TestTwoRouters"           # or all of them, which takes long without KVM
+```
+
+The first build creates **your own** signing key in `keys/`. A router accepts upgrades only
+from the key of the image that it was installed with, and the reserve key of the project. So
+a router with a release does not accept your builds, and the other way round: install yours
+from the ISO.
+
+## With a coding agent
+
+You are the author: read what you submit, and be able to explain it. Agents find their rules
+in `AGENTS.md`. Plans, design notes, reports and settings of your tools stay out of the
+repository. What later readers need goes into `docs/`, comments and commit messages.
