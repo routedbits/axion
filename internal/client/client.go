@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,6 +28,26 @@ type Client struct {
 	base  string
 	http  *http.Client
 	token string
+	note  func(Request)
+}
+
+// Request is what a client would send, without the address and the login.
+type Request struct {
+	Method string
+	Path   string // with the query
+	// Body is nil, an io.Reader that is sent as it is, or a value for JSON.
+	Body any
+}
+
+// ErrNotSent is returned instead of an answer while requests are only noted.
+var ErrNotSent = errors.New("the request was only shown")
+
+// Note returns a client that passes its requests to f. It sends only those that
+// change nothing and have an end, as others may depend on their answers.
+func (c *Client) Note(f func(Request)) *Client {
+	n := *c
+	n.note = f
+	return &n
 }
 
 // Error is an error reported by the router.
@@ -102,6 +123,18 @@ func (c *Client) SetToken(t string) { c.token = t }
 // an io.Writer that gets the body while it arrives, or a pointer that the JSON
 // answer is decoded into.
 func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, out any) error {
+	// Parameters without a value are the same as none.
+	q = maps.Clone(q)
+	maps.DeleteFunc(q, func(_ string, v []string) bool { return strings.Join(v, "") == "" })
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	if c.note != nil {
+		c.note(Request{method, path, in})
+		if _, endless := out.(io.Writer); endless || method != http.MethodGet {
+			return ErrNotSent
+		}
+	}
 	var body io.Reader
 	switch in := in.(type) {
 	case nil:
@@ -114,11 +147,7 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 		}
 		body = bytes.NewReader(b)
 	}
-	u := c.base + path
-	if len(q) > 0 {
-		u += "?" + q.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return err
 	}

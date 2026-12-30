@@ -17,6 +17,26 @@ A token comes from `request api-token` and stays valid until it is removed from
 the configuration. `POST /v1/login` with `{"user", "password"}` gives one for a
 session.
 
+## Find the right request
+
+The command line uses nothing but this API. Put `| display request` behind any
+command to see how it does it:
+
+```
+admin@edge1> show bgp | display request
+GET /v1/bgp/sessions
+admin@edge1> request system clock set "2026-12-30 14:05" | display request
+POST /v1/system/clock
+{
+  "time": "2026-12-30 14:05"
+}
+```
+
+Address and login are left out. A command that would change something, or start
+something like a ping, **is not carried out**: you see its request up to there. In
+place of a file or an image it says `<the input as it is>`. Secrets that you type
+are shown.
+
 ## Change the configuration
 
 ```sh

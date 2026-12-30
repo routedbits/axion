@@ -176,6 +176,9 @@ const (
 // live redraws a display until the user leaves it. draw prints a frame to
 // s.Out. key handles further keys and may be nil.
 func (s *Shell) live(ctx context.Context, interval time.Duration, draw func(ctx context.Context) error, key func(b byte)) error {
+	if s.once {
+		return draw(ctx)
+	}
 	if s.screen == nil {
 		return errors.New("this needs a terminal")
 	}

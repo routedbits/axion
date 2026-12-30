@@ -243,6 +243,44 @@ func TestReadableNumbers(t *testing.T) {
 	}
 }
 
+func TestDisplayRequest(t *testing.T) {
+	r := newRig(t)
+	r.Client.SetToken("")
+	for line, want := range map[string]string{
+		"show interfaces":                           "GET /v1/interfaces\n",
+		"sh int eth0 | match up":                    "GET /v1/interfaces\n",
+		"show route 10.0.0.0/8":                     "GET /v1/routes?for=10.0.0.0%2F8\n",
+		"clear bgp 192.0.2.2":                       "POST /v1/bgp/clear\n{\n",
+		"request system reboot":                     "POST /v1/system/reboot\n",
+		"request system software boot b":            "POST /v1/system/software/boot\n{\n  \"slot\": \"b\"\n}\n",
+		"request system software add - stage":       "PUT /v1/system/software?stage=true\n<the input as it is>\n",
+		"request system clock set 2026-12-30 14:05": "POST /v1/system/clock\n{\n  \"time\": \"2026-12-30 14:05\"\n}\n",
+		"ping 192.0.2.1":                            "POST /v1/probe\n{\n",
+		"monitor bgp":                               "GET /v1/bgp/sessions\n",
+		"monitor log":                               "GET /v1/logs?follow=",
+		"monitor traffic eth0":                      "GET /v1/capture?",
+	} {
+		r.In = strings.NewReader("image")
+		if out := r.run(line + " | display request"); !strings.HasPrefix(out, want) {
+			t.Errorf("%s: %q, want %q", line, out, want)
+		}
+	}
+	if len(r.Calls) != 0 || r.Upgraded != "" || r.Probed.Target.IsValid() {
+		t.Errorf("done: %q %q %+v", r.Calls, r.Upgraded, r.Probed)
+	}
+	r.fails("help | display request", "sends nothing")
+	r.fails("show interfaces eth9 | display request", "no interface eth9")
+
+	r.contains(r.run("configure", "set system host-name x | display request"), "PATCH /v1/config/candidate\n", `"host-name"`)
+	r.contains(r.run("commit comment y | display request"), "POST /v1/config/commit\n", `"comment": "y"`)
+	if out := r.run("exit | display request"); !r.configuring {
+		t.Errorf("left configuration mode: %s", out)
+	}
+	if out := r.run("show | compare"); out != "" {
+		t.Errorf("changed: %s", out)
+	}
+}
+
 func TestSetClock(t *testing.T) {
 	r := newRig(t)
 	r.contains(r.run("request system clock set 2026-12-30 14:05"), "The clock is set to 20", "their time counts")

@@ -163,7 +163,7 @@ func display(args []string) (path []string, format string, err error) {
 	if p := args[i+1:]; len(p) == 2 && strings.HasPrefix("display", p[0]) && (p[1] == "set" || p[1] == "json") {
 		return args[:i], p[1], nil
 	}
-	return nil, "", errors.New("supported here: | display set, | display json, | match <text>")
+	return nil, "", errors.New("supported here: | display set, | display json, | display request, | match <text>")
 }
 
 func showConfiguration(s *Shell, ctx context.Context, args []string) error {

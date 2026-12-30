@@ -45,6 +45,7 @@ type Shell struct {
 	screen *screen // nil without a terminal
 	plain  bool    // no colors
 	json   bool    // data instead of text
+	once   bool    // live displays draw a single frame
 
 	configuring bool
 	path        []string // edit level
@@ -150,7 +151,7 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 		return s.exec(ctx, words)
 	}
 	command, args := words[:last], words[last+2:]
-	switch words[last+1] {
+	switch pipeName(words[last+1]) {
 	case "match":
 		return s.match(ctx, command, args)
 	case "refresh":
@@ -160,6 +161,9 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 		}
 		return s.live(ctx, interval, func(ctx context.Context) error { return s.pipe(ctx, command) }, nil)
 	case "display":
+		if len(args) == 1 && args[0] == "request" {
+			return s.requests(ctx, command)
+		}
 		if len(args) == 1 && args[0] == "json" {
 			c, plain, err := resolve(s.commands(), command)
 			if err == nil && s.configuring && c.name == "run" {
@@ -176,6 +180,104 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 		}
 	}
 	return s.exec(ctx, words)
+}
+
+// pipes are what may follow a command after "|". Commands that have more know it
+// themselves.
+var pipes = []config.Candidate{
+	{Word: "display", Help: "Another format, or the request behind the command"},
+	{Word: "match", Help: "Only lines that contain a text"},
+	{Word: "refresh", Help: "Repeat it on a full screen until q"},
+}
+
+// pipeName completes the name of a pipe if it is unique.
+func pipeName(word string) string {
+	name := word
+	for _, p := range pipes {
+		if word != "" && strings.HasPrefix(p.Word, word) {
+			name = p.Word // they all start with another letter
+		}
+	}
+	return name
+}
+
+// completePipe lists what may follow the "|" behind a command.
+func (s *Shell) completePipe(command, args []string) []config.Candidate {
+	c, plain, err := resolve(s.commands(), command)
+	configuring := s.configuring
+	if err == nil && configuring && c.name == "run" {
+		c, plain, err = resolve(operationalCommands, plain)
+		configuring = false
+	}
+	if err != nil {
+		return nil
+	}
+	shows := c.name == "configuration" || configuring && c.name == "show" // the configuration
+	if len(args) == 0 {
+		out := slices.Clone(pipes)
+		if configuring && c.name == "show" && len(plain) == 0 {
+			out = append([]config.Candidate{{Word: "compare", Help: "Changes of the candidate since the active configuration, or an earlier one"}}, out...)
+		}
+		return out
+	}
+	if len(args) > 1 {
+		return nil
+	}
+	switch pipeName(args[0]) {
+	case "match":
+		return []config.Candidate{{Word: "<text>", Help: "Upper and lower case are the same"}}
+	case "refresh":
+		return []config.Candidate{{Word: "<seconds>", Help: "From 1 to 60 (default: 2)"}}
+	case "compare":
+		return []config.Candidate{{Word: "<number>", Help: "Of an earlier configuration, see: run show system commit"}}
+	case "display":
+		var out []config.Candidate
+		if c.data || shows {
+			out = append(out, config.Candidate{Word: "json", Help: "For programs"})
+		}
+		out = append(out, config.Candidate{Word: "request", Help: "What to send to the API for it; changes nothing"})
+		if shows {
+			out = append(out, config.Candidate{Word: "set", Help: "As set commands"})
+		}
+		return out
+	}
+	return nil
+}
+
+// requests prints what a command sends to the API. It gets as far as it can
+// without changing anything.
+func (s *Shell) requests(ctx context.Context, command []string) error {
+	quiet, out := *s, s.Out
+	quiet.Out, quiet.once, quiet.Confirm = io.Discard, true, func(string) bool { return true }
+	last := ""
+	quiet.Client = s.Client.Note(func(r client.Request) {
+		text := r.Method + " " + r.Path + "\n"
+		switch b := r.Body.(type) {
+		case nil:
+		case io.Reader:
+			text += "<the input as it is>\n"
+		default:
+			var j strings.Builder
+			e := json.NewEncoder(&j)
+			e.SetIndent("", "  ")
+			e.SetEscapeHTML(false)
+			if e.Encode(b) == nil {
+				text += j.String()
+			}
+		}
+		if text != last { // it may ask again, for a display
+			_, _ = io.WriteString(out, text)
+		}
+		last = text
+	})
+	err := quiet.pipe(ctx, command)
+	if err == nil && last == "" {
+		return errors.New("this command sends nothing to the API")
+	}
+	if errors.Is(err, client.ErrNotSent) || errors.Is(err, ErrExit) {
+		return nil
+	}
+	return err
 }
 
 // show prints data as JSON if the user wants that, and as text otherwise.
@@ -272,6 +374,11 @@ func (s *Shell) Complete(ctx context.Context, line string) (cands []config.Candi
 }
 
 func (s *Shell) candidates(ctx context.Context, words []string) []config.Candidate {
+	for i := len(words) - 1; i >= 0; i-- {
+		if words[i] == "|" {
+			return s.completePipe(words[:i], words[i+1:])
+		}
+	}
 	cmds := s.commands()
 	var c *command
 	for len(words) > 0 && len(cmds) > 0 {
@@ -290,6 +397,9 @@ func (s *Shell) candidates(ctx context.Context, words []string) []config.Candida
 	if c != nil && c.complete != nil {
 		out = append(out, c.complete(s, ctx, words)...)
 	}
+	if c != nil && c.run != nil && (c.data || c.name == "show" || c.name == "configuration") {
+		out = append(out, config.Candidate{Word: "|", Help: "Filter the output, or show it in another way"})
+	}
 	return out
 }
 
@@ -299,7 +409,7 @@ func (s *Shell) TabComplete(ctx context.Context, line string) (string, []config.
 	cands, partial := s.Complete(ctx, line)
 	var words []string
 	for _, c := range cands {
-		if !strings.HasPrefix(c.Word, "<") {
+		if !strings.HasPrefix(c.Word, "<") && (c.Word != "|" || partial == "|") {
 			words = append(words, c.Word)
 		}
 	}

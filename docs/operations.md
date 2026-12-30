@@ -21,6 +21,7 @@ help search blackhole               search everything
 | `\| display json` | For programs; every command that shows data can do it |
 | `\| match <text>` | Only lines with this text |
 | `\| refresh [seconds]` | Repeat on a full screen until `q` |
+| `\| display request` | The request to the API behind the command, see [API](api.md#find-the-right-request) |
 | `\| display set` | Configuration as `set` commands |
 
 Without a terminal, colors are left out:

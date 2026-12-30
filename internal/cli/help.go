@@ -106,6 +106,9 @@ func (s *Shell) helpCommand(name string, c *command) {
 	if c.data {
 		s.printf("  Prints data for programs with: %s | display json\n", name)
 	}
+	if c.run != nil {
+		s.printf("  Shows what to send to the API for it with: %s | display request\n", name)
+	}
 	list := func(title string, rows [][2]string) {
 		if len(rows) == 0 {
 			return
