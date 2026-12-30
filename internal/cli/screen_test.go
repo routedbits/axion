@@ -218,6 +218,14 @@ func TestConfigurationPrompt(t *testing.T) {
 	c.waitFor(t, "[edit]\r\nroot@r1# ")
 	c.press(t, "\r")
 	c.waitFor(t, "[edit]\r\nroot@r1# \r\n[edit]\r\nroot@r1# ")
+	const notice, prompt = "[rollback in 4m", ", \"commit\" keeps the changes]\x1b[0m\r\n[edit]\r\nroot@r1# "
+	c.press(t, "commit confirmed 5\r")
+	c.waitFor(t, notice)
+	c.waitFor(t, prompt)
+	c.press(t, "\r")
+	c.waitFor(t, prompt+"\r\n\x1b[33m"+notice) // with every prompt
+	c.press(t, "commit\r")
+	c.waitFor(t, "commit complete\r\n[edit]\r\nroot@r1# ")
 	c.press(t, "exit\rexit\r")
 	if err := within(t, done); err != nil {
 		t.Error(err)

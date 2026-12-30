@@ -140,6 +140,8 @@ candidate: look at it with `show | compare`, change it further if you want, and
 Commits are kept on the router. To keep them [in a git
 repository](management.md#backup-to-git) as well takes a few lines.
 
+Until then, the prompt of configuration mode shows how much time is left.
+
 A confirmed commit that nobody confirms is undone by a reboot as well.
 
 Continue with [BGP](bgp.md).

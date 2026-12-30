@@ -122,7 +122,7 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		}
 		s.Host = "axion"
 		if i, err := client.Get[api.Info](ctx, c, "/v1/system", nil); err == nil {
-			s.Host = i.Hostname
+			s.Host, s.deadline = i.Hostname, i.CommitDeadline
 		}
 		// The terminal counts everything in a prompt as part of one line.
 		prompt := s.Prompt()

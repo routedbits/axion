@@ -48,7 +48,8 @@ type Shell struct {
 	once   bool    // live displays draw a single frame
 
 	configuring bool
-	path        []string // edit level
+	deadline    time.Time // of a commit that is not confirmed yet
+	path        []string  // edit level
 }
 
 // command is a node of the command tree.
@@ -69,7 +70,11 @@ func (s *Shell) Prompt() string {
 	if !s.configuring {
 		return fmt.Sprintf("%s@%s> ", s.User, s.Host)
 	}
-	return fmt.Sprintf("[%s]\n%s@%s# ", strings.Join(append([]string{"edit"}, s.path...), " "), s.User, s.Host)
+	pending := ""
+	if !s.deadline.IsZero() {
+		pending = s.paint(yellow, "[rollback in "+duration(time.Until(s.deadline))+", \"commit\" keeps the changes]") + "\n"
+	}
+	return pending + fmt.Sprintf("[%s]\n%s@%s# ", strings.Join(append([]string{"edit"}, s.path...), " "), s.User, s.Host)
 }
 
 func (s *Shell) commands() []*command {
