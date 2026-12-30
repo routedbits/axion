@@ -64,7 +64,7 @@ func (o options) parse(args []string, maxPlain int) (values map[string]string, p
 	values = map[string]string{}
 	for len(args) > 0 {
 		x, err := o.find(args[0])
-		if len(plain) < maxPlain && (err != nil || len(values) == 0) && (err != nil || x.name != args[0] && x.alias != args[0]) {
+		if len(plain) < maxPlain && (err != nil || len(values) == 0 && x.name != args[0] && x.alias != args[0]) {
 			plain, args = append(plain, args[0]), args[1:]
 			continue
 		}

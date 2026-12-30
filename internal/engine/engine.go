@@ -140,13 +140,28 @@ func (e *Engine) Seed(text string) error {
 }
 
 // Reapply applies the active configuration again, after something in the
-// system changed.
+// system changed. It returns the errors of all features, also of those that have
+// nothing to do with the change.
 func (e *Engine) Reapply(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, applyTimeout)
 	defer cancel()
 	return e.revert(ctx, e.running, nil)
+}
+
+// ReapplyFeature does so for a single feature.
+func (e *Engine) ReapplyFeature(ctx context.Context, name string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, applyTimeout)
+	defer cancel()
+	for _, f := range e.features {
+		if f.Name() == name {
+			return f.Apply(ctx, e.running)
+		}
+	}
+	return fmt.Errorf("there is no feature %q", name)
 }
 
 func (e *Engine) resetCandidate(c *config.Node) {

@@ -213,6 +213,7 @@ func TestControlPlane(t *testing.T) {
 		"ip6 saddr { 2001:db8::1/128 } udp dport { 3784, 3785, 4784 } accept",
 		"tcp dport 179 counter name c_control-plane/bgp-unknown-neighbor drop",
 		"meta l4proto { icmp, icmpv6 } limit rate 7/second burst 7 packets accept",
+		"icmp type echo-reply ct state established accept", "icmpv6 type echo-reply ct state established accept",
 		"ct state established accept\n\t\ttcp dport 179 counter",
 		"udp dport { 51820 } accept", "tcp dport { 9443 } tcp flags",
 		"\t\tiifname { wg0 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",

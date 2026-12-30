@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -161,11 +162,16 @@ type Login struct {
 func (a *Authenticator) Logins(token string) []Login {
 	own := HashToken(token)
 	out := []Login{}
+	// The configuration is a copy, and it may take until the end of a commit to
+	// get it. So this is done once, and nobody who logs in waits for it.
+	users := a.Config().Get("system", "login")
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	for k, s := range a.sessions {
-		if a.Now().Before(s.expires) && a.Valid(s.user, s.credential) {
-			out = append(out, Login{s.user, parseClass(a.user(s.user).Str("class")).String(), s.origin, s.opened, s.used, k == own})
+	sessions := maps.Clone(a.sessions)
+	a.mu.Unlock()
+	for k, s := range sessions {
+		user := users.Entry("user", s.user)
+		if a.Now().Before(s.expires) && s.credential.validFor(user) {
+			out = append(out, Login{s.user, parseClass(user.Str("class")).String(), s.origin, s.opened, s.used, k == own})
 		}
 	}
 	slices.SortFunc(out, func(x, y Login) int { return cmp.Or(x.Since.Compare(y.Since), strings.Compare(x.User, y.User)) })
@@ -287,8 +293,10 @@ type Credential struct {
 }
 
 // Valid tells whether a user can still log in with a credential.
-func (a *Authenticator) Valid(name string, c Credential) bool {
-	login := a.user(name).Get("authentication")
+func (a *Authenticator) Valid(name string, c Credential) bool { return c.validFor(a.user(name)) }
+
+func (c Credential) validFor(user *config.Node) bool {
+	login := user.Get("authentication")
 	if c.key != "" {
 		return slices.ContainsFunc(login.Strs("ssh-key"), func(s string) bool {
 			k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s))

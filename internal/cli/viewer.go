@@ -37,13 +37,23 @@ func (k *keyReader) next(b byte) string {
 	if k.escape == "" && b != 0x1b {
 		return string(rune(b))
 	}
+	if k.escape == "\x1b" && b != '[' && b != 'O' {
+		k.escape = ""
+		return k.next(b) // the key Esc itself, which means nothing here
+	}
 	k.escape += string(rune(b))
-	if len(k.escape) < 3 || b >= '0' && b <= '9' {
+	if len(k.escape) < 3 || b >= '0' && b <= '?' {
 		return "" // arrows are three bytes, page keys four
 	}
-	key := k.escape
+	key := strings.Replace(k.escape, "\x1bO", "\x1b[", 1) // some terminals say it like this
 	k.escape = ""
-	return strings.Replace(key, "\x1bO", "\x1b[", 1) // some terminals say it like this
+	switch key {
+	case "\x1b[1~", "\x1b[7~": // such as the console of the machine
+		return keyHome
+	case "\x1b[4~", "\x1b[8~":
+		return keyEnd
+	}
+	return key
 }
 
 // run lets the user move until they have seen enough. first is a key that was

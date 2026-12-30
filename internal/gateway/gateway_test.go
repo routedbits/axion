@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vishvananda/netlink"
+
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/testutil"
@@ -58,6 +60,81 @@ func TestRealPings(t *testing.T) {
 			must(k.AddAddress("gw0", p))
 			eventually(t, "not noticed that it is back", func() bool { return !tr.Down(c) && changes.Load() == 2 })
 		})
+	}
+}
+
+// TestRealGateway has a gateway at the other end of a cable, in a routing
+// instance of its own, and replaces the interface to it.
+func TestRealGateway(t *testing.T) {
+	testutil.RequireNamespace(t)
+	k := netif.Kernel{}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(k.CreateInstance("far"))
+	t.Cleanup(func() { _ = k.Delete("vrf-far") })
+	plug := func() {
+		t.Helper()
+		must(netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth94"}, PeerName: "eth95"}))
+		must(k.SetInstance("eth95", "far"))
+		must(k.SetUp("eth94", true))
+		must(k.SetUp("eth95", true))
+		for name, l := range map[string][]string{"eth94": {"10.79.0.1/24", "fe80::79:1/64"}, "eth95": {"10.79.0.2/24", "fe80::79:2/64"}} {
+			for _, a := range l {
+				must(k.AddAddress(name, netip.MustParsePrefix(a)))
+			}
+		}
+	}
+	plug()
+	t.Cleanup(func() { _ = k.Delete("eth94") })
+	check := func(address, device, instance string) Check {
+		return Check{Address: netip.MustParseAddr(address), Interface: device, Instance: instance, Interval: 100 * time.Millisecond, Failures: 3, Successes: 3}
+	}
+	checks := []Check{check("10.79.0.2", "", ""), check("10.79.0.2", "eth94", ""), check("fe80::79:2", "eth94", ""), check("10.79.0.1", "", "far"), check("fe80::79:1", "eth95", "far")}
+	tr := New(quiet)
+	tr.Changed = func(context.Context) error { return nil }
+	tr.Configure(checks)
+	go tr.Run(t.Context())
+	all := func(up bool) func() bool {
+		return func() bool {
+			for _, s := range tr.Status() {
+				if s.Up != up || up && s.Sent-s.Lost < 5 {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	eventually(t, "not all answer", all(true))
+	must(k.Delete("eth94"))
+	eventually(t, "not noticed that it is unplugged", all(false))
+	plug()
+	eventually(t, "the new interface is not used", all(true))
+}
+
+// TestCommitsKeepWhatIsKnown: a dead gateway must not get traffic because
+// somebody changes how it is checked, or takes that back.
+func TestCommitsKeepWhatIsKnown(t *testing.T) {
+	tr := New(quiet)
+	tr.Changed = func(context.Context) error { return nil }
+	tr.Probe = func(context.Context, probe.Options, func(probe.Result) error) error { return errors.New("no answer") }
+	old := Check{Address: netip.MustParseAddr("192.0.2.1"), Interval: 10 * time.Millisecond, Failures: 1, Successes: 1}
+	patient := old
+	patient.Failures, patient.Interval = 100, time.Minute
+	tr.Configure([]Check{old})
+	go tr.Run(t.Context())
+	eventually(t, "it counts as up", func() bool { return tr.Down(old) })
+	tr.Configure([]Check{patient})
+	if !tr.Down(patient) {
+		t.Error("up after a change of the limit")
+	}
+	tr.Configure(nil)
+	tr.Configure([]Check{old})
+	if !tr.Down(old) {
+		t.Error("up after a commit that was taken back")
 	}
 }
 

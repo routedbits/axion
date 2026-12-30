@@ -144,6 +144,8 @@ routing-options {
 * A route that is avoided stays as a last resort behind all others. If nobody answers, the
   first one is used. So a gateway that ignores pings does no harm as long as it has no backup.
 * Of several `next-hop`, only those that answer are used.
+* If your `input` filter discards by default, it must accept `icmp` and `icmpv6`, or
+  `state established`. Otherwise the answers do not arrive.
 * After a restart, gateways count as reachable until the first pings are lost.
 
 If the gateway answers but the internet behind it is gone, ping a host there instead. It needs a

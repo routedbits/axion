@@ -158,8 +158,19 @@ func (s Sources) clock(_ context.Context, m *metrics.Set) error {
 }
 
 func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
+	// Routes may ask the same gateway in different ways. It is up if all say so.
+	type gateway struct{ address, device, instance string }
+	up, order := map[gateway]bool{}, []gateway{}
 	for _, g := range s.Gateways.Status() {
-		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(g.Up), "address", g.Address.String(), "interface", g.Interface, "instance", g.Instance)
+		k := gateway{g.Address.String(), g.Interface, g.Instance}
+		if before, known := up[k]; known {
+			up[k] = before && g.Up
+			continue
+		}
+		up[k], order = g.Up, append(order, k)
+	}
+	for _, k := range order {
+		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
 	}
 	return nil
 }

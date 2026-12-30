@@ -403,4 +403,12 @@ func TestReapply(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	f.wantState("1", "2") // b was still repaired
+	f.b.state = "changed"
+	if err := f.ReapplyFeature(context.Background(), "b"); err != nil { // the problem of a does not matter
+		t.Error(err)
+	}
+	f.wantState("1", "2")
+	if err := f.ReapplyFeature(context.Background(), "c"); err == nil {
+		t.Error("no error for an unknown feature")
+	}
 }

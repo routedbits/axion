@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/vrf"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -193,7 +195,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		err := c.ParseText(text)
 		return config.Text(c, config.Options{HideSecrets: true}), err
 	}
-	gateways.Changed = e.Reapply
+	gateways.Changed = func(ctx context.Context) error { return e.ReapplyFeature(ctx, routing.Feature{}.Name()) }
 	servers.Changed = func() {
 		if err := e.Reapply(ctx); err != nil {
 			log.Error("cannot use the new address of a server", "error", err)
@@ -227,8 +229,12 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		nameCards(e, log)
 	}
 	bootErr := e.Boot(ctx, recovery)
+	var applied atomic.Bool // later attempts count too
+	applied.Store(bootErr == nil)
+	var lost error
 	if _, err := os.Stat(configLost); err == nil {
-		bootErr = errors.Join(errors.New("the configuration partition is not usable, changes will be lost"), bootErr)
+		lost = errors.New("the configuration partition is not usable, changes will be lost")
+		log.Error("startup configuration has problems", "error", lost)
 	}
 	if bootErr != nil {
 		log.Error("startup configuration has problems", "error", bootErr)
@@ -241,6 +247,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 				case <-t.C:
 				}
 				if e.Reapply(ctx) == nil {
+					applied.Store(true)
 					log.Info("the configuration is applied completely now")
 					return
 				}
@@ -299,7 +306,12 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 
 	if !recovery {
 		go func() {
-			healthy := func(ctx context.Context) error { return errors.Join(bootErr, router.Ping(ctx)) }
+			healthy := func(ctx context.Context) error {
+				if !applied.Load() {
+					return errors.Join(lost, bootErr)
+				}
+				return errors.Join(lost, router.Ping(ctx))
+			}
 			if !settle(ctx, machine, healthy, confirmPeriod, log) {
 				if err := machine.Reboot(); err != nil {
 					log.Error("reboot failed", "error", err)

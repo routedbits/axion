@@ -92,6 +92,10 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	// Connections of the router's own, such as downloads. Dropped packets
 	// leave no trace in the connection table, so a flood cannot fill it.
 	rule("meta l4proto { tcp, udp } ct state established accept")
+	// Answers to its own pings, or a flood of pings would make gateways look
+	// dead. Not everything that is established: that includes a flood itself.
+	rule("icmp type echo-reply ct state established accept")
+	rule("icmpv6 type echo-reply ct state established accept")
 	for _, c := range interfaces.Clients(root) {
 		if c.V6 { // the answer to a multicast request does not count as established
 			rule("udp sport 547 udp dport 546 accept")

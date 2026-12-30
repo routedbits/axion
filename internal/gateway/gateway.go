@@ -5,6 +5,7 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/netip"
@@ -53,9 +54,28 @@ type Tracker struct {
 
 	mu     sync.Mutex
 	known  map[Check]*state
-	wanted chan struct{} // a check is new
+	gone   map[target]memory // not watched any more
+	wanted chan struct{}     // a check is new
 	news   chan struct{}
 }
+
+// target is a gateway, however it is asked.
+type target struct {
+	instance, device string
+	address          netip.Addr
+}
+
+func (c Check) target() target { return target{c.Instance, c.Interface, c.Address} }
+
+// memory is the last state of a gateway. A commit that fails or is not confirmed
+// removes checks and brings them back.
+type memory struct {
+	up    bool
+	since time.Time
+	until time.Time
+}
+
+const remember = 15 * time.Minute
 
 type state struct {
 	Status
@@ -65,7 +85,7 @@ type state struct {
 
 // New returns a tracker that does nothing before Run.
 func New(log *slog.Logger) *Tracker {
-	return &Tracker{Log: log, Probe: probe.Run, known: map[Check]*state{}, wanted: make(chan struct{}, 1), news: make(chan struct{}, 1)}
+	return &Tracker{Log: log, Probe: probe.Run, known: map[Check]*state{}, gone: map[target]memory{}, wanted: make(chan struct{}, 1), news: make(chan struct{}, 1)}
 }
 
 func signal(c chan struct{}) {
@@ -75,10 +95,17 @@ func signal(c chan struct{}) {
 	}
 }
 
-// Configure sets what to watch. Whatever was watched before keeps its state.
+// Configure sets what to watch. Whatever was watched before keeps its state, also
+// if it is asked in another way now: a dead gateway must not get traffic because
+// of a commit.
 func (t *Tracker) Configure(l []Check) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := time.Now()
+	maps.DeleteFunc(t.gone, func(_ target, m memory) bool { return now.After(m.until) })
+	for c, s := range t.known {
+		t.gone[c.target()] = memory{s.Up, s.Since, now.Add(remember)}
+	}
 	maps.DeleteFunc(t.known, func(c Check, s *state) bool {
 		gone := !slices.Contains(l, c)
 		if gone && s.stop != nil {
@@ -88,9 +115,16 @@ func (t *Tracker) Configure(l []Check) {
 	})
 	for _, c := range l {
 		if t.known[c] == nil {
-			t.known[c] = &state{Status: Status{Check: c, Up: true, Since: time.Now()}}
+			s := Status{Check: c, Up: true, Since: now}
+			if m, ok := t.gone[c.target()]; ok {
+				s.Up, s.Since = m.up, m.since
+			}
+			t.known[c] = &state{Status: s}
 			signal(t.wanted)
 		}
+	}
+	for _, c := range l {
+		delete(t.gone, c.target())
 	}
 }
 
@@ -153,11 +187,15 @@ func (t *Tracker) start(ctx context.Context) {
 func (t *Tracker) watch(ctx context.Context, c Check, s *state) {
 	o := probe.Options{Target: c.Address, Device: cmp.Or(c.Interface, vrf.Device(c.Instance)), Interval: c.Interval, Timeout: timeout}
 	for ctx.Err() == nil {
+		// It returns if it cannot ask. Then it starts anew, because an interface
+		// that was created again is another one for a socket.
 		_ = t.Probe(ctx, o, func(r probe.Result) error {
+			if r.Kind == probe.Failed {
+				return errors.New(r.Detail)
+			}
 			t.add(s, r.Kind == probe.Reply, r.RTT)
 			return nil
 		})
-		// It only returns if it cannot ask, for example without the interface.
 		select {
 		case <-ctx.Done():
 		case <-time.After(c.Interval):

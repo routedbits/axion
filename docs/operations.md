@@ -239,8 +239,8 @@ There are two slots. An upgrade goes to the unused one and is tried once.
 Only super-users can change images. Downloads from the router itself and from link-local
 addresses are refused.
 
-However it arrives, an image is only accepted with a valid signature of the key
-this system was built with. What is installed on the disk is read back and
+However it arrives, an image is only accepted with a valid signature of a key
+that this system trusts: the one it was built with, or the one in reserve. What is installed on the disk is read back and
 checked again.
 
 To check for yourself, compare the SHA-256 checksum with the one that was
