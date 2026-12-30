@@ -151,7 +151,7 @@ func TestRenderSessionOptions(t *testing.T) {
   group transit { type external; peer-as 64500; import P; export P; role customer; role-strict; ttl-security; multihop 2; local-address 192.0.2.9; bfd; bfd-interval 100;
     graceful-restart enable; graceful-restart-time 60; remove-private-as; enforce-first-as; extended-messages; keep-filtered; local-as 65100;
     neighbor 192.0.2.1 { port 1179; hold-time 9; keepalive-time 3; connect-retry-time 5; allow-own-as 2;
-      family inet { prefix-limit 10; prefix-limit-action block; add-path both; extended-next-hop; } } }
+      family inet { prefix-limit 10; receive-limit 20; prefix-limit-action block; add-path both; extended-next-hop; } } }
   group rs { type external; route-server-client; peer-as 64501; graceful-restart disable; role rs-server; neighbor 192.0.2.2; }
 } }`))
 	want := `protocol bgp bgp_192_0_2_1 {
@@ -175,6 +175,7 @@ func TestRenderSessionOptions(t *testing.T) {
 		table master4;
 		import filter { policy_P_1(); reject; };
 		export filter { bgp_path.delete([ 64512..65534, 4200000000..4294967294 ]); policy_P_1(); reject; };
+		receive limit 20 action block;
 		import limit 10 action block;
 		add paths on;
 		extended next hop on;
@@ -401,6 +402,22 @@ routing-instances { red { route-distinguisher 65000:1; } blue { route-distinguis
 	}
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, "routing-instances { red { route-distinguisher 65000:1; } blue { route-distinguisher 65000:1; } }")),
 		"routing-instances blue route-distinguisher 65000:1: is already that of red")
+}
+
+// A neighbor that changes one setting of a family keeps the limits of the group.
+func TestFamilySettingsOfTheGroup(t *testing.T) {
+	got := Render(parse(t, `routing-options { router-id 192.0.2.1; autonomous-system 65000; }
+protocols { bgp { group g { type external; peer-as 65001;
+  family inet { prefix-limit 10; receive-limit 50; prefix-limit-action block; advertise-limit 5; } family inet6 { prefix-limit 7; }
+  neighbor 192.0.2.2 { family inet { add-path receive; prefix-limit 20; } } } } }`))
+	for _, want := range []string{"receive limit 50 action block;", "import limit 20 action block;", "export limit 5 action disable;", "add paths rx;"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "import limit 7 ") {
+		t.Error("the neighbor has chosen its families")
+	}
 }
 
 func TestRenderBMP(t *testing.T) {

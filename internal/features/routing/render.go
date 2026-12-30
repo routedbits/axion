@@ -373,16 +373,18 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		w.line("\t\timport %s;", chain("import", imports))
 		w.line("\t\texport %s;", chain("export", exports))
 		set := settings[f]
-		if limit := set.Str("prefix-limit"); limit != "" {
-			w.line("\t\timport limit %s action %s;", limit, cmp.Or(set.Str("prefix-limit-action"), "disable"))
+		for _, l := range [][2]string{{"receive", "receive-limit"}, {"import", "prefix-limit"}} {
+			if limit := set.str(l[1]); limit != "" {
+				w.line("\t\t%s limit %s action %s;", l[0], limit, cmp.Or(set.str("prefix-limit-action"), "disable"))
+			}
 		}
-		if limit := set.Str("advertise-limit"); limit != "" {
+		if limit := set.str("advertise-limit"); limit != "" {
 			w.line("\t\texport limit %s action disable;", limit)
 		}
-		if a := set.Str("add-path"); a != "" {
+		if a := set.str("add-path"); a != "" {
 			w.line("\t\tadd paths %s;", map[string]string{"receive": "rx", "send": "tx", "both": "on"}[a])
 		}
-		if set.Has("extended-next-hop") {
+		if set.has("extended-next-hop") {
 			w.line("\t\textended next hop on;")
 		}
 		if s.has("keep-filtered") {

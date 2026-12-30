@@ -255,7 +255,8 @@ Routing protocols.
 | `bgp group <name> route-reflector-client` | Reflect internal routes to and from this neighbor |
 | `bgp group <name> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
 | `bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond the limit (default: disable the session) |
+| `bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
 | `bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
@@ -297,7 +298,8 @@ Routing protocols.
 | `bgp group <name> neighbor <address> route-reflector-client` | Reflect internal routes to and from this neighbor |
 | `bgp group <name> neighbor <address> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
 | `bgp group <name> neighbor <address> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> neighbor <address> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond the limit (default: disable the session) |
+| `bgp group <name> neighbor <address> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `bgp group <name> neighbor <address> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
 | `bgp group <name> neighbor <address> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> neighbor <address> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> neighbor <address> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
@@ -338,7 +340,8 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> route-reflector-client` | Reflect internal routes to and from this neighbor |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond the limit (default: disable the session) |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
@@ -403,7 +406,8 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> route-reflector-client` | Reflect internal routes to and from this neighbor |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond the limit (default: disable the session) |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
@@ -445,7 +449,8 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address> route-reflector-client` | Reflect internal routes to and from this neighbor |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond the limit (default: disable the session) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
@@ -486,7 +491,8 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-reflector-client` | Reflect internal routes to and from this neighbor |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond the limit (default: disable the session) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |

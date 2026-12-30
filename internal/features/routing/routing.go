@@ -116,7 +116,8 @@ func sessionNodes() []*schema.Node {
 		flag("route-reflector-client", "Reflect internal routes to and from this neighbor"),
 		list("family", "Address family to exchange (default: that of the neighbor address)", schema.Enum("inet", "inet6"),
 			leaf("prefix-limit", "Maximum number of accepted prefixes", schema.Uint(1, 100000000)),
-			leaf("prefix-limit-action", "What to do beyond the limit (default: disable the session)", schema.Enum("warn", "block", "restart", "disable")),
+			leaf("receive-limit", "Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy", schema.Uint(1, 100000000)),
+			leaf("prefix-limit-action", "What to do beyond these limits (default: disable the session)", schema.Enum("warn", "block", "restart", "disable")),
 			leaf("advertise-limit", "Close the session instead of advertising more prefixes, against route leaks", schema.Uint(1, 100000000)),
 			leaf("add-path", "Exchange several paths per prefix", schema.Enum("receive", "send", "both")),
 			flag("extended-next-hop", "Allow IPv6 next hops for IPv4 routes (RFC 8950)")),
@@ -491,16 +492,23 @@ func (s session) env() map[string]string {
 	return env
 }
 
+// family has the settings of an address family: those of the neighbor, and what
+// it leaves out from the group.
+type family struct{ own, group *config.Node }
+
+func (f family) str(name string) string { return cmp.Or(f.own.Str(name), f.group.Str(name)) }
+func (f family) has(name string) bool   { return f.own.Has(name) || f.group.Has(name) }
+
 // families returns the exchanged families and their settings.
-func (s session) families() (names []string, settings map[string]*config.Node) {
-	settings = map[string]*config.Node{}
+func (s session) families() (names []string, settings map[string]family) {
+	settings = map[string]family{}
 	entries := s.neighbor.Entries("family")
 	if len(entries) == 0 {
 		entries = s.group.Entries("family")
 	}
 	for _, f := range entries {
 		names = append(names, f.Key)
-		settings[f.Key] = f
+		settings[f.Key] = family{s.neighbor.Entry("family", f.Key), s.group.Entry("family", f.Key)}
 	}
 	if len(names) == 0 {
 		names = []string{"inet"}

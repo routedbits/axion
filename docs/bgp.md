@@ -331,7 +331,8 @@ external BGP between directly connected routers.
 ## Seeing what policies reject
 
 `keep-filtered` on a group or neighbor remembers rejected routes. It is off by
-default, as they need memory like accepted ones.
+default, as they need memory like accepted ones. `prefix-limit` does not count them, so
+set a `receive-limit` in the `family` as well.
 
 ```
 show route neighbor 192.0.2.1                 accepted from this neighbor

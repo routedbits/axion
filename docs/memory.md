@@ -53,7 +53,9 @@ somewhat, and real VMs load much faster.
 * Keep the full table in BIRD, but install only a part in the kernel, if a
   default route covers the rest: see `forwarding-table` in the
   [reference](reference/configuration.md).
-* Set a `prefix-limit`, so that the mistake of a neighbor does not become yours.
+* Set a `prefix-limit`, so that the mistake of a neighbor does not become yours. It counts
+  accepted routes. With `keep-filtered`, or BMP before the policy, rejected ones need memory
+  too: add a `receive-limit`, which counts everything that the neighbor sends.
 
 If the memory still does not suffice, the router
 [stops BGP before it freezes](operations.md#when-the-memory-does-not-suffice).
