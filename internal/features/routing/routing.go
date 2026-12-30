@@ -54,20 +54,21 @@ func (f Feature) Check(ctx context.Context, c *config.Node) error {
 
 // Apply implements engine.Feature.
 func (f Feature) Apply(ctx context.Context, c *config.Node) error {
-	f.SetStations(stations(c))
-	address := unknown
+	var address lookup = unknown
 	if f.Names != nil {
 		f.Names.Configure(serverNames(c))
 		address = f.Names.Address
 	}
+	f.SetStations(stations(c, address))
 	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address))
 }
 
 func unknown(string) netip.Addr { return netip.Addr{} }
 
-// serverNames lists the RPKI servers that are not given by address.
+// serverNames lists the RPKI servers and BMP stations that are not given by
+// address.
 func serverNames(c *config.Node) (out []string) {
-	for _, s := range c.Get("routing-options", "rpki").Entries("server") {
+	for _, s := range slices.Concat(c.Get("routing-options", "rpki").Entries("server"), c.Get("routing-options", "bmp").Entries("station")) {
 		if _, err := netip.ParseAddr(s.Str("address")); err != nil {
 			out = append(out, s.Str("address"))
 		}
@@ -179,7 +180,7 @@ func (Feature) Schema() []*schema.Node {
 			vrf.Selector()))
 	bmp := box("bmp", "Reports about BGP sessions and their routes (RFC 7854)",
 		list("station", "Collector", schema.Name,
-			&schema.Node{Name: "address", Help: "Address of the collector", Kind: schema.Leaf, Type: schema.Address, Required: true},
+			&schema.Node{Name: "address", Help: "Name or address of the collector", Kind: schema.Leaf, Type: schema.Host, Required: true},
 			leaf("port", fmt.Sprintf("TCP port (default: %d)", bmpPort), schema.Uint(1, 65535)),
 			vrf.Selector(),
 			leaf("local-address", "Address of this router to use", schema.Address),

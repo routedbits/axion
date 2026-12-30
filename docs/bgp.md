@@ -383,6 +383,7 @@ routing-options {
   station selects [another one](vrf.md#management). This is only about the
   connection: a station hears about the BGP sessions of **all** instances, wherever it is.
 * `route-distinguisher` tells stations [which instance](vrf.md#bmp) a session is in.
+* `address` can be a DNS name, [as with RPKI](#rpki).
 * `show bmp` shows the connection.
 
 ## Displays

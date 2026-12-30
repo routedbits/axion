@@ -140,7 +140,7 @@ Settings shared by all routing protocols.
 | `rpki server <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `bmp` | Reports about BGP sessions and their routes (RFC 7854) |
 | `bmp station <name>` | Collector |
-| `bmp station <name> address <address>` **!** | Address of the collector |
+| `bmp station <name> address <name|address>` **!** | Name or address of the collector |
 | `bmp station <name> port <1..65535>` | TCP port (default: 11019) |
 | `bmp station <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `bmp station <name> local-address <address>` | Address of this router to use |

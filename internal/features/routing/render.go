@@ -26,7 +26,10 @@ func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\
 // are disabled.
 func Render(c *config.Node) string { return render(c, false, unknown) }
 
-func render(c *config.Node, held bool, address func(name string) netip.Addr) string {
+// lookup returns the address of a name, or the zero address if it is unknown.
+type lookup func(name string) netip.Addr
+
+func render(c *config.Node, held bool, address lookup) string {
 	w := &writer{}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
@@ -41,7 +44,7 @@ func render(c *config.Node, held bool, address func(name string) netip.Addr) str
 	w.line("timeformat route \"%%FT%%TZ\";")
 	w.line("protocol device { }")
 	renderRPKI(w, opts.Get("rpki").Entries("server"), address)
-	renderBMP(w, c)
+	renderBMP(w, c, address)
 	pc, protocols := newCompiler(c), &writer{held: held}
 	// Tables come first, because instances may import from each other.
 	for _, i := range instances(c) {
@@ -152,7 +155,7 @@ func learned(family *config.Node) bool { return family.Has("dhcp") || family.Has
 // table, and only repairs what somebody else has broken.
 const kernelScan = 900
 
-func renderRPKI(w *writer, servers []*config.Node, address func(name string) netip.Addr) {
+func renderRPKI(w *writer, servers []*config.Node, address lookup) {
 	if len(servers) == 0 {
 		return
 	}
@@ -198,10 +201,14 @@ func from(server *config.Node) string {
 	return instance{Instance: vrf.Instance{Name: vrf.Selected(server)}}.vrf()
 }
 
-// station returns the address of a BMP station, and whether it needs the relay.
-func station(root, n *config.Node) (s relay.Station, relayed bool) {
+// station returns the address of a BMP station, which is missing as long as its
+// name is unknown, and whether it needs the relay.
+func station(root, n *config.Node, address lookup) (s relay.Station, relayed bool) {
 	s = relay.Station{Name: n.Key, Instance: vrf.Selected(n), Labels: labels(root)}
-	a, _ := netip.ParseAddr(n.Str("address")) // validated by the schema
+	a, err := netip.ParseAddr(n.Str("address"))
+	if err != nil {
+		a = address(n.Str("address"))
+	}
 	s.Address = netip.AddrPortFrom(a, uint16(n.Int("port", bmpPort)))
 	s.Local, _ = netip.ParseAddr(n.Str("local-address")) // may be missing
 	return s, s.Instance != "" || s.Labels != ""
@@ -219,20 +226,25 @@ func labels(root *config.Node) relay.Labels {
 	return relay.Labels(strings.Join(out, " "))
 }
 
-func stations(root *config.Node) (out []relay.Station) {
+func stations(root *config.Node, address lookup) (out []relay.Station) {
 	for _, n := range root.Get("routing-options", "bmp").Entries("station") {
-		if s, relayed := station(root, n); relayed {
+		if s, relayed := station(root, n, address); relayed && s.Address.Addr().IsValid() {
 			out = append(out, s)
 		}
 	}
 	return out
 }
 
-func renderBMP(w *writer, root *config.Node) {
+func renderBMP(w *writer, root *config.Node, address lookup) {
 	for _, s := range root.Get("routing-options", "bmp").Entries("station") {
 		w.line("protocol bmp %s {\n\tdescription \"%s\";\n\tvrf default;", symbol("bmp_", s.Key), s.Key)
-		to, relayed := station(root, s)
-		if relayed {
+		to, relayed := station(root, s, address)
+		switch {
+		case !to.Address.Addr().IsValid():
+			// BIRD wants an address here in any case.
+			to.Address, to.Local = netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), relay.Port), netip.Addr{}
+			w.line("\tdisabled;")
+		case relayed:
 			to.Address, to.Local = netip.AddrPortFrom(to.Listen(), relay.Port), netip.Addr{}
 		}
 		if to.Local.IsValid() {

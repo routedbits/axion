@@ -398,7 +398,7 @@ func TestLabelsForBMP(t *testing.T) {
 	c := parse(t, `routing-options { bmp { station a { address 192.0.2.1; } } }
 routing-instances { red { route-distinguisher 65000:1; } blue { route-distinguisher 192.0.2.1:2; } green; }`)
 	want := []relay.Station{{Name: "a", Address: netip.MustParseAddrPort("192.0.2.1:11019"), Labels: "blue=192.0.2.1:2 red=65000:1"}}
-	if l := stations(c); !slices.Equal(l, want) {
+	if l := stations(c, unknown); !slices.Equal(l, want) {
 		t.Errorf("got %v", l)
 	}
 	if got := Render(c); !strings.Contains(got, "station address ip "+want[0].Listen().String()+" port 11019;") {
@@ -433,7 +433,7 @@ protocols { bgp { group g { type internal; neighbor 192.0.2.9; } } }
 routing-options { router-id 1.1.1.1; autonomous-system 65000; rpki { server x { address 192.0.2.5; routing-instance mgmt; } server y { address 192.0.2.6; routing-instance default; } } bmp { station a-1 { address 2001:db8::1; routing-instance mgmt; } station b { address 192.0.2.1; port 1790; local-address 192.0.2.2; monitor [ pre-policy post-policy ]; buffer-limit 64; } } }`)
 	got := Render(c)
 	relayed := relay.Station{Name: "a-1", Instance: "mgmt", Address: netip.MustParseAddrPort("[2001:db8::1]:11019")}
-	if l := stations(c); !slices.Equal(l, []relay.Station{relayed}) {
+	if l := stations(c, unknown); !slices.Equal(l, []relay.Station{relayed}) {
 		t.Errorf("relayed: %v", l)
 	}
 	for _, want := range []string{
@@ -535,17 +535,25 @@ func (b book) Address(name string) netip.Addr { return b[name] }
 
 func TestServerNames(t *testing.T) {
 	d := &fakeDaemon{}
-	f := Feature{Daemon: d, SetStations: func([]relay.Station) {}, Names: book{"known.example.net": netip.MustParseAddr("2001:db8::5")}}
-	c := parse(t, `routing-options { rpki { server a { address known.example.net; } server b { address unknown.example.net; port 3323; } server c { address 192.0.2.1; } } }`)
+	var relayed []relay.Station
+	f := Feature{Daemon: d, SetStations: func(l []relay.Station) { relayed = l }, Names: book{"known.example.net": netip.MustParseAddr("2001:db8::5")}}
+	c := parse(t, `routing-options { rpki { server a { address known.example.net; } server b { address unknown.example.net; port 3323; } server c { address 192.0.2.1; } }
+  bmp { station d { address known.example.net; } station e { address bmp.example.net; } station f { address known.example.net; routing-instance mgmt; } station g { address bmp.example.net; routing-instance mgmt; } } }
+routing-instances { mgmt { interface eth9; } }
+interfaces { eth9 { disable; } }`)
 	_ = f.Apply(context.Background(), c) // the fake always fails
 	for _, want := range []string{"protocol rpki rpki_a {\n\tdescription", "remote 2001:db8::5 port 323;",
-		"protocol rpki rpki_b {\n\tdisabled;\n", "remote \"unknown.example.net\" port 3323;", "protocol rpki rpki_c {\n\tdescription"} {
+		"protocol rpki rpki_b {\n\tdisabled;\n", "remote \"unknown.example.net\" port 3323;", "protocol rpki rpki_c {\n\tdescription",
+		"station address ip 2001:db8::5 port 11019;", "description \"e\";\n\tvrf default;\n\tdisabled;", "description \"g\";\n\tvrf default;\n\tdisabled;"} {
 		if !strings.Contains(d.configured, want) {
 			t.Errorf("missing %q in\n%s", want, d.configured)
 		}
 	}
-	if got := serverNames(c); !slices.Equal(got, []string{"known.example.net", "unknown.example.net"}) {
+	if got := serverNames(c); !slices.Equal(got, []string{"known.example.net", "unknown.example.net", "known.example.net", "bmp.example.net", "known.example.net", "bmp.example.net"}) {
 		t.Errorf("names %q", got)
+	}
+	if len(relayed) != 1 || relayed[0].Name != "f" || relayed[0].Address.String() != "[2001:db8::5]:11019" {
+		t.Errorf("relayed %+v", relayed)
 	}
 	checkWithBird(t, d.configured)
 }
