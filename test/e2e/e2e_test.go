@@ -262,7 +262,7 @@ func TestTwoRouters(t *testing.T) {
 
 	var routes api.Routes
 	for end := time.Now().Add(patience); time.Now().Before(end) && len(routes.Routes) == 0; time.Sleep(time.Second) {
-		routes, err = r1.Routes(ctx, "10.2.3.4", "", 0)
+		routes, err = r1.Routes(ctx, "", "10.2.3.4", "", 0)
 		check(t, err)
 	}
 	if len(routes.Routes) != 1 {
@@ -273,7 +273,7 @@ func TestTwoRouters(t *testing.T) {
 		t.Errorf("route: %+v", r)
 	}
 	// 10.250.0.0/16 is not in the peer's prefix list.
-	filtered, err := r1.Routes(ctx, "10.250.0.0/16", "10.99.0.2", 0)
+	filtered, err := r1.Routes(ctx, "", "10.250.0.0/16", "10.99.0.2", 0)
 	check(t, err)
 	if len(filtered.Routes) != 0 {
 		t.Errorf("policy let a foreign prefix in: %+v", filtered.Routes)

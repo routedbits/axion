@@ -23,7 +23,7 @@ install_packages() {
 	apk add -q --root "$root" --initdb --no-scripts --no-cache --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories "$@"
 	apk --root "$root" info -v 2>/dev/null
 }
-install_packages "$PKG" busybox bird nftables | sort >"$OUT/packages.txt"
+install_packages "$PKG" busybox bird nftables tcpdump | sort >"$OUT/packages.txt"
 install_packages "$WORK/kernel" linux-virt | grep ^linux-virt >>"$OUT/packages.txt"
 
 # Only programs and libraries are taken over. No package manager, no scripts.

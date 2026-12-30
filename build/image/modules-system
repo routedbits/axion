@@ -15,6 +15,7 @@ virtio_balloon
 # Interfaces
 dummy
 wireguard
+vrf
 # TCP MD5 for BGP
 md5
 # Firewall

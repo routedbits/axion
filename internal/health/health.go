@@ -28,7 +28,12 @@ const (
 const (
 	checkInterval = 10 * time.Second
 	checkTimeout  = 8 * time.Second
-	maxFailures   = 6 // in a row
+	maxFailures   = 6 // in a row, while the process does nothing
+	// A process that works hard may have no time to answer: loading a full
+	// table on a slow machine takes minutes. Ending it would only make it
+	// start all over again.
+	maxBusy   = 90   // failures in a row
+	busyShare = 0.05 // of the time of one CPU
 	killAfter     = 10 * time.Second
 	ticksPerSec   = 100 // USER_HZ, the same on all platforms
 
@@ -75,8 +80,12 @@ type Monitor struct {
 }
 
 type state struct {
-	pid, restarts, failures int
-	err                     error
+	pid, restarts int
+	failures      int // in a row
+	idle          int // how many of them without using the CPU
+	cpu           float64
+	checked       time.Time
+	err           error
 }
 
 func (m *Monitor) pid(name string) int {
@@ -102,7 +111,7 @@ func (m *Monitor) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		m.check(ctx)
-		if m.failures(Axion) < maxFailures {
+		if !m.hangs(Axion) {
 			dog.feed()
 		}
 		select {
@@ -113,15 +122,22 @@ func (m *Monitor) Run(ctx context.Context) {
 	}
 }
 
-func (m *Monitor) failures(name string) int {
+func (m *Monitor) hangs(name string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.state[name].failures
+	s := m.state[name]
+	return s != nil && s.hangs()
 }
+
+func (s *state) hangs() bool { return s.idle >= maxFailures || s.failures >= maxBusy }
 
 func (m *Monitor) check(ctx context.Context) {
 	for _, name := range []string{Bird, Axion} {
 		pid := m.pid(name)
+		usage := Service{PID: pid}
+		if pid != 0 {
+			m.usage(&usage)
+		}
 		c, cancel := context.WithTimeout(ctx, min(checkTimeout, m.interval))
 		err := m.Checks[name](c)
 		cancel()
@@ -145,23 +161,29 @@ func (m *Monitor) check(ctx context.Context) {
 			}
 			s.pid = pid
 		}
+		now := time.Now()
+		busy := !s.checked.IsZero() && usage.CPU-s.cpu > busyShare*now.Sub(s.checked).Seconds()
+		s.cpu, s.checked = usage.CPU, now
 		switch {
 		case err != nil:
 			s.failures++
+			if !busy {
+				s.idle++
+			}
 		case s.failures > 1:
 			m.Log.Info("service works again", "service", name)
 			fallthrough
 		default:
-			s.failures = 0
+			s.failures, s.idle = 0, 0
 		}
 		s.err = err
-		failures := s.failures
+		failures, hangs := s.failures, s.hangs()
 		m.mu.Unlock()
 
-		if failures > 0 {
-			m.Log.Warn("service does not answer", "service", name, "times", failures, "error", err)
+		if failures == 1 || failures%maxFailures == 0 && failures > 0 {
+			m.Log.Warn("service does not answer", "service", name, "times", failures, "busy", busy, "error", err)
 		}
-		if failures == maxFailures {
+		if hangs {
 			m.Log.Error("ending a service that does not answer", "service", name)
 			if name == Axion {
 				m.Exit()
@@ -169,7 +191,7 @@ func (m *Monitor) check(ctx context.Context) {
 				_ = unix.Kill(pid, unix.SIGKILL) // may just have ended
 			}
 			m.mu.Lock()
-			s.failures = 0
+			s.failures, s.idle = 0, 0
 			m.mu.Unlock()
 		}
 	}

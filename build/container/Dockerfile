@@ -10,11 +10,11 @@ ARG VERSION=development
 RUN CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /axion ./cmd/axion
 
 FROM alpine:3.25
-RUN apk add --no-cache bird nftables
+RUN apk add --no-cache bird nftables tcpdump
 COPY build/image/rootfs/etc/sysctl.d/network.conf /etc/sysctl.d/network.conf
 COPY --from=build /axion /usr/bin/axion
 VOLUME /config
-EXPOSE 8443
+EXPOSE 22 8443
 HEALTHCHECK --interval=10s --start-period=10s CMD ["axion", "show", "bgp"]
 ENTRYPOINT ["/usr/bin/axion"]
 CMD ["container"]

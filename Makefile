@@ -20,7 +20,7 @@ image: ## system image, ISO and disk image in out/
 KVM = $(if $(wildcard /dev/kvm),--device /dev/kvm)
 e2e: ## test the images from "make image" in virtual machines
 	docker build -q -t axion-e2e build/e2e >/dev/null
-	docker run --rm $(KVM) -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-e2e go test -tags e2e -count 1 -v -timeout 40m $(E2E) ./test/e2e
+	docker run --rm $(KVM) -e AXION_MEMORY -e AXION_FEEDS -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-e2e go test -tags e2e -count 1 -v -timeout 40m $(E2E) ./test/e2e
 
 .PHONY: container
 container: ## container image axion:latest, for labs

@@ -31,7 +31,11 @@ type Daemon struct {
 	StartTimeout time.Duration
 }
 
-const defaultTimeout = 30 * time.Second
+const (
+	defaultTimeout = 30 * time.Second
+	// Configuring has to wait while the daemon digests a full table.
+	configureTimeout = 100 * time.Second
+)
 
 // line is one line of a reply. Codes 8000 and up are errors.
 type line struct {
@@ -139,6 +143,8 @@ func (d Daemon) Configure(ctx context.Context, conf string) error {
 	if err := engine.WriteFileAtomic(d.Config, []byte(conf), 0o640); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, configureTimeout)
+	defer cancel()
 	for giveUp := time.Now().Add(d.StartTimeout); ; {
 		err := d.command(ctx, "configure", func(line) bool { return true })
 		var refused *Error

@@ -105,6 +105,20 @@ func TestHungServiceIsEnded(t *testing.T) {
 	}
 }
 
+func TestBusyServiceIsLeftAlone(t *testing.T) {
+	r := newRig(t)
+	r.interval = 50 * time.Millisecond // the kernel counts in steps of 10 ms
+	ended := r.process(t, "while :; do :; done")
+	r.birdFails.Store(true)
+	r.run(t)
+	wait(t, "problem", func() bool { return r.bird().Problem != "" })
+	select {
+	case <-ended:
+		t.Error("it was ended although it is working")
+	case <-time.After(3 * maxFailures * r.interval):
+	}
+}
+
 func TestUnresponsiveDaemonExits(t *testing.T) {
 	r := newRig(t)
 	r.selfFails.Store(true)
