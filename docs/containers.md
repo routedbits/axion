@@ -53,10 +53,19 @@ IPv6.
 
 r1 prefers upstream A for everything, and announces nothing but its own networks.
 
-You need Docker, make and [containerlab](https://containerlab.dev/install/):
+You need Docker and [containerlab](https://containerlab.dev/install/). Get the image
+`axion:latest` in one of two ways:
 
 ```sh
-make container
+make container                                            # from the source
+docker load < axion-1.2.3-container.tar.gz                # from the file of a build
+```
+
+The file has the image under two names, `axion:latest` and `axion:1.2.3`. Use the second
+in a topology to stay with that version. The `.iso`, `.qcow2` and `.img` files are for
+machines, not for containerlab.
+
+```sh
 sudo containerlab deploy -t examples/containerlab/axion.clab.yml
 docker exec -it clab-axion-r1 axion
 ```
@@ -139,12 +148,59 @@ than 9.9, also `set system services ssh allow-classical-key-exchange`. The API i
 `https://clab-axion-r1:8443`, see [API](api.md).
 From then on, `docker exec -it clab-axion-r1 axion` asks for the login too.
 
-### Change and remove it
+### Your own topology
 
-`startup.conf` is only read at the first start, and mounted read-only. What you commit
-is kept in the container. To keep it longer, copy the output of `show configuration` to
-the `.conf` file. This removes the lab:
+axion is a node of the kind `linux`. This is all it takes; `r1.conf` is a configuration
+as `show configuration` prints it:
 
-```sh
-sudo containerlab destroy --cleanup -t examples/containerlab/axion.clab.yml
+```yaml
+name: lab
+topology:
+  nodes:
+    r1:
+      kind: linux
+      image: axion:latest
+      binds:
+        - r1.conf:/config/startup.conf:ro   # read at the first start only
+      volumes:
+        - lab-r1:/config                    # optional: keeps what you commit
+    r2:
+      kind: linux
+      image: axion:latest
+  links:
+    - endpoints: ["r1:eth1", "r2:eth1"]
 ```
+
+* Name the interfaces `eth1`, `eth2` and so on.
+* Without the volume, a lab that is destroyed and deployed starts with `r1.conf` again.
+  With it, commits stay, and `r1.conf` is no longer read. `docker volume rm lab-r1` starts
+  over.
+* containerlab runs its nodes privileged, so no further rights are needed.
+
+### Restart, change and remove it
+
+| | |
+|---|---|
+| Restart a router | `sudo containerlab restart -t FILE --node r1`. Sessions can take a minute to return |
+| Load a new image | `docker load` or `make container`, then `destroy` and `deploy` |
+| Remove the lab | `sudo containerlab destroy --cleanup -t FILE`. Named volumes stay |
+
+Do not use `docker restart` or, on the router, `request system reboot`: the container then
+comes back with `eth0` only. If that happened, destroy and deploy the lab.
+
+### Limits
+
+What differs from a machine that boots axion:
+
+| | |
+|---|---|
+| Image slots, upgrade, installation | None. `show system software` is empty |
+| Kernel | That of the host, with its version and settings. WireGuard and routing instances need its modules `wireguard` and `vrf`: `sudo modprobe -a wireguard vrf` |
+| Clock | That of the host |
+| Memory | `show system memory` shows the host. Memory protection is off |
+| Interfaces | Virtual: no speed, duplex or pluggables. A link has the MTU 1500 unless you configure another; do so at both ends |
+| `eth0` | Has a default route and name servers from Docker, see above |
+| Speed | Tells nothing about that of a machine |
+
+These were tested with containerlab 0.84. Running the disk image in containerlab, as a
+virtual machine, has not been tested.
