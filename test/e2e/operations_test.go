@@ -5,13 +5,16 @@ package e2e
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"github.com/jvoss/axion/internal/features/nat"
 	"github.com/jvoss/axion/internal/probe"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -234,30 +237,43 @@ func TestOperations(t *testing.T) {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		check(t, err)
 		defer l.Close()
-		first := make(chan byte, 10)
+		peers := make(chan string, 100)
 		go func() {
 			for {
 				station, err := l.Accept()
 				if err != nil {
 					return
 				}
-				b := make([]byte, 1)
-				if _, err := station.Read(b); err == nil {
-					first <- b[0]
-				}
-				defer station.Close()
+				go func() {
+					defer station.Close()
+					for {
+						// Version 3, length, type, and what follows.
+						head := make([]byte, 6)
+						if _, err := io.ReadFull(station, head); err != nil || head[0] != 3 {
+							return
+						}
+						body := make([]byte, binary.BigEndian.Uint32(head[1:])-6)
+						if _, err := io.ReadFull(station, body); err != nil {
+							return
+						}
+						if head[5] == 3 && body[1]&0x80 == 0 { // a session with an IPv4 neighbor is up
+							peers <- netip.AddrFrom4([4]byte(body[22:26])).String()
+						}
+					}
+				}()
 			}
 		}()
 		_, port, _ := net.SplitHostPort(l.Addr().String())
 		check(t, c.Load(ctx, "text", "merge", strings.NewReader(`routing-options { bmp { station outside { address 10.0.2.2; port `+port+`; routing-instance mgmt; } } }`)))
 		check(t, c.Commit(ctx, api.CommitRequest{}))
+		// The station is in one instance, and hears about sessions in another.
 		select {
-		case version := <-first:
-			if version != 3 {
-				t.Errorf("BMP version %d", version)
+		case peer := <-peers:
+			if peer != "192.0.2.2" {
+				t.Errorf("BMP reports a session with %s", peer)
 			}
 		case <-time.After(patience):
-			t.Error("nothing arrives at the station")
+			t.Error("the station does not hear about the session in instance red")
 		}
 		ssh.eventually(t, "show bmp", "Established")
 	})
