@@ -164,3 +164,65 @@ management instance.
 
 Moving the interface you are connected through cuts the connection for a
 moment. Use `commit confirmed 3`, connect again, and `commit`.
+
+## BMP
+
+A [BMP station](bgp.md#bmp) hears about the BGP sessions of all instances, and can itself
+be in any of them. Give each instance a `route-distinguisher`, so that the station knows
+which one a session and its routes belong to:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.10/24;
+        }
+    }
+    eth1 {
+        unit 100 {
+            vlan-id 100;
+            family inet {
+                address 10.0.0.1/30;
+            }
+        }
+        unit 200 {
+            vlan-id 200;
+            family inet {
+                address 10.0.1.1/30;
+            }
+        }
+    }
+}
+routing-options {
+    router-id 192.0.2.10;
+    autonomous-system 65000;
+    bmp {
+        station collector1 {
+            address 192.0.2.60;
+            routing-instance mgmt;
+        }
+    }
+}
+routing-instances {
+    mgmt {
+        interface eth0;
+    }
+    customer-a {
+        interface eth1.100;
+        route-distinguisher 65000:100;
+    }
+    customer-b {
+        interface eth1.200;
+        route-distinguisher 65000:200;
+    }
+}
+```
+
+* It is a number like `65000:100` or `192.0.2.10:100`, different in each instance. It is
+  used for BMP only, and is what the collector shows: peer type 1 and the peer distinguisher
+  of RFC 7854.
+* Sessions of the default instance, and of instances without one, have no label.
+* Neighbors in two instances may have the same address. Only if their AS **and** router ID
+  are the same too, BIRD's reports cannot be told apart. Both then have no label, and the log
+  has a warning.
+* A change of a distinguisher starts the connections to all stations again.

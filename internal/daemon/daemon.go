@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -159,7 +160,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
-		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, BMP: &relay.Relay{Log: log}, Backup: backups,
+		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups,
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: hostname(container), SetDevice: outbound.SetDevice, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
@@ -280,6 +281,23 @@ func commandLine(a *auth.Authenticator) func(context.Context, *sshd.Session) err
 			return sh.Script(ctx, s)
 		}
 		return sh.Run(ctx, s.Command)
+	}
+}
+
+// peers tells the BMP relay about BGP sessions.
+func peers(router bird.Daemon) func(context.Context) ([]relay.Peer, error) {
+	return func(ctx context.Context) ([]relay.Peer, error) {
+		l, err := router.Sessions(ctx)
+		var out []relay.Peer
+		for _, s := range l {
+			address, err := netip.ParseAddr(s.Neighbor)
+			if err != nil {
+				continue // a range that waits for neighbors
+			}
+			id, _ := netip.ParseAddr(s.PeerID) // missing if it is down
+			out = append(out, relay.Peer{Instance: s.Instance, Key: relay.Key{Address: address.WithZone(""), AS: s.PeerAS, ID: id}})
+		}
+		return out, err
 	}
 }
 

@@ -27,7 +27,7 @@ type Daemon interface {
 // Feature implements engine.Feature.
 type Feature struct {
 	Daemon Daemon
-	// SetStations tells which BMP stations are in routing instances, where
+	// SetStations tells which BMP stations need the relay, such as those in routing instances, where
 	// BIRD cannot reach them on its own.
 	SetStations func([]relay.Station)
 	// Held, if set, tells whether BGP must stay down for want of memory.
@@ -164,6 +164,7 @@ func (Feature) Schema() []*schema.Node {
 		{Name: "routing-instances", Help: "Separate routing tables (VRF)", Kind: schema.List, Type: vrf.NameType, Grouped: true, Children: []*schema.Node{
 			leaf("description", "Free text", schema.Text),
 			leafList("interface", "Interfaces that belong to this instance", interfaces.NameType),
+			leaf("route-distinguisher", "Number that tells BMP stations which instance a session belongs to, such as 65000:1", distinguisher),
 			options(),
 			protocols(),
 			list("import-from", "Copy routes from another instance", instanceRef,
@@ -171,6 +172,14 @@ func (Feature) Schema() []*schema.Node {
 		}},
 	}
 }
+
+var distinguisher = schema.Func("<as:number|address:number>", func(s string) (string, error) {
+	d, err := relay.ParseDistinguisher(s)
+	if err != nil {
+		return "", err
+	}
+	return d.String(), nil
+})
 
 // instanceRef also accepts the default instance.
 var instanceRef = schema.Func("<instance>", vrf.NameType.Parse)
@@ -204,7 +213,7 @@ func (Feature) Validate(c *config.Node) []error {
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	validatePolicies(c, fail)
 	v := validator{root: c, pc: newCompiler(c), sound: len(errs) == 0}
-	owner := map[string]string{}
+	owner, distinguishers := map[string]string{}, map[string]string{}
 	for _, i := range instances(c) {
 		where := ""
 		if i.Name != "" {
@@ -217,6 +226,12 @@ func (Feature) Validate(c *config.Node) []error {
 				if interfaces.Find(c, name) == nil {
 					fail("%sinterface %s: is not configured", where, name)
 				}
+			}
+			if rd := i.Node.Str("route-distinguisher"); rd != "" {
+				if o, used := distinguishers[rd]; used {
+					fail("%sroute-distinguisher %s: is already that of %s", where, rd, o)
+				}
+				distinguishers[rd] = i.Name
 			}
 			if i.Name == vrf.Default {
 				fail("%s: this name is reserved", strings.TrimSpace(where))

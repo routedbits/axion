@@ -4,6 +4,9 @@
 //
 // The loopback address only accepts a connection while there is one to the
 // station, so what BIRD says about the connection is true.
+//
+// On the way, messages get the route distinguisher of the instance that they
+// are about. BIRD always sends 0.
 package relay
 
 import (
@@ -37,13 +40,14 @@ type Station struct {
 	Instance string
 	Address  netip.AddrPort
 	Local    netip.Addr // the zero value for any
+	Labels   Labels     // empty to pass messages on as they are
 }
 
 // Listen returns the loopback address for a station. It follows from all of
 // its settings: after a change, BIRD can never end up at the old destination.
 func (s Station) Listen() netip.Addr {
 	h := fnv.New32a()
-	for _, v := range []string{s.Name, s.Instance, s.Address.String(), s.Local.String()} {
+	for _, v := range []string{s.Name, s.Instance, s.Address.String(), s.Local.String(), string(s.Labels)} {
 		_, _ = h.Write(append([]byte(v), 0))
 	}
 	n := h.Sum32()
@@ -53,6 +57,8 @@ func (s Station) Listen() netip.Addr {
 // Relay runs the connections.
 type Relay struct {
 	Log *slog.Logger
+	// Sessions returns the BGP sessions that BIRD has.
+	Sessions func(context.Context) ([]Peer, error)
 
 	mu      sync.Mutex
 	running map[Station]func() // stops it and waits
@@ -91,7 +97,7 @@ func (r *Relay) run(ctx context.Context, s Station) {
 	wait, failing := retryMin, false
 	for ctx.Err() == nil {
 		begin := time.Now()
-		err := s.connect(ctx, func() {
+		err := r.connect(ctx, s, log, func() {
 			log.Info("connected to the BMP station")
 			failing = false
 		})
@@ -114,7 +120,7 @@ func (r *Relay) run(ctx context.Context, s Station) {
 }
 
 // connect handles one connection until it ends.
-func (s Station) connect(ctx context.Context, connected func()) error {
+func (r *Relay) connect(ctx context.Context, s Station, log *slog.Logger, connected func()) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	d := outbound.DialerIn(vrf.Device(s.Instance))
@@ -145,6 +151,10 @@ func (s Station) connect(ctx context.Context, connected func()) error {
 	defer func() { _ = bird.Close() }()
 	stopBird := context.AfterFunc(ctx, func() { _ = bird.Close() })
 	defer stopBird()
-	_, err = io.Copy(station, bird)
-	return err
+	if s.Labels == "" {
+		_, err = io.Copy(station, bird)
+		return err
+	}
+	labels := &labeler{rd: s.Labels.parse(), sessions: r.Sessions, log: log, known: map[Key]*label{}}
+	return labels.copy(ctx, station, bird)
 }

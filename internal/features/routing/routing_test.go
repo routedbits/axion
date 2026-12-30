@@ -388,6 +388,21 @@ func TestRealBird(t *testing.T) {
 	}
 }
 
+// Stations learn which instance a session is in, if there is a number for it.
+func TestLabelsForBMP(t *testing.T) {
+	c := parse(t, `routing-options { bmp { station a { address 192.0.2.1; } } }
+routing-instances { red { route-distinguisher 65000:1; } blue { route-distinguisher 192.0.2.1:2; } green; }`)
+	want := []relay.Station{{Name: "a", Address: netip.MustParseAddrPort("192.0.2.1:11019"), Labels: "blue=192.0.2.1:2 red=65000:1"}}
+	if l := stations(c); !slices.Equal(l, want) {
+		t.Errorf("got %v", l)
+	}
+	if got := Render(c); !strings.Contains(got, "station address ip "+want[0].Listen().String()+" port 11019;") {
+		t.Errorf("not through the relay:\n%s", got)
+	}
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, "routing-instances { red { route-distinguisher 65000:1; } blue { route-distinguisher 65000:1; } }")),
+		"routing-instances blue route-distinguisher 65000:1: is already that of red")
+}
+
 func TestRenderBMP(t *testing.T) {
 	c := testutil.Config(t, append(Feature{}.Schema(), &schema.Node{Name: "system", Help: "h", Children: []*schema.Node{
 		{Name: "host-name", Help: "h", Kind: schema.Leaf, Type: schema.Text}}}),

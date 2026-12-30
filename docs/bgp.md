@@ -376,9 +376,7 @@ routing-options {
 * The connection uses the default instance. `routing-instance mgmt` on the
   station selects [another one](vrf.md#management). This is only about the
   connection: a station hears about the BGP sessions of **all** instances, wherever it is.
-* BIRD does not say which instance a session belongs to (the peer distinguisher is
-  always 0). Collectors tell sessions apart by address, AS and router ID of the neighbor, so
-  use different neighbor addresses in each instance.
+* `route-distinguisher` tells stations [which instance](vrf.md#bmp) a session is in.
 * `show bmp` shows the connection.
 
 ## Displays

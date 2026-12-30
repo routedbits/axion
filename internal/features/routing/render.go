@@ -185,17 +185,29 @@ func from(server *config.Node) string {
 }
 
 // station returns the address of a BMP station, and whether it needs the relay.
-func station(n *config.Node) (s relay.Station, relayed bool) {
-	s = relay.Station{Name: n.Key, Instance: vrf.Selected(n)}
+func station(root, n *config.Node) (s relay.Station, relayed bool) {
+	s = relay.Station{Name: n.Key, Instance: vrf.Selected(n), Labels: labels(root)}
 	a, _ := netip.ParseAddr(n.Str("address")) // validated by the schema
 	s.Address = netip.AddrPortFrom(a, uint16(n.Int("port", bmpPort)))
 	s.Local, _ = netip.ParseAddr(n.Str("local-address")) // may be missing
-	return s, s.Instance != ""
+	return s, s.Instance != "" || s.Labels != ""
+}
+
+// labels returns the route distinguishers of all instances that have one.
+func labels(root *config.Node) relay.Labels {
+	var out []string
+	for _, i := range vrf.All(root)[1:] {
+		if rd := i.Node.Str("route-distinguisher"); rd != "" {
+			out = append(out, i.Name+"="+rd)
+		}
+	}
+	slices.Sort(out) // the order in the configuration means nothing
+	return relay.Labels(strings.Join(out, " "))
 }
 
 func stations(root *config.Node) (out []relay.Station) {
 	for _, n := range root.Get("routing-options", "bmp").Entries("station") {
-		if s, relayed := station(n); relayed {
+		if s, relayed := station(root, n); relayed {
 			out = append(out, s)
 		}
 	}
@@ -205,7 +217,7 @@ func stations(root *config.Node) (out []relay.Station) {
 func renderBMP(w *writer, root *config.Node) {
 	for _, s := range root.Get("routing-options", "bmp").Entries("station") {
 		w.line("protocol bmp %s {\n\tdescription \"%s\";\n\tvrf default;", symbol("bmp_", s.Key), s.Key)
-		to, relayed := station(s)
+		to, relayed := station(root, s)
 		if relayed {
 			to.Address, to.Local = netip.AddrPortFrom(to.Listen(), relay.Port), netip.Addr{}
 		}

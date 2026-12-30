@@ -257,19 +257,19 @@ func TestOperations(t *testing.T) {
 							return
 						}
 						if head[5] == 3 && body[1]&0x80 == 0 { // a session with an IPv4 neighbor is up
-							peers <- netip.AddrFrom4([4]byte(body[22:26])).String()
+							peers <- fmt.Sprintf("%s, kind %d, distinguisher %x", netip.AddrFrom4([4]byte(body[22:26])), body[0], body[2:10])
 						}
 					}
 				}()
 			}
 		}()
 		_, port, _ := net.SplitHostPort(l.Addr().String())
-		check(t, c.Load(ctx, "text", "merge", strings.NewReader(`routing-options { bmp { station outside { address 10.0.2.2; port `+port+`; routing-instance mgmt; } } }`)))
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader(`routing-instances { red { route-distinguisher 65001:7; } } routing-options { bmp { station outside { address 10.0.2.2; port `+port+`; routing-instance mgmt; } } }`)))
 		check(t, c.Commit(ctx, api.CommitRequest{}))
 		// The station is in one instance, and hears about sessions in another.
 		select {
 		case peer := <-peers:
-			if peer != "192.0.2.2" {
+			if peer != "192.0.2.2, kind 1, distinguisher 0000fde900000007" {
 				t.Errorf("BMP reports a session with %s", peer)
 			}
 		case <-time.After(patience):

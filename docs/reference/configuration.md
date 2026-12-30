@@ -352,6 +352,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance>` | Separate routing tables (VRF) |
 | `routing-instances <instance> description <text>` | Free text |
 | `routing-instances <instance> interface [ <ethN[.UNIT]|dumN|wgN> ]` | Interfaces that belong to this instance |
+| `routing-instances <instance> route-distinguisher <as:number|address:number>` | Number that tells BMP stations which instance a session belongs to, such as 65000:1 |
 | `routing-instances <instance> routing-options` | Settings shared by all routing protocols |
 | `routing-instances <instance> routing-options router-id <ipv4-address>` | Unique ID, usually an address of this router |
 | `routing-instances <instance> routing-options autonomous-system <1..4294967294>` | Own AS number |
