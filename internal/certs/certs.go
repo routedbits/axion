@@ -59,6 +59,7 @@ type Request struct {
 	Domains   []string
 	Email     string // optional
 	Directory string // of the ACME server
+	DNS       DNS
 }
 
 // Where certificates come from.
@@ -88,6 +89,10 @@ type Manager struct {
 	// Listen opens the port where the server checks that the domains belong to
 	// this router. It is only open during a check.
 	Listen func(context.Context) (net.Listener, error)
+	// Cloudflare is the address of its API.
+	Cloudflare string
+	// DialDNS connects to a name server.
+	DialDNS func(ctx context.Context, network, server string) (net.Conn, error)
 
 	mu      sync.Mutex
 	entries map[string]*entry
@@ -124,7 +129,7 @@ func (m *Manager) Configure(l []Request) {
 	old := m.entries
 	m.entries = map[string]*entry{}
 	for _, r := range l {
-		if o := old[r.Name]; o != nil && o.Directory == r.Directory && o.Email == r.Email && o.Chain == r.Chain && o.Key == r.Key && slices.Equal(o.Domains, r.Domains) {
+		if o := old[r.Name]; o != nil && o.Directory == r.Directory && o.Email == r.Email && o.DNS == r.DNS && o.Chain == r.Chain && o.Key == r.Key && slices.Equal(o.Domains, r.Domains) {
 			m.entries[r.Name] = o
 			continue
 		}
@@ -298,7 +303,7 @@ func (m *Manager) obtain(ctx context.Context, r Request) (*tls.Certificate, erro
 	if err != nil {
 		return nil, fmt.Errorf("order: %w", err)
 	}
-	if err := m.authorize(ctx, c, order.AuthzURLs); err != nil {
+	if err := m.authorize(ctx, c, r.DNS, order.AuthzURLs); err != nil {
 		return nil, err
 	}
 	if order, err = c.WaitOrder(ctx, order.URI); err != nil {
@@ -319,9 +324,14 @@ func (m *Manager) obtain(ctx context.Context, r Request) (*tls.Certificate, erro
 	return m.save(r, key, chain)
 }
 
-// authorize proves that the domains lead to this router.
-func (m *Manager) authorize(ctx context.Context, c *acme.Client, urls []string) error {
+// authorize proves that the domains belong to the user.
+func (m *Manager) authorize(ctx context.Context, c *acme.Client, dns DNS, urls []string) error {
+	kind, over := "http-01", "HTTP"
+	if dns.Token != "" {
+		kind, over = "dns-01", "DNS"
+	}
 	answers := map[string]string{}
+	var records []txtRecord
 	var open []*acme.Challenge
 	var pending []string
 	for _, u := range urls {
@@ -332,24 +342,58 @@ func (m *Manager) authorize(ctx context.Context, c *acme.Client, urls []string) 
 		if a.Status == acme.StatusValid {
 			continue
 		}
-		i := slices.IndexFunc(a.Challenges, func(x *acme.Challenge) bool { return x.Type == "http-01" })
+		i := slices.IndexFunc(a.Challenges, func(x *acme.Challenge) bool { return x.Type == kind })
 		if i < 0 {
-			return fmt.Errorf("the server offers no check over HTTP for %s", a.Identifier.Value)
+			return fmt.Errorf("the server offers no check over %s for %s", over, a.Identifier.Value)
 		}
 		x := a.Challenges[i]
-		answer, err := c.HTTP01ChallengeResponse(x.Token)
-		if err != nil {
-			return err
+		if dns.Token != "" {
+			value, err := c.DNS01ChallengeRecord(x.Token)
+			if err != nil {
+				return err
+			}
+			records = append(records, txtRecord{name: dns.record(a.Identifier.Value), value: value})
+		} else {
+			answer, err := c.HTTP01ChallengeResponse(x.Token)
+			if err != nil {
+				return err
+			}
+			answers[c.HTTP01ChallengePath(x.Token)] = answer
 		}
-		answers[c.HTTP01ChallengePath(x.Token)] = answer
 		open, pending = append(open, x), append(pending, u)
 	}
 	if len(open) == 0 {
 		return nil
 	}
+	if dns.Token != "" {
+		remove, err := m.publish(ctx, dns.Token, records)
+		defer remove()
+		if err != nil {
+			return err
+		}
+	} else {
+		stop, err := m.serve(ctx, answers)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
+	for i, x := range open {
+		if _, err := c.Accept(ctx, x); err != nil {
+			return fmt.Errorf("check: %w", err)
+		}
+		if _, err := c.WaitAuthorization(ctx, pending[i]); err != nil {
+			return explain(err)
+		}
+	}
+	return nil
+}
+
+// serve opens the port for the check until stop is called.
+func (m *Manager) serve(ctx context.Context, answers map[string]string) (stop func(), err error) {
 	l, err := m.Listen(ctx)
 	if err != nil {
-		return fmt.Errorf("open the port for the check: %w", err)
+		return nil, fmt.Errorf("open the port for the check: %w", err)
 	}
 	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10,
 		ErrorLog: slog.NewLogLogger(m.Log.Handler(), slog.LevelDebug),
@@ -361,17 +405,8 @@ func (m *Manager) authorize(ctx context.Context, c *acme.Client, urls []string) 
 			}
 			_, _ = w.Write([]byte(answer))
 		})}
-	defer func() { _ = srv.Close() }()
 	go func() { _ = srv.Serve(l) }()
-	for i, x := range open {
-		if _, err := c.Accept(ctx, x); err != nil {
-			return fmt.Errorf("check: %w", err)
-		}
-		if _, err := c.WaitAuthorization(ctx, pending[i]); err != nil {
-			return explain(err)
-		}
-	}
-	return nil
+	return func() { _ = srv.Close() }, nil
 }
 
 // explain prefers what the server says about a failed check.

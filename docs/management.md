@@ -179,6 +179,43 @@ telemetry {
   they need no account set up in advance.
 * The clock of the VM must be right.
 
+#### Without port 80
+
+If the router cannot be reached from the internet, or no port should open, the
+authority can check a DNS record instead. The router creates it at Cloudflare
+and removes it afterwards:
+
+```axion
+system {
+    certificate web {
+        acme {
+            domain [ edge1.example.net *.edge1.example.net ];
+            dns {
+                cloudflare {
+                    api-token 0123456789abcdefghijABCDEFGHIJ0123456789;
+                }
+            }
+        }
+    }
+}
+```
+
+* Create the token at Cloudflare under *My Profile, API Tokens* with the
+  permissions *Zone / Zone / Read* and *Zone / DNS / Edit*, for this zone only.
+* Only this check allows names with `*`.
+* The router must reach the API of Cloudflare, and its name servers on port 53.
+
+**The token can change every record of the zone**, so whoever gets it can
+redirect your mail and web sites. That is a higher risk than port 80 for a few
+seconds. If the zone matters, use another one just for this:
+
+1. Take a zone at Cloudflare that is used for nothing else, such as
+   `example.org`, and create the token for it.
+2. Where `example.net` is managed, once: `_acme-challenge.edge1.example.net` is a
+   CNAME to `edge1.example.org`.
+3. Add `alias edge1.example.org` to `dns`. The domain itself does not have to be
+   at Cloudflare then.
+
 ### A certificate of your own
 
 From a commercial or an internal authority. `load certificate` takes the

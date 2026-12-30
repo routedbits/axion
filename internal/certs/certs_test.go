@@ -49,7 +49,7 @@ func selfSigned(t *testing.T, name string, from, until time.Time) (key *ecdsa.Pr
 }
 
 // pebble runs the test server of Let's Encrypt, which asks challengePort.
-func pebble(t *testing.T, challengePort int) (directory string, c *http.Client) {
+func pebble(t *testing.T, challengePort int, args ...string) (directory string, c *http.Client) {
 	t.Helper()
 	if _, err := exec.LookPath("pebble"); err != nil {
 		t.Skip("needs pebble (make test)")
@@ -80,7 +80,7 @@ func pebble(t *testing.T, challengePort int) (directory string, c *http.Client) 
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("pebble", "-config", filepath.Join(dir, "config.json"))
+	cmd := exec.Command("pebble", append([]string{"-config", filepath.Join(dir, "config.json")}, args...)...)
 	cmd.Env = append(os.Environ(), "PEBBLE_VA_NOSLEEP=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

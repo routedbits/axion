@@ -114,7 +114,10 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	}
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	backups := &backup.Manager{Dir: configDir, Log: log, History: store.List, Key: func() (ssh.Signer, error) { return sshd.HostKey(filepath.Join(configDir, "backup.key")) }}
-	certificates := &certs.Manager{Dir: filepath.Join(configDir, "acme"), Log: log, HTTP: http.DefaultClient,
+	certificates := &certs.Manager{Dir: filepath.Join(configDir, "acme"), Log: log, HTTP: http.DefaultClient, Cloudflare: certs.CloudflareAPI,
+		DialDNS: func(ctx context.Context, network, server string) (net.Conn, error) {
+			return outbound.Dialer().DialContext(ctx, network, net.JoinHostPort(server, "53"))
+		},
 		Listen: func(ctx context.Context) (net.Listener, error) {
 			return api.ListenOn(ctx, strconv.Itoa(system.ChallengePort))
 		}}

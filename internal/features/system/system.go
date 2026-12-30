@@ -60,7 +60,7 @@ type SecureListener interface {
 // ChallengePort is where certificate authorities check domains.
 const ChallengePort = 80
 
-var domainType = schema.Match("<domain>", `([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)
+var certificateDomain = schema.Match("<domain>", `(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)
 
 // CertificateRef is the statement that selects a certificate for a service.
 func CertificateRef(help string) *schema.Node {
@@ -79,6 +79,7 @@ func certificates(c *config.Node) (out []certs.Request) {
 		r := certs.Request{Name: n.Key, Chain: n.Str("chain"), Key: n.Str("private-key")}
 		if a := n.Get("acme"); n.Has("acme") {
 			r.Domains, r.Email, r.Directory = a.Strs("domain"), a.Str("email"), cmp.Or(a.Str("directory"), certs.LetsEncrypt)
+			r.DNS = certs.DNS{Token: a.Get("dns", "cloudflare").Str("api-token"), Alias: a.Get("dns").Str("alias")}
 		}
 		out = append(out, r)
 	}
@@ -97,6 +98,12 @@ func checkCertificates(c *config.Node) (errs []error) {
 			_, err = certs.Pair(n.Str("chain"), n.Str("private-key"))
 		case len(n.Get("acme").Strs("domain")) == 0:
 			err = fmt.Errorf("needs acme with a domain, or a certificate of your own: load certificate %s", n.Key)
+		case n.Get("acme").Has("dns"):
+			if !n.Get("acme", "dns", "cloudflare").Has("api-token") {
+				err = errors.New("acme dns needs cloudflare with an api-token")
+			}
+		case slices.ContainsFunc(n.Get("acme").Strs("domain"), func(d string) bool { return d[0] == '*' }):
+			err = errors.New("names with * need acme dns")
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("system certificate %s: %w", n.Key, err))
@@ -159,7 +166,13 @@ func (Feature) Schema() []*schema.Node {
 		}},
 		{Name: "certificate", Help: "Certificate for the API and other services", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "acme", Help: "Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it", Children: []*schema.Node{
-				{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable", Kind: schema.LeafList, Type: domainType},
+				{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable unless dns is used", Kind: schema.LeafList, Type: certificateDomain},
+				{Name: "dns", Help: "Prove with DNS records that the domains are yours, without an open port", Children: []*schema.Node{
+					{Name: "cloudflare", Help: "The domains, or the alias, are managed by Cloudflare", Children: []*schema.Node{
+						{Name: "api-token", Help: "Token with the permissions Zone Read and DNS Edit, for this zone only", Kind: schema.Leaf, Type: schema.Match("<token>", `[A-Za-z0-9_-]{20,200}`), Secret: true},
+					}},
+					{Name: "alias", Help: "Name to which _acme-challenge of each domain leads with a CNAME", Kind: schema.Leaf, Type: schema.Match("<name>", `(_?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)},
+				}},
 				{Name: "email", Help: "Contact for the authority", Kind: schema.Leaf, Type: schema.Match("<address>", `[^@\s]+@[^@\s]+`)},
 				{Name: "directory", Help: "ACME server (default: Let's Encrypt)", Kind: schema.Leaf, Type: schema.Func("<url>", checkDirectory)},
 			}},
@@ -265,7 +278,7 @@ func Ports(root *config.Node) (out []string) {
 			out = append(out, strconv.Itoa(s.Int("port", port)))
 		}
 	}
-	if slices.ContainsFunc(root.Get("system").Entries("certificate"), func(n *config.Node) bool { return n.Has("acme") }) {
+	if slices.ContainsFunc(root.Get("system").Entries("certificate"), func(n *config.Node) bool { return n.Has("acme") && !n.Get("acme").Has("dns") }) {
 		out = append(out, strconv.Itoa(ChallengePort))
 	}
 	return out

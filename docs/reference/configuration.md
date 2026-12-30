@@ -474,7 +474,11 @@ Host settings.
 | `memory-protection retry-minutes <1..1440>` | First pause; each further one takes twice as long, up to an hour (default: 5) |
 | `certificate <name>` | Certificate for the API and other services |
 | `certificate <name> acme` | Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it |
-| `certificate <name> acme domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable |
+| `certificate <name> acme domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable unless dns is used |
+| `certificate <name> acme dns` | Prove with DNS records that the domains are yours, without an open port |
+| `certificate <name> acme dns cloudflare` | The domains, or the alias, are managed by Cloudflare |
+| `certificate <name> acme dns cloudflare api-token <token>` | Token with the permissions Zone Read and DNS Edit, for this zone only |
+| `certificate <name> acme dns alias <name>` | Name to which _acme-challenge of each domain leads with a CNAME |
 | `certificate <name> acme email <address>` | Contact for the authority |
 | `certificate <name> acme directory <url>` | ACME server (default: Let's Encrypt) |
 | `certificate <name> chain <pem>` | Certificate of your own with its intermediate ones, PEM (see: load certificate) |

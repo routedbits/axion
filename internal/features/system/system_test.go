@@ -171,6 +171,17 @@ certificate test { acme { domain c.example.net; directory https://acme.example.n
 	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...), "other", "needs acme with a domain")
 	c = testutil.Config(t, f.Schema(), `system { certificate web { acme { domain a.example.net; } } services { api { enable; port 80; } } }`)
 	testutil.WantErrors(t, f.Validate(c), "same port")
+	const cloudflare = `dns { cloudflare { api-token 0123456789abcdefghij; } alias a._x.example.org; }`
+	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain *.example.net; } } certificate b { acme { domain b.example.net; dns { alias b.example.org; } } } }`)
+	testutil.WantErrors(t, f.Validate(c), "certificate a: names with *", "certificate b: acme dns needs cloudflare")
+	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain *.example.net; `+cloudflare+` } } }`)
+	testutil.WantErrors(t, f.Validate(c))
+	if slices.Contains(Ports(c), "80") {
+		t.Error("port 80 is open without need")
+	}
+	if r := certificates(c)[0]; r.DNS != (certs.DNS{Token: "0123456789abcdefghij", Alias: "a._x.example.org"}) {
+		t.Errorf("request %+v", r)
+	}
 	leaf, _, _, _ := testutil.Certificate(t, time.Now(), "a.example.net")
 	pem := strings.ReplaceAll(leaf, "\n", `\n`)
 	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain a.example.net; } chain "`+pem+`"; } certificate b { chain "`+pem+`"; } }`)

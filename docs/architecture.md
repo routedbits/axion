@@ -78,7 +78,7 @@ exit. The daemon's watchdog restarts services that run but do not answer.
 |---|---|
 | `internal/sshd` | SSH server in the daemon; its sessions are the same command line |
 | `internal/dhcp` | Supervises the BusyBox DHCP clients and applies their leases |
-| `internal/certs` | Certificates from ACME servers; port 80 is open only during a check |
+| `internal/certs` | Certificates from ACME servers; checks over HTTP, with port 80 open only meanwhile, or DNS |
 | `internal/backup` | Pushes saved configurations to git repositories. It speaks only the part of git that pushing needs, which avoids a dependency |
 | `internal/logs`, `telemetry` | One buffer for kernel, BIRD and daemon; shipping to Loki, syslog and remote write |
 | `internal/collector` | Metrics, for scraping and for remote write |
