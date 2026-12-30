@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -291,6 +293,16 @@ func TestUpgradeIsKeptWhenConfirmed(t *testing.T) {
 	l, err := s.List()
 	if err != nil || l[0].Manifest.Version != "1" || l[1].Manifest.Version != "2" || !l[1].Running || !l[1].Default || l[0].Default {
 		t.Errorf("%+v, %v", l, err)
+	}
+	// The checksums are those of the files, and of what is on the disk now.
+	for i, file := range [][]byte{bundle(t, "1", 5000), bundle(t, "2", 9000)} {
+		if want := fmt.Sprintf("%x", sha256.Sum256(file)); l[i].Manifest.FileSHA256 != want {
+			t.Errorf("slot %s: checksum %s, want %s", l[i].Name, l[i].Manifest.FileSHA256, want)
+		}
+	}
+	m.parts["axion-b"].data[4000] ^= 1
+	if l, err = s.List(); err != nil || l[1].Manifest != nil || !strings.Contains(l[1].Error, "checksum") || l[0].Error != "" {
+		t.Errorf("a damaged slot is not reported: %+v, %v", l, err)
 	}
 }
 

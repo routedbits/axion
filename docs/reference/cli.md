@@ -109,4 +109,4 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute, mtr` | `instance <instance>` | Routing instance (VRF) |
 | `clear bgp` | `soft` | Keep the session and only exchange the routes again |
 | `clear bgp` | `instance <instance>` | Routing instance (VRF) |
-| `request system software add` | `sha256 <checksum>` | Expected checksum of the file, required without https |
+| `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |

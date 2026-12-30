@@ -39,7 +39,8 @@ type Platform interface {
 	Disks() ([]Disk, error)
 	Install(ctx context.Context, disk string) (*image.Manifest, error)
 	Slots() ([]image.Slot, error)
-	Upgrade(r io.Reader) (*image.Manifest, error)
+	// If there is a sha256, the image must have it.
+	Upgrade(r io.Reader, sha256 string) (*image.Manifest, error)
 	// Fetch downloads an image and installs it like Upgrade.
 	Fetch(ctx context.Context, url, sha256 string) (*image.Manifest, error)
 	// Capture writes packets until ctx ends.

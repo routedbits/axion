@@ -86,7 +86,7 @@ fails with status 409 if someone else was faster.
 | `POST /v1/system/certificates/{name}/renew` | operator | Try now |
 | `GET /v1/system/disks` | operator | Installation targets |
 | `POST /v1/system/install` | super-user | `{"disk": "vda"}` |
-| `GET /v1/system/software` | read-only | Slots |
-| `PUT /v1/system/software` | operator | Image as body |
+| `GET /v1/system/software` | read-only | Slots; `file_sha256` is the checksum of the image |
+| `PUT /v1/system/software` | operator | Image as body; `?sha256=` refuses any other |
 | `POST /v1/system/software/fetch` | operator | `url`, `sha256` |
 | `POST /v1/system/software/rollback` | operator | Boot the other slot next time |

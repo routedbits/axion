@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 )
 
@@ -35,8 +36,11 @@ const (
 type Manifest struct {
 	Version string    `json:"version"`
 	Built   time.Time `json:"built"`
-	Size    int64     `json:"size"` // of the padded squashfs
-	SHA256  string    `json:"sha256"`
+	Size    int64     `json:"size"`   // of the padded squashfs
+	SHA256  string    `json:"sha256"` // of the padded squashfs
+	// FileSHA256 is the checksum of the whole bundle, which is what sha256sum
+	// prints for the file. It cannot be in the bundle; Verify calculates it.
+	FileSHA256 string `json:"file_sha256,omitempty"`
 }
 
 func payloadSize(superblock []byte) (int64, error) {
@@ -61,7 +65,7 @@ func WriteBundle(w io.Writer, squashfs []byte, version string, built time.Time, 
 	}
 	payload := append(bytes.Clone(squashfs), make([]byte, size-int64(len(squashfs)))...)
 	sum := sha256.Sum256(payload)
-	manifest, err := json.Marshal(Manifest{version, built.UTC(), size, hex.EncodeToString(sum[:])})
+	manifest, err := json.Marshal(Manifest{Version: version, Built: built.UTC(), Size: size, SHA256: hex.EncodeToString(sum[:])})
 	if err != nil {
 		return err
 	}
@@ -78,43 +82,50 @@ func WriteBundle(w io.Writer, squashfs []byte, version string, built time.Time, 
 // ReadManifest returns the manifest of a bundle after checking its signature,
 // but not the content.
 func ReadManifest(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, error) {
+	m, _, err := readManifest(r, key)
+	return m, err
+}
+
+// readManifest also returns all that follows the file system.
+func readManifest(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, []byte, error) {
 	sb := make([]byte, superblockLen)
 	if _, err := r.ReadAt(sb, 0); err != nil {
-		return nil, fmt.Errorf("read system image: %w", err)
+		return nil, nil, fmt.Errorf("read system image: %w", err)
 	}
 	size, err := payloadSize(sb)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	head := make([]byte, len(bundleMagic)+4)
 	if _, err := r.ReadAt(head, size); err != nil || string(head[:len(bundleMagic)]) != bundleMagic {
-		return nil, errors.New("system image is incomplete or not signed")
+		return nil, nil, errors.New("system image is incomplete or not signed")
 	}
 	n := binary.LittleEndian.Uint32(head[len(bundleMagic):])
 	if n > maxManifest {
-		return nil, errors.New("system image has a bad manifest")
+		return nil, nil, errors.New("system image has a bad manifest")
 	}
 	body := make([]byte, int(n)+ed25519.SignatureSize)
 	if _, err := r.ReadAt(body, size+int64(len(head))); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("read system image: %w", err)
+		return nil, nil, fmt.Errorf("read system image: %w", err)
 	}
 	raw, sig := body[:n], body[n:]
 	if !ed25519.Verify(key, raw, sig) {
-		return nil, errors.New("signature of the system image is not valid")
+		return nil, nil, errors.New("signature of the system image is not valid")
 	}
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	m.FileSHA256 = ""
 	if m.Size != size {
-		return nil, errors.New("system image does not match its manifest")
+		return nil, nil, errors.New("system image does not match its manifest")
 	}
-	return &m, nil
+	return &m, slices.Concat(head, body), nil
 }
 
 // Verify checks signature and content of a bundle.
 func Verify(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, error) {
-	m, err := ReadManifest(r, key)
+	m, trailer, err := readManifest(r, key)
 	if err != nil {
 		return nil, err
 	}
@@ -125,5 +136,7 @@ func Verify(r io.ReaderAt, key ed25519.PublicKey) (*Manifest, error) {
 	if hex.EncodeToString(h.Sum(nil)) != m.SHA256 {
 		return nil, errors.New("checksum of the system image is wrong")
 	}
+	_, _ = h.Write(trailer) // never fails
+	m.FileSHA256 = hex.EncodeToString(h.Sum(nil))
 	return m, nil
 }

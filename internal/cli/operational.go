@@ -292,6 +292,12 @@ func showSoftware(s *Shell, ctx context.Context) error {
 				row(x.Name, version, built, strings.Join(state, ", "))
 			}
 		})
+		s.printf("\nSHA-256 of the images, as sha256sum prints it for the file:\n")
+		for _, x := range l {
+			if x.Manifest != nil {
+				s.printf("%s  %s\n", x.Name, x.Manifest.FileSHA256)
+			}
+		}
 	})
 }
 
@@ -366,11 +372,12 @@ func requestInstall(s *Shell, ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	s.printf("SHA-256 of the image: %s\n", m.FileSHA256)
 	s.printf("Version %s is installed on %s with the active configuration.\nRemove the ISO and reboot.\n", m.Version, args[0])
 	return nil
 }
 
-var softwareOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file, required without https"}}
+var softwareOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file; required for http"}}
 
 func requestUpgrade(s *Shell, ctx context.Context, args []string) error {
 	o, name, err := softwareOptions.parse(args, 1)
@@ -385,19 +392,17 @@ func requestUpgrade(s *Shell, ctx context.Context, args []string) error {
 		s.printf("Downloading...\n")
 		m, err = client.Post[image.Manifest](ctx, s.Client, "/v1/system/software/fetch", api.FetchRequest{URL: name[0], SHA256: o["sha256"]})
 	} else {
-		if o["sha256"] != "" {
-			return errors.New("the checksum is for downloads; files are checked by their signature")
-		}
-		m, err = s.upload(ctx, name[0])
+		m, err = s.upload(ctx, name[0], o["sha256"])
 	}
 	if err != nil {
 		return err
 	}
+	s.printf("SHA-256 of the image: %s\nIts signature is valid. Compare the checksum with the one that was published.\n", m.FileSHA256)
 	s.printf("Version %s is ready. It will be tried at the next reboot and kept if it works.\n", m.Version)
 	return nil
 }
 
-func (s *Shell) upload(ctx context.Context, name string) (m image.Manifest, err error) {
+func (s *Shell) upload(ctx context.Context, name, sha256 string) (m image.Manifest, err error) {
 	r := io.NopCloser(s.In)
 	switch {
 	case name != "-":
@@ -411,7 +416,7 @@ func (s *Shell) upload(ctx context.Context, name string) (m image.Manifest, err 
 		return m, errors.New("- is for commands without terminal: ssh <router> request system software add - < axion.img")
 	}
 	defer func() { _ = r.Close() }()
-	return m, s.Client.Upgrade(ctx, r, &m)
+	return m, s.Client.Upgrade(ctx, r, sha256, &m)
 }
 
 func requestSoftwareRollback(s *Shell, ctx context.Context) error {
@@ -419,6 +424,7 @@ func requestSoftwareRollback(s *Shell, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.printf("SHA-256 of the image: %s\n", m.FileSHA256)
 	s.printf("Version %s will be used after the next reboot.\n", m.Version)
 	return nil
 }

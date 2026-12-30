@@ -13,6 +13,9 @@ docker exec -it r1 axion
 * The configuration is kept in `/config`. If there is none,
   `/config/startup.conf` is loaded at the first start.
 * Interfaces that are not configured are left alone, as they belong to Docker.
+* With more than one network, Docker may swap the interfaces when it restarts a
+  container. Give them names (Docker 28 or later):
+  `docker network connect --driver-opt com.docker.network.endpoint.ifname=eth1 NETWORK r1`.
 * The log also goes to `docker logs`.
 * WireGuard and routing instances need the modules `wireguard` and `vrf` of the
   host.

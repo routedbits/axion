@@ -60,7 +60,8 @@ func (s *Slots) other() string {
 	return "a"
 }
 
-// List describes both slots.
+// List describes both slots. It reads all of their content, so that what it
+// says about them is what is on the disk now.
 func (s *Slots) List() ([]Slot, error) {
 	if s.Running == "" {
 		return []Slot{}, nil
@@ -75,7 +76,7 @@ func (s *Slots) List() ([]Slot, error) {
 	for i := range out {
 		sl := &out[i]
 		sl.Running, sl.Default, sl.Next = sl.Name == s.Running, sl.Name == env[envDefault], sl.Name == env[envTry]
-		m, err := s.inspect(sl.Name, ReadManifest)
+		m, err := s.inspect(sl.Name, Verify)
 		if err != nil {
 			sl.Error = err.Error()
 		}

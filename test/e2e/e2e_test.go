@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -106,10 +107,10 @@ func TestLifeCycle(t *testing.T) {
 		b, err := os.ReadFile(out + "axion.img")
 		check(t, err)
 		b[len(b)/2] ^= 1
-		if err := c.Upgrade(ctx, bytes.NewReader(b), nil); err == nil || !strings.Contains(err.Error(), "checksum") {
+		if err := c.Upgrade(ctx, bytes.NewReader(b), "", nil); err == nil || !strings.Contains(err.Error(), "checksum") {
 			t.Errorf("err = %v", err)
 		}
-		wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
+		wantSlots(t, c, "a:ok running=true default=true next=false | b:- running=false default=false next=false")
 	})
 
 	upgrade := func(file string) {
@@ -117,8 +118,21 @@ func TestLifeCycle(t *testing.T) {
 		f, err := os.Open(file)
 		check(t, err)
 		defer f.Close()
-		check(t, c.Upgrade(ctx, f, nil))
+		check(t, c.Upgrade(ctx, f, "", nil))
 	}
+
+	t.Run("checksums", func(t *testing.T) {
+		b, err := os.ReadFile(out + "axion.img")
+		check(t, err)
+		l, err := client.Get[[]image.Slot](ctx, c, "/v1/system/software", nil)
+		check(t, err)
+		if want := fmt.Sprintf("%x", sha256.Sum256(b)); l[0].Manifest.FileSHA256 != want {
+			t.Errorf("the running image has checksum %s, the file %s", l[0].Manifest.FileSHA256, want)
+		}
+		if err := c.Upgrade(ctx, bytes.NewReader(b), strings.Repeat("00", 32), nil); err == nil || !strings.Contains(err.Error(), "the image has the checksum") {
+			t.Errorf("err = %v", err)
+		}
+	})
 
 	// An image that crashes: one attempt, then back to the old one.
 	upgrade(brokenBundle(t))
@@ -158,7 +172,7 @@ func TestUEFI(t *testing.T) {
 		f, err := os.Open(out + "axion.img")
 		check(t, err)
 		defer f.Close()
-		check(t, c.Upgrade(ctx, f, nil))
+		check(t, c.Upgrade(ctx, f, "", nil))
 		reboot(t, v, c)
 		boot(t, args(fw, disk, nic("18453"))...)
 		wantSlots(t, remote(t, "18453"), "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
@@ -286,6 +300,7 @@ func TestTwoRouters(t *testing.T) {
 	}
 	counters, err := client.Get[[]firewall.Counter](ctx, routers[1], "/v1/firewall/counters", nil)
 	check(t, err)
+	counters = slices.DeleteFunc(counters, func(c firewall.Counter) bool { return c.Filter != "PROTECT" })
 	if len(counters) != 2 {
 		t.Errorf("counters: %+v", counters)
 	}

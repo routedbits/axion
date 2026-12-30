@@ -32,9 +32,9 @@ func (m *Machine) Fetch(ctx context.Context, address, sum string) (*image.Manife
 	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		return nil, fmt.Errorf("%q is not a http or https URL", address)
 	}
-	want, err := hex.DecodeString(sum)
-	if err != nil || len(want) != 0 && len(want) != sha256.Size {
-		return nil, fmt.Errorf("%q is not a SHA-256 checksum", sum)
+	want, err := checksum(sum)
+	if err != nil {
+		return nil, err
 	}
 	if u.Scheme == "http" && len(want) == 0 {
 		return nil, ErrFetch
@@ -62,7 +62,16 @@ func (m *Machine) Fetch(ctx context.Context, address, sum string) (*image.Manife
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", address, resp.Status)
 	}
-	return m.Upgrade(&verified{resp.Body, sha256.New(), want})
+	return m.Upgrade(resp.Body, sum)
+}
+
+// checksum decodes a SHA-256 checksum. It may be empty.
+func checksum(s string) ([]byte, error) {
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 0 && len(b) != sha256.Size {
+		return nil, fmt.Errorf("%q is not a SHA-256 checksum", s)
+	}
+	return b, nil
 }
 
 // verified fails at the end of a stream with another checksum. The slot is not

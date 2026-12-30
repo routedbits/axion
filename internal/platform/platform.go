@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -223,7 +224,13 @@ func (m *Machine) SystemDisk() (string, error) {
 func (m *Machine) Slots() ([]image.Slot, error) { return m.SlotSet.List() }
 
 // Upgrade implements api.Platform.
-func (m *Machine) Upgrade(r io.Reader) (*image.Manifest, error) { return m.SlotSet.Upgrade(r) }
+func (m *Machine) Upgrade(r io.Reader, sum string) (*image.Manifest, error) {
+	want, err := checksum(sum)
+	if err != nil {
+		return nil, err
+	}
+	return m.SlotSet.Upgrade(&verified{r, sha256.New(), want})
+}
 
 // RollbackSoftware implements api.Platform.
 func (m *Machine) RollbackSoftware() (*image.Manifest, error) { return m.SlotSet.Rollback() }

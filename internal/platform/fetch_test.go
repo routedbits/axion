@@ -77,6 +77,14 @@ func TestFetch(t *testing.T) {
 			t.Errorf("%s: %v, want %q", name, err, x.want)
 		}
 	}
+	// The same for an upload.
+	s := &slot{}
+	m := &Machine{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
+	for sum, want := range map[string]string{strings.Repeat("00", 32): "the image has the checksum " + good, "abcd": "not a SHA-256", good: "read system image"} {
+		if _, err := m.Upgrade(strings.NewReader(content), sum); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("upload with checksum %s: %v, want %q", sum, err, want)
+		}
+	}
 	if _, err := fetch(plain.URL+"/img", ""); !errors.Is(err, ErrFetch) {
 		t.Errorf("err = %v", err)
 	}

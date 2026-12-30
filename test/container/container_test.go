@@ -178,13 +178,15 @@ func TestLab(t *testing.T) {
 			}
 			_ = exec.Command("docker", "rm", "-fv", name).Run()
 		})
-		docker(t, "run", "-d", "--name", name, "--network", management, "--ip", fmt.Sprintf("10.98.1.1%d", i),
+		docker(t, "run", "-d", "--name", name,
+			"--network", fmt.Sprintf("name=%s,ip=10.98.1.1%d,driver-opt=com.docker.network.endpoint.ifname=eth0", management, i),
 			"--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST", "-v", conf+":/config/startup.conf:ro", "axion:latest")
 	}
 	eventually(t, names[0], "show system", "container image")
 	time.Sleep(2 * time.Second)
 	for _, n := range names {
-		docker(t, "network", "connect", link, n)
+		// Without a name, Docker may swap the interfaces when it restarts.
+		docker(t, "network", "connect", "--driver-opt", "com.docker.network.endpoint.ifname=eth1", link, n)
 	}
 	eventually(t, names[0], "show bgp", "Established")
 	eventually(t, names[0], "show route 10.2.3.4", "10.99.0.2 on eth1")
@@ -203,6 +205,8 @@ func TestLab(t *testing.T) {
 	if d := time.Since(begin); d > 8*time.Second {
 		t.Errorf("stopping took %v", d)
 	}
-	docker(t, "start", names[1])
-	eventually(t, names[1], "show bgp", "Established")
+	for range 5 {
+		docker(t, "restart", names[1])
+		eventually(t, names[1], "show bgp", "Established")
+	}
 }

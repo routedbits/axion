@@ -286,7 +286,7 @@ func (s *Server) Handler() http.Handler {
 		c := http.NewResponseController(w)
 		deadline := time.Now().Add(uploadTimeout)
 		_ = errors.Join(c.SetReadDeadline(deadline), c.SetWriteDeadline(deadline)) // keep the default if unsupported
-		return s.Platform.Upgrade(r.Body)
+		return s.Platform.Upgrade(r.Body, r.URL.Query().Get("sha256"))
 	})
 	s.route(mux, "POST /v1/system/software/rollback", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.Platform.RollbackSoftware()

@@ -103,18 +103,40 @@ request system reboot
 |---|---|
 | `https://...` | The certificate is checked |
 | `http://... sha256 <checksum>` | Only with a checksum |
-| `-` | Standard input: `ssh admin@edge1 request system software add - < axion.img` |
+| `-` | Standard input: `ssh admin@edge1 request system software add - < axion.img`; `sha256 <checksum>` is possible |
 
 However it arrives, an image is only accepted with a valid signature of the key
 this system was built with. What is installed on the disk is read back and
 checked again.
+
+To check for yourself, compare the SHA-256 checksum with the one that was
+published with the image (`SHA256SUMS`, written by `make image`):
+
+```
+admin@edge1> request system software add https://example.net/axion.img sha256 <checksum>
+admin@edge1> show system software
+Slot  Version  Built                State
+a     1.4      2026-11-02 10:12:44  running, default
+b     1.5      2026-12-30 03:32:10  next boot
+
+SHA-256 of the images, as sha256sum prints it for the file:
+a  5f0c...
+b  91ae...
+```
+
+* With `sha256`, an image with any other checksum is refused.
+* `show system software` reads both slots each time, the running one too, and
+  checks signature and content again. A damaged slot is reported.
+* MD5 and SHA-1 are not offered: files with the same checksum can be made on
+  purpose, so they prove nothing.
+* An ISO has a checksum of its own in `SHA256SUMS`. Check it before you boot it.
 
 After the reboot the new version must apply the configuration and reach BIRD;
 then it becomes the default. If it does not, or crashes, or the power fails,
 the machine is back in the old version after the next start.
 
 ```
-show system software                    versions in both slots
+show system software                    versions and checksums in both slots
 request system software rollback        boot the other one next time
 ```
 

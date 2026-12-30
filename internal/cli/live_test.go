@@ -240,7 +240,11 @@ func TestUploadOverSSH(t *testing.T) {
 	if r.Upgraded != "from pipe" {
 		t.Errorf("uploaded %q", r.Upgraded)
 	}
-	r.fails("request system software add - sha256 00", "signature")
+	r.In = strings.NewReader("from pipe")
+	r.contains(r.run("request system software add - sha256 beef"), "SHA-256 of the image: c0ffee")
+	if r.UpgradeSum != "beef" {
+		t.Errorf("asked for the checksum %q", r.UpgradeSum)
+	}
 }
 
 func TestStreamReportsErrors(t *testing.T) {

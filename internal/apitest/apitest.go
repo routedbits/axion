@@ -36,17 +36,18 @@ import (
 
 // Machine simulates the system below the API and records what is asked of it.
 type Machine struct {
-	Calls    []string
-	Upgraded string
-	Query    bird.RouteQuery
-	Addrs    []string
-	mu       sync.Mutex
-	Live     bool
-	Probed   probe.Options
-	Log      *logs.Buffer
+	Calls      []string
+	Upgraded   string
+	UpgradeSum string // the checksum that was asked for
+	Query      bird.RouteQuery
+	Addrs      []string
+	mu         sync.Mutex
+	Live       bool
+	Probed     probe.Options
+	Log        *logs.Buffer
 }
 
-var manifest = &image.Manifest{Version: "9.9", Built: time.Unix(0, 0).UTC()}
+var manifest = &image.Manifest{Version: "9.9", Built: time.Unix(0, 0).UTC(), FileSHA256: "c0ffee"}
 
 func (m *Machine) call(s string) error { m.Calls = append(m.Calls, s); return nil }
 
@@ -247,8 +248,9 @@ func (m *Machine) Slots() ([]image.Slot, error) {
 }
 
 // Upgrade implements api.Platform.
-func (m *Machine) Upgrade(r io.Reader) (*image.Manifest, error) {
+func (m *Machine) Upgrade(r io.Reader, sum string) (*image.Manifest, error) {
 	b, err := io.ReadAll(r)
+	m.UpgradeSum = sum
 	m.Upgraded = string(b)
 	return manifest, err
 }

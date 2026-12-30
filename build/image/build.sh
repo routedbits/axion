@@ -117,6 +117,8 @@ say "Disk image"
 "$WORK/axtool" disk "$KEYS/release.pub" "$BOOT" "$OUT/axion.img" "$WORK/disk.raw"
 qemu-img convert -c -O qcow2 "$WORK/disk.raw" "$OUT/axion.qcow2"
 
+(cd "$OUT" && sha256sum axion.img axion.iso axion.qcow2 >SHA256SUMS)
+
 chown -R "$(stat -c %u:%g "$SRC")" "$OUT" "$KEYS"
 du -sh "$ROOT"/* 2>/dev/null | sort -h | tail -6
 ls -l "$ROOT/boot" "$OUT"

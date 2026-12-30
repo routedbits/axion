@@ -166,7 +166,7 @@ func TestShowCommands(t *testing.T) {
 		"show route":                             {"*  10.0.0.0/8  BGP", "192.0.2.2 on eth0", "65001 IGP", "blackhole", "Only the first 2 routes"},
 		"show system":                            {"slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show system disks":                      {"vda", "1024 MiB"},
-		"show system software":                   {"9.9", "running, default", "next boot, not a system image"},
+		"show system software":                   {"9.9", "running, default", "next boot, not a system image", "a  c0ffee"},
 		"show log":                               {"info    bird     one\n", "error   kernel   TWO\n"},
 		"show log | match two":                   {"kernel   TWO\n"},
 		"request api-token":                      {"axt_", "set system services api token"},
