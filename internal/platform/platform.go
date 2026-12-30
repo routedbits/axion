@@ -1,0 +1,325 @@
+// Package platform implements api.Platform for the running machine.
+package platform
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/jvoss/axion/internal/api"
+	"github.com/jvoss/axion/internal/image"
+)
+
+// Machine is the running system. The paths are variable for tests.
+type Machine struct {
+	Version string
+	Proc    string // /proc
+	Sys     string // /sys
+	Dev     string // /dev
+	Assets  string // boot loader images and key
+	Bundle  string // the system image on the ISO, when booted from it
+	Commits string // directory of the commit history
+	Work    string // for temporary mounts
+	SlotSet *image.Slots
+}
+
+// Cmdline returns the value of a kernel command line parameter.
+func Cmdline(proc, name string) string {
+	b, _ := os.ReadFile(filepath.Join(proc, "cmdline")) // always there
+	for _, f := range strings.Fields(string(b)) {
+		if k, v, _ := strings.Cut(f, "="); k == name {
+			return v
+		}
+	}
+	return ""
+}
+
+// Key loads the public key that system images are signed with.
+func Key(file string) (ed25519.PublicKey, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	k, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(k) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("%s: not an Ed25519 public key", file)
+	}
+	return k, nil
+}
+
+// Info implements api.Platform.
+func (m *Machine) Info() (api.Info, error) {
+	host, err := os.Hostname()
+	kernel, err2 := os.ReadFile(filepath.Join(m.Proc, "sys/kernel/osrelease"))
+	uptime, err3 := os.ReadFile(filepath.Join(m.Proc, "uptime"))
+	total, available, err4 := m.memory()
+	seconds, _, _ := strings.Cut(string(uptime), ".")
+	up, _ := strconv.ParseInt(seconds, 10, 64)
+	return api.Info{
+		Hostname: host, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.SlotSet.Running,
+		Uptime: up, MemoryTotal: total, MemoryFree: available,
+	}, errors.Join(err, err2, err3, err4)
+}
+
+func (m *Machine) memory() (total, available int64, err error) {
+	f, err := os.Open(filepath.Join(m.Proc, "meminfo"))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = f.Close() }()
+	for s := bufio.NewScanner(f); s.Scan(); {
+		var name string
+		var kib int64
+		_, _ = fmt.Sscan(s.Text(), &name, &kib) // other lines do not matter
+		switch name {
+		case "MemTotal:":
+			total = kib << 10
+		case "MemAvailable:":
+			available = kib << 10
+		}
+	}
+	return total, available, nil
+}
+
+// Logs implements api.Platform.
+func (*Machine) Logs(ctx context.Context) (string, error) {
+	out, err := exec.CommandContext(ctx, "logread").Output()
+	return string(out), err
+}
+
+// later runs a command after the client got its answer.
+func later(name string) error {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return err
+	}
+	time.AfterFunc(time.Second, func() { _ = exec.Command(path).Run() })
+	return nil
+}
+
+// Reboot implements api.Platform.
+func (*Machine) Reboot() error { return later("reboot") }
+
+// PowerOff implements api.Platform.
+func (*Machine) PowerOff() error { return later("poweroff") }
+
+var notDisks = regexp.MustCompile(`^(loop|ram|zram|sr|fd|dm-|md|nbd)`)
+
+func (m *Machine) readSys(parts ...string) string {
+	b, _ := os.ReadFile(filepath.Join(append([]string{m.Sys, "block"}, parts...)...)) // not all disks have all files
+	return strings.TrimSpace(string(b))
+}
+
+// Disks implements api.Platform.
+func (m *Machine) Disks() ([]api.Disk, error) {
+	entries, err := os.ReadDir(filepath.Join(m.Sys, "block"))
+	if err != nil {
+		return nil, err
+	}
+	out := []api.Disk{}
+	for _, e := range entries {
+		sectors, _ := strconv.ParseInt(m.readSys(e.Name(), "size"), 10, 64)
+		if notDisks.MatchString(e.Name()) || sectors == 0 || m.readSys(e.Name(), "ro") == "1" {
+			continue
+		}
+		out = append(out, api.Disk{Name: e.Name(), Size: sectors * 512, Model: m.readSys(e.Name(), "device/model")})
+	}
+	return out, nil
+}
+
+// partition finds a partition of a disk by its label.
+func (m *Machine) partition(disk, label string) (string, error) {
+	files, _ := filepath.Glob(filepath.Join(m.Sys, "block", disk, disk+"*", "uevent")) // the pattern is valid
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err == nil && strings.Contains("\n"+string(b), "\nPARTNAME="+label+"\n") {
+			return filepath.Join(m.Dev, filepath.Base(filepath.Dir(f))), nil
+		}
+	}
+	return "", fmt.Errorf("disk %s has no partition %s", disk, label)
+}
+
+// SystemDisk returns the disk that holds the running slot.
+func (m *Machine) SystemDisk() (string, error) {
+	root, err := os.ReadFile(filepath.Join(m.Work, "root-device")) // written by the initramfs
+	if err != nil {
+		return "", err
+	}
+	files, _ := filepath.Glob(filepath.Join(m.Sys, "block", "*", strings.TrimSpace(string(root)), "uevent"))
+	if len(files) != 1 {
+		return "", errors.New("cannot tell which disk the system runs from")
+	}
+	return filepath.Base(filepath.Dir(filepath.Dir(files[0]))), nil
+}
+
+// Slots implements api.Platform.
+func (m *Machine) Slots() ([]image.Slot, error) { return m.SlotSet.List() }
+
+// Upgrade implements api.Platform.
+func (m *Machine) Upgrade(r io.Reader) (*image.Manifest, error) { return m.SlotSet.Upgrade(r) }
+
+// RollbackSoftware implements api.Platform.
+func (m *Machine) RollbackSoftware() (*image.Manifest, error) { return m.SlotSet.Rollback() }
+
+// OpenSlot opens a partition of the system disk.
+func (m *Machine) OpenSlot(label string, write bool) (image.Partition, error) {
+	disk, err := m.SystemDisk()
+	if err != nil {
+		return nil, err
+	}
+	dev, err := m.partition(disk, label)
+	if err != nil {
+		return nil, err
+	}
+	mode := os.O_RDONLY
+	if write {
+		mode = os.O_RDWR
+	}
+	f, err := os.OpenFile(dev, mode, 0)
+	return device{f}, err
+}
+
+type device struct{ *os.File }
+
+func (d device) Size() (int64, error) { return d.Seek(0, io.SeekEnd) }
+
+// Sync also drops the page cache, so that verification reads the medium.
+func (d device) Sync() error {
+	return errors.Join(d.File.Sync(), unix.Fadvise(int(d.Fd()), 0, 0, unix.FADV_DONTNEED))
+}
+
+// mounted runs f with a file system mounted.
+func (m *Machine) mounted(dev, fstype string, f func(dir string) error) error {
+	dir := filepath.Join(m.Work, "mnt")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := unix.Mount(dev, dir, fstype, unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC, ""); err != nil {
+		return fmt.Errorf("mount %s: %w", dev, err)
+	}
+	return errors.Join(f(dir), unix.Unmount(dir, 0))
+}
+
+// Env gives access to the GRUB environment on the EFI system partition.
+type Env struct{ Machine *Machine }
+
+func (e Env) with(f func(file string) error) error {
+	disk, err := e.Machine.SystemDisk()
+	if err != nil {
+		return err
+	}
+	dev, err := e.Machine.partition(disk, image.LabelESP)
+	if err != nil {
+		return err
+	}
+	return e.Machine.mounted(dev, "vfat", func(dir string) error { return f(filepath.Join(dir, "grub/grubenv")) })
+}
+
+// Load implements image.EnvStore.
+func (e Env) Load() (env image.Env, err error) {
+	err = e.with(func(file string) error {
+		b, err := os.ReadFile(file)
+		if err == nil {
+			env, err = image.ParseEnv(b)
+		}
+		return err
+	})
+	return env, err
+}
+
+// Save implements image.EnvStore. The file is overwritten in place, which is
+// what GRUB does as well.
+func (e Env) Save(env image.Env) error {
+	b, err := env.Bytes()
+	if err != nil {
+		return err
+	}
+	return e.with(func(file string) error {
+		f, err := os.OpenFile(file, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(b)
+		return errors.Join(err, f.Sync(), f.Close())
+	})
+}
+
+// Install implements api.Platform.
+func (m *Machine) Install(_ context.Context, disk string) (*image.Manifest, error) {
+	if m.SlotSet.Running != "" {
+		return nil, errors.New("the system is already installed; boot the ISO to install it to another disk")
+	}
+	disks, err := m.Disks()
+	if err != nil {
+		return nil, err
+	}
+	var size int64
+	for _, d := range disks {
+		if d.Name == disk {
+			size = d.Size
+		}
+	}
+	if size == 0 {
+		return nil, fmt.Errorf("there is no disk %q", disk)
+	}
+	bundle, err := os.Open(m.Bundle)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = bundle.Close() }()
+	// O_EXCL fails if something on the disk is mounted.
+	d, err := os.OpenFile(filepath.Join(m.Dev, disk), os.O_RDWR|unix.O_EXCL, 0)
+	if err != nil {
+		return nil, err
+	}
+	man, err := image.Install(d, size, os.DirFS(m.Assets), bundle, m.SlotSet.Key, rand.Reader)
+	if err == nil {
+		err = d.Sync()
+	}
+	if err == nil {
+		err = unix.IoctlSetInt(int(d.Fd()), unix.BLKRRPART, 0)
+	}
+	if err := errors.Join(err, d.Close()); err != nil {
+		return nil, err
+	}
+	return man, m.copyCommits(disk)
+}
+
+// copyCommits takes the configuration along to the installed system.
+func (m *Machine) copyCommits(disk string) error {
+	var dev string
+	var err error
+	for range 50 { // the kernel announces new partitions asynchronously
+		if dev, err = m.partition(disk, image.LabelConfig); err == nil {
+			if _, err = os.Stat(dev); err == nil {
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		return err
+	}
+	return m.mounted(dev, "ext4", func(dir string) error {
+		if _, err := os.Stat(m.Commits); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		err := os.CopyFS(filepath.Join(dir, filepath.Base(m.Commits)), os.DirFS(m.Commits))
+		unix.Sync()
+		return err
+	})
+}

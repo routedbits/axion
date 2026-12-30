@@ -1,0 +1,29 @@
+// Package features lists the features that make up the system.
+package features
+
+import (
+	"github.com/jvoss/axion/internal/engine"
+	"github.com/jvoss/axion/internal/features/firewall"
+	"github.com/jvoss/axion/internal/features/interfaces"
+	"github.com/jvoss/axion/internal/features/routing"
+	"github.com/jvoss/axion/internal/features/system"
+	"github.com/jvoss/axion/internal/netif"
+)
+
+// Backends connect the features to the machine.
+type Backends struct {
+	Net    netif.Backend
+	Router routing.Daemon
+	System system.Feature
+}
+
+// All returns the features in the order in which they are applied. The
+// firewall comes first, so that no address is ever reachable without it.
+func All(b Backends, fw *firewall.Feature) []engine.Feature {
+	return []engine.Feature{
+		fw,
+		interfaces.Feature{Net: b.Net},
+		routing.Feature{Daemon: b.Router},
+		b.System,
+	}
+}

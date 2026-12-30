@@ -1,0 +1,72 @@
+#!/bin/sh
+# First process, in the initramfs: finds the system image and starts it.
+export PATH=/bin
+mount -t proc -o nosuid,nodev,noexec proc /proc
+mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
+mount -t devtmpfs -o nosuid,noexec dev /dev
+exec >/dev/console 2>&1 </dev/console
+
+arg() { tr ' ' '\n' </proc/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
+
+coldplug() { find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u | xargs modprobe -qa 2>/dev/null; }
+
+# partition <label> <uuid or empty> <disk or *>
+partition() {
+	for u in /sys/block/$3/*/uevent; do
+		grep -qx "PARTNAME=$1" "$u" 2>/dev/null || continue
+		[ -z "$2" ] || ! grep -q '^PARTUUID=' "$u" || grep -qix "PARTUUID=$2" "$u" || continue
+		basename "$(dirname "$u")"
+		return
+	done
+}
+
+mount_live() {
+	for d in /sys/block/sr* /sys/block/[svxh][dv]* /sys/block/nvme*; do
+		[ -e "$d" ] || continue
+		mount -t iso9660 -o ro "/dev/${d##*/}" /media 2>/dev/null || continue
+		[ -f /media/axion.img ] && mount -t squashfs -o ro,loop,nodev /media/axion.img /newroot && return
+		umount /media
+	done
+	return 1
+}
+
+mount_slot() {
+	root=$(partition "axion-$slot" "$(arg axion.partuuid)" '*')
+	[ -n "$root" ] && mount -t squashfs -o ro,nodev "/dev/$root" /newroot
+}
+
+slot=$(arg axion.slot)
+modprobe -a loop squashfs isofs ext4 2>/dev/null
+tries=0
+until if [ -n "$slot" ]; then mount_slot; else mount_live; fi; do
+	coldplug
+	tries=$((tries + 1))
+	if [ $tries -gt 60 ]; then
+		echo "axion: no system image found, restarting"
+		sleep 10
+		reboot -f
+	fi
+	sleep 0.5
+done
+
+mount -t tmpfs -o nosuid,nodev,noexec,size=25%,mode=755 run /newroot/run
+mkdir -m 700 /newroot/run/axion
+lost=
+if [ -n "$slot" ]; then
+	echo "$root" >/newroot/run/axion/root-device
+	disk=$(basename "$(dirname "$(readlink -f "/sys/class/block/$root")")")
+	config=$(partition axion-config "" "$disk")
+	if ! mount -t ext4 -o nosuid,nodev,noexec "/dev/$config" /newroot/config; then
+		echo "axion: cannot mount the configuration partition"
+		: >/newroot/run/axion/config-lost
+		lost=1
+	fi
+else
+	mkdir /newroot/run/live
+	mount -o move /media /newroot/run/live
+fi
+if [ -z "$slot" ] || [ -n "$lost" ]; then
+	mount -t tmpfs -o nosuid,nodev,noexec,size=8m,mode=700 config /newroot/config
+fi
+for m in proc sys dev; do mount -o move /$m /newroot/$m; done
+exec switch_root /newroot /sbin/init

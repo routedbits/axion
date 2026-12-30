@@ -142,7 +142,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Boot(context.Background()); err != nil {
+	if err := e.Boot(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	m.Calls = nil

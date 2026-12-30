@@ -1,0 +1,110 @@
+#!/bin/sh
+# Builds the system image, the ISO and the disk image. Runs in the container
+# from the Dockerfile next to it, see "make image".
+set -eu
+VERSION=$1
+SRC=$PWD/build/image
+OUT=$PWD/out
+KEYS=$PWD/keys
+WORK=$(mktemp -d) # vanishes with the container
+PKG=$WORK/packages
+ROOT=$WORK/root
+mkdir -p "$OUT" "$PKG" "$ROOT"
+say() { printf '==> %s\n' "$*"; }
+
+say "Programs"
+go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$WORK/axion" ./cmd/axion
+go build -o "$WORK/axtool" ./cmd/axtool
+
+say "Root file system"
+# install_packages <root> <package>...
+install_packages() {
+	root=$1; shift
+	apk add -q --root "$root" --initdb --no-scripts --no-cache --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories "$@"
+	apk --root "$root" info -v 2>/dev/null
+}
+install_packages "$PKG" busybox bird nftables | sort >"$OUT/packages.txt"
+install_packages "$WORK/kernel" linux-virt | grep ^linux-virt >>"$OUT/packages.txt"
+
+# Only programs and libraries are taken over. No package manager, no scripts.
+for d in bin sbin lib usr/bin usr/sbin usr/lib; do
+	mkdir -p "$ROOT/$d"
+	[ ! -d "$PKG/$d" ] || (cd "$PKG/$d" && tar cf - --exclude=./apk --exclude=./birdc --exclude=./birdcl .) | tar xf - -C "$ROOT/$d"
+done
+mkdir -p "$ROOT/etc/ssl/certs" "$ROOT/usr/share/axion/boot" "$ROOT/boot"
+for d in proc sys dev run tmp var config; do mkdir -p "$ROOT/$d"; done
+cp /etc/ssl/certs/ca-certificates.crt "$ROOT/etc/ssl/certs/"
+cp -r "$SRC/rootfs/." "$ROOT/"
+ln -s /run/resolv/resolv.conf "$ROOT/etc/resolv.conf"
+install -m 755 "$WORK/axion" "$ROOT/usr/bin/axion"
+chroot "$ROOT" /bin/busybox --install -s
+"$WORK/axtool" keygen "$KEYS/release.key" "$KEYS/release.pub"
+install -m 644 "$KEYS/release.pub" "$ROOT/usr/share/axion/release.pub"
+
+say "Kernel"
+[ -d "$WORK/kernel/lib/modules" ] || ln -s usr/lib "$WORK/kernel/lib"
+KVER=$(basename "$(echo "$WORK"/kernel/lib/modules/*)")
+KMOD=$WORK/kernel/lib/modules/$KVER
+cp "$WORK/kernel/boot/vmlinuz-virt" "$ROOT/boot/vmlinuz"
+depmod -b "$WORK/kernel" "$KVER"
+# modules <list> <destination root>: copies modules with their dependencies
+modules() {
+	mkdir -p "$2/lib/modules/$KVER"
+	grep -v '^#' "$1" | while read -r m; do
+		modprobe -d "$WORK/kernel" -S "$KVER" --show-depends "$m" >"$WORK/deps" 2>/dev/null || { echo "    no module $m" >&2; continue; }
+		sed -n "s|^insmod .*/lib/modules/$KVER/\([^ ]*\).*|\1|p" "$WORK/deps"
+	done | sort -u | while read -r f; do
+		mkdir -p "$2/lib/modules/$KVER/$(dirname "$f")"
+		cp "$KMOD/$f" "$2/lib/modules/$KVER/$f"
+	done
+	cp "$KMOD/modules.builtin" "$KMOD/modules.order" "$2/lib/modules/$KVER/"
+	depmod -b "$2" "$KVER"
+}
+modules "$SRC/modules-system" "$ROOT"
+
+say "Initramfs"
+INITRD=$WORK/initrd
+for d in bin proc sys dev media newroot; do mkdir -p "$INITRD/$d"; done
+modules "$SRC/modules-boot" "$INITRD"
+cp /bin/busybox.static "$INITRD/bin/busybox"
+for a in $("$INITRD/bin/busybox" --list); do [ "$a" = busybox ] || ln -s busybox "$INITRD/bin/$a"; done
+install -m 755 "$SRC/init" "$INITRD/init"
+(cd "$INITRD" && find . | sort | cpio -o -H newc --quiet) | xz -9 --check=crc32 >"$ROOT/boot/initramfs"
+
+say "Boot loader"
+BOOT=$ROOT/usr/share/axion/boot
+MODULES="part_gpt fat normal linux squash4 loadenv test regexp probe echo reboot halt serial terminal configfile minicmd"
+cp /usr/lib/grub/i386-pc/boot.img "$BOOT/boot.img"
+# shellcheck disable=SC2086
+grub-mkimage -O i386-pc -p '(,gpt2)/grub' -o "$BOOT/core.img" biosdisk $MODULES
+# shellcheck disable=SC2086
+grub-mkimage -O x86_64-efi -p /grub -o "$WORK/bootx64.efi" $MODULES
+printf '# GRUB Environment Block\naxion_default=a\n' >"$WORK/grubenv"
+head -c $((1024 - $(wc -c <"$WORK/grubenv"))) /dev/zero | tr '\0' '#' >>"$WORK/grubenv"
+mkfs.vfat -F 32 -s 1 -n AXION-ESP -C "$BOOT/esp.img" 36864 >/dev/null
+mmd -i "$BOOT/esp.img" ::/EFI ::/EFI/BOOT ::/grub
+mcopy -i "$BOOT/esp.img" "$WORK/bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$BOOT/esp.img" "$SRC/grub-disk.cfg" ::/grub/grub.cfg
+mcopy -i "$BOOT/esp.img" "$WORK/grubenv" ::/grub/grubenv
+mkdir -m 700 "$WORK/config"
+mke2fs -q -t ext4 -m 0 -L axion-config -d "$WORK/config" "$BOOT/config.img" 64M
+
+say "System image"
+mksquashfs "$ROOT" "$WORK/axion.squashfs" -comp xz -all-root -no-xattrs -noappend -quiet -no-progress
+"$WORK/axtool" sign "$KEYS/release.key" "$VERSION" "$WORK/axion.squashfs" "$OUT/axion.img"
+
+say "ISO"
+mkdir -p "$WORK/iso/boot/grub"
+cp "$OUT/axion.img" "$WORK/iso/axion.img"
+cp "$SRC/grub-iso.cfg" "$WORK/iso/boot/grub/grub.cfg"
+grub-mkrescue -o "$OUT/axion.iso" --locales= --fonts= --themes= --compress=xz \
+	--install-modules="part_gpt part_msdos iso9660 fat normal linux squash4 loopback test echo reboot halt serial terminal configfile minicmd" \
+	"$WORK/iso" -- -volid AXION >"$WORK/iso.log" 2>&1 || { cat "$WORK/iso.log"; exit 1; }
+
+say "Disk image"
+"$WORK/axtool" disk "$KEYS/release.pub" "$BOOT" "$OUT/axion.img" "$WORK/disk.raw"
+qemu-img convert -c -O qcow2 "$WORK/disk.raw" "$OUT/axion.qcow2"
+
+chown -R "$(stat -c %u:%g "$SRC")" "$OUT" "$KEYS"
+du -sh "$ROOT"/* 2>/dev/null | sort -h | tail -6
+ls -l "$ROOT/boot" "$OUT"

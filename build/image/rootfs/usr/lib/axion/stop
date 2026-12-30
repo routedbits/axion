@@ -1,0 +1,3 @@
+#!/bin/sh
+sync
+umount /config 2>/dev/null || mount -o remount,ro /config 2>/dev/null

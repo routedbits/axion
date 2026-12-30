@@ -86,12 +86,18 @@ func New(store Store, log *slog.Logger, features ...Feature) (*Engine, error) {
 // Boot loads the newest usable commit and applies it. Unlike a commit it
 // carries on when a feature fails: a missing interface must not keep the rest
 // of the router down. The returned error describes everything that went wrong.
-func (e *Engine) Boot(ctx context.Context) error {
+// In recovery an empty configuration is applied; the commits stay available
+// for rollback.
+func (e *Engine) Boot(ctx context.Context, recovery bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.running = config.New(e.schema)
 	commits, err := e.store.List()
 	errs := []error{err}
 	for _, c := range commits {
+		if recovery {
+			break
+		}
 		tree := config.New(e.schema)
 		err := tree.ParseText(c.Config)
 		if err == nil {

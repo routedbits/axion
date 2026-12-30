@@ -1,0 +1,21 @@
+# Needed in the initramfs to find and mount the root file system.
+virtio_pci
+virtio_mmio
+virtio_blk
+virtio_scsi
+sd_mod
+sr_mod
+cdrom
+ahci
+ata_piix
+ata_generic
+nvme
+mptspi
+vmw_pvscsi
+hv_vmbus
+hv_storvsc
+xen-blkfront
+loop
+squashfs
+isofs
+ext4

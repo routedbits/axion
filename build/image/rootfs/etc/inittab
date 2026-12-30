@@ -1,0 +1,9 @@
+::sysinit:/usr/lib/axion/start
+::respawn:/sbin/syslogd -n -C128
+::respawn:/sbin/klogd -n
+::respawn:/usr/sbin/bird -f -u bird -g bird -c /run/bird/bird.conf -s /run/bird/bird.ctl -P /run/bird/bird.pid
+::respawn:/usr/bin/axion daemon
+ttyS0::askfirst:/usr/bin/axion
+tty1::askfirst:/usr/bin/axion
+::ctrlaltdel:/sbin/reboot
+::shutdown:/usr/lib/axion/stop

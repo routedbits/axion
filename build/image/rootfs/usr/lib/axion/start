@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs once at boot, before any service.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mkdir -p /dev/pts
+mount -t devpts -o nosuid,noexec,mode=620 devpts /dev/pts
+mount -t tmpfs -o nosuid,nodev,noexec,size=8m,mode=1777 tmp /tmp
+mount -t tmpfs -o nosuid,nodev,noexec,size=8m,mode=755 var /var
+mkdir -p /var/run /var/log /run/resolv
+
+# Before the network drivers, so that every interface starts with these values.
+modprobe ipv6
+sysctl -q -p /etc/sysctl.conf
+find /sys/devices -name modalias -exec cat {} + | sort -u | xargs modprobe -qa 2>/dev/null
+ip link set lo up
+
+# BIRD runs before the first configuration arrives. Files created here belong
+# to its group.
+mkdir /run/bird
+chown root:bird /run/bird
+chmod 2770 /run/bird
+printf 'log syslog all;\nrouter id 0.0.0.1;\nprotocol device { }\n' >/run/bird/bird.conf

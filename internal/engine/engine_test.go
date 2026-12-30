@@ -67,7 +67,7 @@ func newFixture(t *testing.T, store DirStore) *fixture {
 		return func() {}
 	}
 	f.Engine = e
-	if err := e.Boot(context.Background()); err != nil {
+	if err := e.Boot(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -295,7 +295,7 @@ func TestBootFallsBackToOlderCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Boot(context.Background()); err == nil {
+	if err := e.Boot(context.Background(), false); err == nil {
 		t.Error("damage was not reported")
 	}
 	if got := e.Running().Str("a"); got != "good" {
@@ -314,11 +314,27 @@ func TestBootContinuesPastFailingFeature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Boot(context.Background()); err == nil || !strings.Contains(err.Error(), "a: no such device") {
+	if err := e.Boot(context.Background(), false); err == nil || !strings.Contains(err.Error(), "a: no such device") {
 		t.Errorf("err = %v", err)
 	}
 	if b.state != "2" {
 		t.Error("b was not configured")
+	}
+}
+
+func TestRecoveryIgnoresTheConfigurationButKeepsIt(t *testing.T) {
+	f := setup(t)
+	f.set("a", "locked out")
+	f.commit(CommitOptions{})
+	if err := f.Boot(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	f.wantState("", "")
+	if err := f.Rollback(0); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := f.Candidate(); c.Str("a") != "locked out" {
+		t.Error("the old configuration is gone")
 	}
 }
 
