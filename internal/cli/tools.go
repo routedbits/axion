@@ -41,7 +41,7 @@ func probeRequest(o options, args []string, name string, count, hops int) (api.P
 		return api.ProbeRequest{}, err
 	}
 	if len(target) != 1 {
-		return api.ProbeRequest{}, fmt.Errorf("usage: %s <host> [option value]...", name)
+		return api.ProbeRequest{}, fmt.Errorf("usage: %s <host> [<option> [<value>]]", name)
 	}
 	r := api.ProbeRequest{Target: target[0], Family: v["family"], Source: v["source"], Instance: v["instance"], DF: v["do-not-fragment"] != ""}
 	var errs [3]error

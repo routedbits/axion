@@ -24,6 +24,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "delete", help: "Remove a statement", run: editOp("delete"), complete: here},
 		{name: "edit", help: "Move to a level of the hierarchy", run: runEdit, complete: here},
 		{name: "exit", help: "Go up a level or leave configuration mode", run: noArgs(runExit)},
+		{name: "help", help: "Manual of this router", run: help, complete: completeHelp},
 		{name: "insert", help: "Reorder: insert <path> before|after <name>", run: runInsert, complete: here},
 		{name: "load", help: "Read a configuration from the terminal", sub: []*command{
 			{name: "merge", help: "Add to the candidate", run: runLoad("text", "merge")},

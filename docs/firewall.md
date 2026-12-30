@@ -1,0 +1,194 @@
+# Firewall
+
+## What is protected without any configuration
+
+Packets to the router itself pass the *control plane protection* before any
+filter:
+
+| Traffic | Treatment |
+|---|---|
+| BGP and BFD from configured neighbors and `listen-range` | Accepted without limit |
+| BGP and BFD from anyone else | Dropped |
+| Answers to connections of the router | Accepted |
+| New connections to SSH, API, metrics | 20 per second and source |
+| Neighbor discovery (IPv6) | 1000 per second |
+| Other ICMP | 200 per second |
+| WireGuard | Accepted, it protects itself |
+| Anything else | 2000 per second |
+
+It adapts as you add neighbors and services. Change the limits under
+`firewall control-plane`, or turn it off with `control-plane disable`. If you
+have your own DNS name for a neighbor that changes its address, there is no way
+around a `listen-range`.
+
+Traffic that passes through the router is not affected, and is not tracked as
+connections unless a `forward` filter uses `state`: a flood of new connections
+cannot fill a table that is not used.
+
+## Filters
+
+There are three places for a filter: `input` (to the router), `forward`
+(through it) and `output` (from it). A place without a filter accepts
+everything.
+
+```junos
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.10/24;
+        }
+    }
+    eth1 {
+        family inet {
+            address 203.0.113.1/24;
+        }
+    }
+}
+system {
+    login {
+        user admin {
+            class super-user;
+            authentication {
+                plain-text-password "correct horse battery";
+            }
+        }
+    }
+    services {
+        ssh {
+            enable;
+            allow-passwords;
+        }
+    }
+}
+policy-options {
+    prefix-list ADMINS {
+        prefix [ 198.51.100.0/24 2001:db8:77::/48 ];
+    }
+}
+firewall {
+    input TO-ROUTER;
+    forward CUSTOMERS;
+    control-plane {
+        icmp-rate 100;
+    }
+    filter TO-ROUTER {
+        term management {
+            from {
+                source-prefix-list ADMINS;
+                protocol tcp;
+                destination-port [ 22 8443 ];
+            }
+            then accept;
+        }
+        term no-management {
+            from {
+                protocol tcp;
+                destination-port [ 22 8443 9100 ];
+            }
+            then {
+                count;
+                discard;
+            }
+        }
+        term rest {
+            then accept;
+        }
+    }
+    filter CUSTOMERS {
+        default-action accept;
+        term spoofed {
+            from {
+                interface eth1;
+                source-address 203.0.113.0/24;
+            }
+            then accept;
+        }
+        term not-ours {
+            from interface eth1;
+            then {
+                count;
+                log;
+                discard;
+            }
+        }
+        term smtp {
+            from {
+                interface eth1;
+                protocol tcp;
+                destination-port 25;
+            }
+            then reject;
+        }
+    }
+}
+```
+
+* Terms are tried in order; the first `accept`, `discard` or `reject` decides.
+  A term with only `count` or `log` goes on.
+* Conditions in `from` must all match; several values of one are alternatives.
+* What no term decides is discarded, unless `default-action` says otherwise.
+* `limit 100` matches at most 100 packets per second. Accept with a limit, then
+  discard the rest in the next term.
+* `clamp-mss wg0` adapts TCP connections to a tunnel.
+
+A stateful filter, for a network that only makes outgoing connections:
+
+```junos
+interfaces {
+    eth1 {
+        family inet {
+            address 203.0.113.1/24;
+        }
+    }
+}
+firewall {
+    forward STATEFUL;
+    filter STATEFUL {
+        term known {
+            from state [ established related ];
+            then accept;
+        }
+        term outgoing {
+            from {
+                interface eth1;
+                state new;
+            }
+            then accept;
+        }
+        term rest {
+            then {
+                count;
+                discard;
+            }
+        }
+    }
+}
+```
+
+Do not do this on a router with asymmetric paths, such as two transits: it
+never sees one half of the connections.
+
+**An input filter that discards by default** must accept what the router needs:
+`state [ established related ]`, `protocol [ icmp icmpv6 ]` (IPv6 does not work
+without), BGP from your neighbors, SSH and the API, and with DHCPv6 UDP from
+port 547 to 546. Commit it with `commit confirmed`.
+
+## State
+
+```
+show firewall              packets and bytes per term, including control-plane
+show firewall rules        what the kernel has, in nftables language (super-user)
+monitor firewall           packet rates, live
+show log source firewall   packets of terms with "log"
+```
+
+## Under attack
+
+Filters stop packets that arrive. They cannot help once the line to the VM is
+full. What does:
+
+1. `monitor interfaces` and `monitor traffic eth0` show what arrives.
+2. Announce the attacked address with the blackhole community of your transit:
+   a static route `203.0.113.66/32 { discard; }` and an export term for it that
+   adds the community (`65535:666` for many).
+3. For what still arrives, a term with `discard` in `forward`.

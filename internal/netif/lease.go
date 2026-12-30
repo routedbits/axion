@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	// RouteDHCP and RouteRA are the origins of routes that are not from BIRD.
+	// RouteDHCP is the origin of routes from DHCP.
 	RouteDHCP = unix.RTPROT_DHCP
-	RouteRA   = unix.RTPROT_RA
+	// RouteRA is the origin of routes from router advertisements.
+	RouteRA = unix.RTPROT_RA
 	// learnedMetric makes routes of BIRD win. The kernel uses the same for
 	// routes from router advertisements.
 	learnedMetric = 1024
@@ -152,7 +153,7 @@ func (k Kernel) SetAdvertised(name string, routes, addresses bool) error {
 		if readLine(file) == s[1] {
 			continue
 		}
-		if err := os.WriteFile(file, []byte(s[1]), 0o644); err != nil { //nolint:gosec // a kernel setting
+		if err := os.WriteFile(file, []byte(s[1]), 0o644); err != nil {
 			if !routes && errors.Is(err, os.ErrNotExist) {
 				return nil // without IPv6 there is nothing to refuse
 			}

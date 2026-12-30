@@ -417,3 +417,51 @@ protocols { bgp { group g { type external; peer-as 65001; export ALL; neighbor 1
 	}
 	checkWithBird(t, got)
 }
+
+// TestNoTransitByAccident: a session without policies must not leak routes.
+func TestNoTransitByAccident(t *testing.T) {
+	got := Render(parse(t, `routing-options { router-id 1.1.1.1; autonomous-system 65000; }
+protocols { bgp { group up { type external; peer-as 65001; neighbor 192.0.2.1; } group core { type internal; neighbor 192.0.2.2; } } }`))
+	_, up, _ := strings.Cut(got, "protocol bgp bgp_192_0_2_1 ")
+	up, core, _ := strings.Cut(up, "protocol bgp bgp_192_0_2_2 ")
+	if !strings.Contains(up, "import none;\n\t\texport none;") {
+		t.Errorf("external:\n%s", up)
+	}
+	if !strings.Contains(core, "import all;\n\t\texport where source = RTS_BGP;") {
+		t.Errorf("internal:\n%s", core)
+	}
+	checkWithBird(t, got)
+}
+
+func TestSourceInterfaceAndRareOptions(t *testing.T) {
+	const base = `interfaces { dum0 { family inet { address 10.0.0.1/32; } family inet6 { address fe80::9/64; address 2001:db8::1/128; } } dum1 { family inet { address 10.0.0.9/32; } } }
+routing-options { router-id 10.0.0.1; autonomous-system 65000; }
+`
+	got := Render(parse(t, base+`protocols { bgp {
+  group core { type internal; local-interface dum0; route-reflector-client; cluster-id 1.2.3.4; bfd; long-lived-graceful-restart-time 3600;
+    neighbor 10.0.0.2; neighbor 2001:db8::2; neighbor 10.0.0.3 { local-address 10.0.0.8; } }
+  group rs { type external; peer-as 65001; next-hop-unchanged; multihop 3; local-interface dum0; neighbor 10.0.0.4 { local-interface dum1; family inet { advertise-limit 10; } } }
+} }`))
+	for _, want := range []string{
+		"local 10.0.0.1 as 65000;\n\tneighbor 10.0.0.2 as", "local 2001:db8::1 as 65000;\n\tneighbor 2001:db8::2 as",
+		"local 10.0.0.8 as 65000;\n\tneighbor 10.0.0.3 as", "local 10.0.0.9 as 65000;\n\tneighbor 10.0.0.4 as",
+		"rr cluster id 1.2.3.4;", "long lived graceful restart on;\n\tlong lived stale time 3600;",
+		"next hop keep;", "export limit 10 action disable;",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	checkWithBird(t, got)
+
+	for _, tt := range []struct{ bgp, want string }{
+		{"group g { type internal; local-interface dum1; neighbor 2001:db8::2; }", "no fitting address"},
+		{"group g { type internal; local-interface dum7; neighbor 10.0.0.2; }", "no fitting address"},
+		{"group g { type internal; local-interface dum0; local-address 10.0.0.1; neighbor 10.0.0.2; }", "exclude each other"},
+		{"group g { type internal; cluster-id 1.1.1.1; neighbor 10.0.0.2; }", "needs route-reflector-client"},
+		{"group g { type external; peer-as 1; next-hop-self; next-hop-unchanged; neighbor 10.0.0.2; }", "exclude each other"},
+		{"group g { type internal; next-hop-unchanged; neighbor 10.0.0.2; }", "for external groups"},
+	} {
+		testutil.WantErrors(t, Feature{}.Validate(parse(t, base+"protocols { bgp { "+tt.bgp+" } }")), tt.want)
+	}
+}

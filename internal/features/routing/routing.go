@@ -75,6 +75,7 @@ func sessionNodes() []*schema.Node {
 	return []*schema.Node{
 		leaf("peer-as", "AS number of the neighbor (external groups)", asn),
 		leaf("local-address", "Source address of the session", schema.Address),
+		leaf("local-interface", "Take the source address from this interface, such as dum0", interfaces.NameType),
 		leaf("multihop", "Maximum number of hops to an external neighbor", schema.Uint(1, 255)),
 		leaf("hold-time", "Seconds without a message until the session is closed", schema.Uint(3, 65535)),
 		{Name: "authentication-key", Help: "TCP MD5 key", Kind: schema.Leaf, Type: secretText, Secret: true},
@@ -91,19 +92,23 @@ func sessionNodes() []*schema.Node {
 		leaf("bfd-multiplier", "Lost BFD packets until the session is closed (default: 3)", schema.Uint(1, 255)),
 		leaf("graceful-restart", "Keep forwarding while a side restarts: aware (default) helps the neighbor only", schema.Enum("enable", "aware", "disable")),
 		leaf("graceful-restart-time", "Seconds the neighbor should wait for this router", schema.Uint(1, 4095)),
+		leaf("long-lived-graceful-restart-time", "Seconds to keep the routes of a lost neighbor as last resort (RFC 9494)", schema.Uint(1, 16777215)),
 		leaf("allow-own-as", "Accept paths that contain the own AS up to this many times", schema.Uint(1, 10)),
 		flag("enforce-first-as", "Refuse routes that do not start with the AS of the neighbor"),
 		flag("remove-private-as", "Remove private AS numbers from advertised paths"),
 		flag("route-server-client", "Pass routes on without adding the own AS"),
 		flag("extended-messages", "Allow messages of up to 65535 bytes"),
 		flag("keep-filtered", "Remember rejected routes, for troubleshooting (needs more memory)"),
-		calls("import", "Policies for received routes, tried in order"),
-		calls("export", "Policies for advertised routes, tried in order"),
+		calls("import", "Policies for received routes, tried in order (external sessions accept nothing without)"),
+		calls("export", "Policies for advertised routes, tried in order (external sessions advertise nothing without)"),
 		flag("next-hop-self", "Advertise this router as next hop"),
+		flag("next-hop-unchanged", "Advertise the next hop as received, for external neighbors"),
+		leaf("cluster-id", "Cluster of this route reflector (default: the router-id)", schema.IPv4),
 		flag("route-reflector-client", "Reflect internal routes to and from this neighbor"),
 		list("family", "Address family to exchange (default: that of the neighbor address)", schema.Enum("inet", "inet6"),
 			leaf("prefix-limit", "Maximum number of accepted prefixes", schema.Uint(1, 100000000)),
 			leaf("prefix-limit-action", "What to do beyond the limit (default: disable the session)", schema.Enum("warn", "block", "restart", "disable")),
+			leaf("advertise-limit", "Close the session instead of advertising more prefixes, against route leaks", schema.Uint(1, 100000000)),
 			leaf("add-path", "Exchange several paths per prefix", schema.Enum("receive", "send", "both")),
 			flag("extended-next-hop", "Allow IPv6 next hops for IPv4 routes (RFC 8950)")),
 	}
@@ -285,15 +290,27 @@ func validateNeighbor(s session, ownAS, where string, fail func(string, ...any))
 	case !s.internal() && peerAS == ownAS:
 		fail("%s: peer-as is the own AS, but the group is external", where)
 	}
+	if s.str("local-interface") != "" && s.str("local-address") == "" && s.source() == "" {
+		fail("%s: local-interface %s has no fitting address in this routing instance", where, s.str("local-interface"))
+	}
+	if s.neighbor.Has("local-address") && s.neighbor.Has("local-interface") || s.group.Has("local-address") && s.group.Has("local-interface") {
+		fail("%s: local-address and local-interface exclude each other", where)
+	}
+	if s.has("next-hop-self") && s.has("next-hop-unchanged") {
+		fail("%s: next-hop-self and next-hop-unchanged exclude each other", where)
+	}
+	if s.has("cluster-id") && !s.has("route-reflector-client") {
+		fail("%s: cluster-id needs route-reflector-client", where)
+	}
 	if s.has("route-reflector-client") && !s.internal() {
 		fail("%s: route-reflector-client needs an internal group", where)
 	}
-	for _, name := range []string{"role", "ttl-security", "enforce-first-as", "remove-private-as", "route-server-client", "local-as"} {
+	for _, name := range []string{"role", "ttl-security", "enforce-first-as", "remove-private-as", "route-server-client", "local-as", "next-hop-unchanged"} {
 		if s.internal() && s.has(name) {
 			fail("%s: %s is for external groups", where, name)
 		}
 	}
-	if s.has("bfd") && !s.has("local-address") && (s.internal() || s.has("multihop")) {
+	if s.has("bfd") && s.source() == "" && (s.internal() || s.has("multihop")) {
 		fail("%s: bfd over several hops needs a local-address", where)
 	}
 	if s.has("role-strict") && !s.has("role") {
@@ -305,7 +322,7 @@ func validateNeighbor(s session, ownAS, where string, fail func(string, ...any))
 	if s.has("multihop") && s.internal() {
 		fail("%s: multihop is for external groups, internal sessions always allow it", where)
 	}
-	if local := s.str("local-address"); local != "" && netip.MustParseAddr(local).Is4() != addr.Is4() {
+	if local := s.source(); local != "" && netip.MustParseAddr(local).Is4() != addr.Is4() {
 		fail("%s: local-address has another address family", where)
 	}
 	if linkLocal := addr.Is6() && addr.IsLinkLocalUnicast(); linkLocal != s.neighbor.Has("interface") && !s.ranged() {
@@ -410,6 +427,31 @@ func (s session) str(name string) string    { return s.node(name).Str(name) }
 func (s session) strs(name string) []string { return s.node(name).Strs(name) }
 func (s session) has(name string) bool      { return s.node(name).Has(name) }
 func (s session) internal() bool            { return s.group.Str("type") == "internal" }
+
+// source returns the address the session comes from, or nothing if the kernel
+// selects it. What the neighbor has goes before what the group has.
+func (s session) source() string {
+	for _, n := range []*config.Node{s.neighbor, s.group} {
+		if a := n.Str("local-address"); a != "" {
+			return a
+		}
+		name := n.Str("local-interface")
+		if name == "" {
+			continue
+		}
+		if vrf.Of(s.root, name) != s.Name {
+			return ""
+		}
+		family := map[bool]string{true: "inet", false: "inet6"}[s.addr().Is4()]
+		for _, e := range s.root.Entry("interfaces", name).Entry("family", family).Entries("address") {
+			if a := netip.MustParsePrefix(e.Key).Addr(); !a.IsLinkLocalUnicast() || s.addr().IsLinkLocalUnicast() {
+				return a.String()
+			}
+		}
+		return ""
+	}
+	return ""
+}
 
 // env returns the variables that every policy of the session can use.
 func (s session) env() map[string]string {

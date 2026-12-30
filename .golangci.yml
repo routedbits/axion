@@ -1,0 +1,34 @@
+version: "2"
+linters:
+  default: standard
+  enable: [bodyclose, errorlint, gocritic, gosec, misspell, nolintlint, revive, unconvert, usestdlibvars]
+  settings:
+    gosec:
+      excludes:
+        - G104 # errcheck does this
+        - G204 # running programs with arguments is what this software does
+        - G304 # so is opening files
+        - G703 # the same, by other means
+        - G115 # conversions are of indexes, sizes and constants of the kernel
+        - G103 # ioctl needs unsafe
+        - G301 # the few files that others may read are meant to be
+        - G306
+        - G602 # does not understand pairs
+    gocritic:
+      disabled-checks: [appendAssign, argOrder] # false positives only
+    revive:
+      rules:
+        - name: exported
+          arguments: [disableStutteringCheck]
+        - name: package-comments
+        - name: var-naming
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck, bodyclose, revive, gocritic, usestdlibvars]
+      - path: ^test/
+        linters: [gosec, errcheck, revive]
+formatters:
+  enable: [gofmt]
+run:
+  build-tags: [e2e, container]

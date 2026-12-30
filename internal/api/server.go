@@ -24,6 +24,7 @@ import (
 	"github.com/jvoss/axion/internal/metrics"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/probe"
+	"github.com/jvoss/axion/internal/schema"
 )
 
 const (
@@ -205,6 +206,10 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "GET /v1/config/complete", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		c, _ := s.Engine.Candidate()
 		return append([]config.Candidate{}, config.Complete(c, r.URL.Query()["path"])...), nil
+	})
+	s.route(mux, "GET /v1/config/schema", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		c, _ := s.Engine.Candidate()
+		return append([]schema.Description{}, schema.Describe(c.Schema, r.URL.Query()["path"])...), nil
 	})
 	s.route(mux, "PATCH /v1/config/candidate", auth.SuperUser, s.edit)
 	s.route(mux, "PUT /v1/config/candidate", auth.SuperUser, s.load)

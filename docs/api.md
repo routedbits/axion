@@ -1,0 +1,89 @@
+# API
+
+HTTPS on port 8443, once `system services api enable` is set
+([how](management.md#api)). Requests and answers are JSON unless noted. Errors
+have a fitting status and `{"error": "..."}`.
+
+```sh
+export AXION=https://192.0.2.10:8443 TOKEN=axt_...
+curl --pinnedpubkey ... -H "Authorization: Bearer $TOKEN" $AXION/v1/bgp/sessions
+```
+
+The certificate is self-signed. Fetch it once, compare its SHA-256 fingerprint
+with `show system`, then trust exactly this one with `--cacert`.
+
+A token comes from `request api-token` and stays valid until it is removed from
+the configuration. `POST /v1/login` with `{"user", "password"}` gives one for a
+session.
+
+## Change the configuration
+
+```sh
+api() { curl -sf --cacert edge1.pem -H "Authorization: Bearer $TOKEN" "$@"; }
+
+# single statements; all of them or none
+api -X PATCH $AXION/v1/config/candidate -d '{"operations": [
+  {"op": "set", "path": ["interfaces", "eth1", "mtu", "9000"]},
+  {"op": "delete", "path": ["interfaces", "eth1", "disable"]}]}'
+
+# or a file: mode merge or replace, format text, set or json
+api -X PUT "$AXION/v1/config/candidate?mode=replace&format=text" --data-binary @edge1.conf
+
+api "$AXION/v1/config/diff"
+api -X POST $AXION/v1/config/check
+api -X POST $AXION/v1/config/commit -d '{"comment": "from git", "confirm_minutes": 5}'
+# still reachable? then keep it
+api -X POST $AXION/v1/config/commit -d '{}'
+```
+
+The candidate is shared. To notice changes by others, send the `Axion-Revision`
+header of `GET /v1/config?source=candidate` as `revision` in the commit; it
+fails with status 409 if someone else was faster.
+
+## Requests
+
+| Request | Class | |
+|---|---|---|
+| `POST /v1/login` | none | Open a session |
+| `GET /v1/banner` | none | Text before the login |
+| `POST /v1/logout` | read-only | End the session |
+| `GET /v1/session` | read-only | User and class |
+| `GET /v1/config` | read-only | `source=running\|candidate\|<number>`, `format=text\|set\|json`, `path=...` (repeated) |
+| `GET /v1/config/diff` | read-only | `from`, `to`, as `source` above |
+| `GET /v1/config/history` | read-only | Commits |
+| `GET /v1/config/complete` | read-only | What may follow `path` |
+| `GET /v1/config/schema` | read-only | Explains the statement `path=...`, from the top or by its name |
+| `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after` |
+| `PUT /v1/config/candidate` | super-user | A whole configuration, `mode`, `format` |
+| `POST /v1/config/check` | super-user | Check the candidate |
+| `POST /v1/config/commit` | super-user | `comment`, `confirm_minutes`, `revision` |
+| `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
+| `GET /v1/interfaces` | read-only | State, counters, rates |
+| `GET /v1/optics` | read-only | Transceivers |
+| `GET /v1/neighbors` | read-only | ARP and ND |
+| `GET /v1/dhcp` | read-only | Leases |
+| `GET /v1/wireguard` | read-only | Tunnels |
+| `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
+| `GET /v1/bgp/sessions` | read-only | Sessions |
+| `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
+| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `view=filtered\|advertised`, `limit` |
+| `GET /v1/routes/summary` | read-only | Size of the tables |
+| `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
+| `GET /v1/firewall/counters` | read-only | Packets per term |
+| `GET /v1/firewall/rules` | super-user | nftables ruleset, text |
+| `GET /v1/logs` | read-only | `source`, `level`, `since`, `match`, `last`, `follow` |
+| `GET /v1/metrics` | read-only | Prometheus text format |
+| `POST /v1/probe` | operator | ping, traceroute, mtr; a line of JSON per event |
+| `GET /v1/capture` | operator | `interface`, `filter`, `count`, `format=pcap` |
+| `GET /v1/services` | read-only | Processes and their health |
+| `POST /v1/services/{name}/restart` | operator | |
+| `GET /v1/system` | read-only | Version, memory, CPU, fingerprints |
+| `POST /v1/system/reboot` | operator | |
+| `POST /v1/system/poweroff` | operator | |
+| `POST /v1/system/api-token` | super-user | Generate a token |
+| `GET /v1/system/disks` | operator | Installation targets |
+| `POST /v1/system/install` | super-user | `{"disk": "vda"}` |
+| `GET /v1/system/software` | read-only | Slots |
+| `PUT /v1/system/software` | operator | Image as body |
+| `POST /v1/system/software/fetch` | operator | `url`, `sha256` |
+| `POST /v1/system/software/rollback` | operator | Boot the other slot next time |

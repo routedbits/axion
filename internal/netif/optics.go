@@ -80,7 +80,7 @@ func ioctl(name string, data unsafe.Pointer) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }()
 	var req struct {
 		name [unix.IFNAMSIZ]byte
 		data unsafe.Pointer

@@ -48,7 +48,6 @@ func (e enum) Parse(s string) (string, error) {
 func (e enum) Hint() string     { return "<" + strings.Join(e, "|") + ">" }
 func (e enum) Values() []string { return e }
 
-// Uint accepts a decimal integer in [lo, hi].
 // Bandwidth is a number of bits per second with an optional unit, such as 500m.
 var Bandwidth = Func("<bits per second, such as 500m or 1g>", func(s string) (string, error) {
 	n, err := BitsPerSecond(s)
@@ -84,6 +83,7 @@ func BitsPerSecond(s string) (uint64, error) {
 	return uint64(n), nil
 }
 
+// Uint accepts a decimal integer in [lo, hi].
 func Uint(lo, hi uint64) Type {
 	return Func(fmt.Sprintf("<%d..%d>", lo, hi), func(s string) (string, error) {
 		v, err := strconv.ParseUint(s, 10, 64)

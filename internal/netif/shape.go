@@ -26,7 +26,7 @@ const (
 
 func shaperRequest(command, flags, index int) *nl.NetlinkRequest {
 	req := nl.NewNetlinkRequest(command, flags)
-	req.AddData(&nl.TcMsg{Family: nl.FAMILY_ALL, Ifindex: int32(index), Parent: netlink.HANDLE_ROOT}) //nolint:gosec // indexes are small
+	req.AddData(&nl.TcMsg{Family: nl.FAMILY_ALL, Ifindex: int32(index), Parent: netlink.HANDLE_ROOT})
 	return req
 }
 

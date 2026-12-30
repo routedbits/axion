@@ -89,6 +89,7 @@ protocols { bgp { group transit { type external; import ALL; export NONE; family
 			t.Errorf("service %+v", s)
 		}
 	}
+	v.send("exit\rexit\r") // of the session that configured the machine
 	v.console()
 	v.send("admin\r")
 	v.expect("Password: ")

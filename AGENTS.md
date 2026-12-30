@@ -1,0 +1,74 @@
+# Working on axion
+
+An immutable BGP router: Alpine + BIRD + one Go binary (`cmd/axion`), which is
+the daemon and the command line. Read [docs/architecture.md](docs/architecture.md)
+before a change that crosses packages.
+
+## Commands
+
+| | |
+|---|---|
+| `go test ./...` | Fast. Tests that need BIRD, nft or a network namespace are skipped |
+| `make test` | Everything but virtual machines, in Docker, with coverage. **Run it before a commit** |
+| `make lint` | golangci-lint |
+| `make docs` | Writes `docs/reference`, after a change of the schema or commands |
+| `make image` | ISO, disk and upgrade image in `out/` |
+| `make e2e` | Boots them in QEMU. `E2E="-run TestTwoRouters"` selects; slow without `/dev/kvm` |
+| `make container container-test` | Container image and its test |
+
+## Where things are
+
+| | |
+|---|---|
+| `internal/schema`, `internal/config` | The configuration language as data; parser, formats, diff |
+| `internal/engine` | Candidate, commit, rollback, storage |
+| `internal/features/*` | One package per feature: schema, validation, dry run, apply |
+| `internal/api`, `internal/client`, `internal/cli` | HTTP API, its client, the command line on top |
+| `internal/bird`, `netif`, `dhcp`, `vrf` | Talk to BIRD, the kernel, DHCP clients |
+| `internal/logs`, `telemetry`, `collector`, `metrics` | Logs and metrics |
+| `internal/health`, `platform`, `image` | Watchdog, machine, A/B images |
+| `internal/daemon` | Connects all of it |
+| `build/` | Images; `build/image/modules-*` lists the kernel modules that ship |
+| `test/` | `e2e` (VMs), `container`, `docs`, and `feed`, a synthetic internet table |
+
+## Rules
+
+* **A new feature is a new package** that implements `engine.Feature` and is
+  registered in `internal/features/features.go`. Parsing, completion, diff,
+  JSON and API follow from its schema. Do not special-case features elsewhere.
+* `Validate` depends on the configuration only. `Check` is a dry run. `Apply`
+  is idempotent and works from any state: it runs again after crashes.
+* Every feature supports **IPv6 and routing instances**, or says in its help
+  why not.
+* The CLI does nothing that the API cannot. New commands that show data use
+  `Shell.show`, so that they have JSON; a test enforces it.
+* Defaults are safe: nothing is exposed, leaked or accepted because somebody
+  forgot a statement.
+* **Memory counts.** No data per route in the daemon, no walks through whole
+  tables, no dependency without a reason that is worth its size.
+* User input that reaches BIRD, nft or a shell is typed in the schema, so that
+  it cannot contain syntax. Never build such text from unchecked strings.
+* Secrets are marked `Secret` in the schema and never logged.
+
+## Tests
+
+* Test behavior through public interfaces, preferably with the real thing: BIRD
+  parses what we render, nft loads it, the kernel is asked what it does.
+* No tests for the sake of coverage. It must still not drop below 85 %.
+* A bug fix starts with a test that fails.
+* Examples in the documentation (blocks marked `junos`) are validated by
+  `test/docs`. They must be complete configurations.
+
+## Style
+
+* Plain English in comments and help. Comments say why, not what.
+* Errors say what is wrong in the words of the user's configuration.
+* Commit messages: imperative summary, the reason in the body. No attribution
+  lines.
+
+## Do not
+
+* Commit anything from `keys/` or `out/`. Whoever has the signing key can make
+  images that all routers accept.
+* Run integration tests outside of the container; they change the network.
+* Edit `docs/reference` by hand.

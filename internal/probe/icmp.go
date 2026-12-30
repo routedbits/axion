@@ -189,7 +189,7 @@ func parse(b []byte, is4 bool, id uint16) (a answer, ok bool) {
 		if m.Type != ipv4.ICMPTypeEchoReply && m.Type != ipv6.ICMPTypeEchoReply || body.ID != int(id) {
 			return a, false
 		}
-		a.seq, a.Kind, a.Bytes = uint16(body.Seq), Reply, len(b) //nolint:gosec // 16 bits on the wire
+		a.seq, a.Kind, a.Bytes = uint16(body.Seq), Reply, len(b)
 		return a, true
 	case *icmp.TimeExceeded:
 		a.Kind, original, a.MPLS = Exceeded, body.Data, labels(body.Extensions)

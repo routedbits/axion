@@ -1,0 +1,66 @@
+# axion
+
+A small, immutable BGP router for virtual machines at hosting providers, made
+to carry the full internet table on a cheap VM.
+
+* **Routing:** [BIRD 3](https://bird.network.cz) with BGP for IPv4 and IPv6,
+  routing instances (VRF), route policies with parameters and variables, RPKI,
+  BFD, BMP, graceful restart, listen ranges, add-path.
+* **Configuration like Junos:** hierarchical, with a candidate, `commit`,
+  `commit confirmed`, `rollback` and `show | compare`.
+* **API first:** the command line is only a client of the HTTP API.
+* **Safe by default:** external BGP sessions exchange nothing without a policy.
+  The router answers BGP only to configured neighbors and limits floods. SSH
+  takes keys only and requires post-quantum key exchange.
+* **Immutable:** a signed, read-only image of about 26 MB. Two slots: an image
+  that does not start falls back to the one before.
+* **Observable:** live displays of bandwidth and sessions, ping, traceroute,
+  mtr, packet capture, searchable logs. Logs go to Loki or syslog, metrics to
+  Prometheus by remote write.
+* **Self-healing:** crashed or hanging services are restarted.
+* **Also a container** for [containerlab](docs/containers.md).
+
+```
+admin@edge1> show bgp
+admin@edge1> monitor interfaces
+admin@edge1> show route 192.0.2.1 | display json
+admin@edge1> configure
+[edit]
+admin@edge1# set interfaces eth0 family inet dhcp
+[edit]
+admin@edge1# commit confirmed 5
+```
+
+## Start
+
+```sh
+make image      # out/axion.iso, out/axion.qcow2, out/axion.img
+make container  # axion:latest
+```
+
+Both need only Docker and make. Continue with
+[Getting started](docs/getting-started.md).
+
+## Documentation
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | Install, first configuration, commit and rollback |
+| [Interfaces](docs/interfaces.md) | Names, addresses, DHCP, WireGuard, shaping |
+| [BGP](docs/bgp.md) | Transit, peers, route reflection, RPKI, BMP, a complete hobby ASN |
+| [Route policy](docs/policy.md) | Terms, parameters, variables |
+| [Firewall](docs/firewall.md) | Filters, protection against floods |
+| [Routing instances](docs/vrf.md) | VRFs, a separate management network |
+| [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |
+| [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
+| [API](docs/api.md) | Automation |
+| [Containers](docs/containers.md) | Docker and containerlab |
+| [Memory](docs/memory.md) | What a full table needs, measured |
+| [Architecture](docs/architecture.md) | How it works and why |
+| Reference | [Configuration](docs/reference/configuration.md), [commands](docs/reference/cli.md) |
+
+## Development
+
+`make test` runs unit and integration tests with the real BIRD, nftables and
+kernel; `make e2e` boots the images in virtual machines. See
+[AGENTS.md](AGENTS.md) for conventions, for people and agents alike.

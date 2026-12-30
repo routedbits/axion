@@ -1,0 +1,8 @@
+# Needed in the initramfs of real machines, besides what virtual ones need.
+megaraid_sas
+mpt3sas
+xhci-pci
+ehci-pci
+uhci-hcd
+usb-storage
+uas

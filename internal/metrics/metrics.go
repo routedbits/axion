@@ -103,7 +103,7 @@ func (s *Set) RemoteWrite(at time.Time, extra []Label) []byte {
 				series = field(series, 1, field(field(nil, 1, []byte(l.Name)), 2, []byte(l.Value)))
 			}
 			sample := binary.LittleEndian.AppendUint64([]byte{1<<3 | 1}, math.Float64bits(x.Value))
-			sample = binary.AppendUvarint(append(sample, 2<<3), uint64(at.UnixMilli())) //nolint:gosec // after 1970
+			sample = binary.AppendUvarint(append(sample, 2<<3), uint64(at.UnixMilli()))
 			out = field(out, 1, field(series, 2, sample))
 		}
 	}

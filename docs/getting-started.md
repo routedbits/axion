@@ -1,0 +1,131 @@
+# Getting started
+
+## Build
+
+You need Docker and make.
+
+```sh
+make image
+```
+
+| File in `out/` | Use |
+|---|---|
+| `axion.iso` | Boot from a (virtual) CD, try it, install to disk |
+| `axion.qcow2` | Disk image with the system already installed |
+| `axion.img` | Signed image for upgrades |
+
+The first build creates a signing key in `keys/`. Keep a copy in a safe place:
+routers only accept upgrades signed with it.
+
+A VM needs a 64-bit x86 CPU and 128 MB of memory, plus what the routes take:
+see [Memory](memory.md). BIOS and UEFI both work.
+
+## Boot and install
+
+Boot the ISO. The console, on screen and the first serial port, starts without
+a login as long as no user exists.
+
+```
+axion> show system disks
+axion> request system install vda
+axion> request system reboot
+```
+
+This erases the disk. The active configuration comes along. Remove the ISO.
+
+## First configuration
+
+Type `?` for help at any place and Tab to complete. Commands can be shortened:
+`sh int` is `show interfaces`.
+
+```
+axion> configure
+[edit]
+axion# set system host-name edge1
+[edit]
+axion# set system login user admin class super-user
+[edit]
+axion# set system login user admin authentication plain-text-password "correct horse battery"
+[edit]
+axion# set system login user admin authentication ssh-key "ssh-ed25519 AAAA... me@laptop"
+[edit]
+axion# set system services ssh enable
+[edit]
+axion# set interfaces eth0 family inet dhcp
+[edit]
+axion# show | compare
+[edit]
+axion# commit
+```
+
+From now on the console asks for a login, and you can use
+`ssh admin@<address>`. If your OpenSSH is older than 9.9, see
+[SSH](management.md#ssh).
+
+You can also paste a whole configuration: `load merge` or `load replace`, then
+the text, then Ctrl-D. A complete one for a provider with a static address:
+
+```junos
+system {
+    host-name edge1;
+    name-server [ 9.9.9.9 2620:fe::fe ];
+    login {
+        user admin {
+            class super-user;
+            authentication {
+                plain-text-password "correct horse battery";
+            }
+        }
+    }
+    services {
+        ssh {
+            enable;
+            allow-passwords;
+        }
+    }
+}
+interfaces {
+    eth0 {
+        description "Provider";
+        family inet {
+            address 192.0.2.10/24;
+        }
+        family inet6 {
+            address 2001:db8:1::10/64;
+        }
+    }
+}
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 192.0.2.1;
+        }
+        ::/0 {
+            next-hop fe80::1;
+            interface eth0;
+        }
+    }
+}
+```
+
+Passwords are stored as hashes; the plain text never reaches the disk.
+
+## Commit and rollback
+
+Changes collect in the *candidate* and do nothing until `commit`. A commit is
+checked completely first, by BIRD and nftables too, and applied as a whole. If
+a part fails, the configuration before is restored.
+
+| Command | |
+|---|---|
+| `show \| compare` | What would change |
+| `commit check` | Only check |
+| `commit confirmed 5` | Go back in 5 minutes unless you `commit` again. **Use it for everything that may lock you out** |
+| `commit comment "new peer"` | Leave a note |
+| `run show system commit` | History |
+| `rollback 1`, then `commit` | The configuration before the last commit |
+| `rollback 0` | Forget the changes in the candidate |
+
+A confirmed commit that nobody confirms is undone by a reboot as well.
+
+Continue with [BGP](bgp.md).

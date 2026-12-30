@@ -1,0 +1,123 @@
+# Operations
+
+The [command reference](reference/cli.md) lists everything. The router has the
+manual too:
+
+```
+help                                contents
+help bgp                            this manual, page by page
+help bgp multihop                   only what is said about multihop
+help show route                     a command and its options
+help configuration hold-time        a statement, wherever it is
+help search blackhole               search everything
+```
+
+`man` does the same. `?` lists what may follow, Tab completes.
+
+## Output
+
+| Behind a command | |
+|---|---|
+| `\| display json` | For programs; every command that shows data can do it |
+| `\| match <text>` | Only lines with this text |
+| `\| refresh [seconds]` | Repeat on a full screen until `q` |
+| `\| display set` | Configuration as `set` commands |
+
+Without a terminal, colors are left out:
+`ssh admin@edge1 'show bgp | display json' | jq '.[].state'`.
+
+## A look at the router
+
+```
+monitor                         everything on one screen
+monitor interfaces              bandwidth
+monitor bgp                     sessions, routes, updates per second
+monitor firewall                packets per second and term
+show system                     version, memory, CPU
+show system services            processes: health, memory, restarts
+```
+
+## Troubleshooting
+
+| Question | Command |
+|---|---|
+| Is the host reachable? | `ping 192.0.2.1`, `ping 2001:db8::1 source 2001:db8:ffff::1` |
+| Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers |
+| Does the MTU fit? | `ping 192.0.2.1 size 1472 do-not-fragment` |
+| Which way does a packet go? | `show route 192.0.2.1` |
+| Why is a session down? | `show bgp 192.0.2.1`, `show log source bird match 192.0.2.1` |
+| Do packets arrive at all? | `monitor traffic eth0 filter "tcp port 179"` |
+| Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |
+| Does the firewall drop it? | `show firewall`, see `control-plane` too |
+| Is the cable or module bad? | `show interfaces eth0`, `show interfaces optics` |
+
+Look at packets in Wireshark:
+
+```sh
+ssh admin@edge1 monitor traffic eth0 pcap | wireshark -k -i -
+```
+
+## Services
+
+A watchdog checks the management daemon and BIRD. A process that ends is
+started again within seconds; one that does not answer and does nothing for a
+minute is replaced. A busy process is left alone: loading a full table may take
+BIRD minutes on a small machine. If the whole system hangs, the kernel watchdog
+restarts it, if the VM has one.
+
+After a restart, BIRD gets its configuration again, and interfaces, routes and
+filters are compared with the configuration and repaired.
+
+```
+show system services
+request system service restart bird      all sessions restart
+request system service restart axion     management only, routing goes on
+```
+
+## Upgrade
+
+There are two slots. An upgrade goes to the unused one and is tried once.
+
+```
+request system software add https://example.net/axion.img
+request system reboot
+```
+
+| Source | |
+|---|---|
+| `https://...` | The certificate is checked |
+| `http://... sha256 <checksum>` | Only with a checksum |
+| `-` | Standard input: `ssh admin@edge1 request system software add - < axion.img` |
+
+However it arrives, an image is only accepted with a valid signature of the key
+this system was built with. What is installed on the disk is read back and
+checked again.
+
+After the reboot the new version must apply the configuration and reach BIRD;
+then it becomes the default. If it does not, or crashes, or the power fails,
+the machine is back in the old version after the next start.
+
+```
+show system software                    versions in both slots
+request system software rollback        boot the other one next time
+```
+
+## Recovery
+
+| Problem | |
+|---|---|
+| Locked out by a commit | It undoes itself if you used `commit confirmed`. Otherwise use the console: `rollback 1`, `commit` |
+| Password lost | Select *Recovery* in the boot menu: the system starts without the configuration and without a login. `configure`, `rollback 0`, set a new password, `commit` |
+| Version does not work | Select the other slot in the boot menu |
+
+Whoever reaches the console and the boot menu controls the router. Protect the
+account at your provider.
+
+## Backup
+
+```sh
+ssh admin@edge1 show configuration > edge1.conf
+```
+
+As super-user this contains secrets. To restore it: `load replace`, paste,
+Ctrl-D, `commit`.

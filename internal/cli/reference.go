@@ -1,0 +1,50 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Reference lists all commands as Markdown.
+func Reference() string {
+	var b strings.Builder
+	var walk func(prefix string, cmds []*command)
+	walk = func(prefix string, cmds []*command) {
+		for _, c := range cmds {
+			if c.run != nil {
+				data := ""
+				if c.data {
+					data = "yes"
+				}
+				fmt.Fprintf(&b, "| `%s` | %s | %s |\n", prefix+c.name, strings.ReplaceAll(c.help, "|", `\|`), data)
+			}
+			walk(prefix+c.name+" ", c.sub)
+		}
+	}
+	for _, x := range []struct {
+		title string
+		cmds  []*command
+	}{{"Operational mode", operationalCommands}, {"Configuration mode", configCommands}} {
+		fmt.Fprintf(&b, "\n## %s\n\n| Command | Purpose | JSON |\n|---|---|---|\n", x.title)
+		walk("", x.cmds)
+	}
+	b.WriteString("\n## Options\n\n| Command | Option | Purpose |\n|---|---|---|\n")
+	for _, x := range []struct {
+		command string
+		options options
+	}{
+		{"show bgp", bgpOptions},
+		{"show route, show route filtered, show route advertised", routeOptions},
+		{"show log, monitor log", logOptions},
+		{"monitor traffic", trafficOptions},
+		{"ping", pingOptions},
+		{"traceroute, mtr", traceOptions},
+		{"clear bgp", clearOptions},
+		{"request system software add", softwareOptions},
+	} {
+		for _, o := range x.options {
+			fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", x.command, strings.TrimSpace(o.name+" "+o.value), o.help)
+		}
+	}
+	return b.String()
+}

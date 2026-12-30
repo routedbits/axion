@@ -15,7 +15,7 @@ import (
 
 type writer struct{ strings.Builder }
 
-func (w *writer) line(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
+func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
 
 // Render writes the complete BIRD configuration.
 func Render(c *config.Node) string {
@@ -247,7 +247,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		w.line("\tdisabled;")
 	}
 	local := ""
-	if a := s.str("local-address"); a != "" {
+	if a := s.source(); a != "" {
 		local = a + " "
 	}
 	w.line("\tlocal %sas %s;", local, env["local-as"])
@@ -293,6 +293,12 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 	if g := s.str("graceful-restart"); g != "" {
 		w.line("\tgraceful restart %s;", map[string]string{"enable": "on", "aware": "aware", "disable": "off"}[g])
 	}
+	if t := s.str("long-lived-graceful-restart-time"); t != "" {
+		w.line("\tlong lived graceful restart on;\n\tlong lived stale time %s;", t)
+	}
+	if id := s.str("cluster-id"); id != "" {
+		w.line("\trr cluster id %s;", id)
+	}
 	if s.has("bfd") {
 		w.line("\tbfd { interval %d ms; multiplier %d; };",
 			s.node("bfd-interval").Int("bfd-interval", 300), s.node("bfd-multiplier").Int("bfd-multiplier", 3))
@@ -306,6 +312,12 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 			w.line("\t%s;", x[1])
 		}
 	}
+	// Without policies, external sessions exchange nothing (RFC 8212): a
+	// forgotten policy must not make this network transit for others.
+	imports, exports := "none", "none"
+	if s.internal() {
+		imports, exports = "all", "where source = RTS_BGP"
+	}
 	names, settings := s.families()
 	for _, f := range names {
 		w.line("\t%s {", map[string]string{"inet": "ipv4", "inet6": "ipv6"}[f])
@@ -313,11 +325,14 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		if beforePolicy(s.root) {
 			w.line("\t\timport table on;")
 		}
-		w.line("\t\timport %s;", chain("import", "all"))
-		w.line("\t\texport %s;", chain("export", "where source = RTS_BGP"))
+		w.line("\t\timport %s;", chain("import", imports))
+		w.line("\t\texport %s;", chain("export", exports))
 		set := settings[f]
 		if limit := set.Str("prefix-limit"); limit != "" {
 			w.line("\t\timport limit %s action %s;", limit, cmp.Or(set.Str("prefix-limit-action"), "disable"))
+		}
+		if limit := set.Str("advertise-limit"); limit != "" {
+			w.line("\t\texport limit %s action disable;", limit)
 		}
 		if a := set.Str("add-path"); a != "" {
 			w.line("\t\tadd paths %s;", map[string]string{"receive": "rx", "send": "tx", "both": "on"}[a])
@@ -327,6 +342,9 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		}
 		if s.has("keep-filtered") {
 			w.line("\t\timport keep filtered on;")
+		}
+		if s.has("next-hop-unchanged") {
+			w.line("\t\tnext hop keep;")
 		}
 		if s.has("next-hop-self") {
 			w.line("\t\tnext hop self;")

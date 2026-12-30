@@ -1,0 +1,387 @@
+# BGP
+
+Neighbors live in groups. Everything can be set on the group and overridden on
+the neighbor. All statements are in the
+[reference](reference/configuration.md#protocols).
+
+**External sessions exchange nothing without a policy** (RFC 8212). A session
+that is up with 0 routes usually lacks `import` or `export`. Internal sessions
+accept everything and pass on BGP routes.
+
+## A hobby ASN
+
+Two transits with full tables, an exchange, one downstream. Replace AS 64496
+and the prefixes with yours.
+
+```junos
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.10/24;
+        }
+        family inet6 {
+            address 2001:db8:1::10/64;
+        }
+    }
+    dum0 {
+        description "Address in our own prefix";
+        family inet {
+            address 203.0.113.1/32;
+        }
+        family inet6 {
+            address 2001:db8:ffff::1/128;
+        }
+    }
+}
+routing-options {
+    router-id 203.0.113.1;
+    autonomous-system 64496;
+    static {
+        /* The prefixes to announce. More specific routes still win. */
+        203.0.113.0/24 {
+            discard;
+        }
+        2001:db8:ffff::/48 {
+            discard;
+        }
+    }
+    forwarding-table {
+        /* The router itself talks to the internet with these addresses. */
+        source-address [ 203.0.113.1 2001:db8:ffff::1 ];
+    }
+    rpki {
+        server cache1 {
+            address 198.51.100.53;
+            port 3323;
+        }
+    }
+}
+policy-options {
+    prefix-list OURS {
+        prefix [ 203.0.113.0/24 2001:db8:ffff::/48 ];
+    }
+    prefix-list BOGONS {
+        prefix [ 0.0.0.0/0 ::/0 ];
+    }
+    prefix-list CUSTOMER-64511 {
+        prefix 198.18.7.0/24;
+    }
+    community FROM-CUSTOMER {
+        members 64496:1:1;
+    }
+    community OUR-MARKS {
+        members 64496:*:*;
+    }
+    policy-statement CLEAN {
+        description "What we never want, from anybody";
+        term default {
+            from prefix-list BOGONS;
+            then reject;
+        }
+        term ours {
+            from prefix-list OURS;
+            then reject;
+        }
+        term private {
+            from {
+                route-filter 10.0.0.0/8 {
+                    match orlonger;
+                }
+                route-filter 172.16.0.0/12 {
+                    match orlonger;
+                }
+                route-filter 192.168.0.0/16 {
+                    match orlonger;
+                }
+                route-filter 100.64.0.0/10 {
+                    match orlonger;
+                }
+                route-filter fc00::/7 {
+                    match orlonger;
+                }
+            }
+            then reject;
+        }
+        term invalid {
+            from rpki invalid;
+            then reject;
+        }
+        term marks {
+            then {
+                community {
+                    delete OUR-MARKS;
+                }
+            }
+        }
+    }
+    policy-statement TRANSIT-IN {
+        parameter pref {
+            default 100;
+        }
+        term clean {
+            then {
+                apply CLEAN;
+            }
+        }
+        term sizes {
+            from {
+                route-filter 0.0.0.0/0 {
+                    upto 24;
+                }
+                route-filter ::/0 {
+                    upto 48;
+                }
+            }
+            then {
+                local-preference $pref;
+                accept;
+            }
+        }
+    }
+    policy-statement CUSTOMER-IN {
+        term clean {
+            then {
+                apply CLEAN;
+            }
+        }
+        term known {
+            from {
+                prefix-list CUSTOMER-$peer-as;
+                origin-as $peer-as;
+            }
+            then {
+                local-preference 300;
+                community {
+                    add FROM-CUSTOMER;
+                }
+                accept;
+            }
+        }
+    }
+    policy-statement ANNOUNCE {
+        description "Our prefixes and those of customers, to everybody";
+        term ours {
+            from {
+                protocol static;
+                prefix-list OURS;
+            }
+            then accept;
+        }
+        term customers {
+            from community FROM-CUSTOMER;
+            then accept;
+        }
+    }
+    policy-statement EVERYTHING {
+        term bgp {
+            from protocol [ bgp static ];
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group transit {
+            type external;
+            role customer;
+            export ANNOUNCE;
+            hold-time 90;
+            family inet {
+                prefix-limit 1300000;
+                advertise-limit 20;
+            }
+            family inet6 {
+                prefix-limit 400000;
+                advertise-limit 20;
+            }
+            neighbor 192.0.2.1 {
+                description "Provider A";
+                peer-as 64500;
+                import TRANSIT-IN(pref=120);
+                authentication-key s3cret;
+            }
+            neighbor 2001:db8:2::1 {
+                description "Provider B, tunnel far away";
+                peer-as 64501;
+                multihop 5;
+                local-interface dum0;
+                import TRANSIT-IN;
+            }
+        }
+        group customers {
+            type external;
+            role provider;
+            import CUSTOMER-IN;
+            export EVERYTHING;
+            family inet {
+                prefix-limit 10;
+            }
+            neighbor 192.0.2.77 {
+                peer-as 64511;
+            }
+        }
+    }
+}
+```
+
+Points worth knowing:
+
+* `role` makes routers refuse leaks even if a policy is wrong (RFC 9234).
+* `advertise-limit` is a safety net: if a mistake would announce the full table
+  to a transit, the session closes instead.
+* `CUSTOMER-$peer-as` picks the prefix list of each customer; see
+  [Route policy](policy.md).
+* The static `discard` routes keep the announcement stable whatever happens to
+  the networks behind it.
+* To send a neighbor a default route, configure a static default with `discard`
+  or a next hop, and accept it in the export policy.
+
+## Common options
+
+| To | Use |
+|---|---|
+| Peer over several hops (eBGP) | `multihop 5`, and `local-address` or `local-interface` |
+| Set the source address | `local-address 192.0.2.10`, or `local-interface dum0` for the static address of the right family on that interface |
+| Use a TCP MD5 password | `authentication-key` |
+| Peer over link-local addresses | `neighbor fe80::1 { interface eth1; }` |
+| Protect against distant attackers | `ttl-security`, on both sides |
+| Exchange IPv4 over an IPv6 session | `family inet { extended-next-hop; }` |
+| Detect failures in less than a second | `bfd` |
+| Survive restarts of a side | `graceful-restart enable`, `long-lived-graceful-restart-time 86400` |
+| Use another own AS | `local-as 64999` |
+| Accept the own AS in the path | `allow-own-as 1` |
+| Hide private AS numbers | `remove-private-as` |
+| Receive several paths | `family inet { add-path receive; }` |
+| Keep the next hop | `next-hop-unchanged` |
+| Wait for the other side | `passive` |
+
+TCP-AO is not available: the kernel of Alpine is built without it.
+
+## Many neighbors from a range
+
+```junos
+routing-options {
+    router-id 10.0.0.1;
+    autonomous-system 64496;
+}
+policy-options {
+    policy-statement ALL {
+        term all {
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group servers {
+            type external;
+            import ALL;
+            export ALL;
+            listen-range 10.1.0.0/16 {
+                peer-as 65010;
+            }
+            listen-range 2001:db8:10::/64;
+        }
+    }
+}
+```
+
+Without a `peer-as`, any external AS is accepted. The firewall opens for the
+range as it does for a configured neighbor.
+
+## Internal BGP and route reflection
+
+```junos
+interfaces {
+    dum0 {
+        family inet {
+            address 10.255.0.1/32;
+        }
+    }
+}
+routing-options {
+    router-id 10.255.0.1;
+    autonomous-system 64496;
+    static {
+        10.255.0.0/24 {
+            next-hop 10.0.0.2;
+        }
+    }
+}
+protocols {
+    bgp {
+        group clients {
+            type internal;
+            local-interface dum0;
+            route-reflector-client;
+            cluster-id 10.255.0.1;
+            next-hop-self;
+            family inet;
+            family inet6;
+            neighbor 10.255.0.2;
+            neighbor 10.255.0.3;
+        }
+    }
+}
+```
+
+There is no OSPF or IS-IS. Loopbacks must be reachable by static routes, or by
+external BGP between directly connected routers.
+
+## Seeing what policies reject
+
+`keep-filtered` on a group or neighbor remembers rejected routes. It is off by
+default, as they need memory like accepted ones.
+
+```
+show route neighbor 192.0.2.1                 accepted from this neighbor
+show route filtered neighbor 192.0.2.1        rejected, needs keep-filtered
+show route advertised neighbor 192.0.2.1      sent to this neighbor
+clear bgp 192.0.2.1 soft                      exchange the routes again
+```
+
+## RPKI
+
+Every `rpki server` is a cache such as
+[Routinator](https://routinator.docs.nlnetlabs.nl) that speaks RTR.
+`from rpki invalid` matches in policies; when the data of the cache changes,
+routes are evaluated again. `show rpki` shows the connections. As long as no
+cache answers, all routes are `unknown`, so reject `invalid` and not
+"everything but valid".
+
+## BMP
+
+Reports sessions and routes to a collector (RFC 7854), such as OpenBMP or pmacct:
+
+```junos
+system {
+    host-name edge1;
+}
+routing-options {
+    bmp {
+        station collector1 {
+            address 198.51.100.60;
+            port 11019;
+            monitor post-policy;
+            buffer-limit 64;
+        }
+    }
+}
+```
+
+* `post-policy` reports routes after import policies. `pre-policy` reports them
+  as received; the router then keeps a copy of all of them, which takes about as
+  much memory again. Both can be combined.
+* Reports about advertised routes (Adj-RIB-Out) are not possible with BIRD.
+* The connection uses the [management instance](vrf.md) if there is one.
+* `show bmp` shows the connection.
+
+## Displays
+
+```
+show bgp                       all sessions
+show bgp 192.0.2.1             one of them, with capabilities and counters
+show route 1.1.1.1             best match, with all paths
+show route summary             size of the tables, memory of BIRD
+monitor bgp                    sessions and update rates, live
+```

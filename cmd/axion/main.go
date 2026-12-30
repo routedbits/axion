@@ -92,7 +92,7 @@ func shell(ctx context.Context) error {
 
 	fd := int(os.Stdin.Fd())
 	line := strings.Join(flag.Args(), " ")
-	if line != "" && !(term.IsTerminal(fd) && term.IsTerminal(int(os.Stdout.Fd()))) {
+	if line != "" && (!term.IsTerminal(fd) || !term.IsTerminal(int(os.Stdout.Fd()))) {
 		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenFile, In: os.Stdin, Confirm: func(string) bool { return true }}
 		return s.Run(ctx, line)
 	}

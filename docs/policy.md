@@ -1,0 +1,161 @@
+# Route policy
+
+A policy is a list of terms. A route goes through them in order until one
+accepts or rejects it. If none does, the next policy in `import` or `export` is
+tried, and after the last one the route is rejected.
+
+```
+policy-statement NAME {
+    parameter <name> { default <value>; }
+    term <name> {
+        from   { ... }     all of these must match
+        except { ... }     none of these may match
+        then   { ... }     what to do
+    }
+}
+```
+
+* Several values of one condition are alternatives:
+  `from community [ A B ]` matches routes with either.
+* `then` without `accept` or `reject` changes the route and goes on with the
+  next term.
+* Terms run in the order in which they are written. `insert ... term new before
+  term old` moves them.
+
+## Parameters and variables
+
+One policy can serve all neighbors:
+
+```junos
+routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64496;
+}
+policy-options {
+    variable longest-path {
+        value 1-20;
+    }
+    prefix-list AS64500 {
+        prefix 198.18.0.0/16;
+    }
+    prefix-list AS64501 {
+        prefix [ 198.19.0.0/16 2001:db8:19::/48 ];
+    }
+    community PEER {
+        members 64496:2:1;
+    }
+    community BACKUP {
+        members 64496:2:2;
+    }
+    policy-statement PEER-IN {
+        parameter pref {
+            description "Local preference";
+            default 100;
+        }
+        parameter tag;
+        term own-prefixes {
+            from {
+                prefix-list AS$peer-as;
+                neighbor-as $peer-as;
+                as-path-length $longest-path;
+            }
+            then {
+                local-preference $pref;
+                community {
+                    add $tag;
+                }
+                accept;
+            }
+        }
+    }
+}
+protocols {
+    bgp {
+        group peers {
+            type external;
+            import PEER-IN(tag=PEER);
+            neighbor 192.0.2.11 {
+                peer-as 64500;
+            }
+            neighbor 192.0.2.12 {
+                peer-as 64501;
+                import PEER-IN(tag=BACKUP,pref=50);
+            }
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `parameter pref` | Given by whoever uses the policy: `PEER-IN(pref=50)`. Without `default` it must be given |
+| `variable longest-path` | The same everywhere |
+| `$local-as`, `$peer-as`, `$peer-address` | Set for each session |
+
+A `$name` can stand in for any value, or be a part of it as in `AS$peer-as`.
+Everything is checked at commit: a misspelled variable, or a neighbor without a
+matching prefix list, is an error that names the neighbor.
+
+## Conditions
+
+| `from` / `except` | Matches |
+|---|---|
+| `protocol [ bgp static direct ]` | Where the route comes from |
+| `family inet` | IPv4 or IPv6 (`inet6`) |
+| `prefix-list NAME` | Exactly the prefixes in the list |
+| `route-filter 10.0.0.0/8` | Exactly this prefix; `match orlonger`, `match longer` or `upto 24` for more |
+| `community NAME`, `as-path NAME` | Any member of the named set |
+| `neighbor-as`, `origin-as` | First and last AS in the path |
+| `as-path-length 1-5`, `local-preference 100`, `metric 0-10` | Number or range |
+| `next-hop 192.0.2.0/24` | BGP next hop |
+| `rpki [ valid invalid unknown ]` | Origin validation |
+
+`prefix-list` and `route-filter` together are alternatives too.
+
+AS path patterns: `*` is any number of AS, `?` any one, `+` repeats the one
+before: `as-path VIA-X { path "* 64510 *"; }`.
+
+## Actions
+
+| `then` | |
+|---|---|
+| `local-preference 200`, `+10`, `-10` | Set or change |
+| `metric 5`, `+5`, `-5` | MED |
+| `community { set A; add B; delete C; }` | `delete` also takes sets with `*`, such as `64496:*:*` |
+| `as-path-prepend 2` | Prepend the own AS |
+| `next-hop 192.0.2.9` | Change the BGP next hop |
+| `apply [ CLEAN OTHER(x=1) ]` | Run other policies here. They may decide; otherwise the term goes on |
+| `accept`, `reject` | Decide |
+
+## What the kernel gets
+
+`routing-options forwarding-table export` filters what is installed. A router
+that only needs a few exits can take full tables for monitoring or as route
+server and install a default route only, which saves more than a third of the
+memory:
+
+```junos
+routing-options {
+    forwarding-table {
+        export SMALL-FIB;
+    }
+}
+policy-options {
+    policy-statement SMALL-FIB {
+        term default {
+            from {
+                route-filter 0.0.0.0/0;
+                route-filter ::/0;
+            }
+            then accept;
+        }
+        term local {
+            from protocol [ static direct ];
+            then accept;
+        }
+        term rest {
+            then reject;
+        }
+    }
+}
+```

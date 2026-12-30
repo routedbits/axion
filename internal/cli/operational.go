@@ -25,7 +25,7 @@ var operationalCommands []*command
 func init() { // breaks the initialization cycle between commands and Shell
 	operationalCommands = []*command{
 		{name: "show", help: "Show information", sub: []*command{
-			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, complete: bgpOptions.completer(completeNeighbor)},
+			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(completeNeighbor)},
 			{name: "configuration", help: "Active configuration", run: showConfiguration,
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 					return s.completePath(ctx, nil, args)
@@ -40,12 +40,12 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
 				{name: "optics", help: "Light levels of transceivers", run: showOptics, data: true, complete: completeCard},
 			}},
-			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, complete: logOptions.completer(nil)},
+			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
 			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
-			{name: "route", help: "Routing table", run: showRoute(""), data: true, complete: routeOptions.completer(completeRoute), sub: []*command{
-				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), data: true, complete: routeOptions.completer(completeRoute)},
-				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered), data: true, complete: routeOptions.completer(completeRoute)},
+			{name: "route", help: "Routing table", run: showRoute(""), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
+				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
@@ -60,14 +60,14 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "bgp", help: "Sessions and update rates", run: noArgs(monitorBGP)},
 			{name: "firewall", help: "Packet rates of the terms", run: noArgs(monitorFirewall)},
 			{name: "interfaces", help: "Bandwidth", run: monitorInterfaces, complete: completeCard},
-			{name: "log", help: "Messages as they arrive", run: monitorLog, data: true, complete: logOptions.completer(nil)},
-			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, complete: trafficOptions.after(completeCard)},
+			{name: "log", help: "Messages as they arrive", run: monitorLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
+			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, options: trafficOptions, complete: trafficOptions.after(completeCard)},
 		}},
-		{name: "ping", help: "Check whether a host answers", run: ping, data: true, complete: pingOptions.after(hint("<host>", "Name or address"))},
-		{name: "traceroute", help: "Show the path to a host", run: traceroute, data: true, complete: traceOptions.after(hint("<host>", "Name or address"))},
-		{name: "mtr", help: "Watch the path to a host", run: mtr, data: true, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "ping", help: "Check whether a host answers", run: ping, data: true, options: pingOptions, complete: pingOptions.after(hint("<host>", "Name or address"))},
+		{name: "traceroute", help: "Show the path to a host", run: traceroute, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "mtr", help: "Watch the path to a host", run: mtr, data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
 		{name: "clear", help: "Reset something", sub: []*command{
-			{name: "bgp", help: "Restart a BGP session", run: clearBGP, complete: clearOptions.after(completeNeighbor)},
+			{name: "bgp", help: "Restart a BGP session", run: clearBGP, options: clearOptions, complete: clearOptions.after(completeNeighbor)},
 		}},
 		{name: "configure", help: "Enter configuration mode", run: noArgs(func(s *Shell, _ context.Context) error {
 			s.configuring, s.path = true, nil
@@ -88,7 +88,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				}},
 				{name: "software", help: "Manage system images", sub: []*command{
 					{name: "add", help: "Install an image into the unused slot", run: requestUpgrade,
-						complete: softwareOptions.after(hint("<url|file|->", "Signed system image; - reads it from the standard input"))},
+						options: softwareOptions, complete: softwareOptions.after(hint("<url|file|->", "Signed system image; - reads it from the standard input"))},
 					{name: "rollback", help: "Boot the other slot next time", run: noArgs(requestSoftwareRollback)},
 				}},
 			}},
@@ -96,6 +96,8 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "generate-keypair", help: "Generate a key pair", run: noArgs(requestKeyPair), data: true},
 			}},
 		}},
+		{name: "help", help: "Manual of this router", run: help, complete: completeHelp},
+		{name: "man", help: "The same as help", run: help, complete: completeHelp},
 		{name: "exit", help: "Log out", run: noArgs(func(*Shell, context.Context) error { return ErrExit })},
 	}
 }

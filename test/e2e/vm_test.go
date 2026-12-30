@@ -4,6 +4,7 @@
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"os"
@@ -21,11 +22,13 @@ import (
 )
 
 const (
-	out      = "../../out/"
 	token    = "axt_e2e"
 	password = "correct horse"
 	patience = 120 * time.Second // without KVM everything is slow
 )
+
+// out is where the images are, for other variants "../../out/lts/".
+var out = cmp.Or(os.Getenv("AXION_OUT"), "../../out/")
 
 // vm is a virtual machine that is controlled through its serial console.
 type vm struct {

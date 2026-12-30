@@ -56,6 +56,8 @@ type command struct {
 	run        func(s *Shell, ctx context.Context, args []string) error
 	// data means that the command can print JSON. It does so with Shell.show.
 	data bool
+	// options are only for help, complete offers them too.
+	options options
 	// complete lists candidates for the word after args.
 	complete func(s *Shell, ctx context.Context, args []string) []config.Candidate
 }

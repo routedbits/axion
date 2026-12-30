@@ -85,7 +85,7 @@ func TestFetch(t *testing.T) {
 func TestCapture(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nfor a; do last=$a; done\n[ \"$last\" = bad ] && { echo 'syntax error' >&2; exit 1; }\necho \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "tcpdump"), []byte(script), 0o755); err != nil { //nolint:gosec // must be executable
+	if err := os.WriteFile(filepath.Join(dir, "tcpdump"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))

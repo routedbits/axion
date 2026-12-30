@@ -3,8 +3,10 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -72,7 +74,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 	const ro, op, su = "read-only", "operator", "super-user"
 	routes := map[string]string{
 		"POST /v1/logout": ro, "GET /v1/session": ro, "GET /v1/config": ro, "GET /v1/config/diff": ro, "GET /v1/config/history": ro,
-		"GET /v1/config/complete": ro, "PATCH /v1/config/candidate": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
+		"GET /v1/config/complete": ro, "GET /v1/config/schema": ro, "PATCH /v1/config/candidate": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
 		"POST /v1/config/commit": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
 		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/counters": ro,
 		"GET /v1/system": ro, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/optics": ro,
@@ -80,6 +82,16 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": op, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
 		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
 		"PUT /v1/system/software": op, "POST /v1/system/software/rollback": op,
+	}
+	docs, err := os.ReadFile("../../docs/api.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for route, need := range routes {
+		route = strings.Replace(route, "/bird/", "/{name}/", 1)
+		if !strings.Contains(string(docs), fmt.Sprintf("| `%s` | %s |", route, need)) {
+			t.Errorf("docs/api.md does not describe %s with class %s", route, need)
+		}
 	}
 	below := map[string]string{ro: "", op: ro, su: op}
 	for route, need := range routes {

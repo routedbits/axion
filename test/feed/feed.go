@@ -42,7 +42,7 @@ func message(kind byte, body []byte) []byte {
 	for i := range 16 {
 		b[i] = 0xff
 	}
-	binary.BigEndian.PutUint16(b[16:], uint16(19+len(body))) //nolint:gosec // at most 4096
+	binary.BigEndian.PutUint16(b[16:], uint16(19+len(body)))
 	b[18] = kind
 	return append(b, body...)
 }
@@ -98,9 +98,9 @@ func (t Table) send(c net.Conn) {
 }
 
 func (t Table) routes(write func([]byte)) {
-	paths := rand.New(rand.NewSource(t.Seed)) //nolint:gosec // must be reproducible
-	sizes := rand.New(rand.NewSource(99))     //nolint:gosec // see above
-	gaps := rand.New(rand.NewSource(98))      //nolint:gosec // see above
+	paths := rand.New(rand.NewSource(t.Seed))
+	sizes := rand.New(rand.NewSource(99))
+	gaps := rand.New(rand.NewSource(98))
 	perPath := (t.IPv4+t.IPv6)/t.Paths + 1
 	next4, next6 := uint32(1<<24), uint64(0x2001_0000_0000) // the first 48 bits
 	for n4, n6 := 0, 0; n4 < t.IPv4 || n6 < t.IPv6; {
@@ -122,7 +122,7 @@ func (t Table) routes(write func([]byte)) {
 		if n6 < t.IPv6 && (n4 >= t.IPv4 || paths.Intn(4) == 0) {
 			reach := []byte{0, 2, 1, 16, 0xfe, 0xc0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, t.Router[3], 0}
 			for j := 0; j < 1+paths.Intn(2*perPath) && n6 < t.IPv6; j++ {
-				next6 += uint64(1 + gaps.Intn(3)) //nolint:gosec // small
+				next6 += uint64(1 + gaps.Intn(3))
 				reach = append(reach, 48, byte(next6>>40), byte(next6>>32), byte(next6>>24), byte(next6>>16), byte(next6>>8), byte(next6))
 				n6++
 			}
@@ -136,7 +136,7 @@ func (t Table) path(r *rand.Rand) []byte {
 	hops := 2 + r.Intn(5)
 	path := binary.BigEndian.AppendUint32([]byte{2, byte(hops)}, t.AS)
 	for range hops - 1 {
-		as := uint32(1000 + r.Intn(400000)) //nolint:gosec // small
+		as := uint32(1000 + r.Intn(400000))
 		if as >= 64496 && as <= 65551 {
 			as += 1 << 20 // private numbers may be that of the receiver, which would see a loop
 		}

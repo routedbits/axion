@@ -3,8 +3,10 @@
 # from the Dockerfile next to it, see "make image".
 set -eu
 VERSION=$1
+KERNEL=${2:-virt} # virt for virtual machines, lts for real ones
 SRC=$PWD/build/image
 OUT=$PWD/out
+[ "$KERNEL" = virt ] || OUT=$OUT/$KERNEL
 KEYS=$PWD/keys
 WORK=$(mktemp -d) # vanishes with the container
 PKG=$WORK/packages
@@ -24,7 +26,10 @@ install_packages() {
 	apk --root "$root" info -v 2>/dev/null
 }
 install_packages "$PKG" busybox bird nftables tcpdump | sort >"$OUT/packages.txt"
-install_packages "$WORK/kernel" linux-virt | grep ^linux-virt >>"$OUT/packages.txt"
+FIRMWARE=
+[ "$KERNEL" = virt ] || FIRMWARE="linux-firmware-rtl_nic linux-firmware-bnx2x"
+# shellcheck disable=SC2086
+install_packages "$WORK/kernel" "linux-$KERNEL" $FIRMWARE | grep ^linux- >>"$OUT/packages.txt"
 
 # Only programs and libraries are taken over. No package manager, no scripts.
 for d in bin sbin lib usr/bin usr/sbin usr/lib; do
@@ -45,12 +50,15 @@ say "Kernel"
 [ -d "$WORK/kernel/lib/modules" ] || ln -s usr/lib "$WORK/kernel/lib"
 KVER=$(basename "$(echo "$WORK"/kernel/lib/modules/*)")
 KMOD=$WORK/kernel/lib/modules/$KVER
-cp "$WORK/kernel/boot/vmlinuz-virt" "$ROOT/boot/vmlinuz"
+cp "$WORK/kernel/boot/vmlinuz-$KERNEL" "$ROOT/boot/vmlinuz"
 depmod -b "$WORK/kernel" "$KVER" 2>/dev/null
 # modules <list> <destination root>: copies modules with their dependencies
 modules() {
 	mkdir -p "$2/lib/modules/$KVER"
-	grep -v '^#' "$1" | while read -r m; do
+	lists=$1
+	[ ! -e "$1-$KERNEL" ] || lists="$1 $1-$KERNEL"
+	# shellcheck disable=SC2086
+	grep -hv '^#' $lists | while read -r m; do
 		modprobe -d "$WORK/kernel" -S "$KVER" --show-depends "$m" >"$WORK/deps" || { echo "no module $m" >"$WORK/failed"; continue; }
 		sed -n "s|^insmod .*/lib/modules/$KVER/\([^ ]*\).*|\1|p" "$WORK/deps"
 	done | sort -u | while read -r f; do
@@ -62,6 +70,9 @@ modules() {
 	[ ! -e "$WORK/failed" ] || { cat "$WORK/failed" >&2; exit 1; }
 }
 modules "$SRC/modules-system" "$ROOT"
+for d in lib/firmware usr/lib/firmware; do
+	[ "$KERNEL" = virt ] || [ ! -d "$WORK/kernel/$d" ] || { mkdir -p "$ROOT/lib/firmware"; cp -r "$WORK/kernel/$d/." "$ROOT/lib/firmware/"; }
+done
 
 say "Initramfs"
 INITRD=$WORK/initrd
