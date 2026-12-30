@@ -75,7 +75,7 @@ func ping(s *Shell, ctx context.Context, args []string) error {
 		switch {
 		case e.Target != nil:
 			s.printf("Probing %s (%s) with %d bytes\n", r.Target, e.Target, r.Size)
-		case e.Host != nil:
+		case e.Host != nil && (e.Host.Name != "" || e.Host.AS != ""):
 			s.printf("%s\n", s.paint(dim, hostLine(*e.Host)))
 		case e.Result != nil:
 			stats.Add(*e.Result)
@@ -275,14 +275,103 @@ func traceroute(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	if r.IntervalMS == 0 {
-		r.IntervalMS = 500
+		r.IntervalMS = 100 // the first line is complete after three of them
 	}
 	p := &path{hosts: map[netip.Addr]api.Host{}}
-	err = client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, p.add)
-	if p.rounds == 0 {
-		return err
+	if s.json {
+		err := client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, p.add)
+		if p.rounds == 0 {
+			return err
+		}
+		return errors.Join(err, s.show(p.data(), nil))
 	}
-	return errors.Join(err, s.show(p.data(), func() { s.printPath(p, false) }))
+	l := &trace{shell: s, path: p, request: r, results: map[[2]int]probe.Result{}}
+	err = client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, func(e api.ProbeEvent) error {
+		_ = p.add(e)
+		if e.Target != nil {
+			s.printf("Path to %s (%s), at most %d hops, %d bytes\n", r.Target, e.Target, r.Hops, r.Size)
+		}
+		if e.Result != nil {
+			l.results[[2]int{e.Result.Hop, e.Result.Round}] = *e.Result
+		}
+		l.print(false)
+		return nil
+	})
+	l.print(true) // without names that did not come
+	return err
+}
+
+// trace prints the results of a traceroute in the order of the path, each as
+// soon as those before it are there.
+type trace struct {
+	shell      *Shell
+	path       *path
+	request    api.ProbeRequest
+	results    map[[2]int]probe.Result // by hop and round
+	hop, round int                     // printed last
+	from       netip.Addr              // printed last on this line
+	last       bool                    // the path ends at this hop
+	done       bool
+}
+
+func (t *trace) print(end bool) {
+	s := t.shell
+	for !t.done {
+		hop, round := max(t.hop, 1), t.round+1
+		if round > t.request.Count {
+			hop, round = hop+1, 1
+		}
+		r, known := t.results[[2]int{hop, round}]
+		if !known {
+			break
+		}
+		host, named := t.path.hosts[r.From]
+		if r.From.IsValid() && !named && !end {
+			break // it comes in a moment
+		}
+		if round == 1 {
+			s.printf("%2d", hop)
+			t.from = netip.Addr{}
+		}
+		t.hop, t.round = hop, round
+		if r.From.IsValid() && r.From != t.from {
+			name := r.From.String()
+			if host.Name != "" {
+				name = host.Name + " (" + name + ")"
+			}
+			if host.AS != "" {
+				name += s.paint(dim, " AS"+host.AS)
+			}
+			if len(r.MPLS) > 0 {
+				name += fmt.Sprintf(" [MPLS %v]", r.MPLS)
+			}
+			s.printf("  %s", name)
+			t.from = r.From
+		}
+		switch {
+		case r.Kind == probe.Timeout:
+			s.printf("  *")
+		case r.From.IsValid():
+			s.printf("  %s", s.latency(r.RTT))
+		}
+		if r.Detail != "" {
+			s.printf("  %s", s.paint(red, r.Detail))
+		}
+		// If nothing can be sent, that is the same for all distances.
+		t.last = t.last || r.Kind != probe.Timeout && r.Kind != probe.Exceeded
+		if round == t.request.Count {
+			s.printf("\n")
+			t.done, t.last = t.last, false
+		}
+	}
+	if end && !t.done {
+		if t.round > 0 && t.round < t.request.Count {
+			s.printf("\n")
+		}
+		if t.path.target != "" {
+			s.printf("%s has not answered.\n", t.path.target)
+		}
+	}
 }
 
 func mtr(s *Shell, ctx context.Context, args []string) error {

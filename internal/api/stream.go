@@ -261,9 +261,8 @@ func (s *Server) runProbe(ctx context.Context, o probe.Options, instance string,
 			err = emit(ProbeEvent{Result: &r})
 		case h := <-hosts:
 			waiting--
-			if h.Name != "" || h.AS != "" {
-				err = emit(ProbeEvent{Host: &h})
-			}
+			// Also if nothing is known, so that nobody waits for it.
+			err = emit(ProbeEvent{Host: &h})
 		case ended = <-end:
 			done = true
 		}
@@ -430,6 +429,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/services/{name}/restart", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Health.Restart(r.PathValue("name"))
 	})
+	s.route(mux, "GET /v1/routes/checks", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Gateways.Status(), nil })
 	s.route(mux, "GET /v1/routes/summary", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Routing.Summary(r.Context())
 	})

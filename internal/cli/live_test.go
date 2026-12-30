@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/apitest"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/probe"
@@ -106,6 +107,21 @@ func TestInterruptedCommands(t *testing.T) {
 	leave()
 }
 
+// TestTracerouteAppearsAtOnce: what is known is shown while the rest of the path
+// is still examined.
+func TestTracerouteAppearsAtOnce(t *testing.T) {
+	c, leave := session(t)
+	defer leave()
+	c.press(t, "traceroute "+apitest.Slow.String()+"\r")
+	c.waitFor(t, " 1  localhost (127.0.0.1)")
+	c.waitFor(t, "0.50 ms")
+	if strings.Contains(c.text(), "has not answered") {
+		t.Error("it has ended")
+	}
+	c.press(t, "\x03")
+	c.waitFor(t, "192.0.2.250 has not answered.")
+}
+
 func TestTools(t *testing.T) {
 	r := newRig(t)
 	r.contains(r.run("ping 192.0.2.9 count 2"), "Probing 192.0.2.9 (192.0.2.9) with 56 bytes", "64 bytes from 192.0.2.9: seq=2 ttl=60 time=3.00 ms",
@@ -115,7 +131,8 @@ func TestTools(t *testing.T) {
 	}
 	r.contains(r.run("ping 192.0.2.9"), "5 sent") // ends without a terminal
 	out := r.run("traceroute 2001:db8::9 source 2001:db8::1 size 100 interval 0.2 hops 8 do-not-fragment")
-	r.contains(out, "Hop  Host", "127.0.0.1", "no answer", "2001:db8::9")
+	r.contains(out, "Path to 2001:db8::9 (2001:db8::9), at most 8 hops, 100 bytes\n",
+		" 1  localhost (127.0.0.1) AS65001  0.50 ms  0.50 ms  0.50 ms\n 2  *  *  *\n 3  2001:db8::9 AS65001  12.00 ms  12.00 ms  12.00 ms\n")
 	if o := r.Probed; o.Hops != 8 || o.Count != 3 || o.Size != 100 || o.Interval != 200*time.Millisecond || !o.DF || o.Source != netip.MustParseAddr("2001:db8::1") {
 		t.Errorf("options %+v", o)
 	}

@@ -20,8 +20,7 @@ import (
 // the same time.
 func run(t *testing.T, conf string) bird.Daemon {
 	t.Helper()
-	lines := slices.DeleteFunc(strings.Split(conf, "\n"), func(l string) bool { return strings.HasPrefix(l, "protocol kernel ") })
-	conf = strings.Join(lines, "\n")
+	conf = withoutKernel(conf)
 	dir := t.TempDir()
 	d := bird.Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf")}
 	if err := d.Check(context.Background(), conf); err != nil {
@@ -34,6 +33,11 @@ func run(t *testing.T, conf string) bird.Daemon {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	return d
+}
+
+func withoutKernel(conf string) string {
+	lines := slices.DeleteFunc(strings.Split(conf, "\n"), func(l string) bool { return strings.HasPrefix(l, "protocol kernel ") })
+	return strings.Join(lines, "\n")
 }
 
 // TestRealCaches connects to caches that know different versions of RTR. Many

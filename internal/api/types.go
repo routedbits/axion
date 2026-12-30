@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/features/firewall"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
@@ -261,6 +262,9 @@ type Memory interface {
 	Status() memguard.Status
 	Resume(ctx context.Context) error
 }
+
+// Gateways watches the gateways of static routes.
+type Gateways interface{ Status() []gateway.Status }
 
 // Clock follows NTP servers.
 type Clock interface {

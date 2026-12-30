@@ -98,6 +98,7 @@ show system services            processes: health, memory, restarts
 |---|---|
 | Is the host reachable? | `ping 192.0.2.1`, `ping 2001:db8::1 source 2001:db8:ffff::1` |
 | Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers |
+| Which way do packets take? | `traceroute 1.1.1.1`, shown while it runs |
 | Does the MTU fit? | `ping 192.0.2.1 size 1472 do-not-fragment` |
 | Which way does a packet go? | `show route 192.0.2.1` |
 | Why is a session down? | `show bgp neighbor 192.0.2.1`, `show log source bird match 192.0.2.1` |

@@ -335,19 +335,33 @@ func TestValidate(t *testing.T) {
 		"if without ll":         {bgp("type internal; neighbor 192.0.2.1 { interface eth0; }"), []string{"only for them"}},
 		"duplicate neighbor": {own + "protocols { bgp { group A { type internal; neighbor 192.0.2.1; } group B { type internal; neighbor 192.0.2.1; } } }",
 			[]string{"already in group A"}},
-		"static nothing":      {static("10.0.0.0/8;"), []string{"exactly one"}},
-		"static two":          {static("10.0.0.0/8 { discard; next-hop 192.0.2.1; }"), []string{"exactly one"}},
-		"static mixed family": {static("10.0.0.0/8 { next-hop 2001:db8::1; }"), []string{"another address family"}},
-		"static ll":           {static("::/0 { next-hop fe80::1; }"), []string{"needs an interface"}},
-		"empty as-path":       {"policy-options { as-path C; }", []string{"has no path"}},
-		"no action":           {term("from { protocol bgp; }"), []string{"has no action"}},
-		"accept and reject":   {term("then { accept; reject; }"), []string{"exclude each other"}},
-		"prepend needs as":    {term("then { as-path-prepend 1; }") + " routing-options { forwarding-table { export P; } }", []string{"needs routing-options autonomous-system"}},
-		"match and upto":      {term("from { route-filter 10.0.0.0/8 { match exact; upto 9; } } then accept;"), []string{"match and upto"}},
-		"upto too short":      {term("from { route-filter 10.0.0.0/8 { upto 7; } } then accept;"), []string{"from 8 to 32"}},
-		"upto too long":       {term("from { route-filter 10.0.0.0/8 { upto 33; } } then accept;"), []string{"from 8 to 32"}},
-		"longer than host":    {term("from { route-filter 10.0.0.1/32 { match longer; } } then accept;"), []string{"nothing is longer"}},
-		"empty community":     {"policy-options { community C; }", []string{"has no members"}},
+		"static nothing":        {static("10.0.0.0/8;"), []string{"exactly one"}},
+		"static two":            {static("10.0.0.0/8 { discard; next-hop 192.0.2.1; }"), []string{"exactly one"}},
+		"static mixed family":   {static("10.0.0.0/8 { next-hop 2001:db8::1; }"), []string{"another address family"}},
+		"backup alone":          {static("10.0.0.0/8 { backup 1 { next-hop 192.0.2.1; } }"), nil},
+		"backup nothing":        {static("10.0.0.0/8 { discard; backup 1; }"), []string{"10.0.0.0/8 backup 1: needs exactly one"}},
+		"backup family":         {static("10.0.0.0/8 { backup 2 { next-hop 2001:db8::1; } }"), []string{"backup 2: next-hop 2001:db8::1 has another address family"}},
+		"backup ll":             {static("::/0 { discard; backup 1 { next-hop fe80::1; } }"), []string{"needs an interface"}},
+		"check nothing":         {static("10.0.0.0/8 { discard; check { enable; } }"), []string{"no gateway to check"}},
+		"check without enable":  {static("10.0.0.0/8 { next-hop 192.0.2.1; check { interval 2; } }"), []string{"no effect without enable"}},
+		"check of an interface": {static("10.0.0.0/8 { interface wg0; check { enable; } }"), []string{"needs an address"}},
+		"check through wg":      {static("10.0.0.0/8 { interface wg0; check { enable; address 10.99.0.2; } }"), nil},
+		"check family":          {static("10.0.0.0/8 { interface wg0; check { enable; address 2001:db8::1; } }"), []string{"another address family"}},
+		"check two hops":        {static("10.0.0.0/8 { next-hop [ 192.0.2.1 192.0.2.2 ]; check { enable; address 1.1.1.1; } }"), []string{"single next-hop"}},
+		"check could loop":      {static("0.0.0.0/0 { next-hop 192.0.2.1; check { enable; address 1.1.1.1; } }"), []string{"needs a static route 1.1.1.1/32 of its own with next-hop 192.0.2.1"}},
+		"check other way":       {static("0.0.0.0/0 { next-hop 192.0.2.1; check { enable; address 1.1.1.1; } } 1.1.1.1/32 { next-hop 192.0.2.2; }"), []string{"of its own"}},
+		"check own way":         {static("0.0.0.0/0 { next-hop 192.0.2.1; check { enable; address 1.1.1.1; } } 1.1.1.1/32 { next-hop 192.0.2.1; }"), nil},
+		"check backup":          {static("0.0.0.0/0 { backup 2 { discard; check { enable; } } }"), []string{"backup 2: there is no gateway"}},
+		"static ll":             {static("::/0 { next-hop fe80::1; }"), []string{"needs an interface"}},
+		"empty as-path":         {"policy-options { as-path C; }", []string{"has no path"}},
+		"no action":             {term("from { protocol bgp; }"), []string{"has no action"}},
+		"accept and reject":     {term("then { accept; reject; }"), []string{"exclude each other"}},
+		"prepend needs as":      {term("then { as-path-prepend 1; }") + " routing-options { forwarding-table { export P; } }", []string{"needs routing-options autonomous-system"}},
+		"match and upto":        {term("from { route-filter 10.0.0.0/8 { match exact; upto 9; } } then accept;"), []string{"match and upto"}},
+		"upto too short":        {term("from { route-filter 10.0.0.0/8 { upto 7; } } then accept;"), []string{"from 8 to 32"}},
+		"upto too long":         {term("from { route-filter 10.0.0.0/8 { upto 33; } } then accept;"), []string{"from 8 to 32"}},
+		"longer than host":      {term("from { route-filter 10.0.0.1/32 { match longer; } } then accept;"), []string{"nothing is longer"}},
+		"empty community":       {"policy-options { community C; }", []string{"has no members"}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -520,7 +534,7 @@ routing-options { router-id 10.0.0.1; autonomous-system 65000; }
 func TestHeldForWantOfMemory(t *testing.T) {
 	c := parse(t, `routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 198.51.100.0/24 { discard; } } }
 protocols { bgp { group g { type internal; neighbor 192.0.2.2; listen-range 203.0.113.0/24; } } }`)
-	got := render(c, true, unknown)
+	got := render(c, true, unknown, answering)
 	if strings.Count(got, "\tdisabled;") != 2 || !strings.Contains(got, "198.51.100.0/24") {
 		t.Errorf("rendered:\n%s", got)
 	}

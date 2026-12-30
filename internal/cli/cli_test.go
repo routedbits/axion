@@ -304,7 +304,7 @@ func TestCompletion(t *testing.T) {
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system reb", "request system reboot ")
-	tab("show route ", "show route ", "<enter>", "advertised", "filtered", "received", "summary", "<address|prefix>", "inet", "inet6", "detail", "active", "neighbor", "vrf", "|")
+	tab("show route ", "show route ", "<enter>", "advertised", "checks", "filtered", "received", "summary", "<address|prefix>", "inet", "inet6", "detail", "active", "neighbor", "vrf", "|")
 	tab("show bgp neighbor 192.0.2.2 ", "show bgp neighbor 192.0.2.2 ", "<enter>", "detail", "vrf", "routes", "received-routes", "advertised-routes", "|")
 	tab("show bgp neighbor 192.0.2.2 rec", "show bgp neighbor 192.0.2.2 received-routes ")
 	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix>", "inet", "inet6", "detail", "active", "vrf", "|")

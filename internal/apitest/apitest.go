@@ -32,6 +32,7 @@ import (
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
@@ -246,6 +247,9 @@ func (*Machine) Pluggables() ([]netif.Pluggable, error) {
 	}}, nil
 }
 
+// Slow is a host whose path is never complete.
+var Slow = netip.MustParseAddr("192.0.2.250")
+
 // probe simulates a path with one silent hop.
 func (m *Machine) probe(ctx context.Context, o probe.Options, emit func(probe.Result) error) error {
 	m.Probed = o
@@ -261,6 +265,10 @@ func (m *Machine) probe(ctx context.Context, o probe.Options, emit func(probe.Re
 	}
 	for n := 1; o.Count == 0 || n <= o.Count; n++ {
 		for _, r := range round(n) {
+			if o.Target == Slow && r.Hop == 3 {
+				<-ctx.Done()
+				return nil
+			}
 			if err := emit(r); err != nil {
 				return err
 			}
@@ -377,9 +385,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Gateways: Gateways{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Gateways: Gateways{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
 }
 
 // Memory implements api.Memory, on a machine that has too little.
@@ -397,6 +405,20 @@ func (f Memory) Resume(context.Context) error { return f.M.call("resume") }
 // Packages implements api.Platform.
 func (*Machine) Packages() ([]packages.Component, error) {
 	return []packages.Component{{Name: "bird", Version: "3.4.1-r0", Kind: "alpine", License: "GPL-2.0-or-later"}, {Name: "stdlib", Version: "1.27.1", Kind: "go"}}, nil
+}
+
+// Gateways implements api.Gateways, with one that does not answer.
+type Gateways struct{}
+
+// Status implements api.Gateways.
+func (Gateways) Status() []gateway.Status {
+	check := gateway.Check{Address: netip.MustParseAddr("192.0.2.1"), Interval: time.Second, Failures: 3, Successes: 10}
+	other := check
+	other.Address, other.Interface, other.Instance = netip.MustParseAddr("fe80::1"), "eth1", "red"
+	return []gateway.Status{
+		{Check: check, Up: true, Since: time.Now().Add(-time.Hour), RTT: 0.42, Sent: 3600, Lost: 36},
+		{Check: other, Since: time.Now().Add(-time.Minute), Sent: 60, Lost: 60},
+	}
 }
 
 // Clock implements api.Clock, with a server that does not answer.

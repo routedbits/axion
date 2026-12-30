@@ -26,6 +26,7 @@ type Sources struct {
 	Health       api.Health
 	Memory       api.Memory
 	Clock        api.Clock
+	Gateways     api.Gateways
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -61,7 +62,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"gateways", s.gateways},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -153,6 +154,13 @@ func (s Sources) clock(_ context.Context, m *metrics.Set) error {
 	st := s.Clock.Status()
 	m.Add("axion_clock_synchronized", metrics.Gauge, "Whether the clock follows NTP servers", boolean(st.Synchronized))
 	m.Add("axion_clock_offset_seconds", metrics.Gauge, "Difference to the NTP servers at the last measurement", st.Offset.Seconds())
+	return nil
+}
+
+func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
+	for _, g := range s.Gateways.Status() {
+		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(g.Up), "address", g.Address.String(), "interface", g.Interface, "instance", g.Instance)
+	}
 	return nil
 }
 

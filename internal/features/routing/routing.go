@@ -13,6 +13,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
@@ -34,6 +35,14 @@ type Feature struct {
 	Held func() bool
 	// Names, if set, knows the addresses of servers with a name.
 	Names Names
+	// Gateways, if set, knows which gateways do not answer.
+	Gateways Gateways
+}
+
+// Gateways watches the gateways of static routes.
+type Gateways interface {
+	Configure(checks []gateway.Check)
+	Down(c gateway.Check) bool
 }
 
 // Names looks up names without making anybody wait.
@@ -60,7 +69,12 @@ func (f Feature) Apply(ctx context.Context, c *config.Node) error {
 		address = f.Names.Address
 	}
 	f.SetStations(stations(c, address))
-	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address))
+	down := answering
+	if f.Gateways != nil {
+		f.Gateways.Configure(gatewayChecks(c))
+		down = f.Gateways.Down
+	}
+	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down))
 }
 
 func unknown(string) netip.Addr { return netip.Addr{} }
@@ -155,6 +169,22 @@ func sessionNodes() []*schema.Node {
 	}
 }
 
+// staticNodes are the statements of a static route and of its backups.
+func staticNodes() []*schema.Node {
+	return []*schema.Node{
+		leafList("next-hop", "Gateway; several share the traffic", schema.Address),
+		leaf("interface", "Outgoing interface, required for link-local gateways", interfaces.NameType),
+		flag("discard", "Drop packets silently"),
+		flag("reject", "Drop packets and tell the sender"),
+		box("check", "Notice a gateway that does not answer although the link is up, and prefer all other routes",
+			flag("enable", "Send pings to each next-hop"),
+			leaf("address", "Host behind the next-hop to ping instead", schema.Address),
+			leaf("interval", "Seconds between pings (default: 1)", schema.Uint(1, 60)),
+			leaf("failures", "Lost pings in a row until the route is avoided (default: 3)", schema.Uint(1, 100)),
+			leaf("successes", "Answers in a row until it is used again (default: 10)", schema.Uint(1, 100))),
+	}
+}
+
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	policy := prefixlist.Schema()[0]
@@ -169,11 +199,9 @@ func (Feature) Schema() []*schema.Node {
 				calls("export", "Policies for routes to install; those that none decides on are installed"),
 				leafList("source-address", "Source of packets sent by this router, one per family", schema.Address),
 				leaf("multipath", "Share traffic between up to this many equal paths", schema.Uint(2, 64))),
-			list("static", "Static route", schema.Prefix,
-				leafList("next-hop", "Gateway; several share the traffic", schema.Address),
-				leaf("interface", "Outgoing interface, required for link-local gateways", interfaces.NameType),
-				flag("discard", "Drop packets silently"),
-				flag("reject", "Drop packets and tell the sender")),
+			list("static", "Static route", schema.Prefix, append(staticNodes(),
+				list("backup", "Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first", schema.Uint(1, maxBackup),
+					staticNodes()...))...),
 		}, more...)...)
 	}
 	rpki := box("rpki", "Validation of route origins",
@@ -435,26 +463,85 @@ func validateNeighbor(s session, ownAS, where string, fail func(string, ...any))
 func validateStatic(c *config.Node, fail func(string, ...any)) {
 	for _, r := range c.Get("routing-options").Entries("static") {
 		where := "routing-options static " + r.Key
-		via := r.Has("next-hop") || r.Has("interface")
-		n := 0
-		for _, b := range []bool{via, r.Has("discard"), r.Has("reject")} {
-			if b {
-				n++
-			}
-		}
-		if n != 1 {
-			fail("%s: needs exactly one of next-hop/interface, discard or reject", where)
-		}
 		v4 := netip.MustParsePrefix(r.Key).Addr().Is4()
-		for _, h := range r.Strs("next-hop") {
-			a := netip.MustParseAddr(h)
-			if a.Is4() != v4 {
-				fail("%s: next-hop %s has another address family", where, h)
-			}
-			if a.Is6() && a.IsLinkLocalUnicast() && !r.Has("interface") {
-				fail("%s: link-local next-hop %s needs an interface", where, h)
-			}
+		backups := r.Entries("backup")
+		if len(backups) == 0 || targets(r) > 0 || r.Has("check") {
+			validateTarget(r, v4, where, fail)
+			validateCheck(c, r, v4, where, fail)
 		}
+		for _, b := range backups {
+			validateTarget(b, v4, where+" backup "+b.Key, fail)
+			validateCheck(c, b, v4, where+" backup "+b.Key, fail)
+		}
+	}
+}
+
+// targets counts the ways in which a static route or a backup says where
+// packets go.
+func targets(r *config.Node) (n int) {
+	for _, b := range []bool{r.Has("next-hop") || r.Has("interface"), r.Has("discard"), r.Has("reject")} {
+		if b {
+			n++
+		}
+	}
+	return n
+}
+
+func validateTarget(r *config.Node, v4 bool, where string, fail func(string, ...any)) {
+	if targets(r) != 1 {
+		fail("%s: needs exactly one of next-hop/interface, discard or reject", where)
+	}
+	for _, h := range r.Strs("next-hop") {
+		a := netip.MustParseAddr(h)
+		if a.Is4() != v4 {
+			fail("%s: next-hop %s has another address family", where, h)
+		}
+		if a.Is6() && a.IsLinkLocalUnicast() && !r.Has("interface") {
+			fail("%s: link-local next-hop %s needs an interface", where, h)
+		}
+	}
+}
+
+func validateCheck(c, r *config.Node, v4 bool, where string, fail func(string, ...any)) {
+	check := r.Get("check")
+	if check == nil {
+		return
+	}
+	if !check.Has("enable") {
+		fail("%s check: has no effect without enable", where)
+	}
+	hops, dev, address := r.Strs("next-hop"), r.Str("interface"), check.Str("address")
+	switch {
+	case r.Has("discard") || r.Has("reject"):
+		fail("%s: there is no gateway to check", where)
+		return
+	case address == "" && len(hops) == 0:
+		fail("%s check: needs an address, as there is no next-hop", where)
+		return
+	case address == "":
+		return
+	case len(hops) > 1:
+		fail("%s check: an address works with a single next-hop only", where)
+		return
+	}
+	a := netip.MustParseAddr(address)
+	if a.Is4() != v4 {
+		fail("%s check: address %s has another address family", where, address)
+		return
+	}
+	if len(hops) == 0 {
+		return // bound to the interface
+	}
+	// Otherwise pings would go through the backup and find the host there, so
+	// that the router changes between the two for ever.
+	host := netip.PrefixFrom(a, a.BitLen()).String()
+	own := c.Get("routing-options").Entry("static", host)
+	if own == nil || !slices.Equal(own.Strs("next-hop"), hops) || own.Str("interface") != dev || len(own.Entries("backup")) > 0 {
+		way := "next-hop " + hops[0]
+		if dev != "" {
+			way += " and interface " + dev
+		}
+		fail("%s check: address %s needs a static route %s of its own with %s and without backup, so that pings always take this way", where, address, host, way)
 	}
 }
 

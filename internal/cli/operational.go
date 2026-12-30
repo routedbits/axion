@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/routedbits/axion/internal/clock"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/memguard"
@@ -62,6 +63,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
 			{name: "route", help: "Routing table", run: showRoute(""), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
 				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "checks", help: "Whether the gateways of static routes answer", run: noArgs(showGateways), data: true},
 				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
@@ -227,6 +229,32 @@ func showSystem(s *Shell, ctx context.Context) error {
 			row("SSH host key:", i.SSHFingerprint)
 			if !i.CommitDeadline.IsZero() {
 				row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
+			}
+		})
+	})
+}
+
+func showGateways(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]gateway.Status](ctx, s.Client, "/v1/routes/checks", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		if len(l) == 0 {
+			s.printf("No static route has a check.\n")
+			return
+		}
+		s.table(func(row func(...any)) {
+			row("Address", "Interface", "VRF", "State", "For", "Last answer", "Lost", "Sent")
+			for _, g := range l {
+				state, rtt := s.paint(green, "answers"), "-"
+				if !g.Up {
+					state = s.paint(red, "no answer")
+				}
+				if g.RTT > 0 {
+					rtt = fmt.Sprintf("%.2f ms", g.RTT)
+				}
+				row(g.Address, cmp.Or(g.Interface, "-"), cmp.Or(g.Instance, "default"), state, age(g.Since.UTC().Format(time.RFC3339)), rtt, g.Lost, g.Sent)
 			}
 		})
 	})

@@ -37,6 +37,7 @@ import (
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
@@ -152,8 +153,10 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	if container {
 		host.Unavailable = "a container is not a virtual machine"
 	}
+	gateways := gateway.New(log)
+	server.Gateways = gateways
 	var logins *auth.Authenticator // follows
-	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, NAT: translation, Platform: machine, Health: watch, Memory: guard, Clock: ntp, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
+	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, NAT: translation, Platform: machine, Health: watch, Memory: guard, Clock: ntp, Gateways: gateways, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
 	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
 	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
@@ -178,7 +181,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	leases := &dhcp.Manager{Net: netif.Kernel{}, Socket: filepath.Join(runDir, "dhcp.sock"), Log: log}
 	server.DHCP = leases
 	e, err = engine.New(backup.Store{Store: store, Saved: backups.Saved}, log, features.All(features.Backends{
-		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups, Guest: host.Configure,
+		Net: netif.Kernel{}, DHCP: leases, Shared: container, Router: router, Held: guard.Held, Names: servers, Gateways: gateways, BMP: &relay.Relay{Log: log, Sessions: peers(router)}, Backup: backups, Guest: host.Configure,
 		System:    system.Feature{ResolvConf: resolvConf, API: remote, SSH: shell, SetHostname: machine.SetHostname, SetDomain: machine.SetDomain, SetDevice: outbound.SetDevice, SetNameServers: nameServers, SetCertificates: certificates.Configure, SetMemoryProtection: guard.Configure, SetNTP: ntp.Configure},
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: scrape},
 	}, fw, translation)...)
@@ -190,6 +193,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		err := c.ParseText(text)
 		return config.Text(c, config.Options{HideSecrets: true}), err
 	}
+	gateways.Changed = e.Reapply
 	servers.Changed = func() {
 		if err := e.Reapply(ctx); err != nil {
 			log.Error("cannot use the new address of a server", "error", err)
@@ -271,6 +275,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	go watch.Run(ctx)
 	go ntp.Run(ctx)
 	go servers.Run(ctx)
+	go gateways.Run(ctx)
 	if container {
 		// Whoever runs the container limits its memory, and the pressure is
 		// that of the whole host.

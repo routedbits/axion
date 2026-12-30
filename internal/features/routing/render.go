@@ -7,10 +7,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/vrf"
@@ -25,12 +27,12 @@ func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\
 
 // Render writes the complete BIRD configuration, in which servers with a name
 // are disabled.
-func Render(c *config.Node) string { return render(c, false, unknown) }
+func Render(c *config.Node) string { return render(c, false, unknown, answering) }
 
 // lookup returns the address of a name, or the zero address if it is unknown.
 type lookup func(name string) netip.Addr
 
-func render(c *config.Node, held bool, address lookup) string {
+func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool) string {
 	w := &writer{}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
@@ -52,7 +54,7 @@ func render(c *config.Node, held bool, address lookup) string {
 		if i.Name != "" {
 			w.line("ipv4 table %s;\nipv6 table %s;", i.table(true), i.table(false))
 		}
-		renderInstance(protocols, i, pc)
+		renderInstance(protocols, i, pc, down)
 	}
 	return w.String() + pc.out.String() + protocols.String()
 }
@@ -70,9 +72,9 @@ func (i instance) vrf() string {
 	return fmt.Sprintf("vrf %q;", vrf.Device(i.Name))
 }
 
-func renderInstance(w *writer, i instance, pc *compiler) {
+func renderInstance(w *writer, i instance, pc *compiler, down func(gateway.Check) bool) {
 	w.line("protocol direct %s { %s ipv4 { table %s; }; ipv6 { table %s; }; }", i.name("direct1"), i.vrf(), i.table(true), i.table(false))
-	renderStatic(w, i)
+	renderStatic(w, i, down)
 	renderKernel(w, i, pc)
 	for _, from := range i.Node.Entries("import-from") {
 		policies := ""
@@ -276,28 +278,93 @@ func renderBMP(w *writer, root *config.Node, address lookup) {
 	}
 }
 
-func renderStatic(w *writer, i instance) {
+// Preferences of static routes. Those of BGP have 100, and those that the
+// kernel has learned 10. A route whose gateway does not answer comes behind all
+// others. It is not removed: maybe the gateway only ignores pings.
+const (
+	maxBackup       = 4
+	preferStatic    = 200
+	preferBackup    = 5 + maxBackup // the first one, the others follow
+	preferDead      = 5
+	preferDeadSpare = maxBackup // the first one, the others follow
+)
+
+func renderStatic(w *writer, i instance, down func(gateway.Check) bool) {
 	for _, v4 := range []bool{true, false} {
 		f := map[bool]string{true: "4", false: "6"}[v4]
-		w.line("protocol static %s {\n\t%s\n\tipv%s { table %s; };", i.name("static"+f), i.vrf(), f, i.table(v4))
+		w.line("protocol static %s {\n\t%s\n\tcheck link yes;\n\tipv%s { table %s; };", i.name("static"+f), i.vrf(), f, i.table(v4))
+		route := func(prefix string, r *config.Node, preference, dead int) {
+			hops := r.Strs("next-hop")
+			alive := slices.DeleteFunc(slices.Clone(hops), func(h string) bool {
+				c, ok := checkOf(i, r, h)
+				return ok && down(c)
+			})
+			if c, ok := checkOf(i, r, ""); len(hops) == 0 && ok && down(c) || len(hops) > 0 && len(alive) == 0 {
+				alive, preference = hops, dead
+			}
+			option := ""
+			if preference != preferStatic { // the default of BIRD
+				option = fmt.Sprintf(" { preference = %d; }", preference)
+			}
+			w.line("\troute %s%s%s;", prefix, target(r, alive), option)
+		}
 		for _, r := range i.Node.Get("routing-options").Entries("static") {
 			if netip.MustParsePrefix(r.Key).Addr().Is4() != v4 {
 				continue
 			}
-			w.line("\troute %s%s;", r.Key, target(r))
+			if targets(r) > 0 {
+				route(r.Key, r, preferStatic, preferDead)
+			}
+			for _, b := range r.Entries("backup") {
+				n, _ := strconv.Atoi(b.Key) // checked by the schema
+				route(r.Key, b, preferBackup+1-n, preferDeadSpare+1-n)
+			}
 		}
 		w.line("}")
 	}
 }
 
-func target(r *config.Node) string {
+func answering(gateway.Check) bool { return false }
+
+// checkOf returns how to check a next hop of a static route, or its interface
+// if the hop is empty.
+func checkOf(i instance, r *config.Node, hop string) (gateway.Check, bool) {
+	c := r.Get("check")
+	address, err := netip.ParseAddr(cmp.Or(c.Str("address"), hop))
+	return gateway.Check{
+		Instance: i.Name, Interface: r.Str("interface"), Address: address, Interval: time.Duration(c.Int("interval", 1)) * time.Second,
+		Failures: c.Int("failures", 3), Successes: c.Int("successes", 10),
+	}, err == nil && c.Has("enable")
+}
+
+// gatewayChecks lists the checks of all static routes.
+func gatewayChecks(c *config.Node) (out []gateway.Check) {
+	for _, i := range instances(c) {
+		for _, r := range i.Node.Get("routing-options").Entries("static") {
+			for _, x := range append(r.Entries("backup"), r) {
+				hops := x.Strs("next-hop")
+				if len(hops) == 0 {
+					hops = []string{""}
+				}
+				for _, h := range hops {
+					if check, ok := checkOf(i, x, h); ok && !slices.Contains(out, check) {
+						out = append(out, check)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func target(r *config.Node, hops []string) string {
 	switch {
 	case r.Has("discard"):
 		return " blackhole"
 	case r.Has("reject"):
 		return " unreachable"
 	}
-	dev, hops := r.Str("interface"), r.Strs("next-hop")
+	dev := r.Str("interface")
 	if len(hops) == 0 {
 		return fmt.Sprintf(" via %q", dev)
 	}
