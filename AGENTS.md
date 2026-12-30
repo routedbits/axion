@@ -58,6 +58,10 @@ before a change that crosses packages.
   `internal/privileged` that is harmless whoever asks for it.
 * **Memory counts.** No data per route in the daemon, no walks through whole
   tables, no dependency without a reason that is worth its size.
+* **What is not configured costs no memory**, wherever possible: an optional
+  feature starts its processes, loads its tables and fills its caches only once it
+  is configured, and gives all of it back when it is removed. The project may
+  grow, but tiny routers must stay tiny.
 * User input that reaches BIRD, nft or a shell is typed in the schema, so that
   it cannot contain syntax. Never build such text from unchecked strings.
 * Nothing is installed or downloaded by a tag or without a version: new packages
