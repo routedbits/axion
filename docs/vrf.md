@@ -7,7 +7,7 @@ No instance is needed for a normal router. Everything, including management, is
 in the *default instance* unless you say otherwise, which is what you want on a
 VM with a single interface.
 
-```junos
+```axion
 interfaces {
     eth1 {
         family inet {
@@ -84,7 +84,7 @@ SSH, the API and metrics accept connections in the default instance only. The
 connections that the router makes (DNS, image downloads, certificates) use
 it too. `management-instance` moves all of this into another instance:
 
-```junos
+```axion
 interfaces {
     eth0 {
         description "Management";
@@ -115,7 +115,7 @@ Connections to servers that you configure do not follow `management-instance`.
 Each names its own `routing-instance`. Without that statement, or with
 `routing-instance default`, it uses the default instance:
 
-```junos
+```axion
 interfaces {
     eth0 {
         family inet {

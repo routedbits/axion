@@ -119,7 +119,7 @@ It is better not to get there: a `prefix-limit` for each neighbor stops the one
 that sends too much instead of all, and [memory.md](memory.md) tells how much a
 table needs. The defaults can be changed:
 
-```junos
+```axion
 system {
     memory-protection {
         retry-minutes 15;

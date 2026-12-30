@@ -26,7 +26,7 @@ policy-statement NAME {
 
 One policy can serve all neighbors:
 
-```junos
+```axion
 routing-options {
     router-id 192.0.2.1;
     autonomous-system 64496;
@@ -134,7 +134,7 @@ that only needs a few exits can take full tables for monitoring or as route
 server and install a default route only, which saves more than a third of the
 memory:
 
-```junos
+```axion
 routing-options {
     forwarding-table {
         export SMALL-FIB;

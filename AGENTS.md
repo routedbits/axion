@@ -62,7 +62,7 @@ before a change that crosses packages.
   parses what we render, nft loads it, the kernel is asked what it does.
 * No tests for the sake of coverage. It must still not drop below 85 %.
 * A bug fix starts with a test that fails.
-* Examples in the documentation (blocks marked `junos`) are validated by
+* Examples in the documentation (blocks marked `axion`) are validated by
   `test/docs`. They must be complete configurations.
 
 ## Style

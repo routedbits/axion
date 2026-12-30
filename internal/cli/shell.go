@@ -1,4 +1,4 @@
-// Package cli implements the Junos-like command line. It knows nothing about
+// Package cli implements the command line. It knows nothing about
 // the system itself: every command is an API call, so it works the same on the
 // console and from remote.
 package cli

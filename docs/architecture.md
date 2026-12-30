@@ -50,7 +50,7 @@ never mismatch its modules, and an upgrade is one raw partition write.
 The CLI is only an API client: anything it can do, automation can do.
 
 * `internal/schema`: describes the configuration language as data.
-* `internal/config`: the configuration tree; Junos-style, `set` and JSON formats; diff.
+* `internal/config`: the configuration tree; hierarchical, `set` and JSON formats; diff.
 * `internal/engine`: candidate, commit, commit-confirmed, rollback, persistence.
 * `internal/features/*`: one package per feature, each contributing schema,
   validation and an apply step.

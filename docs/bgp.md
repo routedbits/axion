@@ -13,7 +13,7 @@ accept everything and pass on BGP routes.
 Two transits with full tables, an exchange, one downstream. Replace AS 64496
 and the prefixes with yours.
 
-```junos
+```axion
 interfaces {
     eth0 {
         family inet {
@@ -259,7 +259,7 @@ TCP-AO is not available: the kernel of Alpine is built without it.
 
 ## Many neighbors from a range
 
-```junos
+```axion
 routing-options {
     router-id 10.0.0.1;
     autonomous-system 64496;
@@ -291,7 +291,7 @@ range as it does for a configured neighbor.
 
 ## Internal BGP and route reflection
 
-```junos
+```axion
 interfaces {
     dum0 {
         family inet {
@@ -353,7 +353,7 @@ cache answers, all routes are `unknown`, so reject `invalid` and not
 
 Reports sessions and routes to a collector (RFC 7854), such as OpenBMP or pmacct:
 
-```junos
+```axion
 system {
     host-name edge1;
 }

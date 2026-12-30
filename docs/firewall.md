@@ -32,7 +32,7 @@ There are three places for a filter: `input` (to the router), `forward`
 (through it) and `output` (from it). A place without a filter accepts
 everything.
 
-```junos
+```axion
 interfaces {
     eth0 {
         family inet {
@@ -134,7 +134,7 @@ firewall {
 
 A stateful filter, for a network that only makes outgoing connections:
 
-```junos
+```axion
 interfaces {
     eth1 {
         family inet {

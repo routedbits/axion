@@ -14,7 +14,7 @@ be a `super-user` with a password. If you lose it, see
 
 ## SSH
 
-```junos
+```axion
 system {
     login {
         user admin {
@@ -52,7 +52,7 @@ key; compare it at the first connection.
 After 6 failed logins over SSH or the API, an address is refused for 10 minutes,
 without a look at its keys or passwords. This is always on:
 
-```junos
+```axion
 system {
     login {
         lockout {
@@ -86,7 +86,7 @@ Better than any of this is a service that strangers cannot reach: with an
 
 ## API
 
-```junos
+```axion
 system {
     login {
         user admin {
@@ -132,7 +132,7 @@ authority of your choice, and each service selects one by name.
 A certificate from [Let's Encrypt](https://letsencrypt.org) that browsers and
 scripts trust, obtained and renewed by the router itself:
 
-```junos
+```axion
 system {
     login {
         user admin {
@@ -224,7 +224,7 @@ SSH does not use certificates of this kind; compare its fingerprint.
 Each configuration that is saved can be pushed to a git repository, on GitHub,
 GitLab, Gitea or any server with git over https or ssh:
 
-```junos
+```axion
 system {
     host-name edge1;
     backup {
@@ -269,7 +269,7 @@ The connection uses the default instance unless there is a
 
 ## Messages
 
-```junos
+```axion
 system {
     login {
         banner "Authorized access only.\nAll actions are logged.";
@@ -296,7 +296,7 @@ monitor log source firewall
 
 It is lost with a reboot. Send it somewhere to keep it:
 
-```junos
+```axion
 telemetry {
     logging {
         buffer-size 2048;
@@ -324,7 +324,7 @@ telemetry {
 Prometheus **remote write** sends metrics, so that nothing has to reach the
 router. It works with Prometheus, Mimir, VictoriaMetrics and Grafana Cloud:
 
-```junos
+```axion
 telemetry {
     metrics {
         remote-write mimir {
@@ -349,7 +349,7 @@ Prometheus can also collect, at `http://<address>:9100/metrics`. There is no
 login, so select an address or filter it. With a [certificate](#certificates) it
 is encrypted:
 
-```junos
+```axion
 telemetry {
     metrics {
         scrape {

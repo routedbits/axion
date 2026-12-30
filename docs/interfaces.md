@@ -14,7 +14,7 @@ never renames the others. `show interfaces eth0` prints the slot.
 Interfaces that are not configured are down. Configured ones without `disable`
 are up.
 
-```junos
+```axion
 interfaces {
     eth0 {
         description "Provider";
@@ -53,7 +53,7 @@ cards ignore it or refuse it.
 
 ## Addresses from the provider
 
-```junos
+```axion
 interfaces {
     eth0 {
         family inet {
@@ -90,7 +90,7 @@ It works in [routing instances](vrf.md) too.
 `request wireguard generate-keypair` prints a pair. The private key goes here,
 the public one to the other side.
 
-```junos
+```axion
 interfaces {
     wg0 {
         description "Tunnel to edge2";

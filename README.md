@@ -6,7 +6,7 @@ to carry the full internet table on a cheap VM.
 * **Routing:** [BIRD 3](https://bird.network.cz) with BGP for IPv4 and IPv6,
   routing instances (VRF), route policies with parameters and variables, RPKI,
   BFD, BMP, graceful restart, listen ranges, add-path.
-* **Configuration like Junos:** hierarchical, with a candidate, `commit`,
+* **Configuration with a safety net:** hierarchical, with a candidate, `commit`,
   `commit confirmed`, `rollback` and `show | compare`.
 * **API first:** the command line is only a client of the HTTP API.
 * **Safe by default:** external BGP sessions exchange nothing without a policy.
@@ -29,6 +29,63 @@ admin@edge1> configure
 admin@edge1# set interfaces eth0 family inet dhcp
 [edit]
 admin@edge1# commit confirmed 5
+```
+
+A router with one transit provider:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.10/24;
+        }
+    }
+}
+routing-options {
+    router-id 192.0.2.10;
+    autonomous-system 65010;
+    static {
+        198.51.100.0/24 {
+            discard;
+        }
+    }
+}
+policy-options {
+    prefix-list OURS {
+        prefix 198.51.100.0/24;
+    }
+    policy-statement ANNOUNCE {
+        term ours {
+            from {
+                prefix-list OURS;
+            }
+            then accept;
+        }
+        term rest {
+            then reject;
+        }
+    }
+    policy-statement ACCEPT {
+        term all {
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group transit {
+            type external;
+            import ACCEPT;
+            export ANNOUNCE;
+            family inet {
+                prefix-limit 1300000;
+            }
+            neighbor 192.0.2.1 {
+                peer-as 65001;
+            }
+        }
+    }
+}
 ```
 
 ## Start

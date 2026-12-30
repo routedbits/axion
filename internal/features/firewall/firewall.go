@@ -1,4 +1,4 @@
-// Package firewall translates Junos-like filters to an nftables ruleset.
+// Package firewall translates the filters of the configuration to an nftables ruleset.
 package firewall
 
 import (

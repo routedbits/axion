@@ -65,7 +65,7 @@ From now on the console asks for a login, and you can use
 You can also paste a whole configuration: `load merge` or `load replace`, then
 the text, then Ctrl-D. A complete one for a provider with a static address:
 
-```junos
+```axion
 system {
     host-name edge1;
     name-server [ 9.9.9.9 2620:fe::fe ];

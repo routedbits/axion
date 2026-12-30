@@ -17,7 +17,7 @@ type Options struct {
 
 const hidden = "SECRET-DATA"
 
-// Text writes the contents of a node in the hierarchical, Junos-like format.
+// Text writes the contents of a node in the hierarchical format.
 func Text(n *Node, o Options) string {
 	var b strings.Builder
 	if isValue(n.Schema) {

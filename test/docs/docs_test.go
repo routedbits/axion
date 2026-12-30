@@ -103,7 +103,7 @@ func describe(b *strings.Builder, n *schema.Node, prefix string, isTop bool) {
 	}
 }
 
-var block = regexp.MustCompile("(?s)```junos\n(.*?)```")
+var block = regexp.MustCompile("(?s)```axion\n(.*?)```")
 
 // TestExamples checks all configurations in the documentation like a commit
 // would, except for what depends on the machine.
