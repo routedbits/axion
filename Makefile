@@ -19,6 +19,13 @@ test: test-image ## unit and integration tests, with the real bird, nft and kern
 coverage: ## fail if the last "make test" covered less than 85 %
 	$(RUN) go tool cover -func=coverage.out | awk '/^total:/ { print; exit $$3 + 0 < 85 }'
 
+FUZZTIME ?= 30s
+.PHONY: fuzz
+fuzz: test-image ## feed random input to everything that parses what strangers send
+	$(RUN) sh -c 'grep -rl "^func Fuzz" internal | while read -r f; do \
+		for t in $$(sed -n "s/^func \(Fuzz[A-Za-z]*\).*/\1/p" "$$f"); do \
+			go test -run "^$$" -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) "./$$(dirname "$$f")" || exit 1; done; done'
+
 .PHONY: docs
 docs: ## write docs/reference from the code
 	go test ./test/docs -run Reference -update

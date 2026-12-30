@@ -11,6 +11,7 @@ before a change that crosses packages.
 | `go test ./...` | Fast. Tests that need BIRD, nft or a network namespace are skipped |
 | `make test` | Everything but virtual machines, in Docker, with coverage. **Run it before a commit** |
 | `make lint` | golangci-lint |
+| `make fuzz` | Random input for all parsers of what strangers send. `FUZZTIME=5m` for longer |
 | `make docs` | Writes `docs/reference`, after a change of the schema or commands |
 | `make image` | ISO, disk and upgrade image in `out/` |
 | `make e2e` | Boots them in QEMU. `E2E="-run TestTwoRouters"` selects; slow without `/dev/kvm` |

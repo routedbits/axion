@@ -113,15 +113,17 @@ var errMessage = errors.New("unexpected message from the kernel")
 // attributes parses netlink attributes by their type. Values too short to be
 // used are left out.
 func attributes(b []byte, least map[uint16]int) (map[uint16][]byte, error) {
-	l, err := nl.ParseRouteAttr(b)
-	if err != nil {
-		return nil, errMessage
-	}
+	const header = 4
 	out := map[uint16][]byte{}
-	for _, a := range l {
-		if kind := a.Attr.Type & nl.NLA_TYPE_MASK; len(a.Value) >= least[kind] {
-			out[kind] = a.Value
+	for len(b) >= header {
+		size := int(binary.NativeEndian.Uint16(b))
+		if size < header || size > len(b) {
+			return nil, errMessage
 		}
+		if kind := binary.NativeEndian.Uint16(b[2:]) & nl.NLA_TYPE_MASK; size-header >= least[kind] {
+			out[kind] = b[header:size]
+		}
+		b = b[min((size+3)&^3, len(b)):] // the padding of the last one may be missing
 	}
 	return out, nil
 }

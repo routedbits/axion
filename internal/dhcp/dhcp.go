@@ -314,7 +314,7 @@ func parse(c Client, v map[string]string, now time.Time) (Lease, error) {
 			return l, err
 		}
 		l.Address = netip.PrefixFrom(addr, 128) // routes come from router advertisements
-		return l, usable(addr)
+		return l, usable(addr, false)
 	}
 	addr, err := netip.ParseAddr(v["ip"])
 	if err != nil {
@@ -328,11 +328,11 @@ func parse(c Client, v map[string]string, now time.Time) (Lease, error) {
 	if l.Routes, err = routes(v); err != nil {
 		return l, err
 	}
-	return l, usable(addr)
+	return l, usable(addr, true)
 }
 
-func usable(a netip.Addr) error {
-	if a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
+func usable(a netip.Addr, v4 bool) error {
+	if a.Is4() != v4 || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
 		return fmt.Errorf("the server offered the address %s", a)
 	}
 	return nil
