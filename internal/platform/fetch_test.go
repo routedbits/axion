@@ -47,7 +47,7 @@ func TestFetch(t *testing.T) {
 	fetch := func(url, sum string) (string, error) {
 		s := &slot{}
 		m := &Machine{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
-		_, err := m.Fetch(context.Background(), url, sum)
+		_, err := m.Fetch(context.Background(), url, api.UpgradeOptions{SHA256: sum})
 		return s.String(), err
 	}
 	if _, err := fetch(secure.URL+"/img", ""); err == nil || !strings.Contains(err.Error(), "certificate") {
@@ -81,7 +81,7 @@ func TestFetch(t *testing.T) {
 	s := &slot{}
 	m := &Machine{SlotSet: &image.Slots{Running: "a", Env: noEnv{}, Open: func(string, bool) (image.Partition, error) { return s, nil }}}
 	for sum, want := range map[string]string{strings.Repeat("00", 32): "the image has the checksum " + good, "abcd": "not a SHA-256", good: "read system image"} {
-		if _, err := m.Upgrade(strings.NewReader(content), sum); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := m.Upgrade(strings.NewReader(content), api.UpgradeOptions{SHA256: sum}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("upload with checksum %s: %v, want %q", sum, err, want)
 		}
 	}

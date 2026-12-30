@@ -72,6 +72,9 @@ system {
 * `routing-instance` selects where the servers are reached from.
 * `show system clock` shows the difference, and what is wrong with a server. The
   metric `axion_clock_synchronized` is made for an alert.
+* `request system clock set 2026-12-30 14:05:00` sets the clock by hand, in UTC. That
+  helps if there is no NTP, or if a clock that is far off keeps a certificate from being
+  accepted before NTP answers. With NTP servers, their time counts as soon as they answer.
 * NTP is not encrypted. If somebody on the path must not be able to change your
   clock, use servers in your own network.
 * The router does not offer time to others. A container has the clock of its host.

@@ -112,12 +112,16 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "resume-bgp", help: "Start BGP again after it was stopped for want of memory", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.Client.Do(ctx, http.MethodPost, "/v1/system/memory/resume", nil, nil, nil)
 				})},
+				{name: "clock", help: "Manage the clock", sub: []*command{
+					{name: "set", help: "Set date and time by hand", run: requestClock, complete: hint("<yyyy-mm-dd hh:mm:ss>", "Time in UTC, or like 2026-12-30T14:05:00+01:00")},
+				}},
 				{name: "service", help: "Manage processes", sub: []*command{
 					{name: "restart", help: "Restart a process", run: restartService, complete: completeService},
 				}},
 				{name: "software", help: "Manage system images", sub: []*command{
 					{name: "add", help: "Install an image into the unused slot", run: requestUpgrade,
 						options: softwareOptions, complete: softwareOptions.after(hint("<url|file|->", "Signed system image; - reads it from the standard input"))},
+					{name: "boot", help: "Select the slot for the next start", run: requestBoot, complete: hint("<a|b>", "The other slot is tried once and kept if it works, the running one cancels that")},
 					{name: "rollback", help: "Boot the other slot next time", run: noArgs(requestSoftwareRollback)},
 				}},
 			}},
@@ -242,6 +246,21 @@ func showClock(s *Shell, ctx context.Context) error {
 			}
 		})
 	})
+}
+
+func requestClock(s *Shell, ctx context.Context, args []string) error {
+	if len(args) == 0 || len(args) > 2 {
+		return errors.New("usage: request system clock set <yyyy-mm-dd hh:mm:ss>")
+	}
+	c, err := client.Post[clock.Status](ctx, s.Client, "/v1/system/clock", api.ClockRequest{Time: strings.Join(args, " ")})
+	if err != nil {
+		return err
+	}
+	s.printf("The clock is set to %s.\n", c.Now.UTC().Format("2006-01-02 15:04:05 MST"))
+	if len(c.Sources) > 0 {
+		s.printf("NTP servers are configured. As soon as they answer, their time counts.\n")
+	}
+	return nil
 }
 
 func showPackages(s *Shell, ctx context.Context) error {
@@ -532,7 +551,8 @@ func requestInstall(s *Shell, ctx context.Context, args []string) error {
 	return nil
 }
 
-var softwareOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file; required for http"}}
+var softwareOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file; required for http"},
+	{name: "stage", help: "Only install the image, do not boot it at the next start"}}
 
 func requestUpgrade(s *Shell, ctx context.Context, args []string) error {
 	o, name, err := softwareOptions.parse(args, 1)
@@ -540,24 +560,29 @@ func requestUpgrade(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	if len(name) != 1 {
-		return errors.New("usage: request system software add <url|file|-> [sha256 <checksum>]")
+		return errors.New("usage: request system software add <url|file|-> [sha256 <checksum>] [stage]")
 	}
+	how := api.UpgradeOptions{SHA256: o["sha256"], Stage: o["stage"] != ""}
 	var m image.Manifest
 	if u, perr := url.Parse(name[0]); perr == nil && (u.Scheme == "https" || u.Scheme == "http") {
 		s.printf("Downloading...\n")
-		m, err = client.Post[image.Manifest](ctx, s.Client, "/v1/system/software/fetch", api.FetchRequest{URL: name[0], SHA256: o["sha256"]})
+		m, err = client.Post[image.Manifest](ctx, s.Client, "/v1/system/software/fetch", api.FetchRequest{URL: name[0], UpgradeOptions: how})
 	} else {
-		m, err = s.upload(ctx, name[0], o["sha256"])
+		m, err = s.upload(ctx, name[0], how)
 	}
 	if err != nil {
 		return err
 	}
 	s.printf("SHA-256 of the image: %s\nIts signature is valid. Compare the checksum with the one that was published.\n", m.FileSHA256)
+	if how.Stage {
+		s.printf("Version %s is installed, but not used before \"request system software boot\" selects it.\n", m.Version)
+		return nil
+	}
 	s.printf("Version %s is ready. It will be tried at the next reboot and kept if it works.\n", m.Version)
 	return nil
 }
 
-func (s *Shell) upload(ctx context.Context, name, sha256 string) (m image.Manifest, err error) {
+func (s *Shell) upload(ctx context.Context, name string, o api.UpgradeOptions) (m image.Manifest, err error) {
 	r := io.NopCloser(s.In)
 	switch {
 	case name != "-":
@@ -571,7 +596,7 @@ func (s *Shell) upload(ctx context.Context, name, sha256 string) (m image.Manife
 		return m, errors.New("- is for commands without terminal: ssh <router> request system software add - < axion.img")
 	}
 	defer func() { _ = r.Close() }()
-	return m, s.Client.Upgrade(ctx, r, sha256, &m)
+	return m, s.Client.Upgrade(ctx, r, o, &m)
 }
 
 func requestSoftwareRollback(s *Shell, ctx context.Context) error {
@@ -581,6 +606,18 @@ func requestSoftwareRollback(s *Shell, ctx context.Context) error {
 	}
 	s.printf("SHA-256 of the image: %s\n", m.FileSHA256)
 	s.printf("Version %s will be used after the next reboot.\n", m.Version)
+	return nil
+}
+
+func requestBoot(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: request system software boot <a|b>")
+	}
+	m, err := client.Post[image.Manifest](ctx, s.Client, "/v1/system/software/boot", api.BootRequest{Slot: args[0]})
+	if err != nil {
+		return err
+	}
+	s.printf("The next start uses slot %s with version %s.\n", args[0], m.Version)
 	return nil
 }
 

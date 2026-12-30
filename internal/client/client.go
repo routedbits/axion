@@ -258,12 +258,14 @@ func (c *Client) Routes(ctx context.Context, r bird.RouteQuery) (api.Routes, err
 	return Get[api.Routes](ctx, c, "/v1/routes", q)
 }
 
-// Upgrade uploads a system image. The router refuses it if there is a checksum
-// and the image has another one.
-func (c *Client) Upgrade(ctx context.Context, r io.Reader, sha256 string, out any) error {
+// Upgrade uploads a system image.
+func (c *Client) Upgrade(ctx context.Context, r io.Reader, o api.UpgradeOptions, out any) error {
 	q := url.Values{}
-	if sha256 != "" {
-		q.Set("sha256", sha256)
+	if o.SHA256 != "" {
+		q.Set("sha256", o.SHA256)
+	}
+	if o.Stage {
+		q.Set("stage", "true")
 	}
 	return c.Do(ctx, http.MethodPut, "/v1/system/software", q, r, out)
 }

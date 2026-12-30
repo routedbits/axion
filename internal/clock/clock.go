@@ -41,6 +41,8 @@ type Kernel interface {
 	Slew(offset time.Duration, constant int, precision time.Duration) error
 	// Step sets the clock forward or back.
 	Step(offset time.Duration) error
+	// Save writes a time to the hardware clock, for the next start.
+	Save(t time.Time) error
 }
 
 // Source is a server and its last answer.
@@ -84,6 +86,7 @@ type Client struct {
 	status   Status
 	synced   time.Time // monotonic
 	jump     bool      // a large difference has been seen once
+	set      int       // how often a user has set the clock
 }
 
 func (c *Client) signal() chan struct{} {
@@ -106,6 +109,45 @@ func (c *Client) Configure(servers []string, instance string) {
 	case c.signal() <- struct{}{}:
 	default:
 	}
+}
+
+// ErrTime is returned for times that cannot be right.
+var ErrTime = errors.New("expected a time from 2020 to 2099 such as \"2026-12-30 14:05:00\", in UTC, or with an offset: 2026-12-30T14:05:00+01:00")
+
+// Parse reads a time that a user has typed.
+func Parse(s string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339, time.DateTime, "2006-01-02 15:04", "2006-01-02T15:04:05", "2006-01-02T15:04"} {
+		if t, err := time.Parse(layout, s); err == nil && t.UTC().Year() >= 2020 && t.UTC().Year() < 2100 {
+			return t, nil
+		}
+	}
+	return time.Time{}, ErrTime
+}
+
+// Set sets the clock by hand. If there are NTP servers, they are asked right
+// away, and what they say counts.
+func (c *Client) Set(t time.Time) error {
+	if c.Unavailable != "" {
+		return errors.New(c.Unavailable)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	offset := time.Until(t)
+	if err := c.Kernel.Step(offset); err != nil {
+		return fmt.Errorf("set the clock: %w", err)
+	}
+	c.Log.Warn("the clock was set by hand", "offset", offset)
+	if err := c.Kernel.Save(t); err != nil {
+		c.Log.Warn("the hardware clock keeps the old time, which counts after a restart", "error", err)
+	}
+	c.set++
+	c.synced, c.jump = time.Time{}, false
+	c.status.Offset, c.status.LastSync = 0, time.Time{}
+	select {
+	case c.signal() <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // Status returns the state of the clock.
@@ -165,8 +207,16 @@ func (c *Client) Run(ctx context.Context) {
 
 // round asks all servers once and corrects the clock.
 func (c *Client) round(ctx context.Context, servers []string, instance string, poll time.Duration) (time.Duration, error) {
+	c.mu.Lock()
+	set := c.set
+	c.mu.Unlock()
 	sources := c.ask(ctx, servers, instance)
 	best, err := choose(sources)
+	c.mu.Lock()
+	if set != c.set { // these differences are to another time
+		err = errors.New("the clock was set meanwhile")
+	}
+	c.mu.Unlock()
 	if err == nil {
 		err = c.correct(best, poll)
 	}
@@ -175,7 +225,7 @@ func (c *Client) round(ctx context.Context, servers []string, instance string, p
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !slices.Equal(servers, c.servers) || instance != c.instance {
+	if !slices.Equal(servers, c.servers) || instance != c.instance || set != c.set {
 		return 0, errors.New("configured anew")
 	}
 	was := c.status.Problem

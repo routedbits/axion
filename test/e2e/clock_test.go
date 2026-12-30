@@ -5,6 +5,7 @@ package e2e
 import (
 	"encoding/binary"
 	"net"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/jvoss/axion/internal/api"
 	"github.com/jvoss/axion/internal/client"
 	"github.com/jvoss/axion/internal/clock"
+	"github.com/jvoss/axion/internal/logs"
 )
 
 // serveTime is an NTP server with the time of the host.
@@ -55,6 +57,18 @@ func TestClock(t *testing.T) {
 	}
 	if d := time.Since(state().Now); d < 24*time.Hour {
 		t.Fatalf("the clock is only %v late, this tests nothing", d)
+	}
+	// By hand, without NTP.
+	near := time.Now().Add(-time.Hour)
+	if err := c.Do(ctx, "POST", "/v1/system/clock", nil, api.ClockRequest{Time: near.UTC().Format(time.DateTime)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := state().Now.Sub(near).Abs(); d > 10*time.Second {
+		t.Errorf("set by hand, it is off by %v", d)
+	}
+	hardware, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", url.Values{"match": {"hardware clock keeps"}})
+	if err != nil || len(hardware) > 0 {
+		t.Errorf("the hardware clock was not set: %+v, %v", hardware, err)
 	}
 	check(t, c.Load(ctx, "text", "merge", strings.NewReader("system { ntp { server 10.0.2.2; } }")))
 	check(t, c.Commit(ctx, api.CommitRequest{}))

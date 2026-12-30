@@ -27,12 +27,12 @@ var ErrFetch = errors.New("without https, the sha256 checksum of the image is ne
 // Fetch implements api.Platform. Images are signed, so nobody can slip in a
 // forged one. The transport must be trustworthy as well: otherwise somebody on
 // the way could deliver an old image with known weaknesses.
-func (m *Machine) Fetch(ctx context.Context, address, sum string) (*image.Manifest, error) {
+func (m *Machine) Fetch(ctx context.Context, address string, o api.UpgradeOptions) (*image.Manifest, error) {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		return nil, fmt.Errorf("%q is not a http or https URL", address)
 	}
-	want, err := checksum(sum)
+	want, err := checksum(o.SHA256)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (m *Machine) Fetch(ctx context.Context, address, sum string) (*image.Manife
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", address, resp.Status)
 	}
-	return m.Upgrade(resp.Body, sum)
+	return m.Upgrade(resp.Body, o)
 }
 
 // checksum decodes a SHA-256 checksum. It may be empty.

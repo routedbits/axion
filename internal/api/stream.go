@@ -19,6 +19,7 @@ import (
 	"github.com/jvoss/axion/internal/backup"
 	"github.com/jvoss/axion/internal/bird"
 	"github.com/jvoss/axion/internal/certs"
+	"github.com/jvoss/axion/internal/clock"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/netif"
 	"github.com/jvoss/axion/internal/probe"
@@ -371,6 +372,20 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		return nil, err
 	})
 	s.route(mux, "GET /v1/system/packages", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Platform.Packages() })
+	s.route(mux, "POST /v1/system/clock", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[ClockRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		t, err := clock.Parse(req.Time)
+		if err != nil {
+			return nil, badRequest(err)
+		}
+		if err := s.Clock.Set(t); err != nil {
+			return nil, err
+		}
+		return s.Clock.Status(), nil
+	})
 	s.route(mux, "GET /v1/system/clock", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Clock.Status(), nil })
 	s.route(mux, "GET /v1/system/memory", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Memory.Status(), nil })
 	s.route(mux, "POST /v1/system/memory/resume", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -441,7 +456,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			return nil, err
 		}
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(uploadTimeout)) // keep the default if unsupported
-		return s.Platform.Fetch(r.Context(), req.URL, req.SHA256)
+		return s.Platform.Fetch(r.Context(), req.URL, req.UpgradeOptions)
 	})
 }
 

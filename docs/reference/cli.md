@@ -59,8 +59,10 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request system poweroff` | Turn the machine off |  |
 | `request system reboot` | Restart the machine |  |
 | `request system resume-bgp` | Start BGP again after it was stopped for want of memory |  |
+| `request system clock set` | Set date and time by hand |  |
 | `request system service restart` | Restart a process |  |
 | `request system software add` | Install an image into the unused slot |  |
+| `request system software boot` | Select the slot for the next start |  |
 | `request system software rollback` | Boot the other slot next time |  |
 | `request wireguard generate-keypair` | Generate a key pair | yes |
 | `help` | Manual of this router |  |
@@ -122,3 +124,4 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `clear bgp` | `soft` | Keep the session and only exchange the routes again |
 | `clear bgp` | `instance <instance>` | Routing instance (VRF) |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
+| `request system software add` | `stage` | Only install the image, do not boot it at the next start |

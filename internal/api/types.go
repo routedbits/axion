@@ -47,10 +47,11 @@ type Platform interface {
 	Disks() ([]Disk, error)
 	Install(ctx context.Context, disk string) (*image.Manifest, error)
 	Slots() ([]image.Slot, error)
-	// If there is a sha256, the image must have it.
-	Upgrade(r io.Reader, sha256 string) (*image.Manifest, error)
+	Upgrade(r io.Reader, o UpgradeOptions) (*image.Manifest, error)
 	// Fetch downloads an image and installs it like Upgrade.
-	Fetch(ctx context.Context, url, sha256 string) (*image.Manifest, error)
+	Fetch(ctx context.Context, url string, o UpgradeOptions) (*image.Manifest, error)
+	// BootSlot selects the slot for the next start.
+	BootSlot(slot string) (*image.Manifest, error)
 	// Capture writes packets until ctx ends.
 	Capture(ctx context.Context, o CaptureOptions, w io.Writer) error
 	RollbackSoftware() (*image.Manifest, error)
@@ -90,11 +91,24 @@ type ClearRequest struct {
 	Soft bool `json:"soft,omitempty"`
 }
 
-// FetchRequest names a system image to download.
+// UpgradeOptions say what to do with a system image.
+type UpgradeOptions struct {
+	// SHA256 is the checksum that the file must have, "" for any.
+	SHA256 string `json:"sha256,omitempty"`
+	// Stage installs the image without booting it at the next start.
+	Stage bool `json:"stage,omitempty"`
+}
+
+// FetchRequest names a system image to download. Without a checksum, the URL
+// must be https.
 type FetchRequest struct {
 	URL string `json:"url"`
-	// SHA256 is the checksum of the file. Without it, the URL must be https.
-	SHA256 string `json:"sha256,omitempty"`
+	UpgradeOptions
+}
+
+// BootRequest selects a slot, a or b.
+type BootRequest struct {
+	Slot string `json:"slot"`
 }
 
 // Info describes the system.
@@ -233,7 +247,15 @@ type Memory interface {
 }
 
 // Clock follows NTP servers.
-type Clock interface{ Status() clock.Status }
+type Clock interface {
+	Status() clock.Status
+	Set(t time.Time) error
+}
+
+// ClockRequest sets the clock.
+type ClockRequest struct {
+	Time string `json:"time"` // see clock.Parse
+}
 
 // NAT gives access to the translation of addresses.
 type NAT interface {

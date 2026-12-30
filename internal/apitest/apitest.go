@@ -42,15 +42,15 @@ import (
 
 // Machine simulates the system below the API and records what is asked of it.
 type Machine struct {
-	Calls      []string
-	Upgraded   string
-	UpgradeSum string // the checksum that was asked for
-	Query      bird.RouteQuery
-	Addrs      []string
-	mu         sync.Mutex
-	Live       bool
-	Probed     probe.Options
-	Log        *logs.Buffer
+	Calls          []string
+	Upgraded       string
+	UpgradeOptions api.UpgradeOptions
+	Query          bird.RouteQuery
+	Addrs          []string
+	mu             sync.Mutex
+	Live           bool
+	Probed         probe.Options
+	Log            *logs.Buffer
 }
 
 var manifest = &image.Manifest{Version: "9.9", Built: time.Unix(0, 0).UTC(), FileSHA256: "c0ffee"}
@@ -119,8 +119,8 @@ func (m *Machine) Info() (api.Info, error) {
 }
 
 // Fetch implements api.Platform.
-func (m *Machine) Fetch(_ context.Context, url, sum string) (*image.Manifest, error) {
-	return manifest, m.call(strings.TrimSpace("fetch " + url + " " + sum))
+func (m *Machine) Fetch(_ context.Context, url string, o api.UpgradeOptions) (*image.Manifest, error) {
+	return manifest, m.call(strings.TrimSpace("fetch " + url + " " + o.SHA256 + map[bool]string{true: " staged"}[o.Stage]))
 }
 
 // Capture implements api.Platform.
@@ -272,9 +272,9 @@ func (m *Machine) Slots() ([]image.Slot, error) {
 }
 
 // Upgrade implements api.Platform.
-func (m *Machine) Upgrade(r io.Reader, sum string) (*image.Manifest, error) {
+func (m *Machine) Upgrade(r io.Reader, o api.UpgradeOptions) (*image.Manifest, error) {
 	b, err := io.ReadAll(r)
-	m.UpgradeSum = sum
+	m.UpgradeOptions = o
 	m.Upgraded = string(b)
 	return manifest, err
 }
@@ -282,6 +282,14 @@ func (m *Machine) Upgrade(r io.Reader, sum string) (*image.Manifest, error) {
 // RollbackSoftware implements api.Platform.
 func (m *Machine) RollbackSoftware() (*image.Manifest, error) {
 	return manifest, m.call("software rollback")
+}
+
+// BootSlot implements api.Platform.
+func (m *Machine) BootSlot(slot string) (*image.Manifest, error) {
+	if slot != "a" && slot != "b" {
+		return nil, image.ErrNoSlot
+	}
+	return manifest, m.call("boot " + slot)
 }
 
 // Counters implements api.Firewall.
@@ -335,9 +343,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
 }
 
 // Memory implements api.Memory, on a machine that has too little.
@@ -358,7 +366,7 @@ func (*Machine) Packages() ([]packages.Component, error) {
 }
 
 // Clock implements api.Clock, with a server that does not answer.
-type Clock struct{}
+type Clock struct{ *Machine }
 
 // Status implements api.Clock.
 func (Clock) Status() clock.Status {
@@ -366,6 +374,9 @@ func (Clock) Status() clock.Status {
 		{Name: "ntp.example.net", Address: "192.0.2.123", Stratum: 2, Offset: 1500 * time.Microsecond, Delay: 12 * time.Millisecond, Selected: true},
 		{Name: "192.0.2.124", Address: "192.0.2.124", Error: "no answer"}}}
 }
+
+// Set implements api.Clock.
+func (c Clock) Set(t time.Time) error { return c.call("clock " + t.UTC().Format(time.DateTime)) }
 
 // NAT implements api.NAT.
 type NAT struct{}

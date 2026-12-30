@@ -225,16 +225,19 @@ func (m *Machine) SystemDisk() (string, error) {
 func (m *Machine) Slots() ([]image.Slot, error) { return m.SlotSet.List() }
 
 // Upgrade implements api.Platform.
-func (m *Machine) Upgrade(r io.Reader, sum string) (*image.Manifest, error) {
-	want, err := checksum(sum)
+func (m *Machine) Upgrade(r io.Reader, o api.UpgradeOptions) (*image.Manifest, error) {
+	want, err := checksum(o.SHA256)
 	if err != nil {
 		return nil, err
 	}
-	return m.SlotSet.Upgrade(&verified{r, sha256.New(), want})
+	return m.SlotSet.Upgrade(&verified{r, sha256.New(), want}, o.Stage)
 }
 
 // RollbackSoftware implements api.Platform.
 func (m *Machine) RollbackSoftware() (*image.Manifest, error) { return m.SlotSet.Rollback() }
+
+// BootSlot implements api.Platform.
+func (m *Machine) BootSlot(slot string) (*image.Manifest, error) { return m.SlotSet.Boot(slot) }
 
 // OpenSlot opens a partition of the system disk.
 func (m *Machine) OpenSlot(label string, write bool) (image.Partition, error) {

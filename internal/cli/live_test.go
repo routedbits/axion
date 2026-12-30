@@ -242,6 +242,16 @@ func TestReadableNumbers(t *testing.T) {
 	}
 }
 
+func TestSetClock(t *testing.T) {
+	r := newRig(t)
+	r.contains(r.run("request system clock set 2026-12-30 14:05"), "The clock is set to 20", "their time counts")
+	if len(r.Calls) != 1 || r.Calls[0] != "clock 2026-12-30 14:05:00" {
+		t.Errorf("calls %q", r.Calls)
+	}
+	r.fails("request system clock set", "usage")
+	r.fails("request system clock set yesterday", "expected a time")
+}
+
 func TestUploadOverSSH(t *testing.T) {
 	r := newRig(t)
 	r.Open = nil
@@ -253,9 +263,16 @@ func TestUploadOverSSH(t *testing.T) {
 		t.Errorf("uploaded %q", r.Upgraded)
 	}
 	r.In = strings.NewReader("from pipe")
+	if out := r.run("request system software add - stage"); !r.UpgradeOptions.Stage || !strings.Contains(out, "not used before") {
+		t.Errorf("options %+v: %s", r.UpgradeOptions, out)
+	}
+	r.contains(r.run("request system software boot b"), "slot b with version 9.9")
+	r.fails("request system software boot c", "a and b")
+	r.fails("request system software boot", "usage")
+	r.In = strings.NewReader("from pipe")
 	r.contains(r.run("request system software add - sha256 beef"), "SHA-256 of the image: c0ffee")
-	if r.UpgradeSum != "beef" {
-		t.Errorf("asked for the checksum %q", r.UpgradeSum)
+	if r.UpgradeOptions.SHA256 != "beef" || r.UpgradeOptions.Stage {
+		t.Errorf("options %+v", r.UpgradeOptions)
 	}
 }
 

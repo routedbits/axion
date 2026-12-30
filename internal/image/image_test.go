@@ -274,14 +274,14 @@ func newMachine(t *testing.T) *memory {
 func TestUpgradeIsKeptWhenConfirmed(t *testing.T) {
 	m := newMachine(t)
 	s := m.boot()
-	if got, err := s.Upgrade(bytes.NewReader(bundle(t, "2", 9000))); err != nil || got.Version != "2" {
+	if got, err := s.Upgrade(bytes.NewReader(bundle(t, "2", 9000)), false); err != nil || got.Version != "2" {
 		t.Fatal(got, err)
 	}
 	s = m.boot()
 	if ok, err := s.Confirmed(); s.Running != "b" || ok || err != nil {
 		t.Fatalf("running %s, confirmed %v, %v", s.Running, ok, err)
 	}
-	if _, err := s.Upgrade(bytes.NewReader(nil)); err == nil || !strings.Contains(err.Error(), "not confirmed") {
+	if _, err := s.Upgrade(bytes.NewReader(nil), false); err == nil || !strings.Contains(err.Error(), "not confirmed") {
 		t.Errorf("the only good slot could be overwritten: %v", err)
 	}
 	if err := s.Confirm(); err != nil {
@@ -308,7 +308,7 @@ func TestUpgradeIsKeptWhenConfirmed(t *testing.T) {
 
 func TestUpgradeFallsBackWhenNotConfirmed(t *testing.T) {
 	m := newMachine(t)
-	if _, err := m.boot().Upgrade(bytes.NewReader(bundle(t, "2", 5000))); err != nil {
+	if _, err := m.boot().Upgrade(bytes.NewReader(bundle(t, "2", 5000)), false); err != nil {
 		t.Fatal(err)
 	}
 	m.boot() // crashes
@@ -325,7 +325,7 @@ func TestBadUpgradeIsNotBooted(t *testing.T) {
 		m.env[envTry] = "b" // an earlier upgrade was waiting for a reboot
 		s := m.boot()
 		s.Running, m.env[envTry] = "a", "b"
-		if _, err := s.Upgrade(bytes.NewReader(b)); err == nil {
+		if _, err := s.Upgrade(bytes.NewReader(b), false); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		if s := m.boot(); s.Running != "a" {
@@ -334,7 +334,7 @@ func TestBadUpgradeIsNotBooted(t *testing.T) {
 	}
 	m := newMachine(t)
 	m.parts["axion-b"].syncErr = errors.New("I/O error")
-	if _, err := m.boot().Upgrade(bytes.NewReader(bundle(t, "2", 5000))); err == nil || m.env[envTry] != "" {
+	if _, err := m.boot().Upgrade(bytes.NewReader(bundle(t, "2", 5000)), false); err == nil || m.env[envTry] != "" {
 		t.Errorf("I/O error ignored: %v", err)
 	}
 }
@@ -357,6 +357,45 @@ func TestRollback(t *testing.T) {
 	}
 }
 
+func TestStagedImageWaits(t *testing.T) {
+	m := newMachine(t)
+	s := m.boot()
+	if got, err := s.Upgrade(bytes.NewReader(bundle(t, "2", 5000)), true); err != nil || got.Version != "2" {
+		t.Fatal(got, err)
+	}
+	if s = m.boot(); s.Running != "a" {
+		t.Fatal("a staged image was booted")
+	}
+	next := func(slot, version string) {
+		t.Helper()
+		if got, err := s.Boot(slot); err != nil || got.Version != version {
+			t.Fatal(got, err)
+		}
+	}
+	next("b", "2")
+	next("a", "1") // changed their mind
+	if s = m.boot(); s.Running != "a" {
+		t.Fatal("still boots the other slot")
+	}
+	next("b", "2")
+	if s = m.boot(); s.Running != "b" {
+		t.Fatal("does not boot the other slot")
+	}
+	if _, err := s.Boot("b"); err == nil || !strings.Contains(err.Error(), "not confirmed") {
+		t.Errorf("err = %v", err)
+	}
+	if s = m.boot(); s.Running != "a" {
+		t.Error("kept without having been confirmed")
+	}
+	if _, err := s.Boot("c"); !errors.Is(err, ErrNoSlot) {
+		t.Errorf("err = %v", err)
+	}
+	copy(m.parts["axion-b"].data, make([]byte, 100))
+	if _, err := s.Boot("b"); err == nil || m.env[envTry] != "" {
+		t.Errorf("a damaged slot is booted (%v)", err)
+	}
+}
+
 func TestSlotsReportProblems(t *testing.T) {
 	m := newMachine(t)
 	delete(m.parts, "axion-b")
@@ -364,12 +403,12 @@ func TestSlotsReportProblems(t *testing.T) {
 	if l, err := s.List(); err != nil || l[1].Error == "" || l[1].Manifest != nil {
 		t.Errorf("%+v, %v", l, err)
 	}
-	if _, err := s.Upgrade(bytes.NewReader(nil)); err == nil {
+	if _, err := s.Upgrade(bytes.NewReader(nil), false); err == nil {
 		t.Error("wrote to a missing partition")
 	}
 	m.env = nil
 	_, e1 := s.List()
-	_, e2 := s.Upgrade(nil)
+	_, e2 := s.Upgrade(nil, false)
 	_, e3 := s.Confirmed()
 	if e1 == nil || e2 == nil || e3 == nil || s.Confirm() == nil {
 		t.Error("missing environment ignored")
@@ -383,8 +422,11 @@ func TestLiveSystemHasNoSlots(t *testing.T) {
 	if len(l) != 0 || err != nil || !ok || err2 != nil || s.Confirm() != nil {
 		t.Error("live system is not a neutral case")
 	}
-	_, e1 := s.Upgrade(nil)
+	_, e1 := s.Upgrade(nil, false)
 	_, e2 := s.Rollback()
+	if _, err := s.Boot("a"); !errors.Is(err, ErrNotInstalled) {
+		t.Error(err)
+	}
 	if !errors.Is(e1, ErrNotInstalled) || !errors.Is(e2, ErrNotInstalled) {
 		t.Error(e1, e2)
 	}

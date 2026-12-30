@@ -69,7 +69,10 @@ type watch struct {
 	mu    sync.Mutex
 	slews []time.Duration
 	steps []time.Duration
+	saved time.Time
 }
+
+func (w *watch) Save(t time.Time) error { w.saved = t; return nil }
 
 func (w *watch) Slew(d time.Duration, _ int, _ time.Duration) error {
 	w.mu.Lock()

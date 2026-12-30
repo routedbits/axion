@@ -86,6 +86,7 @@ fails with status 409 if someone else was faster.
 | `POST /v1/system/api-token` | super-user | Generate a token |
 | `GET /v1/system/packages` | read-only | Software in the image, with versions |
 | `GET /v1/system/clock` | read-only | Time, and state of the NTP servers |
+| `POST /v1/system/clock` | super-user | `time`, such as `2026-12-30T14:05:00Z` |
 | `GET /v1/system/memory` | read-only | State of the memory protection |
 | `POST /v1/system/memory/resume` | operator | Let BGP start again now |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
@@ -97,6 +98,7 @@ fails with status 409 if someone else was faster.
 | `GET /v1/system/disks` | operator | Installation targets |
 | `POST /v1/system/install` | super-user | `{"disk": "vda"}` |
 | `GET /v1/system/software` | read-only | Slots; `file_sha256` is the checksum of the image |
-| `PUT /v1/system/software` | operator | Image as body; `?sha256=` refuses any other |
-| `POST /v1/system/software/fetch` | operator | `url`, `sha256` |
+| `PUT /v1/system/software` | operator | Image as body; `?sha256=` refuses any other, `?stage=true` does not boot it |
+| `POST /v1/system/software/fetch` | operator | `url`, `sha256`, `stage` |
+| `POST /v1/system/software/boot` | operator | `slot`: `a` or `b`, for the next start |
 | `POST /v1/system/software/rollback` | operator | Boot the other slot next time |

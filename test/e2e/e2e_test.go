@@ -106,7 +106,7 @@ func TestLifeCycle(t *testing.T) {
 		b, err := os.ReadFile(out + "axion.img")
 		check(t, err)
 		b[len(b)/2] ^= 1
-		if err := c.Upgrade(ctx, bytes.NewReader(b), "", nil); err == nil || !strings.Contains(err.Error(), "checksum") {
+		if err := c.Upgrade(ctx, bytes.NewReader(b), api.UpgradeOptions{}, nil); err == nil || !strings.Contains(err.Error(), "checksum") {
 			t.Errorf("err = %v", err)
 		}
 		wantSlots(t, c, "a:ok running=true default=true next=false | b:- running=false default=false next=false")
@@ -117,7 +117,7 @@ func TestLifeCycle(t *testing.T) {
 		f, err := os.Open(file)
 		check(t, err)
 		defer f.Close()
-		check(t, c.Upgrade(ctx, f, "", nil))
+		check(t, c.Upgrade(ctx, f, api.UpgradeOptions{}, nil))
 	}
 
 	t.Run("checksums", func(t *testing.T) {
@@ -128,7 +128,7 @@ func TestLifeCycle(t *testing.T) {
 		if want := fmt.Sprintf("%x", sha256.Sum256(b)); l[0].Manifest.FileSHA256 != want {
 			t.Errorf("the running image has checksum %s, the file %s", l[0].Manifest.FileSHA256, want)
 		}
-		if err := c.Upgrade(ctx, bytes.NewReader(b), strings.Repeat("00", 32), nil); err == nil || !strings.Contains(err.Error(), "the image has the checksum") {
+		if err := c.Upgrade(ctx, bytes.NewReader(b), api.UpgradeOptions{SHA256: strings.Repeat("00", 32)}, nil); err == nil || !strings.Contains(err.Error(), "the image has the checksum") {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -153,8 +153,19 @@ func TestLifeCycle(t *testing.T) {
 	v, c = start()
 	wantSlots(t, c, "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
 
-	// And back.
-	check(t, c.Do(ctx, "POST", "/v1/system/software/rollback", nil, nil, nil))
+	// Staged, it waits until it is selected.
+	func() {
+		f, err := os.Open(out + "axion.img")
+		check(t, err)
+		defer func() { _ = f.Close() }()
+		check(t, c.Upgrade(ctx, f, api.UpgradeOptions{Stage: true}, nil))
+	}()
+	wantSlots(t, c, "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
+	reboot(t, v, c)
+	v, c = start()
+	wantSlots(t, c, "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
+	check(t, c.Do(ctx, "POST", "/v1/system/software/boot", nil, api.BootRequest{Slot: "a"}, nil))
+	wantSlots(t, c, "a:ok running=false default=false next=true | b:ok running=true default=true next=false")
 	reboot(t, v, c)
 	_, c = start()
 	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
@@ -171,7 +182,7 @@ func TestUEFI(t *testing.T) {
 		f, err := os.Open(out + "axion.img")
 		check(t, err)
 		defer f.Close()
-		check(t, c.Upgrade(ctx, f, "", nil))
+		check(t, c.Upgrade(ctx, f, api.UpgradeOptions{}, nil))
 		reboot(t, v, c)
 		boot(t, args(fw, disk, nic("18453"))...)
 		wantSlots(t, remote(t, "18453"), "a:ok running=false default=false next=false | b:ok running=true default=true next=false")

@@ -180,6 +180,25 @@ show system software                    versions and checksums in both slots
 request system software rollback        boot the other one next time
 ```
 
+### Install now, boot later
+
+With `stage`, an image is installed and checked, but restarts go on with the
+running version until you select the other slot:
+
+```
+request system software add https://example.net/axion.img stage
+request system software boot b          when the time has come
+request system reboot
+```
+
+* `boot` takes `a` or `b`. Selecting the running slot takes back what an upgrade
+  or `boot` has selected, as long as you have not restarted.
+* Whatever way the other slot is selected, it is tried once and becomes the
+  default only if it works.
+* A new image replaces a staged one: there is only one unused slot. It also
+  replaces the previous version, so there is nothing to roll back to until the
+  new one runs.
+
 ## Recovery
 
 | Problem | |

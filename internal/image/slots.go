@@ -53,6 +53,9 @@ type Slot struct {
 // ErrNotInstalled is returned when the system runs from an ISO.
 var ErrNotInstalled = errors.New("the system is not installed on a disk")
 
+// ErrNoSlot is returned for names of slots that do not exist.
+var ErrNoSlot = errors.New("the slots are a and b")
+
 func (s *Slots) other() string {
 	if s.Running == "a" {
 		return "b"
@@ -95,8 +98,9 @@ func (s *Slots) inspect(slot string, read func(io.ReaderAt, ed25519.PublicKey) (
 }
 
 // Upgrade writes a bundle to the unused slot and boots it once at the next
-// start. It stays only if Confirm is called then.
-func (s *Slots) Upgrade(bundle io.Reader) (*Manifest, error) {
+// start. It stays only if Confirm is called then. With stage, the slot is not
+// booted before Boot selects it.
+func (s *Slots) Upgrade(bundle io.Reader, stage bool) (*Manifest, error) {
 	if s.Running == "" {
 		return nil, ErrNotInstalled
 	}
@@ -116,8 +120,8 @@ func (s *Slots) Upgrade(bundle io.Reader) (*Manifest, error) {
 		return nil, err
 	}
 	m, err := s.inspect(s.other(), Verify)
-	if err != nil {
-		return nil, err
+	if err != nil || stage {
+		return m, err
 	}
 	return m, s.try(s.other())
 }
@@ -161,6 +165,33 @@ func (s *Slots) Rollback() (*Manifest, error) {
 		return nil, err
 	}
 	return m, s.try(s.other())
+}
+
+// Boot selects the slot for the next start. Like after an upgrade, the other one
+// must prove itself. Selecting the running one takes that back.
+func (s *Slots) Boot(slot string) (*Manifest, error) {
+	switch {
+	case s.Running == "":
+		return nil, ErrNotInstalled
+	case slot != "a" && slot != "b":
+		return nil, ErrNoSlot
+	case slot != s.Running:
+		return s.Rollback()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	env, err := s.Env.Load()
+	if err != nil {
+		return nil, err
+	}
+	if env[envDefault] != slot {
+		return nil, errors.New("the running system is not confirmed yet, so the next start is up to the other slot")
+	}
+	m, err := s.inspect(slot, Verify)
+	if err != nil {
+		return nil, err
+	}
+	return m, s.try("")
 }
 
 // Confirmed tells whether the running slot is also the default.

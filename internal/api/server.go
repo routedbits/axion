@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"github.com/jvoss/axion/internal/features/interfaces"
 	"github.com/jvoss/axion/internal/features/system"
 	"github.com/jvoss/axion/internal/health"
+	"github.com/jvoss/axion/internal/image"
 	"github.com/jvoss/axion/internal/logs"
 	"github.com/jvoss/axion/internal/metrics"
 	"github.com/jvoss/axion/internal/netif"
@@ -322,7 +324,23 @@ func (s *Server) Handler() http.Handler {
 		c := http.NewResponseController(w)
 		deadline := time.Now().Add(uploadTimeout)
 		_ = errors.Join(c.SetReadDeadline(deadline), c.SetWriteDeadline(deadline)) // keep the default if unsupported
-		return s.Platform.Upgrade(r.Body, r.URL.Query().Get("sha256"))
+		q := r.URL.Query()
+		stage, err := strconv.ParseBool(cmp.Or(q.Get("stage"), "false"))
+		if err != nil {
+			return nil, badRequest(errors.New("stage must be true or false"))
+		}
+		return s.Platform.Upgrade(r.Body, UpgradeOptions{SHA256: q.Get("sha256"), Stage: stage})
+	})
+	s.route(mux, "POST /v1/system/software/boot", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[BootRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		m, err := s.Platform.BootSlot(req.Slot)
+		if errors.Is(err, image.ErrNoSlot) {
+			err = badRequest(err)
+		}
+		return m, err
 	})
 	s.route(mux, "POST /v1/system/software/rollback", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
 		return s.Platform.RollbackSoftware()
