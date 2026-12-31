@@ -24,7 +24,7 @@ routing-instances { %[1]s { interface [ %[2]s %[3]s ]; %[4]s %[5]s } }
 	}
 	const only = "routing-options { static { 10.92.9.0/24 { discard; } 2001:db8:9209::/48 { discard; } } }\n"
 	n := start(t, map[string]string{
-		"middle": base(1) + instance("red", "eth1", "eth2") + instance("blue", "eth3", "eth4"),
+		"middle": base(1) + instance("MGMT", "eth1", "eth2") + instance("blue", "eth3", "eth4"),
 		"a1":     base(2, 12) + external(1, 12, "bfd;"), "a2": base(3, 13) + external(1, 13, "bfd;"),
 		"b1": base(2, 12) + external(1, 12, "bfd;"), "b2": base(3, 13) + external(1, 13, "bfd;") + only,
 	}, link{"middle:eth1", "a1:eth1"}, link{"middle:eth2", "a2:eth1"}, link{"middle:eth3", "b1:eth1"}, link{"middle:eth4", "b2:eth1"})

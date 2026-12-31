@@ -67,6 +67,8 @@ routing-instances {
 }
 ```
 
+* A name has up to 11 letters, digits and `-`, with a letter first. Capital letters count, but
+  two names cannot differ in them only.
 * An interface belongs to one instance. Moving it interrupts its traffic.
 * `router-id` and `autonomous-system` are taken from the global
   `routing-options` unless the instance has its own.

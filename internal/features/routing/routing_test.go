@@ -233,7 +233,7 @@ policy-options { policy-statement ALL { term all { then { as-path-prepend 1; acc
 routing-options { router-id 1.1.1.1; autonomous-system 65000; }
 protocols { bgp { group g { type external; peer-as 65001; neighbor 192.0.2.1; } } }
 routing-instances {
-  cust-a { interface eth1; routing-options { autonomous-system 65100; static { 10.0.0.0/8 { discard; } } }
+  Cust-A { interface eth1; routing-options { autonomous-system 65100; static { 10.0.0.0/8 { discard; } } }
     protocols { bgp { group g { type external; bfd; peer-as 65001; import ALL; export ALL; neighbor 192.0.2.1; listen-range 2001:db8::/64; } } }
     import-from default { policy DEF; } import-from b { policy ALL; } }
   b { interface eth2; routing-options { router-id 2.2.2.2; } }
@@ -241,12 +241,12 @@ routing-instances {
 	testutil.WantErrors(t, (Feature{}).Validate(c))
 	got := Render(c)
 	for _, want := range []string{
-		"ipv4 table vrf_cust_ma__master4;", `protocol direct vrf_cust_ma__direct1 { vrf "vrf-cust-a"; ipv4 { table vrf_cust_ma__master4; };`,
-		"protocol bgp bgp_192_0_2_1 {\n\tvrf default;", "protocol bgp vrf_cust_ma__bgp_192_0_2_1 {\n\tvrf \"vrf-cust-a\";",
-		"local as 65100;", "bgp_path.prepend(65100)", "protocol bgp vrf_cust_ma__bgp_range_2001_db8___64 {",
-		"protocol pipe vrf_cust_ma__from_master4 { table vrf_cust_ma__master4; peer table master4; import filter { policy_DEF",
-		"protocol pipe vrf_cust_ma__from_b__master6 { table vrf_cust_ma__master6; peer table vrf_b__master6;",
-		fmt.Sprintf("kernel table %d;", vrf.Table("cust-a")), `protocol bfd vrf_cust_ma__bfd1 { vrf "vrf-cust-a"; }`,
+		"ipv4 table vrf_Cust_mA__master4;", `protocol direct vrf_Cust_mA__direct1 { vrf "vrf-Cust-A"; ipv4 { table vrf_Cust_mA__master4; };`,
+		"protocol bgp bgp_192_0_2_1 {\n\tvrf default;", "protocol bgp vrf_Cust_mA__bgp_192_0_2_1 {\n\tvrf \"vrf-Cust-A\";",
+		"local as 65100;", "bgp_path.prepend(65100)", "protocol bgp vrf_Cust_mA__bgp_range_2001_db8___64 {",
+		"protocol pipe vrf_Cust_mA__from_master4 { table vrf_Cust_mA__master4; peer table master4; import filter { policy_DEF",
+		"protocol pipe vrf_Cust_mA__from_b__master6 { table vrf_Cust_mA__master6; peer table vrf_b__master6;",
+		fmt.Sprintf("kernel table %d;", vrf.Table("Cust-A")), `protocol bfd vrf_Cust_mA__bfd1 { vrf "vrf-Cust-A"; }`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -257,10 +257,10 @@ routing-instances {
 		t.Errorf("peers %v", p)
 	}
 	testutil.WantErrors(t, (Feature{}).Validate(parse(t, `interfaces { eth1; } routing-instances { a { interface [ eth1 eth2 ]; import-from a { policy X; } }
-  b { interface eth1; import-from c; protocols { bgp { group g { type internal; neighbor 192.0.2.1; } } } } default; }`)),
+  b { interface eth1; import-from c; protocols { bgp { group g { type internal; neighbor 192.0.2.1; } } } } B; default; Default; }`)),
 		"a interface eth2: is not configured", "a import-from a: is not another", "b interface eth1: is already in instance a",
 		"b protocols bgp: needs routing-options router-id", "b protocols bgp: needs routing-options autonomous-system", "b import-from c: is not another", "b import-from c: needs a policy",
-		"default: this name is reserved")
+		"instances B: differs from b only in capital letters", "instances default: this name is reserved", "instances Default: this name is reserved")
 }
 
 func TestRenderKernelAndRPKI(t *testing.T) {
