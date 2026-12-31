@@ -109,6 +109,7 @@ asks for it with bad intentions.
 | `internal/logs`, `telemetry` | One buffer for kernel, BIRD and daemon; shipping to Loki, syslog and remote write |
 | `internal/collector` | Metrics, for scraping and for remote write |
 | `internal/health` | Watchdog |
+| `internal/cpu` | Load of the processors and processes |
 | `internal/gateway` | Pings the gateways of static routes |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |

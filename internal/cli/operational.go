@@ -77,6 +77,8 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
 				{name: "clock", help: "Time, and how well it follows the NTP servers", run: noArgs(showClock), data: true},
 				{name: "guest-agent", help: "What the host of this virtual machine may do, and has asked for", run: noArgs(showGuest), data: true},
+				{name: "cpu", help: "What the processors do, each of them, now and over the last minutes", run: noArgs(showCPU), data: true},
+				{name: "processes", help: "All processes, the busiest first", run: noArgs(showProcesses), data: true},
 				{name: "memory", help: "Memory, and what was done to protect it", run: noArgs(showMemory), data: true},
 				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
 				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},

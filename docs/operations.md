@@ -89,8 +89,12 @@ monitor interfaces              bandwidth
 monitor bgp                     sessions, routes, updates per second
 monitor firewall                packets per second and term
 show system                     version, memory, CPU
-show system services            processes: health, memory, restarts
+show system services            BIRD and the daemon: health, memory, restarts
+show system cpu                 what each processor does
+show system processes           all processes, the busiest first
 ```
+
+`show system processes | refresh` repeats it until you press `q`.
 
 ## Troubleshooting
 
@@ -105,6 +109,7 @@ show system services            processes: health, memory, restarts
 | Do packets arrive at all? | `monitor traffic eth0 filter "tcp port 179"` |
 | Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |
 | Does the firewall drop it? | `show firewall`, see `control-plane` too |
+| Is the router too slow? | `show system cpu`, see [below](#when-the-router-is-busy) |
 | Is the cable or module bad? | `show interfaces eth0`, `show interfaces eth0 pluggables` |
 
 Look at packets in Wireshark:
@@ -132,6 +137,26 @@ show system services
 request system service restart bird      all sessions restart
 request system service restart axion     management only, routing goes on
 ```
+
+## When the router is busy
+
+`show system cpu` shows how busy each processor is: over the last seconds, and on average over
+1, 5 and 15 minutes. The other columns say with what, over the last seconds:
+
+| | |
+|---|---|
+| `Programs` | BIRD, the daemon and others; `show system processes` tells which. BIRD is busy when many routes change |
+| `Kernel` | Work of the kernel for programs, such as installing routes; interrupts, and encryption of WireGuard |
+| `Packets` | Forwarding, firewall and NAT |
+| `Disk` | Nothing to do, but a program waits for a disk. Counts as idle |
+| `Stolen` | The hypervisor gave the time to other virtual machines |
+
+A network card spreads its connections over the processors, so one can be full of packets while
+the others idle. The first row is the average of all.
+
+A container sees all processors of its host, but only its own processes.
+
+The metric `axion_cpu_seconds_total` has the same split for each processor.
 
 ## When the memory does not suffice
 

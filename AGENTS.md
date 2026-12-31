@@ -36,6 +36,7 @@ before a change that crosses packages.
 | `internal/privileged` | The few operations that run as root, for the daemon that does not |
 | `internal/memguard` | Stops BGP before the machine hangs for want of memory |
 | `internal/clock` | NTP client |
+| `internal/cpu` | What the processors do, and which processes use them |
 | `internal/gateway` | Pings the gateways of static routes |
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
