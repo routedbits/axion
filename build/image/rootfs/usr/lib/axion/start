@@ -44,13 +44,25 @@ mkdir /sys/fs/cgroup/axion
 # Only if possible (low, not min): files that it writes count too, and what the
 # kernel cannot take back during an upgrade ends the daemon on a small machine.
 echo 24M >/sys/fs/cgroup/axion/memory.low
+# A leak must not take the memory of BIRD. The daemon starts again before that, see
+# package health. If it is too late for that, the kernel ends it at this limit, and only
+# it: an eighth of the memory, from 128 to 256 MB. Not on small machines: the limit
+# includes the program and files, and to stay below it, the kernel would read them again
+# and again until the watchdog restarts the machine. An upgrade is enough for that.
+management=$(awk '/^MemTotal/ { all = $2 / 1024; m = int(all / 8); print (all < 400 ? 0 : m < 128 ? 128 : m > 256 ? 256 : m) }' /proc/meminfo)
+if [ "$management" -gt 0 ]; then
+	echo "${management}M" >/sys/fs/cgroup/axion/memory.max
+	echo 0 >/sys/fs/cgroup/axion/memory.swap.max # it would only delay that
+else
+	management=128
+fi
 # BIRD must not take all of the memory: the machine would stand still, with
 # everything that could do something about it. At its limit the kernel ends BIRD
 # only, and package memguard keeps BGP down for a while. The limit includes most
-# of the routes in the kernel, but not all: 30 % come on top. 190 MB are for the
-# rest of the system.
+# of the routes in the kernel, but not all: 30 % come on top. What the management may
+# use is not for BIRD, and neither are 62 MB for the rest of the system.
 mkdir /sys/fs/cgroup/bird
-awk '/^MemTotal/ { m = int(($2 / 1024 - 190) / 1.3); print (m > 40 ? m : 40) "M" }' /proc/meminfo >/sys/fs/cgroup/bird/memory.max
+awk -v rest=$((management + 62)) '/^MemTotal/ { m = int(($2 / 1024 - rest) / 1.3); print (m > 40 ? m : 40) "M" }' /proc/meminfo >/sys/fs/cgroup/bird/memory.max
 # A little may be compressed. With more, it would only become slow first.
 awk '/^MemTotal/ { print int($2 / 1024 / 8) "M" }' /proc/meminfo >/sys/fs/cgroup/bird/memory.swap.max
 

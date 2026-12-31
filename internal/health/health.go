@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/supervise"
 )
 
@@ -40,6 +42,14 @@ const (
 	busyShare   = 0.05 // of the time of one CPU
 	killAfter   = 10 * time.Second
 	ticksPerSec = 100 // USER_HZ, the same on all platforms
+	// Percent of a limit from which on it is logged, and below which it is over.
+	nearLimit, belowLimit = 70, 60
+	// The daemon starts anew if it uses more than a quarter of the memory of the
+	// machine alone, or 75 % of its limit. It never needs less than leastMemory.
+	restartAt   = 75
+	leastMemory = 24 << 20
+	// Seconds that it must have run for that: the first time, and at most.
+	minUptime, maxUptime = 120, 3600
 )
 
 // ErrUnknown is returned for services that do not exist.
@@ -65,7 +75,24 @@ type Service struct {
 	Memory     int64   `json:"memory_bytes"`
 	Swapped    int64   `json:"swapped_bytes"`
 	CPU        float64 `json:"cpu_seconds"`
+	// Limit is missing if there is none.
+	Limit *Limit `json:"memory_limit,omitempty"`
+
+	own int64 // memory of the process alone, without the program and other files
 }
+
+// Limit is what a service and what belongs to it may use together. The kernel ends
+// the largest of its processes when they need more.
+type Limit struct {
+	Max  int64 `json:"max_bytes"`
+	Used int64 `json:"used_bytes"` // without what the kernel can take back at once
+	// Ends counts processes that were ended for want of memory since the machine
+	// started: at the limit, or because the whole machine had none left.
+	Ends int64 `json:"ends"`
+}
+
+// Percent tells how close to the limit the service is.
+func (l Limit) Percent() float64 { return 100 * float64(l.Used) / float64(l.Max) }
 
 // Monitor watches BIRD and the management daemon, which it is a part of.
 type Monitor struct {
@@ -81,6 +108,14 @@ type Monitor struct {
 	// Watchdog is the device that resets the machine unless it hears from
 	// this process regularly. Empty for none.
 	Watchdog string
+	// Groups is where the kernel limits memory, with one directory per service.
+	Groups string
+	// File remembers what was logged about them, if this process restarts.
+	File string
+	// Busy tells whether a restart of this process would interrupt a commit.
+	Busy func() bool
+	// Wanted returns how much memory the administrator gave this process for the log.
+	Wanted func() int64
 	// Parts are those of the management daemon.
 	Parts *supervise.Supervisor
 
@@ -88,6 +123,9 @@ type Monitor struct {
 
 	mu    sync.Mutex
 	state map[string]*state
+	again again
+
+	over bool // too much memory at the last check; only Run uses it
 }
 
 type state struct {
@@ -97,6 +135,9 @@ type state struct {
 	cpu           float64
 	checked       time.Time
 	err           error
+	near          bool  // to its limit, and that was logged
+	ends          int64 // that were logged
+	known         bool  // whether ends is
 }
 
 // PID returns the process ID of a service, or 0.
@@ -124,6 +165,7 @@ func (m *Monitor) RunBird(ctx context.Context) {
 func (m *Monitor) Run(ctx context.Context) {
 	dog := m.openWatchdog()
 	defer dog.close()
+	m.recall(m.Log.With("part", "watchdog"))
 	m.every(ctx, func() {
 		m.check(ctx, Axion)
 		if !m.hangs(Axion) {
@@ -156,9 +198,13 @@ func (s *state) hangs() bool { return s.idle >= maxFailures || s.failures >= max
 
 func (m *Monitor) check(ctx context.Context, name string) {
 	pid, log := m.pid(name), m.Log.With("part", map[string]string{Axion: "watchdog", Bird: "bird-watchdog"}[name])
-	usage := Service{PID: pid}
+	usage := Service{Name: name, PID: pid}
 	if pid != 0 {
 		m.usage(&usage)
+	}
+	if name == Axion && m.leaks(usage, log) {
+		m.Exit()
+		return
 	}
 	c, cancel := context.WithTimeout(ctx, min(checkTimeout, cmp.Or(m.interval, checkInterval)))
 	err := m.Checks[name](c)
@@ -197,6 +243,7 @@ func (m *Monitor) check(ctx context.Context, name string) {
 	default:
 		s.failures, s.idle = 0, 0
 	}
+	m.limits(name, usage.Limit, s, log)
 	s.err = err
 	failures, hangs := s.failures, s.hangs()
 	m.mu.Unlock()
@@ -265,6 +312,9 @@ func (m *Monitor) Services() ([]Service, error) {
 				s.Problem = st.err.Error()
 			}
 		}
+		if n := m.again.Times; n > 0 && name == Axion {
+			s.LastError = fmt.Sprintf("needed too much memory and was started again (%d in total since the machine started)", n)
+		}
 		m.mu.Unlock()
 		if s.PID != 0 {
 			m.usage(&s)
@@ -283,8 +333,169 @@ func (m *Monitor) Services() ([]Service, error) {
 	return out, nil
 }
 
+// again is what the daemon leaves for the next one when it starts anew because it
+// needs too much memory.
+type again struct {
+	Times int   `json:"times"`
+	Row   int   `json:"row"` // of them without a long time between
+	Used  int64 `json:"used_mib"`
+	Max   int64 `json:"allowed_mib"`
+	Told  bool  `json:"told"` // the log of the daemon that wrote this is gone
+}
+
+func (m *Monitor) againFile() string { return m.File + ".again" }
+
+// recall logs that the previous daemon needed too much memory.
+func (m *Monitor) recall(log *slog.Logger) {
+	b, err := os.ReadFile(m.againFile())
+	if err != nil {
+		return // it did not
+	}
+	var a again
+	if err := json.Unmarshal(b, &a); err != nil {
+		log.Warn("cannot tell why the daemon was started again", "error", err)
+		return
+	}
+	m.mu.Lock()
+	m.again = a
+	m.mu.Unlock()
+	if !a.Told {
+		log.Error("the management daemon needed too much memory and was started again", "times", a.Times, "used_mib", a.Used, "allowed_mib", a.Max)
+		a.Told = true
+		m.remember(a, log)
+	}
+}
+
+func (m *Monitor) remember(a again, log *slog.Logger) {
+	b, _ := json.Marshal(a) // cannot fail
+	if err := engine.WriteFileAtomic(m.againFile(), b, 0o600); err != nil {
+		log.Warn("cannot save why the daemon starts again", "error", err)
+	}
+}
+
+// most is what this process may use alone, or 0 if nobody knows.
+func (m *Monitor) most(l *Limit) int64 {
+	if m.Groups == "" {
+		return 0 // in a container, others decide
+	}
+	b, _ := os.ReadFile(filepath.Join(m.Proc, "meminfo"))
+	var total int64
+	for l := range strings.Lines(string(b)) {
+		if rest, ok := strings.CutPrefix(l, "MemTotal:"); ok {
+			kib, _ := strconv.ParseInt(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "kB")), 10, 64)
+			total = kib << 10
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	most := max(total/4, leastMemory)
+	if m.Wanted != nil {
+		most += m.Wanted()
+	}
+	if l != nil {
+		most = min(most, l.Max/100*restartAt)
+	}
+	return most
+}
+
+// leaks tells whether this process should start anew, because it needs far
+// more memory than usual. Waiting for the kernel is no alternative: a machine without
+// memory first reads the same parts of the program from the disk again and again, and
+// does nothing else.
+//
+// Only the memory of this process counts, and what of it is compressed. What its
+// children and the firewall in the kernel need would not be less after a restart.
+func (m *Monitor) leaks(s Service, log *slog.Logger) bool {
+	m.mu.Lock()
+	a := m.again
+	m.mu.Unlock()
+	// If it needs so much all the time, restarts would only repeat, and nobody could log
+	// in. So the pauses grow.
+	pause := min(int64(minUptime)<<min(a.Row, 10), maxUptime)
+	most := m.most(s.Limit)
+	over := func(s Service) bool { return most > 0 && s.own >= most }
+	if !over(s) || s.Uptime < pause {
+		m.over = false
+		return false
+	}
+	debug.FreeOSMemory() // it may have been needed for a moment only
+	m.usage(&s)
+	if !over(s) {
+		m.over = false
+		return false
+	}
+	if !m.over { // it may still be in use, for a commit or an answer
+		m.over = true
+		return false
+	}
+	if m.Busy != nil && m.Busy() {
+		return false
+	}
+	if a.Row++; s.Uptime > 2*maxUptime {
+		a.Row = 1
+	}
+	a.Times, a.Used, a.Max, a.Told = a.Times+1, s.own>>20, most>>20, false
+	m.remember(a, log)
+	log.Error("the management daemon needs too much memory, starting it again", "used_mib", a.Used, "allowed_mib", a.Max)
+	return true
+}
+
+// limits warns before a service reaches its limit, and says why it was ended. It
+// needs the lock.
+func (m *Monitor) limits(name string, l *Limit, s *state, log *slog.Logger) {
+	if l == nil {
+		return
+	}
+	file := m.File + "." + name
+	if !s.known {
+		b, _ := os.ReadFile(file) // none, if nothing was ended
+		s.ends, _ = strconv.ParseInt(string(b), 10, 64)
+		s.known = true
+	}
+	if l.Ends > s.ends {
+		s.ends = l.Ends
+		log.Error("the kernel ended a process of a service for want of memory", "service", name, "times", l.Ends, "limit_mib", l.Max>>20)
+		if err := os.WriteFile(file, strconv.AppendInt(nil, l.Ends, 10), 0o600); err != nil {
+			log.Warn("this will be logged again after a restart", "error", err)
+		}
+	}
+	switch p := l.Percent(); {
+	case p >= nearLimit && !s.near:
+		s.near = true
+		log.Warn("a service has nearly reached its memory limit", "service", name, "used_mib", l.Used>>20, "limit_mib", l.Max>>20)
+	case p < belowLimit:
+		s.near = false
+	}
+}
+
+// limit reads the limit of a service, or returns nil if it has none.
+func (m *Monitor) limit(name string) *Limit {
+	if m.Groups == "" {
+		return nil
+	}
+	read := func(file, key string) int64 {
+		b, _ := os.ReadFile(filepath.Join(m.Groups, name, file)) // 0 if it is missing
+		for l := range strings.Lines(string(b)) {
+			if rest, ok := strings.CutPrefix(l, key); ok {
+				n, _ := strconv.ParseInt(strings.TrimSpace(rest), 10, 64) // "max" for none
+				return n
+			}
+		}
+		return 0
+	}
+	l := &Limit{Max: read("memory.max", ""), Ends: read("memory.events", "oom_kill ")}
+	if l.Max == 0 {
+		return nil
+	}
+	// Files in memory (shmem) count as files, but cannot be taken back.
+	l.Used = max(read("memory.current", "")-read("memory.stat", "file ")+read("memory.stat", "shmem ")-read("memory.stat", "slab_reclaimable "), 0)
+	return l
+}
+
 // usage reads what the kernel knows about a process. It may end meanwhile.
 func (m *Monitor) usage(s *Service) {
+	s.Limit, s.own = m.limit(s.Name), 0
 	dir := filepath.Join(m.Proc, strconv.Itoa(s.PID))
 	status, _ := os.ReadFile(filepath.Join(dir, "status"))
 	for l := range strings.Lines(string(status)) {
@@ -298,10 +509,13 @@ func (m *Monitor) usage(s *Service) {
 					s.User = u.Username
 				}
 			}
+		case "RssAnon":
+			s.own += kib << 10
 		case "VmRSS":
 			s.Memory = kib << 10
 		case "VmSwap":
 			s.Swapped = kib << 10
+			s.own += kib << 10
 		}
 	}
 	stat, _ := os.ReadFile(filepath.Join(dir, "stat"))

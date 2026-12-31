@@ -77,7 +77,7 @@ type Server struct {
 	// for the default.
 	RevokeInterval time.Duration
 
-	streams, expensive quota
+	streams, expensive, configs quota
 }
 
 type ctxKey int
@@ -172,6 +172,13 @@ type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 // text is a value that is sent as it is.
 type text struct{ contentType, body string }
 
+// configs are the requests for a configuration, which may be large. They do not wait
+// for the expensive ones, because nobody can repair anything without them.
+var configs = map[string]bool{
+	"GET /v1/config":      true,
+	"GET /v1/config/diff": true,
+}
+
 // expensive are the requests that take much memory or time for a short question.
 var expensive = map[string]bool{
 	"GET /v1/routes":           true,
@@ -186,7 +193,13 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var v any
-		costs := expensive[pattern]
+		var costs *quota
+		switch {
+		case expensive[pattern]:
+			costs = &s.expensive
+		case configs[pattern]:
+			costs = &s.configs
+		}
 		done := func() {}
 		defer func() { done() }() // when the answer has been sent
 		err := func() (err error) {
@@ -200,11 +213,11 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 				}
 				trust(r.Context())
 				r = r.WithContext(context.WithValue(r.Context(), identityKey, id))
-				if costs {
-					if err := s.expensive.wait(r.Context(), id.User); err != nil {
+				if costs != nil {
+					if err := costs.wait(r.Context(), id.User); err != nil {
 						return err
 					}
-					done = func() { s.expensive.give(id.User) }
+					done = func() { costs.give(id.User) }
 				}
 				if r.Method != http.MethodGet {
 					s.Log.Info("request", "user", id.User, "method", r.Method, "path", r.URL.Path, "from", r.RemoteAddr)
@@ -235,6 +248,7 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 func (s *Server) Handler() http.Handler {
 	s.streams.perUser, s.streams.total = 8, 32
 	s.expensive.perUser, s.expensive.total = 2, 4
+	s.configs.perUser, s.configs.total = 2, 8
 	mux := http.NewServeMux()
 	s.route(mux, "POST /v1/login", auth.None, s.login)
 	s.route(mux, "GET /v1/banner", auth.None, func(http.ResponseWriter, *http.Request) (any, error) {
@@ -544,15 +558,16 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {
 	})
 }
 
-// limit reads how many entries of a table are wanted.
+// limit reads how many entries of a table are wanted. An answer is in memory until the
+// client has read it, so its size is bounded.
 func limit(q url.Values, def int) (int, error) {
 	l := q.Get("limit")
 	if l == "" {
 		return def, nil
 	}
 	n, err := strconv.Atoi(l)
-	if err != nil || n < 1 || n > 100*def {
-		return 0, badRequest(fmt.Errorf("limit must be from 1 to %d", 100*def))
+	if err != nil || n < 1 || n > 10*def {
+		return 0, badRequest(fmt.Errorf("limit must be from 1 to %d", 10*def))
 	}
 	return n, nil
 }

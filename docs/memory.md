@@ -10,7 +10,7 @@ prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 
 **Take 1 GB for one full table, 2 GB for two**, and more if you can: tables grow, and an
 upgrade needs memory too. BIRD has a limit, so that the router stays reachable when a
-table does not fit: about 600 MB with 1 GB, and 1.4 GB with 2 GB. Beyond it, [BGP is
+table does not fit: about 600 MB with 1 GB, and 1.3 GB with 2 GB. Beyond it, [BGP is
 stopped](operations.md#when-the-memory-does-not-suffice) for a while.
 Without a full table, 128 MB are enough. **RPKI comes on top**: with it and a full table,
 take 2 GB.
@@ -25,7 +25,7 @@ somewhat, and real VMs load much faster.
   because attributes that are equal are stored once.
 * **The kernel**: about 330 MB for a full table, no matter how many neighbors
   send it.
-* **The rest**: less than 100 MB, of which the management daemon has 10 to 16 MB.
+* **The rest**: less than 100 MB, of which the management daemon has 10 to 20 MB.
 
 `show system memory` tells how much is in use. These statements cost memory:
 

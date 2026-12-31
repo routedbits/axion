@@ -446,12 +446,16 @@ func showMemory(s *Shell, ctx context.Context) error {
 		p := r.Protection
 		s.printf("Available   %d of %d MiB\nCompressed  %d MiB\nStalled     %.0f %% of the time for want of memory\n\n", r.Available>>20, r.Total>>20, r.Swapped>>20, p.Stalled)
 		s.table(func(row func(...any)) {
-			row("Process", "Resident", "Compressed")
+			row("Process", "Resident", "Compressed", "Limit", "Used of it", "Ended")
 			for _, x := range r.Services {
 				if x.Part {
 					continue // of a process that is listed
 				}
-				row(x.Name, fmt.Sprintf("%d MiB", x.Memory>>20), fmt.Sprintf("%d MiB", x.Swapped>>20))
+				limit, used, ends := "-", "-", "-"
+				if l := x.Limit; l != nil {
+					limit, used, ends = fmt.Sprintf("%d MiB", l.Max>>20), fmt.Sprintf("%.0f%%", l.Percent()), fmt.Sprint(l.Ends)
+				}
+				row(x.Name, fmt.Sprintf("%d MiB", x.Memory>>20), fmt.Sprintf("%d MiB", x.Swapped>>20), limit, used, ends)
 			}
 		})
 		s.printf("\n")

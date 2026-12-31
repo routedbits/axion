@@ -81,6 +81,7 @@ exit. The daemon's watchdog restarts services that run but do not answer.
 | What fails | What happens |
 |---|---|
 | Daemon | init starts it again. BIRD, forwarding and the firewall go on; logins and changes that are not committed are lost |
+| The daemon needs too much memory | It starts again before it reaches its limit, with growing pauses, but not during a commit. If that is too late, the kernel ends it at its limit, on machines with about 512 MB or more |
 | BIRD | init starts it again, and all sessions with it. Management goes on |
 | A part of the daemon, such as NTP or backups | `internal/supervise` starts only that part again, with growing pauses. The same if it returns, or does not finish its work in 10 minutes |
 | A part that does not stop when told to | The daemon ends, because Go cannot end it from outside |

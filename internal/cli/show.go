@@ -739,6 +739,10 @@ func showService(s *Shell, ctx context.Context, x health.Service) error {
 				row("User", cmp.Or(x.User, "-"))
 				row("Memory", mebibytes(x.Memory))
 				row("Swapped", mebibytes(x.Swapped))
+				if l := x.Limit; l != nil {
+					row("Memory limit", fmt.Sprintf("%s, %.0f%% used", mebibytes(l.Max), l.Percent()))
+					row("Ended by the kernel", fmt.Sprint(l.Ends))
+				}
 				row("CPU time", fmt.Sprintf("%.1fs", x.CPU))
 			}
 			row("A restart interrupts", cmp.Or(x.Interrupts, "nothing"))

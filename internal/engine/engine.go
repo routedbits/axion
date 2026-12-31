@@ -100,7 +100,10 @@ func (e *Engine) Boot(ctx context.Context, recovery bool) error {
 			break
 		}
 		tree := config.New(e.schema)
-		err := tree.ParseText(c.Config)
+		full, err := e.store.Read(c.Seq)
+		if err == nil {
+			err = tree.ParseText(full.Config)
+		}
 		if err == nil {
 			err = e.validate(tree)
 		}
@@ -201,7 +204,8 @@ func (e *Engine) Edit(lock string, f func(c *config.Node) error) error {
 }
 
 // History lists persisted commits, newest first. Index 0 is the running
-// configuration unless an unconfirmed commit is active.
+// configuration unless an unconfirmed commit is active. They come without their
+// configurations, see At.
 func (e *Engine) History() ([]Commit, error) { return e.store.List() }
 
 // At returns the configuration that "rollback n" refers to.
@@ -213,8 +217,12 @@ func (e *Engine) At(n int) (*config.Node, error) {
 	if n < 0 || n >= len(commits) {
 		return nil, errors.Join(ErrNoCommit, err)
 	}
+	c, err := e.store.Read(commits[n].Seq)
+	if err != nil {
+		return nil, err
+	}
 	tree := config.New(e.schema)
-	return tree, tree.ParseText(commits[n].Config)
+	return tree, tree.ParseText(c.Config)
 }
 
 // Rollback loads commit n into the candidate.
@@ -348,8 +356,10 @@ func (e *Engine) persist(c *config.Node, o CommitOptions) error {
 	var seq uint64
 	if len(commits) > 0 {
 		seq = commits[0].Seq
-		if commits[0].Config == text && o.Comment == "" {
-			return nil // nothing new to remember
+		if o.Comment == "" {
+			if last, err := e.store.Read(seq); err == nil && last.Config == text {
+				return nil // nothing new to remember
+			}
 		}
 	}
 	return e.store.Append(Commit{Seq: seq + 1, Time: e.Now().UTC(), User: o.User, Comment: o.Comment, Config: text})
@@ -368,6 +378,16 @@ func (e *Engine) expire(p *pending) {
 	e.running = p.previous
 	e.resetCandidate(p.previous)
 	e.log.Warn("commit was not confirmed, rolled back", "error", err)
+}
+
+// Busy tells whether a commit is under way or waits for its confirmation, so that a
+// restart would interrupt it. It never waits.
+func (e *Engine) Busy() bool {
+	if !e.mu.TryLock() {
+		return true
+	}
+	defer e.mu.Unlock()
+	return e.pending != nil
 }
 
 // PendingUntil returns when an unconfirmed commit will be rolled back, or the

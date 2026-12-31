@@ -114,6 +114,11 @@ func (s Sources) services(_ context.Context, m *metrics.Set) error {
 		m.Add("axion_service_memory_bytes", metrics.Gauge, "Resident memory", float64(x.Memory), "service", x.Name)
 		m.Add("axion_service_swapped_bytes", metrics.Gauge, "Memory in the swap", float64(x.Swapped), "service", x.Name)
 		m.Add("axion_service_cpu_seconds_total", metrics.Counter, "Used CPU time", x.CPU, "service", x.Name)
+		if l := x.Limit; l != nil {
+			m.Add("axion_service_memory_limit_bytes", metrics.Gauge, "Memory at which the kernel ends the service", float64(l.Max), "service", x.Name)
+			m.Add("axion_service_memory_limit_used_bytes", metrics.Gauge, "Memory that counts for the limit", float64(l.Used), "service", x.Name)
+			m.Add("axion_service_memory_ends_total", metrics.Counter, "Processes of the service that the kernel ended for want of memory", float64(l.Ends), "service", x.Name)
+		}
 	}
 	return err
 }

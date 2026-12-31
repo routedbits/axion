@@ -22,7 +22,9 @@ type Commit struct {
 
 // Store keeps the most recent commits, newest first.
 type Store interface {
+	// List leaves out the configurations, which may need much memory together.
 	List() ([]Commit, error)
+	Read(seq uint64) (Commit, error)
 	Append(c Commit) error
 }
 
@@ -46,19 +48,33 @@ func (s DirStore) List() ([]Commit, error) {
 	var out []Commit
 	var errs []error
 	for _, f := range s.files() {
-		b, err := os.ReadFile(f)
+		c, err := read(f)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		var c Commit
-		if err := json.Unmarshal(b, &c); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", f, err))
-			continue
-		}
+		c.Config = ""
 		out = append(out, c)
 	}
 	return out, errors.Join(errs...)
+}
+
+// Read implements Store.
+func (s DirStore) Read(seq uint64) (Commit, error) { return read(s.file(seq)) }
+
+func (s DirStore) file(seq uint64) string {
+	return filepath.Join(s.Dir, fmt.Sprintf("commit-%020d.json", seq))
+}
+
+func read(file string) (c Commit, err error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("%s: %w", file, err)
+	}
+	return c, nil
 }
 
 // Append implements Store.
@@ -70,8 +86,7 @@ func (s DirStore) Append(c Commit) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
-	name := filepath.Join(s.Dir, fmt.Sprintf("commit-%020d.json", c.Seq))
-	if err := WriteFileAtomic(name, b, 0o600); err != nil {
+	if err := WriteFileAtomic(s.file(c.Seq), b, 0o600); err != nil {
 		return err
 	}
 	files := s.files()

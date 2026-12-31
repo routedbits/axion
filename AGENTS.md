@@ -66,6 +66,9 @@ before a change that crosses packages.
   memory limit.
 * **Memory counts.** No data per route in the daemon, no walks through whole
   tables, no dependency without a reason that is worth its size.
+* **Limits are for what can really grow**: BIRD, the daemon, services for strangers. A limit is
+  several times what was measured, grows with the machine, and is announced in the log
+  before it is reached. What must survive has memory reserved instead.
 * **What is not configured costs no memory**, wherever possible: an optional
   feature starts its processes, loads its tables and fills its caches only once it
   is configured, and gives all of it back when it is removed. The project may

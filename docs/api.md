@@ -104,15 +104,15 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |
 | `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
-| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` |
+| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000) |
 | `GET /v1/routes/checks` | read-only | Whether the gateways of static routes answer |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
 | `POST /v1/rpki/clear` | operator | `server`: connect anew |
-| `GET /v1/rpki/prefixes` | read-only | Which AS may announce what: `for` (address or prefix), `as`, `server`, `limit` |
+| `GET /v1/rpki/prefixes` | read-only | Which AS may announce what: `for` (address or prefix), `as`, `server`, `limit` (up to 10000) |
 | `GET /v1/firewall/filters` | read-only | All filters, where they are used, and their terms with packets and bytes |
 | `GET /v1/nat/rules` | read-only | Connections per NAT rule |
-| `GET /v1/nat/translations` | read-only | Active translations: `address` (or prefix), `limit` |
+| `GET /v1/nat/translations` | read-only | Active translations: `address` (or prefix), `limit` (up to 10000) |
 | `GET /v1/firewall/rules` | super-user | nftables ruleset, text |
 | `GET /v1/logs` | read-only | `source`, `level`, `since`, `match`, `last`, `follow` |
 | `GET /v1/metrics` | read-only | Prometheus text format |
