@@ -150,7 +150,8 @@ func (s *Shell) bar(share float64, columns int) string {
 	return s.paint(color, full) + s.paint(dim, strings.Repeat("·", columns-utf8.RuneCountInString(full)))
 }
 
-// sparkline draws the last values, scaled to the highest of them.
+// sparkline draws the last values, scaled to the highest of them. Negative ones are
+// packets that were lost.
 func sparkline(values []float64, columns int) string {
 	if len(values) > columns {
 		values = values[len(values)-columns:]
@@ -162,6 +163,10 @@ func sparkline(values []float64, columns int) string {
 	glyphs := []rune("▁▂▃▄▅▆▇█")
 	out := []rune(strings.Repeat(" ", columns-len(values)))
 	for _, v := range values {
+		if v < 0 {
+			out = append(out, '×')
+			continue
+		}
 		i := 0
 		if top > 0 {
 			i = min(int(v/top*float64(len(glyphs))), len(glyphs)-1)

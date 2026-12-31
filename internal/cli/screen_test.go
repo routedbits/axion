@@ -173,6 +173,12 @@ func TestDrawing(t *testing.T) {
 	if got := sparkline([]float64{9, 0, 1, 2}, 3); got != "▁▅█" {
 		t.Errorf("sparkline %q", got)
 	}
+	if got := sparkline([]float64{2.3, -1, 1}, 3); got != "█×▄" { // lost, after a quick answer
+		t.Errorf("sparkline with a loss: %q", got)
+	}
+	if got := sparkline([]float64{-1, -1}, 3); got != " ××" {
+		t.Errorf("sparkline with losses only: %q", got)
+	}
 	if got := sparkline([]float64{0}, 3); got != "  ▁" {
 		t.Errorf("sparkline %q", got)
 	}

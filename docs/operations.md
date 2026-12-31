@@ -101,7 +101,7 @@ show system processes           all processes, the busiest first
 | Question | Command |
 |---|---|
 | Is the host reachable? | `ping 192.0.2.1`, `ping 2001:db8::1 source 2001:db8:ffff::1` |
-| Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers |
+| Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers; `×` in the history is a lost packet |
 | Which way do packets take? | `traceroute 1.1.1.1`, shown while it runs |
 | Does the MTU fit? | `ping 192.0.2.1 size 1472 do-not-fragment` |
 | Which way does a packet go? | `show route 192.0.2.1` |
