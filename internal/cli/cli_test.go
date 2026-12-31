@@ -176,7 +176,7 @@ func TestLoadFromURL(t *testing.T) {
 	r.fails("load replace "+from+"a "+from+"b", "unexpected")
 	r.contains(r.run("show"), "host-name two", "domain-name example.net") // a failure changes nothing
 	r.run("load replace " + from + "sum sha256 c0ffee")
-	r.run("load merge "+from+"empty")
+	r.run("load merge " + from + "empty")
 	if s := r.run("show"); !strings.Contains(s, "three") || strings.Contains(s, "domain-name") {
 		t.Errorf("not replaced: %s", s)
 	}
