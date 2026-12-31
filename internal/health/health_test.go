@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 type rig struct {
@@ -71,7 +73,8 @@ func wait(t *testing.T, what string, f func() bool) {
 func (r *rig) run(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { r.Run(ctx); close(done) }()
+	bird := supervise.Result("bird", func() error { r.RunBird(ctx); return nil })
+	go func() { r.Run(ctx); <-bird; close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 }
 
@@ -159,7 +162,8 @@ func TestWatchdog(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { r.Run(ctx); close(done) }()
+	bird := supervise.Result("bird", func() error { r.RunBird(ctx); return nil })
+	go func() { r.Run(ctx); <-bird; close(done) }()
 	content := func() string { b, _ := os.ReadFile(r.Watchdog); return string(b) }
 	wait(t, "food", func() bool { return len(content()) > 3 })
 	cancel()
@@ -178,6 +182,7 @@ func TestWatchdogDoesNotWaitForBIRD(t *testing.T) {
 	}
 	asked := make(chan struct{}, 1)
 	r.Checks[Bird] = func(context.Context) error { asked <- struct{}{}; <-t.Context().Done(); return nil }
+	go r.RunBird(t.Context())
 	go r.Run(t.Context())
 	<-asked
 	before, _ := os.ReadFile(r.Watchdog)

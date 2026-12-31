@@ -24,6 +24,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -246,7 +247,9 @@ func (m *Manager) Run(ctx context.Context) {
 			due := time.Until(e.next)
 			m.mu.Unlock()
 			if due <= 0 {
+				done := supervise.Busy(ctx)
 				due = m.attempt(ctx, e)
+				done()
 			}
 			if due > 0 {
 				wait = min(wait, due)
@@ -275,11 +278,15 @@ func (m *Manager) attempt(ctx context.Context, e *entry) time.Duration {
 		m.mu.Unlock()
 		return 0
 	}
+	part := ctx
 	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
 	to, err := m.push(ctx, &e.Destination, from, missing, history, adopt)
 	if err == nil {
 		err = m.save(e.Name, to)
+	}
+	if err != nil && part.Err() != nil {
+		return 0 // interrupted, which is no failure
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

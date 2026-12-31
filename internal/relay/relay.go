@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/supervise"
 	"github.com/routedbits/axion/internal/vrf"
 )
 
@@ -59,6 +60,7 @@ type Relay struct {
 	Log *slog.Logger
 	// Sessions returns the BGP sessions that BIRD has.
 	Sessions func(context.Context) ([]Peer, error)
+	Parts    *supervise.Supervisor
 
 	mu      sync.Mutex
 	running map[Station]func() // stops it and waits
@@ -85,15 +87,17 @@ func (r *Relay) Configure(stations []Station) {
 		if r.running == nil {
 			r.running = map[Station]func(){}
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan struct{})
-		go func() { defer close(done); r.run(ctx, s) }()
-		r.running[s] = func() { cancel(); <-done }
+		r.running[s] = r.Parts.Go(context.Background(), supervise.Part{
+			Name:       "bmp:" + s.Name,
+			Help:       "Connection to a BMP station",
+			Interrupts: "the station gets all routes again",
+			Run:        supervise.Loop(func(ctx context.Context) { r.run(ctx, s) }),
+		}).Stop
 	}
 }
 
 func (r *Relay) run(ctx context.Context, s Station) {
-	log := r.Log.With("station", s.Name, "instance", s.Instance)
+	log := r.Log.With("part", "bmp:"+s.Name, "instance", s.Instance)
 	wait, failing := retryMin, false
 	for ctx.Err() == nil {
 		begin := time.Now()
@@ -134,7 +138,7 @@ func (r *Relay) connect(ctx context.Context, s Station, log *slog.Logger, connec
 	defer func() { _ = station.Close() }()
 	connected()
 	// Stations send nothing, so this returns when they are gone.
-	go func() { _, _ = io.Copy(io.Discard, station); cancel() }()
+	supervise.Go("bmp", func() { defer cancel(); _, _ = io.Copy(io.Discard, station) })
 
 	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", netip.AddrPortFrom(s.Listen(), Port).String())
 	if err != nil {

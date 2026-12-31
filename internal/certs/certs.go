@@ -34,6 +34,7 @@ import (
 	"golang.org/x/net/netutil"
 
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // LetsEncrypt is the default server.
@@ -255,7 +256,9 @@ func (m *Manager) Run(ctx context.Context) {
 			due := time.Until(e.due())
 			m.mu.Unlock()
 			if due <= 0 {
+				done := supervise.Busy(ctx)
 				m.attempt(ctx, e)
+				done()
 				continue
 			}
 			wait = min(wait, due)
@@ -273,9 +276,13 @@ func (m *Manager) Run(ctx context.Context) {
 }
 
 func (m *Manager) attempt(ctx context.Context, e *entry) {
+	part := ctx
 	ctx, cancel := context.WithTimeout(ctx, attemptTime)
 	defer cancel()
 	cert, err := m.obtain(ctx, e.Request)
+	if err != nil && part.Err() != nil {
+		return // interrupted, which is no failure
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil && len(err.Error()) > maxError {
@@ -444,7 +451,7 @@ func (m *Manager) serve(ctx context.Context, answers map[string]string) (stop fu
 			_, _ = w.Write([]byte(answer))
 		})}
 	srv.SetKeepAlivesEnabled(false) // anybody can connect
-	go func() { _ = srv.Serve(netutil.LimitListener(l, maxCheckers)) }()
+	supervise.Go("certificates", func() { _ = srv.Serve(netutil.LimitListener(l, maxCheckers)) })
 	return func() { _ = srv.Close() }, nil
 }
 

@@ -21,6 +21,7 @@ import (
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // Client calls the API of one router.
@@ -201,7 +202,11 @@ func (c *Client) Do(ctx context.Context, method, path string, q url.Values, in, 
 // is the normal way to end it and not an error.
 func Stream[T any](ctx context.Context, c *Client, method, path string, q url.Values, in any, f func(T) error) error {
 	r, w := io.Pipe()
-	go func() { _ = w.CloseWithError(c.Do(ctx, method, path, q, in, io.Writer(w))) }()
+	supervise.Go("client", func() {
+		err := errors.New("internal error, see the log") // if this panics
+		defer func() { _ = w.CloseWithError(err) }()
+		err = c.Do(ctx, method, path, q, in, io.Writer(w))
+	})
 	defer func() { _ = r.Close() }()
 	d := json.NewDecoder(printable(r))
 	for {

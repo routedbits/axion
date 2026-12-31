@@ -8,6 +8,7 @@ import (
 	"github.com/routedbits/axion/internal/features/nat"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -665,37 +666,119 @@ func showDHCP(s *Shell, ctx context.Context) error {
 	})
 }
 
-func showServices(s *Shell, ctx context.Context) error {
+func showServices(s *Shell, ctx context.Context, args []string) error {
+	if len(args) > 1 {
+		return errors.New("usage: show system services [<service>]")
+	}
 	l, err := client.Get[[]health.Service](ctx, s.Client, "/v1/services", nil)
 	if err != nil {
 		return err
+	}
+	if len(args) == 1 {
+		i := slices.IndexFunc(l, func(x health.Service) bool { return x.Name == args[0] })
+		if i < 0 {
+			return fmt.Errorf("%w: %q", health.ErrUnknown, args[0])
+		}
+		return showService(s, ctx, l[i])
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
 			row("Service", "State", "User", "PID", "Uptime", "Restarts", "Memory", "Swapped", "CPU time")
 			for _, x := range l {
-				state := s.paint(green, "healthy")
-				if !x.Healthy {
-					state = s.paint(red, cmp.Or(x.Problem, "not running"))
+				if x.Part {
+					row(x.Name, s.serviceState(x), "", "", serviceUptime(x), x.Restarts)
+					continue
 				}
-				row(x.Name, state, cmp.Or(x.User, "-"), x.PID, duration(time.Duration(x.Uptime)*time.Second), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
+				row(x.Name, s.serviceState(x), cmp.Or(x.User, "-"), x.PID, serviceUptime(x), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
 			}
 		})
+		s.printf("\nServices without a PID are parts of the management daemon (axion).\n")
 	})
 }
 
-func completeService(s *Shell, _ context.Context, args []string) []config.Candidate {
+func (s *Shell) serviceState(x health.Service) string {
+	switch {
+	case !x.Healthy:
+		return s.paint(red, cmp.Or(x.Problem, "not running"))
+	case x.Idle:
+		return "done"
+	}
+	return s.paint(green, "healthy")
+}
+
+func serviceUptime(x health.Service) string {
+	return duration(time.Duration(x.Uptime) * time.Second)
+}
+
+func showService(s *Shell, ctx context.Context, x health.Service) error {
+	q := url.Values{"limit": {"10"}}
+	if x.Part {
+		q.Set("source", logs.Axion)
+		q.Set("match", "part="+regexp.QuoteMeta(x.Name)+"( |$)")
+	} else {
+		q.Set("source", x.Name)
+	}
+	l, err := client.Get[[]logs.Entry](ctx, s.Client, "/v1/logs", q)
+	if err != nil {
+		return err
+	}
+	return s.show(struct {
+		health.Service
+		Log []logs.Entry `json:"log"`
+	}{x, l}, func() {
+		s.printf("%s: %s\n\n", s.paint(bold, x.Name), x.Help)
+		s.table(func(row func(...any)) {
+			row("State", s.serviceState(x))
+			row("Uptime", serviceUptime(x))
+			row("Restarts", fmt.Sprint(x.Restarts))
+			if x.LastError != "" {
+				row("Last error", x.LastError)
+			}
+			if !x.Part {
+				row("PID", fmt.Sprint(x.PID))
+				row("User", cmp.Or(x.User, "-"))
+				row("Memory", mebibytes(x.Memory))
+				row("Swapped", mebibytes(x.Swapped))
+				row("CPU time", fmt.Sprintf("%.1fs", x.CPU))
+			}
+			row("A restart interrupts", cmp.Or(x.Interrupts, "nothing"))
+		})
+		s.printf("\n")
+		for _, e := range l {
+			s.logLine(e)
+		}
+	})
+}
+
+func completeService(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
 	if len(args) > 0 {
 		return nil
 	}
-	return []config.Candidate{{Word: health.Bird, Help: "Routing daemon; all BGP sessions restart"}, {Word: health.Axion, Help: "Management daemon; routing continues"}}
+	l, err := client.Get[[]health.Service](ctx, s.Client, "/v1/services", nil)
+	if err != nil {
+		return nil
+	}
+	for _, x := range l {
+		out = append(out, config.Candidate{Word: x.Name, Help: x.Help})
+	}
+	return out
 }
 
 func restartService(s *Shell, ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: request system service restart <service>")
 	}
-	return s.confirmed(ctx, fmt.Sprintf("Restart %s?", args[0]), "/v1/services/"+url.PathEscape(args[0])+"/restart")
+	l, err := client.Get[[]health.Service](ctx, s.Client, "/v1/services", nil)
+	if err != nil {
+		return err
+	}
+	question := fmt.Sprintf("Restart %s?", args[0])
+	for _, x := range l {
+		if x.Name == args[0] && x.Interrupts != "" {
+			question = fmt.Sprintf("Restart %s? This interrupts %s.", args[0], x.Interrupts)
+		}
+	}
+	return s.confirmed(ctx, question, "/v1/services/"+url.PathEscape(args[0])+"/restart")
 }
 
 func showNAT(s *Shell, ctx context.Context) error {

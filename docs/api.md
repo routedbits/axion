@@ -118,7 +118,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/metrics` | read-only | Prometheus text format |
 | `POST /v1/probe` | operator | ping, traceroute, mtr; a line of JSON per event |
 | `GET /v1/capture` | operator | `interface`, `filter`, `count`, `format=pcap` |
-| `GET /v1/services` | read-only | Processes and their health |
+| `GET /v1/services` | read-only | Processes and parts of the management daemon, and their health |
 | `POST /v1/services/{name}/restart` | operator | |
 | `GET /v1/system` | read-only | Version, memory, CPU, fingerprints |
 | `POST /v1/system/reboot` | operator | |

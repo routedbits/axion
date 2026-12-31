@@ -4,6 +4,7 @@ package health
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // Names of the services.
@@ -42,18 +45,26 @@ const (
 // ErrUnknown is returned for services that do not exist.
 var ErrUnknown = errors.New("there is no such service")
 
-// Service is the state of a process.
+// Service is the state of a process, or of a part of the management daemon.
 type Service struct {
-	Name     string  `json:"name"`
-	PID      int     `json:"pid"` // 0 if it does not run
-	User     string  `json:"user,omitempty"`
-	Healthy  bool    `json:"healthy"`
-	Problem  string  `json:"problem,omitempty"`
-	Uptime   int64   `json:"uptime_seconds"`
-	Restarts int     `json:"restarts"` // seen since the management daemon started
-	Memory   int64   `json:"memory_bytes"`
-	Swapped  int64   `json:"swapped_bytes"`
-	CPU      float64 `json:"cpu_seconds"`
+	Name string `json:"name"`
+	Help string `json:"description"`
+	// Part is set for what is not a process of its own. The PID and what it uses
+	// are unknown then, because Go does not measure them.
+	Part bool `json:"part"`
+	// Interrupts says what a restart interrupts, if anything.
+	Interrupts string  `json:"interrupts,omitempty"`
+	Idle       bool    `json:"idle"`                 // it has nothing more to do
+	LastError  string  `json:"last_error,omitempty"` // it may be over
+	PID        int     `json:"pid"`                  // 0 if it does not run
+	User       string  `json:"user,omitempty"`
+	Healthy    bool    `json:"healthy"`
+	Problem    string  `json:"problem,omitempty"`
+	Uptime     int64   `json:"uptime_seconds"`
+	Restarts   int     `json:"restarts"` // seen since the management daemon started
+	Memory     int64   `json:"memory_bytes"`
+	Swapped    int64   `json:"swapped_bytes"`
+	CPU        float64 `json:"cpu_seconds"`
 }
 
 // Monitor watches BIRD and the management daemon, which it is a part of.
@@ -70,6 +81,8 @@ type Monitor struct {
 	// Watchdog is the device that resets the machine unless it hears from
 	// this process regularly. Empty for none.
 	Watchdog string
+	// Parts are those of the management daemon.
+	Parts *supervise.Supervisor
 
 	interval, killAfter time.Duration // shorter in tests
 
@@ -101,18 +114,16 @@ func (m *Monitor) pid(name string) int {
 	return pid
 }
 
-// Run checks the services until ctx ends.
+// RunBird checks BIRD until ctx ends. It is on its own: the watchdog must not wait for
+// BIRD, or the machine restarts because BIRD is slow.
+func (m *Monitor) RunBird(ctx context.Context) {
+	m.every(ctx, func() { m.check(ctx, Bird) })
+}
+
+// Run checks the management daemon until ctx ends, and feeds the watchdog.
 func (m *Monitor) Run(ctx context.Context) {
-	if m.interval == 0 {
-		m.interval, m.killAfter = checkInterval, killAfter
-	}
 	dog := m.openWatchdog()
 	defer dog.close()
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	// On its own: the watchdog must not wait for BIRD, or the machine restarts
-	// because BIRD is slow.
-	wg.Go(func() { m.every(ctx, func() { m.check(ctx, Bird) }) })
 	m.every(ctx, func() {
 		m.check(ctx, Axion)
 		if !m.hangs(Axion) {
@@ -122,7 +133,7 @@ func (m *Monitor) Run(ctx context.Context) {
 }
 
 func (m *Monitor) every(ctx context.Context, do func()) {
-	t := time.NewTicker(m.interval)
+	t := time.NewTicker(cmp.Or(m.interval, checkInterval))
 	defer t.Stop()
 	for {
 		do()
@@ -144,12 +155,12 @@ func (m *Monitor) hangs(name string) bool {
 func (s *state) hangs() bool { return s.idle >= maxFailures || s.failures >= maxBusy }
 
 func (m *Monitor) check(ctx context.Context, name string) {
-	pid := m.pid(name)
+	pid, log := m.pid(name), m.Log.With("part", map[string]string{Axion: "watchdog", Bird: "bird-watchdog"}[name])
 	usage := Service{PID: pid}
 	if pid != 0 {
 		m.usage(&usage)
 	}
-	c, cancel := context.WithTimeout(ctx, min(checkTimeout, m.interval))
+	c, cancel := context.WithTimeout(ctx, min(checkTimeout, cmp.Or(m.interval, checkInterval)))
 	err := m.Checks[name](c)
 	cancel()
 	if ctx.Err() != nil {
@@ -167,7 +178,7 @@ func (m *Monitor) check(ctx context.Context, name string) {
 	if pid != s.pid && pid != 0 {
 		if s.pid != 0 {
 			s.restarts++
-			m.Log.Warn("service was restarted", "service", name, "pid", pid)
+			log.Warn("service was restarted", "service", name, "pid", pid)
 		}
 		s.pid = pid
 	}
@@ -181,7 +192,7 @@ func (m *Monitor) check(ctx context.Context, name string) {
 			s.idle++
 		}
 	case s.failures > 1:
-		m.Log.Info("service works again", "service", name)
+		log.Info("service works again", "service", name)
 		fallthrough
 	default:
 		s.failures, s.idle = 0, 0
@@ -191,10 +202,10 @@ func (m *Monitor) check(ctx context.Context, name string) {
 	m.mu.Unlock()
 
 	if failures == 1 || failures%maxFailures == 0 && failures > 0 {
-		m.Log.Warn("service does not answer", "service", name, "times", failures, "busy", busy, "error", err)
+		log.Warn("service does not answer", "service", name, "times", failures, "busy", busy, "error", err)
 	}
 	if hangs {
-		m.Log.Error("ending a service that does not answer", "service", name)
+		log.Error("ending a service that does not answer", "service", name)
 		if name == Axion {
 			m.Exit()
 		} else if pid != 0 {
@@ -225,11 +236,14 @@ func (m *Monitor) Restart(name string) error {
 		if err := unix.Kill(pid, unix.SIGTERM); err != nil {
 			return err
 		}
-		time.AfterFunc(m.killAfter, func() {
+		time.AfterFunc(cmp.Or(m.killAfter, killAfter), func() {
 			if m.pid(name) == pid {
 				_ = unix.Kill(pid, unix.SIGKILL)
 			}
 		})
+		return nil
+	}
+	if m.Parts.Restart(name) {
 		return nil
 	}
 	return fmt.Errorf("%w: %q", ErrUnknown, name)
@@ -238,8 +252,12 @@ func (m *Monitor) Restart(name string) error {
 // Services describes all services.
 func (m *Monitor) Services() ([]Service, error) {
 	out := []Service{}
-	for _, name := range []string{Bird, Axion} {
-		s := Service{Name: name, PID: m.pid(name)}
+	for _, s := range []Service{
+		{Name: Bird, Help: "Routing", Interrupts: "all BGP sessions"},
+		{Name: Axion, Help: "Management", Interrupts: "management; routing goes on"},
+	} {
+		name := s.Name
+		s.PID = m.pid(name)
 		m.mu.Lock()
 		if st := m.state[name]; st != nil {
 			s.Restarts, s.Healthy = st.restarts, st.err == nil && s.PID != 0
@@ -250,6 +268,15 @@ func (m *Monitor) Services() ([]Service, error) {
 		m.mu.Unlock()
 		if s.PID != 0 {
 			m.usage(&s)
+		}
+		out = append(out, s)
+	}
+	for _, p := range m.Parts.Status() {
+		s := Service{Name: p.Name, Help: p.Help, Part: true, Interrupts: p.Interrupts, Idle: p.Done, Restarts: p.Restarts, LastError: p.Error}
+		if s.Healthy = !p.Since.IsZero(); s.Healthy {
+			s.Uptime = int64(time.Since(p.Since).Seconds())
+		} else {
+			s.Problem = p.Error
 		}
 		out = append(out, s)
 	}
@@ -298,15 +325,16 @@ func (m *Monitor) openWatchdog() watchdog {
 	if m.Watchdog == "" {
 		return watchdog{}
 	}
+	log := m.Log.With("part", "watchdog")
 	f, err := os.OpenFile(m.Watchdog, os.O_WRONLY, 0)
 	if err != nil {
-		m.Log.Warn("there is no watchdog, nothing restarts a machine that hangs", "error", err)
+		log.Warn("there is no watchdog, nothing restarts a machine that hangs", "error", err)
 		return watchdog{}
 	}
 	if err := unix.IoctlSetPointerInt(int(f.Fd()), unix.WDIOC_SETTIMEOUT, watchdogTimeout); err != nil {
-		m.Log.Warn("the watchdog keeps its default timeout", "error", err)
+		log.Warn("the watchdog keeps its default timeout", "error", err)
 	}
-	m.Log.Info("watchdog is active", "seconds", watchdogTimeout)
+	log.Info("watchdog is active", "seconds", watchdogTimeout)
 	return watchdog{f}
 }
 

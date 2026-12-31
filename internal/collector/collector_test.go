@@ -35,7 +35,7 @@ func TestCollect(t *testing.T) {
 	out := text(t, s)
 	for _, want := range []string{
 		`axion_system_cpu_percent 42`, `axion_cpu_seconds_total{cpu="1",mode="packets"} 94`,
-		`axion_service_healthy{service="axion"} 0`,
+		`axion_service_healthy{service="axion"} 0`, `axion_service_restarts_total{service="ntp"} 1`,
 		`axion_interface_up{interface="eth0",instance="default"} 1`,
 		`axion_interface_up{interface="dum0",instance="default"} 0`,
 		`axion_pluggable_info{interface="eth0",type="SFP",vendor="ACME",part="LR",serial="S1"} 1`,

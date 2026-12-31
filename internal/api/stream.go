@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
+	"github.com/routedbits/axion/internal/supervise"
 	"github.com/routedbits/axion/internal/vrf"
 )
 
@@ -91,9 +92,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, v stream) {
 	w.Header().Set("Content-Type", v.contentType)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go s.revoke(ctx, r, func() {
-		cancel()
-		_ = c.SetWriteDeadline(time.Now()) // it may be waiting for the client
+	supervise.Go("api", func() {
+		s.revoke(ctx, r, func() {
+			cancel()
+			_ = c.SetWriteDeadline(time.Now()) // it may be waiting for the client
+		})
 	})
 	if err := v.run(ctx, flusher{w, c}); err != nil && ctx.Err() == nil {
 		s.Log.Warn("stream ended", "path", r.URL.Path, "error", err)
@@ -236,9 +239,9 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) (any, error) {
 func (s *Server) runProbe(ctx context.Context, o probe.Options, instance string, emit func(any) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results, hosts, end := make(chan probe.Result), make(chan Host, 256), make(chan error, 1)
-	go func() {
-		end <- s.Probe(ctx, o, func(r probe.Result) error {
+	results, hosts := make(chan probe.Result), make(chan Host, 256)
+	end := supervise.Result("probe", func() error {
+		return s.Probe(ctx, o, func(r probe.Result) error {
 			select {
 			case results <- r:
 				return nil
@@ -246,7 +249,7 @@ func (s *Server) runProbe(ctx context.Context, o probe.Options, instance string,
 				return ctx.Err()
 			}
 		})
-	}()
+	})
 	seen, waiting := map[netip.Addr]bool{}, 0
 	var ended error
 	for done := false; !done || waiting > 0; {
@@ -256,7 +259,11 @@ func (s *Server) runProbe(ctx context.Context, o probe.Options, instance string,
 			if r.From.IsValid() && !seen[r.From] && len(seen) < cap(hosts) {
 				seen[r.From] = true
 				waiting++
-				go func() { hosts <- s.describe(ctx, r.From, instance) }()
+				supervise.Go("probe", func() {
+					h := Host{Address: r.From}
+					defer func() { hosts <- h }() // somebody waits for it
+					h = s.describe(ctx, r.From, instance)
+				})
 			}
 			err = emit(ProbeEvent{Result: &r})
 		case h := <-hosts:

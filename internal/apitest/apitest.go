@@ -138,12 +138,13 @@ func (m *Machine) Capture(_ context.Context, o api.CaptureOptions, w io.Writer) 
 
 // Services implements api.Health.
 func (*Machine) Services() ([]health.Service, error) {
-	return []health.Service{{Name: "bird", User: "bird", PID: 7, Healthy: true, Uptime: 3700, Memory: 5 << 20, CPU: 1.5}, {Name: "axion", Problem: "no answer", Restarts: 2}}, nil
+	return []health.Service{{Name: "bird", Help: "Routing", Interrupts: "all BGP sessions", User: "bird", PID: 7, Healthy: true, Uptime: 3700, Memory: 5 << 20, CPU: 1.5}, {Name: "axion", Problem: "no answer", Restarts: 2},
+		{Name: "ntp", Help: "Sets the clock", Part: true, Healthy: true, Uptime: 61, Restarts: 1, LastError: "panic: broken"}}, nil
 }
 
 // Restart implements api.Health.
 func (m *Machine) Restart(name string) error {
-	if name != "bird" && name != "axion" {
+	if name != "bird" && name != "axion" && name != "ntp" {
 		return health.ErrUnknown
 	}
 	return m.call("restart " + name)

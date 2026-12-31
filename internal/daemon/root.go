@@ -100,8 +100,10 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 		return err
 	}
 	served := make(chan error, 1)
+	// essential: the daemon cannot work without it
 	go func() { served <- privileged.Serve(l, system, log) }()
 	ended := make(chan error, 1)
+	// essential: this is the daemon
 	go func() { ended <- unprivileged(ctx, id, container) }()
 	select {
 	case err = <-served:

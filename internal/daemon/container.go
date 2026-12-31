@@ -51,8 +51,9 @@ func Container(ctx context.Context) error {
 	if err := os.MkdirAll(rootDir, 0o700); err != nil {
 		return err
 	}
+	// essential: there is no init that would restart it
 	services.Go(func() {
-		supervise(ctx, log, time.Second, "bird", "-f", "-u", "bird", "-g", "bird", "-c", filepath.Join(birdDir, "bird.conf"),
+		keep(ctx, log, time.Second, "bird", "-f", "-u", "bird", "-g", "bird", "-c", filepath.Join(birdDir, "bird.conf"),
 			"-s", filepath.Join(birdDir, "bird.ctl"), "-P", filepath.Join(birdDir, "bird.pid"))
 	})
 	return root(ctx, log, stop)
@@ -76,8 +77,8 @@ func prepareBird() error {
 	)
 }
 
-// supervise keeps a program running until ctx ends.
-func supervise(ctx context.Context, log *slog.Logger, pause time.Duration, name string, args ...string) {
+// keep keeps a program running until ctx ends.
+func keep(ctx context.Context, log *slog.Logger, pause time.Duration, name string, args ...string) {
 	for ctx.Err() == nil {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

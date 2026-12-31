@@ -26,6 +26,8 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
   the release notes are made of titles. Say what a user notices, and how you tested it.
 * **Ask first** in an issue if a change is large, breaks existing configurations or adds a
   dependency.
+* **One part must not take others down.** Background work runs under `internal/supervise`, and says
+  when it is busy, so that a part that hangs is found.
 * **A bug report** has the output of `show system version`, the part of the configuration
   that matters, and what you expected. `show configuration` shows passwords and
   keys to super-users: remove them.

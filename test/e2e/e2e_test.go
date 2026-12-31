@@ -20,9 +20,11 @@ import (
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/features/firewall"
+	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/probe"
 )
 
 var ctx = context.Background()
@@ -261,6 +263,7 @@ firewall { input PROTECT; filter PROTECT {
   term api { from { interface eth0; protocol tcp; destination-port 8443; } then accept; }
   term wireguard { from { interface eth1; protocol udp; destination-port 51820; } then accept; }
   term bgp { from { interface [ wg0 eth1 ]; protocol tcp; destination-port 179; } then accept; }
+  term ping { from { interface wg0; protocol icmp; } then accept; }
 } }
 `
 
@@ -348,7 +351,7 @@ func TestTwoRouters(t *testing.T) {
 	}
 	// Which side begins with BGP and WireGuard is up to them, and answers are
 	// established. So is the connection to the API, which is older than the filter.
-	if len(packets) != 5 || packets["wireguard"]+packets["established"] == 0 || packets["bgp"]+packets["established"] == 0 {
+	if len(packets) != 6 || packets["wireguard"]+packets["established"] == 0 || packets["bgp"]+packets["established"] == 0 {
 		t.Errorf("filters: %+v", filters)
 	}
 
@@ -357,12 +360,58 @@ func TestTwoRouters(t *testing.T) {
 	check(t, err)
 	check(t, r1.Edit(ctx, api.Operation{Op: "set", Path: []string{"interfaces", "dum1", "family", "inet", "address", "10.255.1.1/32"}}))
 	check(t, r1.Commit(ctx, api.CommitRequest{}))
-	after, err := client.Get[[]bird.Session](ctx, r1, "/v1/bgp/sessions", nil)
-	check(t, err)
-	for i := range before {
-		if before[i].Since != after[i].Since {
-			t.Errorf("session %s was reset", before[i].Neighbor)
+	undisturbed := func(why string) {
+		t.Helper()
+		after, err := client.Get[[]bird.Session](ctx, r1, "/v1/bgp/sessions", nil)
+		check(t, err)
+		if len(after) != len(before) {
+			t.Fatalf("%s: sessions: %+v", why, after)
 		}
+		for i := range before {
+			if before[i].Since != after[i].Since {
+				t.Errorf("%s: session %s was reset", why, before[i].Neighbor)
+			}
+		}
+	}
+	undisturbed("commit")
+
+	// Nor does the end of the daemon, however often: the other router asks through
+	// the tunnel all the time.
+	probing, stop := context.WithCancel(ctx)
+	defer stop()
+	sent, lost := 0, 0
+	pinged := make(chan error, 1)
+	go func() {
+		pinged <- client.Stream(probing, routers[1], "POST", "/v1/probe", nil, api.ProbeRequest{Target: "10.99.0.1", IntervalMS: 200}, func(e api.ProbeEvent) error {
+			if e.Result != nil {
+				if sent++; e.Result.Kind != probe.Reply {
+					lost++
+				}
+			}
+			return nil
+		})
+	}()
+	pid := func() int {
+		l, err := client.Get[[]health.Service](ctx, r1, "/v1/services", nil)
+		if err != nil {
+			return 0
+		}
+		return l[slices.IndexFunc(l, func(s health.Service) bool { return s.Name == health.Axion })].PID
+	}
+	for range 3 {
+		old := pid()
+		check(t, r1.Do(ctx, "POST", "/v1/services/axion/restart", nil, nil, nil))
+		for end := time.Now().Add(patience); pid() == 0 || pid() == old; time.Sleep(200 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the daemon does not come back")
+			}
+		}
+	}
+	undisturbed("restarts of the daemon")
+	stop()
+	check(t, <-pinged)
+	if sent < 20 || lost > 0 {
+		t.Errorf("%d of %d packets were lost while the daemon restarted", lost, sent)
 	}
 
 	// Cutting off the own access is undone by commit confirmed.

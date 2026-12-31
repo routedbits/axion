@@ -149,14 +149,24 @@ func TestListenSyslog(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	socket := filepath.Join(t.TempDir(), "log")
-	for range 2 { // the second time there is an old socket
-		if err := ListenSyslog(ctx, socket, b); err != nil {
+	if err := os.WriteFile(socket, nil, 0o600); err != nil { // as if there was an old one
+		t.Fatal(err)
+	}
+	ended := make(chan error)
+	go func() { ended <- ListenSyslog(ctx, socket, b) }()
+	defer func() {
+		cancel()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}()
+	var w *syslog.Writer
+	err := errors.New("not tried")
+	for i := 0; err != nil; i++ {
+		if w, err = syslog.Dial("unixgram", socket, syslog.LOG_DAEMON|syslog.LOG_CRIT, "bird"); i > 500 {
 			t.Fatal(err)
 		}
-	}
-	w, err := syslog.Dial("unixgram", socket, syslog.LOG_DAEMON|syslog.LOG_CRIT, "bird")
-	if err != nil {
-		t.Fatal(err)
+		time.Sleep(10 * time.Millisecond)
 	}
 	_, _ = io.WriteString(w, "hello")
 	got, _, _, err := b.Next(ctx, All, 1, 1)
@@ -186,7 +196,7 @@ func (r *records) Read(p []byte) (int, error) {
 func TestReadKernel(t *testing.T) {
 	b := NewBuffer(DefaultSize)
 	boot := time.Unix(1000, 0)
-	readKernel(&records{
+	_ = readKernel(&records{
 		"6,339,5140900,-;NET: Registered\n SUBSYSTEM=net\n",
 		&os.PathError{Err: unix.EPIPE},
 		"garbage", "x,1,2;y", "1,2;z",
@@ -202,7 +212,7 @@ func TestReadKernel(t *testing.T) {
 	if e := got[1]; e.Source != Firewall || e.Level != Warning || e.Message != "IN/drop: IN=eth0 SRC=192.0.2.1" {
 		t.Errorf("%+v", e)
 	}
-	if ReadKernel(context.Background(), "/nonexistent", b) == nil {
+	if ReadKernel(context.Background(), "/nonexistent", false, b) == nil {
 		t.Error("error lost")
 	}
 }

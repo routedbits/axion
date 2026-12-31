@@ -133,10 +133,18 @@ After a restart, BIRD gets its configuration again, and interfaces, routes and
 filters are compared with the configuration and repaired.
 
 ```
-show system services
+show system services                    all of them, with state and restarts
+show system services ntp                one, with its last error and messages
 request system service restart bird      all sessions restart
 request system service restart axion     management only, routing goes on
+request system service restart ntp       only this part of the management daemon
 ```
+
+The management daemon has many parts, such as `ntp`, `backup`, `certificates` or
+`dhcp:eth0`. If one fails or hangs, only that one is started again, at first after a second,
+and after at most 5 minutes if it keeps failing. The others, your login and routing do not
+notice. The parts have no memory or CPU time of their own in the list, because they share
+those of `axion`.
 
 ## When the router is busy
 

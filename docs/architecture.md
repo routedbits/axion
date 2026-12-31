@@ -76,6 +76,30 @@ the API follow from the schema.
 BusyBox init starts BIRD, the daemon and the console, and restarts them if they
 exit. The daemon's watchdog restarts services that run but do not answer.
 
+### What fails alone
+
+| What fails | What happens |
+|---|---|
+| Daemon | init starts it again. BIRD, forwarding and the firewall go on; logins and changes that are not committed are lost |
+| BIRD | init starts it again, and all sessions with it. Management goes on |
+| A part of the daemon, such as NTP or backups | `internal/supervise` starts only that part again, with growing pauses. The same if it returns, or does not finish its work in 10 minutes |
+| A part that does not stop when told to | The daemon ends, because Go cannot end it from outside |
+| A login or a request, also a commit | Only that one ends |
+| The ports of API and SSH | The daemon ends, so that it starts clean |
+
+A part may fail while it changes something. So the configuration is applied again whenever
+a part starts again, until that works.
+
+A supervisor in the process cannot catch everything. Without memory, or if two goroutines
+write to the same map, the whole daemon ends. So these are **processes of their own**, with
+a user and a memory limit: what is large, or handles much data from strangers, such as
+BIRD. Everything else is a part of the daemon, because another process of our binary costs
+memory on each router, however small it is.
+
+Nothing starts a goroutine but `internal/supervise`; a test ensures that. Work that belongs
+to the parts whose failure must end the daemon says so in a comment that begins with
+`essential:`.
+
 ### Who runs as root
 
 | Process | User | Rights |
@@ -110,6 +134,7 @@ asks for it with bad intentions.
 | `internal/collector` | Metrics, for scraping and for remote write |
 | `internal/health` | Watchdog |
 | `internal/cpu` | Load of the processors and processes |
+| `internal/supervise` | Runs the parts of the daemon, and starts those again that fail |
 | `internal/gateway` | Pings the gateways of static routes |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |

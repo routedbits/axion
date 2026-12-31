@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -38,7 +40,9 @@ func (m *Monitor) Run(ctx context.Context) {
 	t := time.NewTicker(sampleInterval)
 	defer t.Stop()
 	for {
+		done := supervise.Busy(ctx)
 		m.sample()
+		done()
 		select {
 		case <-ctx.Done():
 			return
