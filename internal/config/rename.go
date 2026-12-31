@@ -33,6 +33,9 @@ func (n *Node) transfer(path, to []string, rename bool) ([]string, error) {
 	if old == nil {
 		return nil, fmt.Errorf("%s: %w", strings.Join(path, " "), ErrNotFound)
 	}
+	if rename && s.Fixed {
+		return nil, fmt.Errorf("a %s cannot be renamed, as other statements have its name in their text; it can be copied", s.Name)
+	}
 	path = canonical(path, key)
 	if len(to) > len(path) && slices.Equal(to[:len(path)], path) {
 		return nil, errors.New("the target is inside of what is renamed or copied")
@@ -162,7 +165,9 @@ func (n *Node) repoint(from, to []string) (changed []string, err error) {
 				}
 				here = append(here, c.Key)
 			}
-			if hit {
+			if hit { // the new name may have been there already
+				seen := map[string]bool{}
+				c.Values = slices.DeleteFunc(c.Values, func(v string) bool { twice := seen[v]; seen[v] = true; return twice })
 				changed = append(changed, strings.Join(here, " "))
 			}
 			if err := walk(c, here); err != nil {

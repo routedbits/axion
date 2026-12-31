@@ -17,6 +17,7 @@ set interfaces eth0 unit 100 vlan-id 100
 set interfaces eth0 unit 100 family inet6 address fe80::1/64
 set interfaces eth1 family inet address 198.51.100.1/24
 set policy-options prefix-list NETS prefix 10.0.0.0/8
+set policy-options variable all value 7
 set policy-options policy-statement IN parameter pref default 100
 set policy-options policy-statement IN term a from prefix-list NETS
 set policy-options policy-statement IN term a then accept
@@ -40,7 +41,7 @@ set routing-instances red protocols bgp group R peer-as 65003
 set routing-instances red protocols bgp group R import IN
 set routing-instances blue import-from red policy IN
 set system management-instance red
-set firewall clamp-mss [ eth0 eth0.100 eth1 ]
+set firewall clamp-mss [ eth0 eth0.100 eth1 eth8 ]
 set firewall filter F term web from interface eth0.100
 set firewall filter F term web then accept
 set firewall filter F term last then discard
@@ -95,6 +96,8 @@ func TestRenameAndCopy(t *testing.T) {
 			[]string{"clamp-mss eth1.200", "interfaces eth1 unit 200 vlan-id 100"}, []string{"interfaces eth5 unit"}},
 		{"rename routing-instances red => routing-instances green", "system management-instance|routing-instances blue import-from green",
 			[]string{"management-instance green", "blue import-from green policy IMPORT", "routing-instances green interface eth1"}, []string{"red"}},
+		// eth8 is not there, but already mentioned.
+		{"rename interfaces eth5 => interfaces eth8", "firewall clamp-mss", nil, []string{"eth5"}},
 		{"rename interfaces eth1 => interfaces eth7", "protocols bgp group UP neighbor fe80::2%eth7.200|routing-instances green interface|firewall clamp-mss|firewall filter F term web from interface", nil, []string{"eth1"}},
 	} {
 		got, err := do(x.command)
@@ -116,6 +119,9 @@ func TestRenameAndCopy(t *testing.T) {
 				t.Errorf("%s: still has %q:\n%s", x.command, l, out)
 			}
 		}
+		if n := strings.Count(out, "clamp-mss eth8\n"); n != 1 {
+			t.Errorf("%s: clamp-mss eth8 %d times", x.command, n)
+		}
 		errs := config.Validate(c)
 		for _, f := range all {
 			errs = append(errs, f.Validate(c)...)
@@ -125,13 +131,15 @@ func TestRenameAndCopy(t *testing.T) {
 		}
 	}
 	for command, want := range map[string]string{
-		"rename interfaces eth5 => interfaces dum0":                                                                          "", // fits
-		"copy interfaces eth7 => interfaces eth7 unit 200":                                                                   "inside of",
-		"rename protocols bgp group UP => policy-options policy-statement UP":                                                "a group cannot become a policy-statement",
-		"copy protocols bgp group UP neighbor 192.0.2.3 => protocols bgp group TYPO neighbor 192.0.2.9":                      "group TYPO: statement not found",
-		"copy protocols bgp group UP neighbor 192.0.2.3 => routing-instances typo protocols bgp group UP neighbor 192.0.2.3": "routing-instances typo: statement not found",
-		"rename protocols bgp => protocols bgp":                                                                              "only what has a name",
-		"copy system management-instance green => system management-instance blue":                                           "only what has a name",
+		"rename interfaces eth8 => interfaces dum0":                                                                           "", // fits
+		"copy interfaces eth7 => interfaces eth7 unit 200":                                                                    "inside of",
+		"rename protocols bgp group UP => policy-options policy-statement UP":                                                 "a group cannot become a policy-statement",
+		"copy protocols bgp group UP neighbor 192.0.2.3 => protocols bgp group TYPO neighbor 192.0.2.9":                       "group TYPO: statement not found",
+		"copy protocols bgp group UP neighbor 192.0.2.3 => routing-instances typo protocols bgp group UP neighbor 192.0.2.3":  "routing-instances typo: statement not found",
+		"rename policy-options policy-statement IMPORT parameter pref => policy-options policy-statement IMPORT parameter lp": "cannot be renamed",
+		"rename policy-options variable all => policy-options variable any":                                                   "cannot be renamed",
+		"rename protocols bgp => protocols bgp":                                                                               "only what has a name",
+		"copy system management-instance green => system management-instance blue":                                            "only what has a name",
 	} {
 		if _, err := do(command); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("%s: %v, want %q", command, err, want)

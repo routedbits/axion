@@ -11,14 +11,22 @@ import (
 )
 
 // parties splits the arguments of rename and copy. to is relative to the current level, or
-// only the last statement with another name. Something may be called "to" itself.
+// only the last statement with another name. Something may be called "to" itself, but both
+// sides end with the same kind of thing.
 func parties(args []string) (from, to []string, ok bool) {
 	for i := len(args) - 3; i >= 2; i-- {
-		if args[i] == "to" {
-			return args[:i], args[i+1:], true
+		if args[i] != "to" {
+			continue
+		}
+		same := args[i-2] == args[len(args)-2]
+		if !ok || same {
+			from, to, ok = args[:i], args[i+1:], true
+		}
+		if same {
+			break
 		}
 	}
-	return nil, nil, false
+	return from, to, ok
 }
 
 func transferReady(args []string) bool {

@@ -90,6 +90,9 @@ rename group UPSTREAMS neighbor 192.0.2.1 to group OTHERS neighbor 192.0.2.1
   another place for the same kind of thing, also in a routing instance.
 * `rename` changes everything that refers to the old name, and lists it. `copy` changes
   nothing else.
+* Names in the arguments of a policy, such as `IN(list=NETS)`, and in the default of a
+  parameter stay as they are, because they could mean anything. Parameters and variables
+  themselves can be copied but not renamed.
 * The new name must not exist. If anything does not fit, nothing changes.
 * What is renamed keeps its place in the order, a copy comes directly behind the original.
   `insert` moves it.
@@ -97,7 +100,8 @@ rename group UPSTREAMS neighbor 192.0.2.1 to group OTHERS neighbor 192.0.2.1
   are different, where that is necessary.
 * **For BGP and the kernel, a neighbor or routing instance with another name is a new one:
   its sessions start again.** To rename an interface moves its configuration to another
-  card. Policies, filters and groups can be renamed while they are in use.
+  card. For a certificate that the router gets by itself, it asks for a new one.
+  Policies, filters and groups can be renamed while they are in use.
 
 ## More than one administrator
 

@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/routedbits/axion/internal/api"
 )
 
 func TestRenameAndCopy(t *testing.T) {
@@ -36,6 +39,31 @@ func TestRenameAndCopy(t *testing.T) {
 	r.run("copy group UP neighbor 192.0.2.2 to neighbor 192.0.2.3", "rename group UP neighbor 192.0.2.2 to group DOWN neighbor 192.0.2.4", "top")
 	r.contains(r.run("show | display set"), "group UP neighbor 192.0.2.3 authentication-key", "group DOWN neighbor 192.0.2.4 authentication-key")
 	r.contains(r.run("commit"), "commit complete")
+
+	// Something is called "to" on the way.
+	r.run("copy protocols bgp group UP to group to", "copy protocols bgp group UP neighbor 192.0.2.3 to protocols bgp group to neighbor 192.0.2.8")
+	r.contains(r.run("show | display set"), "group to neighbor 192.0.2.8 authentication-key")
+	words := func(line ...string) (out []string) {
+		for _, c := range completeTransfer(r.Shell, t.Context(), line) {
+			out = append(out, c.Word)
+		}
+		return out
+	}
+	for line, x := range map[string]struct{ has, lacks string }{
+		"protocols bgp group":             {"UP", "to protocols"},
+		"protocols bgp group UP":          {"to", "group"},
+		"protocols bgp group UP to":       {"group", "UP"},
+		"protocols bgp group UP to group": {"<name>", "DOWN"}, // it is taken
+	} {
+		if got := words(strings.Fields(line)...); !slices.Contains(got, x.has) || slices.Contains(got, x.lacks) {
+			t.Errorf("behind %q: %q", line, got)
+		}
+	}
+	// All of several operations, or none.
+	if err := r.Client.Edit(t.Context(), api.Operation{Op: "rename", Path: []string{"protocols", "bgp", "group", "UP"}, To: []string{"protocols", "bgp", "group", "X"}},
+		api.Operation{Op: "copy", Path: []string{"protocols", "bgp", "group", "NONE"}, To: []string{"protocols", "bgp", "group", "Y"}}); err == nil || strings.Contains(r.run("show"), "group X") {
+		t.Errorf("half of it was done: %v", err)
+	}
 
 	before := r.run("show")
 	for command, want := range map[string]string{
