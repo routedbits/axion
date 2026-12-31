@@ -20,7 +20,7 @@ import (
 
 type writer struct {
 	strings.Builder
-	held bool // no BGP session may start
+	held bool // neither BGP nor RPKI may start, for want of memory
 }
 
 func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
@@ -33,7 +33,7 @@ func Render(c *config.Node) string { return render(c, false, unknown, answering)
 type lookup func(name string) netip.Addr
 
 func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool) string {
-	w := &writer{}
+	w := &writer{held: held}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
 	if id == "" {
@@ -174,7 +174,8 @@ func renderRPKI(w *writer, servers []*config.Node, address lookup) {
 			}
 		}
 		state := ""
-		if s.Has("disable") || strings.HasPrefix(remote, "\"") {
+		// With BGP down nothing needs the data, which may be what is too large.
+		if s.Has("disable") || w.held || strings.HasPrefix(remote, "\"") {
 			state = "\n\tdisabled;"
 		}
 		// BIRD would begin with version 2, which only adds ASPA. Some servers that

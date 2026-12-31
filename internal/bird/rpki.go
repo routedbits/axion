@@ -54,8 +54,8 @@ func (c *Cache) parse(key, val string) {
 	}
 	switch key {
 	case "Cache server":
-		c.Address = val
-	case "Cache port":
+		c.Address, c.Port = val, 323
+	case "Cache port": // missing if it is the usual one
 		c.Port, _ = strconv.Atoi(val)
 	case "VRF":
 		c.Instance = vrf.FromDevice(val)
@@ -211,7 +211,7 @@ func (d Daemon) ClearCache(ctx context.Context, server string) error {
 			continue
 		}
 		if c.RPKI.Address == "" {
-			return fmt.Errorf("%w: the name of RPKI server %s was not found in DNS yet", ErrQuery, server)
+			return fmt.Errorf("%w: RPKI server %s is disabled, stopped for want of memory, or its name was not found in DNS yet", ErrQuery, server)
 		}
 		return d.clear(ctx, c.protocol, false)
 	}

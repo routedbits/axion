@@ -25,6 +25,7 @@ protocol static { ipv4; route 0.0.0.0/0 blackhole; }
 protocol rpki rpki_a { description "a"; vrf default; roa4 { table rpki4; }; roa6 { table rpki6; }; remote 127.0.0.1 port %d; }
 protocol rpki rpki_b { description "b"; roa4 { table rpki4; }; roa6 { table rpki6; }; remote 127.0.0.1 port %d; }
 protocol rpki rpki_c { description "c"; roa4 { table rpki4; }; remote 127.0.0.1 port 1; retry 5; }
+protocol rpki rpki_e { description "e"; roa4 { table rpki4; }; remote 127.0.0.1 port 323; }
 protocol rpki rpki_d { disabled; description "d"; roa4 { table rpki4; }; remote "x.example.net" port 1; }`, a.Port(), b.Port()))
 	ctx := context.Background()
 	state := map[string]*Connection{}
@@ -33,12 +34,12 @@ protocol rpki rpki_d { disabled; description "d"; roa4 { table rpki4; }; remote 
 		for _, c := range l {
 			state[c.Name] = c
 		}
-		if len(state) == 4 && state["a"].RPKI.IPv4 == 4 && state["a"].RPKI.IPv6 == 1 && state["b"].RPKI.IPv4 == 2 && state["c"].RPKI.Retry != nil {
+		if len(state) == 5 && state["a"].RPKI.IPv4 == 4 && state["a"].RPKI.IPv6 == 1 && state["b"].RPKI.IPv4 == 2 && state["c"].RPKI.Retry != nil {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if len(state) != 4 {
+	if len(state) != 5 {
 		t.Fatalf("connections %v", state)
 	}
 	x := state["a"].RPKI
@@ -48,6 +49,9 @@ protocol rpki rpki_d { disabled; description "d"; roa4 { table rpki4; }; remote 
 	}
 	if x := state["c"].RPKI; state["c"].Up || x.Retry == nil || x.RetryInterval != 5 || x.Session != "" || x.Updated != nil {
 		t.Errorf("cache that does not answer: %+v", x)
+	}
+	if x := state["e"].RPKI; x.Port != 323 {
+		t.Errorf("cache at the usual port: %+v", x)
 	}
 	if x := state["d"].RPKI; state["d"].Up || x.Address != "" {
 		t.Errorf("cache without address: %+v", x)

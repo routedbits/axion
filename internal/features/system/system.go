@@ -169,7 +169,7 @@ func (Feature) Schema() []*schema.Node {
 				}},
 			}},
 		}},
-		{Name: "memory-protection", Help: "Stop BGP for a while if the memory does not suffice, so that the router stays usable (default: on; not in containers)", Children: []*schema.Node{
+		{Name: "memory-protection", Help: "Stop BGP and RPKI for a while if the memory does not suffice, so that the router stays usable (default: on; not in containers)", Children: []*schema.Node{
 			{Name: "disable", Help: "Do nothing, at the risk that the machine hangs", Kind: schema.Flag},
 			{Name: "retry-minutes", Help: "First pause; each further one takes twice as long, up to an hour (default: 5)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
 		}},

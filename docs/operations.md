@@ -143,10 +143,10 @@ before you have to pull the plug:
    the firewall keep working. `show system memory` tells whether BIRD was stopped.
 2. If nothing could run for want of memory for 40 % of the time, two minutes long,
    or for 70 %, ten seconds long, or if the machine stood still for ten seconds,
-   or if BIRD reached its limit and the kernel ended it, **BGP is stopped**: BIRD starts again with
-   all sessions down. Neighbors use other paths; static routes, interfaces and
-   the firewall stay.
-3. After 5 minutes the sessions may start again. If that fails, the pause is 10
+   or if BIRD reached its limit and the kernel ended it, **BGP and RPKI are stopped**: BIRD starts
+   again with all sessions down and connects to no RPKI server, as their data may be what is too
+   large. Neighbors use other paths; static routes, interfaces and the firewall stay.
+3. After 5 minutes both may start again. If that fails, the pause is 10
    minutes, then 20, up to an hour.
 4. If the machine still crawls without BGP, it reboots.
 

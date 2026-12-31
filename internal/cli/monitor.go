@@ -266,7 +266,7 @@ func (s *Shell) dashboard(ctx context.Context) dashboard {
 // problems lists what needs attention.
 func (d dashboard) problems() (out []string) {
 	if t := d.memory.HeldUntil; !t.IsZero() {
-		out = append(out, "BGP is stopped until "+t.Local().Format(time.TimeOnly)+" for want of memory, see: show system memory")
+		out = append(out, "BGP and RPKI are stopped until "+t.Local().Format(time.TimeOnly)+" for want of memory, see: show system memory")
 	}
 	for _, x := range d.services {
 		if !x.Healthy {

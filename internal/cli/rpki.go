@@ -11,14 +11,26 @@ import (
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/memguard"
 )
+
+// rpkiHeld explains why no server is connected, if they are stopped.
+func (s *Shell) rpkiHeld(ctx context.Context) string {
+	m, err := client.Get[memguard.Status](ctx, s.Client, "/v1/system/memory", nil)
+	if err != nil || m.HeldUntil.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("%s for want of memory, see: show system memory\n", s.paint(red, "Stopped until "+m.HeldUntil.Local().Format(time.DateTime)))
+}
 
 func showRPKI(s *Shell, ctx context.Context) error {
 	l, err := s.connections(ctx, bird.RPKI)
 	if err != nil {
 		return err
 	}
+	held := s.rpkiHeld(ctx)
 	return s.show(l, func() {
 		if len(l) == 0 {
 			s.printf("No RPKI server is configured.\n")
@@ -31,6 +43,7 @@ func showRPKI(s *Shell, ctx context.Context) error {
 				row(x.Name, s.connectionState(x), age(x.Since), cmp.Or(c.Address, "-"), count(c.IPv4), count(c.IPv6))
 			}
 		})
+		s.printf("%s", held)
 	})
 }
 
@@ -51,10 +64,13 @@ func showCache(s *Shell, ctx context.Context, args []string) error {
 	if len(args) > 0 && len(l) == 0 {
 		return fmt.Errorf("there is no RPKI server %s", args[0])
 	}
+	held := s.rpkiHeld(ctx)
 	return s.show(l, func() {
 		if len(l) == 0 {
 			s.printf("No RPKI server is configured.\n")
+			return
 		}
+		s.printf("%s", held)
 		for i, x := range l {
 			if i > 0 {
 				s.printf("\n")
@@ -68,7 +84,7 @@ func (s *Shell) cache(x bird.Connection) {
 	c := cmp.Or(x.RPKI, &bird.Cache{})
 	s.printf("%s, %s for %s\n", s.paint(bold, x.Name), s.connectionState(x), age(x.Since))
 	if c.Address == "" {
-		s.printf("  Not tried, because its name was never found in DNS. \"show log match rpki\" tells more.\n")
+		s.printf("  Not tried: it is disabled, stopped, or its name was never found in DNS. \"show log match rpki\" tells more.\n")
 		return
 	}
 	seconds := func(n int) string { return duration(time.Duration(n) * time.Second) }
@@ -141,9 +157,10 @@ func showOrigins(s *Shell, ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	held := s.rpkiHeld(ctx)
 	return s.show(r, func() {
 		if len(r.Prefixes) == 0 {
-			s.printf("None.\n")
+			s.printf("None.\n%s", held)
 			return
 		}
 		s.table(func(row func(...any)) {

@@ -82,7 +82,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request system install` | Install the system to a disk |  |
 | `request system poweroff` | Turn the machine off |  |
 | `request system reboot` | Restart the machine |  |
-| `request system resume-bgp` | Start BGP again after it was stopped for want of memory |  |
+| `request system resume-bgp` | Start BGP and RPKI again after they were stopped for want of memory |  |
 | `request system clock set` | Set date and time by hand |  |
 | `request system service restart` | Restart a process |  |
 | `request system software add` | Install an image into the unused slot |  |

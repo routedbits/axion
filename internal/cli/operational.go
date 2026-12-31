@@ -128,7 +128,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "reboot", help: "Restart the machine", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Reboot the system?", "/v1/system/reboot")
 				})},
-				{name: "resume-bgp", help: "Start BGP again after it was stopped for want of memory", run: noArgs(func(s *Shell, ctx context.Context) error {
+				{name: "resume-bgp", help: "Start BGP and RPKI again after they were stopped for want of memory", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.Client.Do(ctx, http.MethodPost, "/v1/system/memory/resume", nil, nil, nil)
 				})},
 				{name: "clock", help: "Manage the clock", sub: []*command{
@@ -452,7 +452,7 @@ func showMemory(s *Shell, ctx context.Context) error {
 		s.printf("\n")
 		switch {
 		case !p.HeldUntil.IsZero():
-			s.printf("%s until %s, then it is tried again.\nStart it now with: request system resume-bgp\n", s.paint(red, "BGP is stopped"), p.HeldUntil.Local().Format(time.DateTime))
+			s.printf("%s until %s, then they are tried again.\nStart it now with: request system resume-bgp\n", s.paint(red, "BGP and RPKI are stopped"), p.HeldUntil.Local().Format(time.DateTime))
 		case p.Inactive != "":
 			s.printf("Protection is not active: %s\n", p.Inactive)
 		default:
