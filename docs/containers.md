@@ -1,14 +1,34 @@
 # Containers
 
-The same router, without images and slots, for labs and tests.
+The same router, without images and slots, for labs and tests. The registry asks for a login
+first, see [Get the image](#get-the-image).
 
 ```sh
-make container      # axion:latest
 docker run -d --name r1 --cap-add NET_ADMIN --cap-add NET_BROADCAST \
   --sysctl net.ipv4.ip_forward=1 --sysctl net.ipv6.conf.all.forwarding=1 \
-  -v r1-config:/config axion:latest
+  -v r1-config:/config ghcr.io/routedbits/axion:latest
 docker exec -it r1 axion
 ```
+
+## Get the image
+
+| From | |
+|---|---|
+| The registry | `ghcr.io/routedbits/axion:latest` is the newest release, without pre-releases. Docker keeps the one it has until you run `docker pull`. To stay with a version, name it: `ghcr.io/routedbits/axion:1.2.3` |
+| The file of a release | `docker load < axion-1.2.3-container.tar.gz` for machines that cannot reach the registry. The image is then called `axion:1.2.3` |
+| The source | `make container` builds `axion:latest` |
+
+While the repository is private, the registry asks for a login. Create a
+[personal access token (classic)](https://github.com/settings/tokens) with the scope
+`read:packages` and enter it as the password:
+
+```sh
+docker login ghcr.io -u <your GitHub name>
+```
+
+The images in the registry are not signed. Files of a release have checksums next to them.
+
+## Good to know
 
 * The configuration is kept in `/config`. If there is none,
   `/config/startup.conf` is loaded at the first start.
@@ -54,17 +74,12 @@ IPv6.
 
 r1 prefers upstream A for everything, and announces nothing but its own networks.
 
-You need Docker and [containerlab](https://containerlab.dev/install/). Get the image
-`axion:latest` in one of two ways:
-
-```sh
-make container                                            # from the source
-docker load < axion-1.2.3-container.tar.gz                # from the file of a build
-```
-
-The file has the image under two names, `axion:latest` and `axion:1.2.3`. Use the second
-in a topology to stay with that version. The `.iso`, `.qcow2` and `.img` files are for
-machines, not for containerlab.
+You need Docker and [containerlab](https://containerlab.dev/install/), and a login to the
+registry, see [above](#get-the-image). To use another image, such as your own build, set
+`AXION_IMAGE`: `sudo AXION_IMAGE=axion:latest containerlab deploy ...`. If containerlab may not
+load the image although you are logged in, your Docker keeps the password in a credential
+helper: run `docker pull` first. The `.iso`, `.qcow2` and `.img` files are for machines, not for
+containerlab.
 
 ```sh
 sudo containerlab deploy -t examples/containerlab/axion.clab.yml
@@ -160,14 +175,14 @@ topology:
   nodes:
     r1:
       kind: linux
-      image: axion:latest
+      image: ghcr.io/routedbits/axion:latest
       binds:
         - r1.conf:/config/startup.conf:ro   # read at the first start only
       volumes:
         - lab-r1:/config                    # optional: keeps what you commit
     r2:
       kind: linux
-      image: axion:latest
+      image: ghcr.io/routedbits/axion:latest
   links:
     - endpoints: ["r1:eth1", "r2:eth1"]
 ```
@@ -183,7 +198,7 @@ topology:
 | | |
 |---|---|
 | Restart a router | `sudo containerlab restart -t FILE --node r1`. Sessions can take a minute to return |
-| Load a new image | `docker load` or `make container`, then `destroy` and `deploy` |
+| Use another image | Change `image`, then `destroy` and `deploy` |
 | Remove the lab | `sudo containerlab destroy --cleanup -t FILE`. Named volumes stay |
 
 Do not use `docker restart` or, on the router, `request system reboot`: the container then

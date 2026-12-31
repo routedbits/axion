@@ -105,10 +105,16 @@ Releases are made on GitHub, without a commit for them:
 
 The workflow *Release* then takes the release back into a draft, so that nobody sees it without
 its files. It runs all tests, builds everything as that version, tests the images and the upgrade
-from the last release, adds the files and publishes it. If something fails, it stays a draft:
+from the last release, adds the files, pushes the container image to `ghcr.io/routedbits/axion`
+and publishes it. If something fails, it stays a draft:
 run the failed job again, or delete the draft and its tag, fix the problem, and start over.
 
 The notes become part of the images: `help releases` shows them.
+
+The container image gets the version as its tag, and `latest` unless it is a pre-release. If you
+give up a release whose image was pushed already, delete that version under *Packages*. The
+visibility of the image is a setting of its own there: it stays private if the repository becomes
+public.
 
 To try the whole process, use a version such as `v1.2.3-rc.1` and select *Set as a pre-release*.
 

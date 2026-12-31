@@ -6,16 +6,18 @@ name: Release
 on:
   release:
     types: [published]
-permissions:
-  contents: write
+permissions: {}
 concurrency:
   group: release
 jobs:
   release:
     runs-on: routedbits-dind
     timeout-minutes: 300
+    permissions:
+      contents: write
+      packages: write
+    # The token is only given to the steps that need it, not to tests and builds.
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       ID: ${{ github.event.release.id }}
       TAG: ${{ github.event.release.tag_name }}
@@ -32,10 +34,13 @@ jobs:
       # What this token does starts no other workflow, so publishing it at the
       # end does not begin all of this again.
       - name: Make it a draft until its files are there
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=true --silent
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Check that the tag is on main
         run: git merge-base --is-ancestor HEAD origin/main
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -43,6 +48,8 @@ jobs:
           go-version-file: go.mod
       # The upgrade from it also shows that the key is still the same.
       - name: Fetch the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
           [ -z "$last" ] || gh release download "$last" --pattern "axion-${last#v}.qcow2" --output "$RUNNER_TEMP/old.qcow2"
@@ -63,9 +70,29 @@ jobs:
             mv "$RUNNER_TEMP/old.qcow2" cache/old.qcow2 && old=$PWD/cache/old.qcow2
           fi
           make release "VERSION=${TAG#v}" "OLD=$old" NOTES=cache/notes.md
-      - name: Add the files and publish
+      - name: Add the files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd out
           mapfile -t files < <(awk '{print $2}' "axion-${TAG#v}.sha256")
           gh release upload "$TAG" --clobber "${files[@]}" "axion-${TAG#v}.sha256"
-          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false --silent
+      # The image that was tested, not another build of it. Pre-releases do not
+      # become "latest".
+      - name: Push the container image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          tags=${TAG#v}
+          case $TAG in *-*) ;; *) tags="$tags latest" ;; esac
+          for t in $tags; do
+            docker tag "axion:${TAG#v}" "ghcr.io/$GH_REPO:$t"
+            docker push "ghcr.io/$GH_REPO:$t"
+          done
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false --silent
