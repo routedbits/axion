@@ -262,7 +262,7 @@ func TestUsageErrors(t *testing.T) {
 	for line, want := range map[string]string{
 		"bogus": "unknown command", "re": "incomplete", "show": "incomplete", "show inte x": "no interface x", "show inte x y": "usage",
 		"show \"x": "not closed", "show configuration | frob": "supported here", "| match x": "missing command",
-		"show log | match": "usage", "show route a b c": "unexpected argument", "request system install": "usage",
+		"show log | match": "usage", "show route a b x": "unexpected argument", "request system install": "usage",
 		"request system software add": "usage", "show system bogus": "unexpected argument",
 		"show configuration bogus": "unknown statement",
 	} {
@@ -304,10 +304,11 @@ func TestCompletion(t *testing.T) {
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system reb", "request system reboot ")
-	tab("show route ", "show route ", "<enter>", "advertised", "checks", "filtered", "received", "summary", "<address|prefix>", "inet", "inet6", "detail", "active", "neighbor", "vrf", "after", "|")
+	tab("show route ", "show route ", "<enter>", "advertised", "bgp", "checks", "filtered", "received", "summary", "<address|prefix>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "|")
+	tab("show route bgp ", "show route bgp ", "<enter>", "<address|prefix>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
 	tab("show bgp neighbor 192.0.2.2 ", "show bgp neighbor 192.0.2.2 ", "<enter>", "detail", "vrf", "routes", "received-routes", "advertised-routes", "|")
 	tab("show bgp neighbor 192.0.2.2 rec", "show bgp neighbor 192.0.2.2 received-routes ")
-	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix>", "inet", "inet6", "detail", "active", "vrf", "after", "|")
+	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix>", "inet", "inet6", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
 	tab("show route neighbor ", "show route neighbor 192.0.2.")
 	tab("show route 10.0.0.0/8 v", "show route 10.0.0.0/8 vrf ")
 	tab("request system software add ", "request system software add ", "<url|file|->")

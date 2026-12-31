@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -596,9 +597,16 @@ func (s *Server) translations(_ http.ResponseWriter, r *http.Request) (any, erro
 
 func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Family: q.Get("family"), Active: q.Get("active") == "true", After: q.Get("after")}
+	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Family: q.Get("family"), Active: q.Get("active") == "true", After: q.Get("after"),
+		OrLonger: q.Get("orlonger") == "true", Count: q.Get("count") == "true", OriginAS: q.Get("origin-as"), NeighborAS: q.Get("neighbor-as"), ThroughAS: q.Get("through-as"),
+		ASPath: q.Get("as-path"), PathLength: q.Get("as-path-length"), Community: q.Get("community"), RPKI: q.Get("rpki"), Protocol: q.Get("protocol")}
 	if err := s.instance(query.Instance); err != nil {
 		return nil, badRequest(err)
+	}
+	for name, v := range q {
+		if len(v) > 0 && v[0] == "" && slices.Contains([]string{"origin-as", "neighbor-as", "through-as", "as-path", "as-path-length", "community", "rpki", "protocol"}, name) {
+			return nil, badRequest(fmt.Errorf("%s is empty", name)) // and must not find everything
+		}
 	}
 	var err error
 	if query.Limit, err = limit(q, defaultRoutes); err != nil {
@@ -608,10 +616,10 @@ func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if errors.Is(err, bird.ErrQuery) {
 		err = badRequest(err)
 	}
-	if err == nil && s.LastResorts != nil && query.Instance == "" && query.Neighbor == "" && query.View == "" {
-		extra := lastResorts(s.LastResorts(), query.For, query.Family, len(page.Routes) > 0)
+	if err == nil && s.LastResorts != nil && query.Instance == "" && query.Neighbor == "" && query.View == "" && !query.Filters() && !query.OrLonger {
+		extra := lastResorts(s.LastResorts(), query.For, query.Family, page.Total > 0)
 		page.Total += len(extra)
-		if query.After == "" {
+		if query.After == "" && !query.Count {
 			page.Routes = append(extra, page.Routes...)
 		}
 	}

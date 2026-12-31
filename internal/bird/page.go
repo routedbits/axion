@@ -24,8 +24,12 @@ type Page struct {
 	Total int `json:"total"`
 }
 
-// part is how many routes are read at once.
-const part = 2000
+// These are how many routes are read at once. A filter looks at all routes again in each
+// step, so fewer steps are worth the memory.
+const (
+	part         = 2000
+	filteredPart = 10000
+)
 
 // walk reads routes in the order of their prefixes.
 //
@@ -35,7 +39,10 @@ const part = 2000
 // a smaller one until there is little enough to be read.
 type walk struct {
 	d       Daemon
-	options string // of "show route", behind the prefix
+	options string       // of "show route", behind the prefix
+	where   string       // a filter, or empty
+	inside  netip.Prefix // valid if only routes inside of it are wanted
+	total   bool         // is all that is wanted
 	after   netip.Prefix
 	limit   int
 	page    *Page
@@ -52,11 +59,17 @@ func (w *walk) family(ctx context.Context, v4 bool) error {
 	if v4 {
 		all = netip.PrefixFrom(netip.IPv4Unspecified(), 0)
 	}
+	if w.inside.IsValid() {
+		all = w.inside
+	}
 	n, err := w.count(ctx, all)
 	if err != nil {
 		return err
 	}
 	w.page.Total += n
+	if w.total {
+		return nil
+	}
 	if w.page.Truncated {
 		return nil // even if there was room, since the next page begins with what did not fit
 	}
@@ -65,6 +78,9 @@ func (w *walk) family(ctx context.Context, v4 bool) error {
 			return nil // IPv4 comes first, and has been shown
 		}
 		w.after = netip.Prefix{}
+	}
+	if w.after.IsValid() && last(all).Less(w.after.Addr()) {
+		return nil
 	}
 	return w.in(ctx, all, n)
 }
@@ -89,7 +105,7 @@ func (w *walk) in(ctx context.Context, p netip.Prefix, n int) error {
 	case len(w.page.Routes) >= w.limit:
 		w.page.Truncated = true
 		return nil
-	case n <= part || p.IsSingleIP():
+	case n <= part, n <= filteredPart && w.where != "", p.IsSingleIP():
 		return w.read(ctx, inside(p))
 	}
 	// Go to where the page starts, in steps that depend on how many there are.
@@ -101,7 +117,7 @@ func (w *walk) in(ctx context.Context, p netip.Prefix, n int) error {
 	c := netip.PrefixFrom(start, min(p.Bits()+steps, start.BitLen())).Masked()
 	if !w.after.IsValid() || !c.Addr().Less(w.after.Addr()) {
 		// Larger networks that start there come first.
-		if err := w.read(ctx, fmt.Sprintf("in %s where (net.ip = %s && net.len < %d) ", p, c.Addr(), c.Bits())); err != nil {
+		if err := w.read(ctx, "in "+p.String()+" ", fmt.Sprintf("net.ip = %s && net.len < %d", c.Addr(), c.Bits())); err != nil {
 			return err
 		}
 	}
@@ -121,8 +137,8 @@ func (w *walk) in(ctx context.Context, p netip.Prefix, n int) error {
 
 // read adds routes to the page. All paths to a prefix are on the same page, so that
 // the next one can start behind it.
-func (w *walk) read(ctx context.Context, which string) error {
-	l, err := w.d.read(ctx, "show route "+which+"all"+w.options)
+func (w *walk) read(ctx context.Context, which string, filters ...string) error {
+	l, err := w.d.read(ctx, "show route "+which+"all"+w.options+where(append(filters, w.where)...))
 	if err != nil {
 		return err
 	}
@@ -159,13 +175,22 @@ var countLine = regexp.MustCompile(`^(\d+) of \d+ routes`)
 
 // count returns how many routes are inside of a prefix.
 func (w *walk) count(ctx context.Context, p netip.Prefix) (n int, err error) {
-	err = w.d.command(ctx, "show route "+inside(p)+strings.TrimPrefix(w.options, " ")+" count", func(l line) bool {
+	err = w.d.command(ctx, "show route "+inside(p)+strings.TrimPrefix(w.options, " ")+where(w.where)+" count", func(l line) bool {
 		if m := countLine.FindStringSubmatch(l.text); m != nil {
 			n, _ = strconv.Atoi(m[1])
 		}
 		return true
 	})
 	return n, found(err)
+}
+
+// where is the option for filters, of which all have to match.
+func where(filters ...string) string {
+	filters = slices.DeleteFunc(filters, func(s string) bool { return s == "" })
+	if len(filters) == 0 {
+		return ""
+	}
+	return " where (" + strings.Join(filters, ") && (") + ")"
 }
 
 // found forgives if there is nothing.
@@ -205,7 +230,7 @@ func last(p netip.Prefix) netip.Addr {
 
 // pages reads the routes of a query that is not for a single destination.
 func (d Daemon) pages(ctx context.Context, q RouteQuery, protocol string, families []bool, options string) (Page, error) {
-	w := &walk{d: d, limit: cmp.Or(q.Limit, math.MaxInt), page: &Page{Routes: []*Route{}}}
+	w := &walk{d: d, total: q.Count, limit: cmp.Or(q.Limit, math.MaxInt), page: &Page{Routes: []*Route{}}}
 	if q.After != "" {
 		p, err := netip.ParsePrefix(q.After)
 		if err != nil {
@@ -216,7 +241,15 @@ func (d Daemon) pages(ctx context.Context, q RouteQuery, protocol string, famili
 			return Page{}, queryError("%s is not in family %s", q.After, q.Family)
 		}
 	}
+	if q.For != "" {
+		p, _ := netip.ParsePrefix(q.For)
+		w.inside = p.Masked()
+	}
 	for _, v4 := range families {
+		var err error
+		if w.where, err = q.where(v4); err != nil {
+			return Page{}, err
+		}
 		w.options = options + d.source(q, protocol, v4)
 		if err := w.family(ctx, v4); err != nil {
 			if err = missing(q, err); err != nil {

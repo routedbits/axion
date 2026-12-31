@@ -292,9 +292,12 @@ func (c *Client) Rollback(ctx context.Context, id int) error {
 
 // Routes queries the routing table.
 func (c *Client) Routes(ctx context.Context, r bird.RouteQuery) (api.Routes, error) {
-	q := url.Values{"instance": {r.Instance}, "for": {r.For}, "neighbor": {r.Neighbor}, "view": {r.View}, "family": {r.Family}, "after": {r.After}}
-	if r.Active {
-		q.Set("active", "true")
+	q := url.Values{"instance": {r.Instance}, "for": {r.For}, "neighbor": {r.Neighbor}, "view": {r.View}, "family": {r.Family}, "after": {r.After},
+		"origin-as": {r.OriginAS}, "neighbor-as": {r.NeighborAS}, "through-as": {r.ThroughAS}, "as-path": {r.ASPath}, "as-path-length": {r.PathLength}, "community": {r.Community}, "rpki": {r.RPKI}, "protocol": {r.Protocol}}
+	for name, set := range map[string]bool{"active": r.Active, "orlonger": r.OrLonger, "count": r.Count} {
+		if set {
+			q.Set(name, "true")
+		}
 	}
 	if r.Limit > 0 {
 		q.Set("limit", strconv.Itoa(r.Limit))

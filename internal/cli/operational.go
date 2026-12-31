@@ -61,11 +61,12 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "translations", help: "Active translations, or only those with an address or prefix", run: showTranslations, data: true, complete: hint("<address|prefix>", "Address before or after the translation")},
 			}},
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
-			{name: "route", help: "Routing table", run: showRoute(""), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
-				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+			{name: "route", help: "Routing table", run: showRoute("", "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
+				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "bgp", help: "Routes from BGP, also by AS path, community and RPKI state", run: showRoute("", bird.BGP, bgpRouteOptions), data: true, options: bgpRouteOptions, complete: bgpRouteOptions.completer(completeRoute)},
 				{name: "checks", help: "Whether the gateways of static routes answer", run: noArgs(showGateways), data: true},
-				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
-				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered, "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{

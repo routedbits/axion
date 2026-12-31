@@ -636,8 +636,21 @@ type RouteQuery struct {
 	Limit int
 	// After is the last prefix of the page before.
 	After string
+	// OrLonger adds the routes inside of the prefix in For.
+	OrLonger bool
+	// Count asks for the number of routes only.
+	Count bool
 
-	protocol string // of Neighbor, if known
+	// Protocol is BGP or empty for all.
+	Protocol string
+	// Filters for routes from BGP, which they imply. All of them have to match.
+	OriginAS, NeighborAS, ThroughAS string // last, first and any AS in the path
+	ASPath                          string // regular expression, see pathMasks
+	PathLength                      string // N or N-M
+	Community                       string // as in the configuration
+	RPKI                            string // valid, invalid or unknown
+
+	session string // protocol of Neighbor in BIRD, if known
 }
 
 // Views of the routes.
@@ -666,7 +679,9 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 		addr, errA := netip.ParseAddr(q.For)
 		prefix, errP := netip.ParsePrefix(q.For)
 		switch {
-		case q.After != "":
+		case q.OrLonger && errP != nil:
+			return Page{}, queryError("orlonger needs a prefix")
+		case q.After != "" && !q.OrLonger:
 			return Page{}, queryError("the routes to one destination have no further pages")
 		case errA == nil && addr.Zone() == "":
 			which, families = "for "+addr.String(), []bool{addr.Is4()}
@@ -675,6 +690,9 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 		default:
 			return Page{}, queryError("%q is not an address or prefix", q.For)
 		}
+	}
+	if q.For == "" && q.OrLonger {
+		return Page{}, queryError("orlonger needs a prefix")
 	}
 	switch q.Family {
 	case "":
@@ -710,7 +728,7 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 		if err != nil {
 			return Page{}, queryError("%q is not an address", q.Neighbor)
 		}
-		protocol = cmp.Or(q.protocol, ProtocolName(q.Instance, a))
+		protocol = cmp.Or(q.session, ProtocolName(q.Instance, a))
 		switch q.View {
 		case Received: // has a table of its own
 		case Advertised:
@@ -719,23 +737,33 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 			options += " protocol " + protocol
 		}
 	}
+	filter, err := q.where(families[0])
+	if err != nil {
+		return Page{}, err
+	}
+	if q.RPKI != "" {
+		if err := d.validates(ctx); err != nil {
+			return Page{}, err
+		}
+	}
 	var page Page
-	var err error
-	if which == "" {
+	if which == "" || q.OrLonger {
 		page, err = d.pages(ctx, q, protocol, families, options)
 	} else {
-		page.Routes, err = d.read(ctx, "show route "+which+" all"+options+d.source(q, protocol, families[0]))
+		page.Routes, err = d.read(ctx, "show route "+which+" all"+options+d.source(q, protocol, families[0])+where(filter))
 		err = missing(q, err)
 		page.Total = len(page.Routes)
-		if q.Limit > 0 && page.Total > q.Limit {
+		if q.Count {
+			page.Routes = []*Route{}
+		} else if q.Limit > 0 && page.Total > q.Limit {
 			page.Routes, page.Truncated = page.Routes[:q.Limit], true
 		}
 	}
 	var refused *Error
-	if errors.As(err, &refused) && q.Neighbor != "" && q.protocol == "" {
+	if errors.As(err, &refused) && q.Neighbor != "" && q.session == "" {
 		// No instance has its name; it may be one that connected to a range.
 		if a, _ := netip.ParseAddr(q.Neighbor); a.IsValid() {
-			if q.protocol, err = d.find(ctx, q.Instance, a); err != nil {
+			if q.session, err = d.find(ctx, q.Instance, a); err != nil {
 				return Page{}, err
 			}
 			return d.Routes(ctx, q)
