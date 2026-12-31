@@ -71,7 +71,10 @@ type Status struct {
 type Guard struct {
 	Proc string // /proc
 	File string // remembers the state if this process restarts
-	Log  *slog.Logger
+	// Events is the file memory.events of the control group of BIRD, which has
+	// a limit of its own.
+	Events string
+	Log    *slog.Logger
 	// PID returns the process ID of BIRD, or 0.
 	PID func() int
 	// Apply makes BIRD use Held.
@@ -90,6 +93,7 @@ type Guard struct {
 	last     time.Time // when this ran
 	pid      int
 	kills    uint64
+	limited  uint64 // how often BIRD was ended at its limit
 	started  bool
 }
 
@@ -216,13 +220,13 @@ func (g *Guard) step(ctx context.Context) {
 func (g *Guard) decide() (what action, pid int, why string) {
 	now := g.now()
 	share, err := pressure(filepath.Join(g.Proc, "pressure", "memory"))
-	kills := g.oomKills()
+	kills, limited := g.oomKills(), count(g.Events, "oom_kill ")
 	pid = g.PID()
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	killed := g.started && kills > g.kills && pid != g.pid
-	g.started, g.kills, g.pid = true, kills, pid
+	killed := g.started && (limited > g.limited || kills > g.kills && pid != g.pid)
+	g.started, g.kills, g.limited, g.pid = true, kills, limited, pid
 	g.state.Stalled, g.state.Inactive = share, ""
 	if err != nil {
 		g.state.Inactive = "the kernel does not measure memory pressure"
@@ -305,8 +309,13 @@ func pressure(file string) (float64, error) {
 
 // oomKills counts the processes that the kernel has ended.
 func (g *Guard) oomKills() uint64 {
-	b, _ := os.ReadFile(filepath.Join(g.Proc, "vmstat")) // 0 if unknown
-	_, rest, _ := strings.Cut(string(b), "\noom_kill ")
+	return count(filepath.Join(g.Proc, "vmstat"), "oom_kill ")
+}
+
+// count reads a number from a file with a name and a number in each line, or 0.
+func count(file, name string) uint64 {
+	b, _ := os.ReadFile(file)
+	_, rest, _ := strings.Cut("\n"+string(b), "\n"+name)
 	val, _, _ := strings.Cut(rest, "\n")
 	n, _ := strconv.ParseUint(val, 10, 64)
 	return n

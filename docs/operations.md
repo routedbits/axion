@@ -139,11 +139,11 @@ A machine without memory does not fail, it crawls: it spends its time on moving
 memory around, forwards badly and answers nobody. The router ends that state
 before you have to pull the plug:
 
-1. The management daemon has its own share of the memory. The API and SSH answer
-   even under pressure.
+1. BIRD has a limit, so that some memory is always left for the rest: the API, SSH and
+   the firewall keep working. `show system memory` tells whether BIRD was stopped.
 2. If nothing could run for want of memory for 40 % of the time, two minutes long,
    or for 70 %, ten seconds long, or if the machine stood still for ten seconds,
-   or if the kernel had to end BIRD, **BGP is stopped**: BIRD starts again with
+   or if BIRD reached its limit and the kernel ended it, **BGP is stopped**: BIRD starts again with
    all sessions down. Neighbors use other paths; static routes, interfaces and
    the firewall stay.
 3. After 5 minutes the sessions may start again. If that fails, the pause is 10

@@ -136,6 +136,24 @@ func TestKernelWasFaster(t *testing.T) {
 	m.want("kill 101", "apply held=true")
 }
 
+// TestLimitOfBIRD: the kernel ends BIRD, which init may have started again before
+// anybody looks, or not yet.
+func TestLimitOfBIRD(t *testing.T) {
+	m := newMachine(t)
+	m.Events = filepath.Join(m.Proc, "events")
+	events := func(n int) {
+		if err := os.WriteFile(m.Events, fmt.Appendf(nil, "low 0\nmax 9\noom 1\noom_kill %d\noom_group_kill 0\n", n), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events(3) // before this process started
+	m.pass(10 * time.Second)
+	m.want()
+	events(4)
+	m.pass(10 * time.Second)
+	m.want("kill 100", "apply held=true")
+}
+
 func TestRebootsIfNothingElseHelps(t *testing.T) {
 	m := newMachine(t)
 	m.set(90, 0, 60)
