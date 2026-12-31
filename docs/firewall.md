@@ -214,15 +214,19 @@ firewall {
   the way back**, such as from a customer who has a second provider. Do not use it
   towards transits.
 * If the way back is shared between several interfaces, `strict` accepts all of them with
-  IPv4. With IPv6 it may not: use `loose`.
+  IPv4, and with IPv6 in the images. In a container on an older kernel it may not: use
+  `loose` there.
 * **A default route is a route.** With one, `loose` only drops what is routed to
   `discard`. This includes the one that Docker gives to a container. With a full table and without a default route, it drops all addresses that
   nobody announces.
 * Both modes drop packets *from* prefixes that are routed to `discard`, and those that
   pretend to come from the router itself.
 * In a routing instance, only its own routes count.
-* It concerns all packets that arrive, also those to the router itself. Link-local
-  addresses, neighbor discovery and DHCP go on working.
+* Only routes in the kernel count. What `forwarding-table export` keeps out of it does not.
+* Each unit has to be listed, such as `eth2.100`: `eth2` alone is only for packets without
+  a VLAN. A family that is not mentioned is not checked.
+* It concerns all packets that arrive, also those to the router itself. IPv6
+  link-local addresses, neighbor discovery and DHCP go on working.
 
 Commit it with `commit confirmed`, and look at `show firewall source-check`.
 

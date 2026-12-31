@@ -483,8 +483,9 @@ firewall { source-check { interface eth1 { inet %[1]s; inet6 %[1]s; } } }`, mode
 					t.Fatalf("%s: %s does not reach %s", mode, f.own, f.target)
 				}
 			}
-			if n := count(); n != 0 {
-				t.Errorf("%s: %d packets from %s were dropped", mode, n, f.own)
+			before := count() // the interface may have been without addresses for a moment
+			if n := ping(f.own); n != 3 || count() != before {
+				t.Errorf("%s: %d of 3 packets from %s were answered, %d dropped", mode, n, f.own, count()-before)
 			}
 			for network, want := range dropped {
 				from, before := fmt.Sprintf(f.other, network), count()

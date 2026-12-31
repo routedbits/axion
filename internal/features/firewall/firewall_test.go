@@ -246,9 +246,10 @@ func TestSourceCheck(t *testing.T) {
 	text, filters := render(c)
 	for _, want := range []string{
 		"hook prerouting priority raw - 10;", "ip6 saddr { ::, fe80::/10 } accept",
-		`iifname "eth1" meta nfproto ipv4 fib saddr . iif oif missing counter name c_source-check/eth1/inet drop`,
-		`iifname "eth1" meta nfproto ipv6 fib saddr oif missing counter name c_source-check/eth1/inet6 drop`,
-		`iifname "eth2.100" meta nfproto ipv6 fib saddr . iif oif missing counter name c_source-check/eth2.100/inet6 drop`,
+		"chain source_eth1 {\n\t\tmeta nfproto ipv4 fib saddr . iif oif missing counter name c_source-check/eth1/inet drop\n",
+		`meta nfproto ipv6 fib saddr oif missing counter name c_source-check/eth1/inet6 drop`,
+		"chain source_eth2.100 {\n\t\tmeta nfproto ipv6 fib saddr . iif oif missing counter name c_source-check/eth2.100/inet6 drop\n",
+		`iifname vmap { "eth1" : jump source_eth1, "eth2.100" : jump source_eth2.100 }`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
