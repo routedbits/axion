@@ -125,7 +125,7 @@ show system processes           all processes, the busiest first
 | Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers; `×` in the history is a lost packet |
 | Which way do packets take? | `traceroute 1.1.1.1`, shown while it runs |
 | Does the MTU fit? | `ping 192.0.2.1 size 1472 do-not-fragment` |
-| Which way does a packet go? | `show route 192.0.2.1` |
+| Which way does a packet go? | `show route 192.0.2.1`, or with a name: `show route www.example.com` |
 | Why is a session down? | `show bgp neighbor 192.0.2.1`, `show log source bird match 192.0.2.1` |
 | Do packets arrive at all? | `monitor traffic eth0 filter "tcp port 179"` |
 | Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |
