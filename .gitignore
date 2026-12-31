@@ -3,6 +3,7 @@
 /keys/
 *.test
 /cache/
+/test/container/tmp-*/
 # Files of agent tools
 /.claude/
 /.superpowers/
