@@ -115,6 +115,32 @@ matching prefix list, is an error that names the neighbor.
 AS path patterns: `*` is any number of AS, `?` any one, `+` repeats the one
 before: `as-path VIA-X { path "* 64510 *"; }`.
 
+## Communities
+
+A named set can mix all three kinds:
+
+```axion
+policy-options {
+    community CUSTOMER-A {
+        members [ 64496:100 64496:1:100 rt:64496:100 ];
+    }
+    community OUR-MARKS {
+        members [ 64496:* 64496:*:* rt:64496:* ro:64496:* ];
+    }
+}
+```
+
+| Kind | Written as | Range |
+|---|---|---|
+| Standard | `64496:100`, or a name such as `no-export` and `blackhole` | AS and value up to 65535 |
+| Large | `4200000000:1:100` | Each part up to 4294967295 |
+| Extended | `rt:64496:100` (route target), `ro:64496:100` (route origin). An IPv4 address can stand for the AS | Value up to 4294967295; after an AS above 65535 or an address, up to 65535 |
+
+`*` at the end stands for any value: `64496:1:*` or `64496:*:*`, but not `64496:*:1`. Sets with it can be matched and deleted, not
+added. `set` replaces standard and large communities and leaves extended ones alone, because
+others may need them; `delete` removes those too. Some routers send an extended community with a
+small AS number in the format for large ones. It looks the same, but does not match.
+
 ## Actions
 
 | `then` | |

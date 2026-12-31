@@ -108,11 +108,15 @@ func calls(name, help string) *schema.Node {
 	return n
 }
 
+// parseCommunity accepts all three kinds. Extended ones begin with their type.
 func parseCommunity(s string) (string, error) {
 	if v := wellKnown[s]; v != "" {
 		return v, nil
 	}
 	parts := strings.Split(s, ":")
+	if isExtended(s) {
+		return parseExtended(s, parts)
+	}
 	bits := map[int]int{2: 16, 3: 32}[len(parts)]
 	for i, p := range parts {
 		if p == "*" && i > 0 {
@@ -120,9 +124,46 @@ func parseCommunity(s string) (string, error) {
 		}
 		n, err := strconv.ParseUint(p, 10, max(bits, 1))
 		if err != nil || bits == 0 {
-			return "", fmt.Errorf("%q is not a community (16:16 bit) or large community (32:32:32 bit)", s)
+			return "", fmt.Errorf("%q is not a community (16:16 bit), large community (32:32:32 bit) or extended community (rt:<as>:<value>, ro:<as>:<value>)", s)
+		}
+		if i > 1 && parts[i-1] == "*" {
+			return "", fmt.Errorf("%q: after a *, only another * can follow", s)
 		}
 		parts[i] = strconv.FormatUint(n, 10)
+	}
+	return strings.Join(parts, ":"), nil
+}
+
+// isExtended tells whether a community is a route target or route origin.
+func isExtended(s string) bool {
+	return strings.HasPrefix(s, "rt:") || strings.HasPrefix(s, "ro:")
+}
+
+// parseExtended accepts a type, an AS or IPv4 address, and a value. Six bytes hold
+// the last two, so there is less room for the value after a large AS number.
+func parseExtended(s string, parts []string) (string, error) {
+	if len(parts) != 3 {
+		return "", fmt.Errorf("%q is not an extended community such as %s:65000:100", s, parts[0])
+	}
+	bits := 16
+	if a, err := netip.ParseAddr(parts[1]); err == nil && a.Is4() {
+		parts[1] = a.String()
+	} else {
+		as, err := strconv.ParseUint(parts[1], 10, 32)
+		if err != nil {
+			return "", fmt.Errorf("%q: %q is neither the number of an AS nor an IPv4 address", s, parts[1])
+		}
+		if as < 1<<16 {
+			bits = 32
+		}
+		parts[1] = strconv.FormatUint(as, 10)
+	}
+	if parts[2] != "*" {
+		n, err := strconv.ParseUint(parts[2], 10, bits)
+		if err != nil {
+			return "", fmt.Errorf("%q: the value after %s must be * or a number up to %d", s, parts[1], uint64(1)<<bits-1)
+		}
+		parts[2] = strconv.FormatUint(n, 10)
 	}
 	return strings.Join(parts, ":"), nil
 }
@@ -197,7 +238,7 @@ func policyNodes() []*schema.Node {
 	}
 	return []*schema.Node{
 		list("community", "Named set of communities", schema.Name,
-			leafList("members", "Standard or large communities, * matches any part", schema.Func("<as:value[:value]>", parseCommunity))),
+			leafList("members", "Standard (as:value), large (as:value:value) or extended communities (rt:as:value, ro:as:value), * at the end matches any value", schema.Func("<[type:]as:value[:value]>", parseCommunity))),
 		list("as-path", "Named set of AS path patterns", schema.Name,
 			leafList("path", `Pattern such as "65001 * 65002"`, schema.Func("<pattern>", parsePath))),
 		list("variable", "Variable that all policies can use as $name", varName,
@@ -216,7 +257,7 @@ func policyNodes() []*schema.Node {
 					leaf("next-hop", "Set the BGP next hop", param{schema.Address}),
 					leaf("as-path-prepend", "Prepend the own AS this many times", param{schema.Uint(1, 20)}),
 					box("community", "Change communities",
-						communities("set", "Replace all communities"),
+						communities("set", "Replace all standard and large communities; extended ones stay unless deleted"),
 						communities("add", "Add communities"),
 						communities("delete", "Remove communities")),
 					calls("apply", "Run other policies, which may accept or reject"),
@@ -616,23 +657,41 @@ type communitySet struct {
 	values []string
 }
 
-func (s communitySet) set() string { return "[ " + strings.Join(s.values, ", ") + " ]" }
+// set is for matching and deleting.
+func (s communitySet) set() string {
+	items := make([]string, len(s.values))
+	for i, v := range s.values {
+		items[i] = v
+		// BIRD takes an address in a set only as an expression, and then no "*".
+		if strings.Contains(v, ".") {
+			items[i] = "(" + v + ")"
+			if start, wild := strings.CutSuffix(v, "*)"); wild {
+				items[i] = "(" + start + "0))..(" + start + "65535))"
+			}
+		}
+	}
+	return "[ " + strings.Join(items, ", ") + " ]"
+}
 
 // communities splits the members of named communities by kind.
 func (c *compiler) communities(names []string) []communitySet {
 	std := communitySet{attr: "bgp_community"}
 	large := communitySet{attr: "bgp_large_community"}
+	extended := communitySet{attr: "bgp_ext_community"}
 	for _, name := range names {
 		for _, m := range c.root.Get("policy-options").Entry("community", name).Strs("members") {
 			v := "(" + strings.ReplaceAll(m, ":", ",") + ")"
-			if strings.Count(m, ":") == 2 {
+			switch {
+			case isExtended(m):
+				extended.values = append(extended.values, v)
+			case strings.Count(m, ":") == 2:
 				large.values = append(large.values, v)
-			} else {
+			default:
 				std.values = append(std.values, v)
 			}
 		}
 	}
-	return slices.DeleteFunc([]communitySet{std, large}, func(s communitySet) bool { return len(s.values) == 0 })
+	return slices.DeleteFunc([]communitySet{std, large, extended}, func(s communitySet) bool { return len(s.values) == 0 })
 }
 
 func (c *compiler) actions(then *config.Node, env map[string]string, fail failFunc) []string {

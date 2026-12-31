@@ -178,7 +178,7 @@ Routing policy.
 | `prefix-list <name>` | Named list of prefixes |
 | `prefix-list <name> prefix [ <prefix/length> ]` | Member prefixes |
 | `community <name>` | Named set of communities |
-| `community <name> members [ <as:value[:value]> ]` | Standard or large communities, * matches any part |
+| `community <name> members [ <[type:]as:value[:value]> ]` | Standard (as:value), large (as:value:value) or extended communities (rt:as:value, ro:as:value), * at the end matches any value |
 | `as-path <name>` | Named set of AS path patterns |
 | `as-path <name> path [ <pattern> ]` | Pattern such as "65001 * 65002" |
 | `variable <variable>` | Variable that all policies can use as $name |
@@ -227,7 +227,7 @@ Routing policy.
 | `policy-statement <name> term <name> then next-hop <address>` | Set the BGP next hop |
 | `policy-statement <name> term <name> then as-path-prepend <1..20>` | Prepend the own AS this many times |
 | `policy-statement <name> term <name> then community` | Change communities |
-| `policy-statement <name> term <name> then community set [ <name> ]` | Replace all communities |
+| `policy-statement <name> term <name> then community set [ <name> ]` | Replace all standard and large communities; extended ones stay unless deleted |
 | `policy-statement <name> term <name> then community add [ <name> ]` | Add communities |
 | `policy-statement <name> term <name> then community delete [ <name> ]` | Remove communities |
 | `policy-statement <name> term <name> then apply [ <policy[(variable=value,...)]> ]` | Run other policies, which may accept or reject |

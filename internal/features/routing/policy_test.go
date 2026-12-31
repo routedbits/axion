@@ -166,12 +166,25 @@ func TestPolicyTypes(t *testing.T) {
 		{parseCommunity, "65000:1", "65000:1"},
 		{parseCommunity, "65000:*", "65000:*"},
 		{parseCommunity, "65536:1:*", "65536:1:*"},
+		{parseCommunity, "65536:*:*", "65536:*:*"},
+		{parseCommunity, "65536:*:1", ""},
 		{parseCommunity, "no-export", "65535:65281"},
 		{parseCommunity, "*:1", ""},
 		{parseCommunity, "65536:1", ""},
 		{parseCommunity, "1", ""},
 		{parseCommunity, "1:2:3:4", ""},
 		{parseCommunity, "a:b", ""},
+		{parseCommunity, "rt:65000:4294967295", "rt:65000:4294967295"},
+		{parseCommunity, "rt:065000:*", "rt:65000:*"},
+		{parseCommunity, "ro:65536:65535", "ro:65536:65535"},
+		{parseCommunity, "ro:65536:65536", ""},
+		{parseCommunity, "rt:192.0.2.1:100", "rt:192.0.2.1:100"},
+		{parseCommunity, "rt:192.0.2.1:65536", ""},
+		{parseCommunity, "rt:2001:db8:1", ""},
+		{parseCommunity, "rt:*:1", ""},
+		{parseCommunity, "rt:65000", ""},
+		{parseCommunity, "rt:65000:1)", ""},
+		{parseCommunity, "xx:65000:1", ""},
 		{path, " * 65001  1..9 ? + ", "* 65001 1..9 ? +"},
 		{path, "9..1", ""},
 		{path, "=] || true", ""},
@@ -212,7 +225,11 @@ func TestPolicySemantics(t *testing.T) {
 	c := parse(t, `routing-options { autonomous-system 65000; } policy-options {
   prefix-list AS65001 { prefix [ 10.1.0.0/16 10.2.0.0/16 10.3.0.0/16 ]; }
   community BLUE { members [ 65000:1 65000:1:2 ]; }
-  community OURS { members [ 65000:* 65000:*:* ]; }
+  community OURS { members [ 65000:* 65000:*:* rt:65000:* ro:65536:7 rt:192.0.2.1:* ro:192.0.2.1:8 ]; }
+  community TARGET { members [ rt:65001:5 rt:192.0.2.2:5 ]; }
+  community TARGETS { members ro:192.0.2.3:*; }
+  community OTHER { members 1:1; }
+  community MIXED { members [ 65000:9 65000:9:9 ro:192.0.2.1:9 ]; }
   as-path GOOD { path "65001 *"; }
   policy-statement CLEAN {
     term bad { from { community BLUE; } except { prefix-list AS65001; } then reject; }
@@ -220,19 +237,22 @@ func TestPolicySemantics(t *testing.T) {
   }
   policy-statement IN { parameter pref;
     term clean { then { apply CLEAN; } }
+    term target { from { community TARGET; } then { community { add MIXED; } } }
+    term targets { from { community TARGETS; } then { community { set OTHER; } } }
     term short { from { as-path-length 1; as-path GOOD; } then { local-preference +$pref; metric -50; as-path-prepend 2; community { add BLUE; } accept; } }
     term mine { from { prefix-list AS$peer-as; } except { route-filter 10.2.0.0/16 { match orlonger; } } then { metric $pref; accept; } }
     term long { from { route-filter 10.0.0.0/8 { upto 12; } } then accept; }
   } }`)
 	pc := newCompiler(c)
 	fn := pc.compile("IN(pref=50)", map[string]string{"peer-as": "65001", "local-as": "65000", "peer-address": "192.0.2.1"}, func(f string, a ...any) { t.Errorf(f, a...) })
-	const set = " { bgp_path.prepend(65001); bgp_community.add((65000,7)); bgp_community.add((3,3)); }"
+	const set = " { bgp_path.prepend(65001); bgp_community.add((65000,7)); bgp_community.add((3,3)); " +
+		"bgp_ext_community.add((rt,65000,1)); bgp_ext_community.add((ro,65536,7)); bgp_ext_community.add((rt,192.0.2.1,77)); bgp_ext_community.add((ro,192.0.2.1,8)); bgp_ext_community.add((rt,65001,5)); }"
 	conf := `router id 1.1.1.1; protocol device {} ipv4 table t_src; ipv4 table t_dst;
 protocol static { ipv4 { table t_src; };
   route 10.1.0.0/16 blackhole` + set + `;
   route 10.2.0.0/16 blackhole;
-  route 10.3.0.0/16 blackhole { bgp_med = 7; };
-  route 10.16.0.0/12 blackhole;
+  route 10.3.0.0/16 blackhole { bgp_med = 7; bgp_ext_community.add((rt,65001,6)); bgp_ext_community.add((ro,65001,5)); };
+  route 10.16.0.0/12 blackhole { bgp_ext_community.add((ro,192.0.2.3,65535)); bgp_ext_community.add((rt,192.0.2.4,5)); bgp_community.add((2,2)); };
   route 10.4.0.0/16 blackhole;
   route 10.5.0.0/16 blackhole { bgp_community.add((65000,1)); bgp_path.prepend(65001); };
 }
@@ -261,7 +281,7 @@ protocol pipe { table t_dst; peer table t_src; import filter { ` + fn + `(); rej
 		}
 		got = nil
 		for _, r := range routes {
-			got = append(got, strings.Join([]string{r.Prefix, r.LocalPref, r.MED, r.ASPath, r.Communities}, "|"))
+			got = append(got, strings.Join([]string{r.Prefix, r.LocalPref, r.MED, r.ASPath, r.Communities, r.ExtendedCommunities}, "|"))
 		}
 		if len(got) >= 3 {
 			break
@@ -269,9 +289,9 @@ protocol pipe { table t_dst; peer table t_src; import filter { ` + fn + `(); rej
 	}
 	slices.Sort(got)
 	want := []string{
-		"10.1.0.0/16|150|0|65000 65000 65001|3:3 65000:1 65000:1:2",
-		"10.16.0.0/12||||",
-		"10.3.0.0/16||50||",
+		"10.1.0.0/16|150|0|65000 65000 65001|3:3 65000:9 65000:1 65000:9:9 65000:1:2|rt:65001:5 ro:192.0.2.1:9",
+		"10.16.0.0/12||||1:1|ro:192.0.2.3:65535 rt:192.0.2.4:5",
+		"10.3.0.0/16||50|||rt:65001:6 ro:65001:5",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
