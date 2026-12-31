@@ -12,8 +12,8 @@ sysctl -q -p /etc/sysctl.d/network.conf
 sysctl -q -p /etc/sysctl.conf
 find /sys/devices -name modalias -exec cat {} + | sort -u | xargs modprobe -qa 2>/dev/null
 # A USB keyboard appears only after the drivers above have found its controller,
-# and nothing loads modules for what appears later.
-modprobe -qa usbhid hid-generic 2>/dev/null
+# and nothing loads modules for what appears later. Without USB, save the memory.
+[ ! -d /sys/bus/usb ] || modprobe -qa usbhid hid-generic 2>/dev/null
 modprobe -qa button evdev 2>/dev/null # the first makes a device for the second
 # Without a watchdog in hardware, a timer of the kernel restarts a machine that
 # hangs. Nothing else would, as whatever could decide it hangs too.
