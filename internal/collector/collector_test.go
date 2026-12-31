@@ -25,7 +25,7 @@ func text(t *testing.T, s collector.Sources) string {
 
 func sources(t *testing.T) (collector.Sources, *apitest.Machine) {
 	_, m := apitest.New(t)
-	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, Sources: func() ([]auth.Source, uint64) {
+	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
 		return []auth.Source{{Source: "192.0.2.1", Failures: 9, LockedUntil: time.Now()}, {Source: "192.0.2.2", Failures: 1}}, 12
 	}, Log: slog.New(slog.DiscardHandler)}, m
 }
@@ -34,7 +34,7 @@ func TestCollect(t *testing.T) {
 	s, _ := sources(t)
 	out := text(t, s)
 	for _, want := range []string{
-		`axion_system_cpu_percent 42`,
+		`axion_system_cpu_percent 42`, `axion_cpu_seconds_total{cpu="1",mode="packets"} 94`,
 		`axion_service_healthy{service="axion"} 0`,
 		`axion_interface_up{interface="eth0",instance="default"} 1`,
 		`axion_interface_up{interface="dum0",instance="default"} 0`,

@@ -56,6 +56,7 @@ type Server struct {
 	Health      Health
 	Memory      Memory
 	Clock       Clock
+	CPU         CPU
 	Gateways    Gateways
 	Guest       Guest
 	DHCP        DHCP
@@ -178,6 +179,7 @@ var expensive = map[string]bool{
 	"GET /v1/nat/translations": true,
 	"GET /v1/system/software":  true,
 	"GET /v1/config/history":   true,
+	"GET /v1/system/processes": true,
 }
 
 func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h handler) {

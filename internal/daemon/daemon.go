@@ -33,6 +33,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/collector"
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
@@ -143,6 +144,8 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		Dial: func(ctx context.Context, instance, network, address string) (net.Conn, error) {
 			return outbound.DialerIn(vrf.Device(instance)).DialContext(ctx, network, address)
 		}}
+	processors := &cpu.Meter{Proc: "/proc", Container: container}
+	server.CPU = processors
 	if container {
 		ntp.Unavailable = "a container has the clock of its host"
 	}
@@ -159,7 +162,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	gateways := gateway.New(log)
 	server.Gateways = gateways
 	var logins *auth.Authenticator // follows
-	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, NAT: translation, Platform: machine, Health: watch, Memory: guard, Clock: ntp, Gateways: gateways, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
+	sources := collector.Sources{Sources: func() ([]auth.Source, uint64) { return logins.Sources() }, Status: monitor, Routing: router, Firewall: fw, NAT: translation, Platform: machine, Health: watch, Memory: guard, Clock: ntp, CPU: processors, Gateways: gateways, Logs: buffer, Certificates: certificates, Backups: backups, Log: log}
 	server.Health, server.Logs, server.Collect, server.Probe, server.Resolver = watch, buffer, sources.Collect, probe.Run, outbound.Resolver
 	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
 	scrape := &api.Listeners{Log: log, Server: api.HTTPServer(server.MetricsHandler(), log)}
@@ -282,6 +285,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	go func() { errs <- api.HTTPServer(api.Local(handler), log).Serve(local) }()
 	go watch.Run(ctx)
 	go ntp.Run(ctx)
+	go processors.Run(ctx)
 	go servers.Run(ctx)
 	go gateways.Run(ctx)
 	if container {

@@ -172,6 +172,8 @@ func TestShowState(t *testing.T) {
 		"show route filtered 192.0.2.1":            {"None. Rejected routes are only remembered"},
 		"show instances":                           {"default   1/2  1,000,000    0            eth0 eth0.200 dum0", "red       0/0  0            1"},
 		"show system packages":                     {"bird", "3.4.1-r0", "GPL-2.0-or-later", "stdlib"},
+		"show system cpu":                          {"2 processors", "load 1.50", "all", "94%"},
+		"show system processes":                    {"bird", "73.5%", "ksoftirqd/1", "kernel", "1m1s"},
 		"show system clock":                        {"synchronized, 1.5ms off", "ntp.example.net", "192.0.2.123", "no answer"},
 		"show system guest-agent":                  {"QEMU Standard PC, virtual", "ready", "turn off and restart                     no", "run commands, read files, set passwords  no", "guest-exec      1  0s ago  refused"},
 		"show system memory":                       {"64 of 128 MiB", "BGP and RPKI are stopped until", "request system resume-bgp", "nothing could run"},

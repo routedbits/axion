@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"github.com/routedbits/axion/internal/clock"
+	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/packages"
@@ -270,6 +271,12 @@ type Gateways interface{ Status() []gateway.Status }
 type Clock interface {
 	Status() clock.Status
 	Set(t time.Time) error
+}
+
+// CPU tells what the processors do.
+type CPU interface {
+	Usage() cpu.Usage
+	Processes(ctx context.Context) ([]cpu.Process, error)
 }
 
 // Guest is what the host of a virtual machine talks to.

@@ -26,6 +26,7 @@ type Sources struct {
 	Health       api.Health
 	Memory       api.Memory
 	Clock        api.Clock
+	CPU          api.CPU
 	Gateways     api.Gateways
 	Logs         *logs.Buffer
 	Certificates api.Certificates
@@ -62,7 +63,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"gateways", s.gateways},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -87,6 +88,18 @@ func (s Sources) system(_ context.Context, m *metrics.Set) error {
 	gauge("swap_free_bytes", "Unused part of the swap", float64(i.SwapFree))
 	gauge("cpu_percent", "Usage of all CPUs", i.CPUPercent)
 	gauge("load1", "Average load over one minute", i.Load)
+	return nil
+}
+
+func (s Sources) cpu(_ context.Context, m *metrics.Set) error {
+	for _, p := range s.CPU.Usage().Processors {
+		for _, x := range []struct {
+			mode string
+			v    float64
+		}{{"programs", p.Seconds.Programs}, {"kernel", p.Seconds.Kernel}, {"packets", p.Seconds.Packets}, {"disk", p.Seconds.Disk}, {"stolen", p.Seconds.Stolen}, {"idle", p.Seconds.Idle}} {
+			m.Add("axion_cpu_seconds_total", metrics.Counter, "What each processor spent its time on", x.v, "cpu", p.Name, "mode", x.mode)
+		}
+	}
 	return nil
 }
 

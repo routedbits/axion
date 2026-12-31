@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/routedbits/axion/internal/clock"
+	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/packages"
@@ -385,9 +386,28 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Gateways: Gateways{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, Gateways: Gateways{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+}
+
+// CPU implements api.CPU, with a processor that is full of packets.
+type CPU struct{}
+
+// Usage implements api.CPU.
+func (CPU) Usage() cpu.Usage {
+	idle, full := cpu.Split{Programs: 2, Stolen: 1, Idle: 97}, cpu.Split{Kernel: 5, Packets: 94, Idle: 1}
+	all := cpu.Split{Programs: 1, Kernel: 2.5, Packets: 47, Stolen: 0.5, Idle: 49}
+	of := func(name string, s cpu.Split) cpu.Processor {
+		return cpu.Processor{Name: name, Now: s, Minute: s, FiveMinutes: s, FifteenMinutes: s, Seconds: s}
+	}
+	return cpu.Usage{Load: [3]float64{1.5, 1.25, 1}, All: of("all", all), Processors: []cpu.Processor{of("0", idle), of("1", full)}}
+}
+
+// Processes implements api.CPU.
+func (CPU) Processes(context.Context) ([]cpu.Process, error) {
+	return []cpu.Process{{PID: 7, Name: "bird", User: "bird", Percent: 73.5, Seconds: 90, Memory: 5 << 20, Swapped: 1 << 20, Uptime: 3700},
+		{PID: 12, Name: "ksoftirqd/1", User: "root", Kernel: true, Percent: 10, Seconds: 4, Uptime: 61}}, nil
 }
 
 // Memory implements api.Memory, on a machine that has too little.
