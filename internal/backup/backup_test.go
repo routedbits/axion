@@ -153,7 +153,21 @@ func newRig(t *testing.T) *rig {
 		History: func() ([]engine.Commit, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			return append([]engine.Commit(nil), r.commits...), nil
+			out := append([]engine.Commit(nil), r.commits...)
+			for i := range out {
+				out[i].Config = "" // as the real one
+			}
+			return out, nil
+		},
+		Read: func(seq uint64) (engine.Commit, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			for _, c := range r.commits {
+				if c.Seq == seq {
+					return c, nil
+				}
+			}
+			return engine.Commit{}, os.ErrNotExist
 		},
 		Hide: func(s string) (string, error) {
 			if strings.Contains(s, "broken") {

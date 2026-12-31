@@ -37,9 +37,11 @@ const (
 	birdAccount = "bird"
 	stopTime    = 5 * time.Second
 
-	// The processes are of no use without each other, and there is nothing
-	// else that could be ended to free memory.
-	oomScore = "-900"
+	// If the memory runs out and no limit was reached, the kernel ends what uses the
+	// most. This makes it prefer BIRD, which has -900, to the management, which is
+	// needed to repair anything. If that leaks, it becomes the largest all the same.
+	// Programs that the daemon starts inherit this, but they are small.
+	oomScore = "-950"
 )
 
 // rights are the capabilities of the daemon. With them it can reconfigure the

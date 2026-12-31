@@ -226,6 +226,7 @@ func TestBadRequests(t *testing.T) {
 		{"POST", "/v1/system/install", `{"disk":"vdz"}`, 500},
 		{"POST", "/v1/login", `x`, 400},
 		{"GET", "/v1/routes?limit=0", "", 400},
+		{"GET", "/v1/routes?limit=10001", "", 400},
 		{"GET", "/v1/nat/translations?limit=0", "", 400},
 		{"GET", "/v1/rpki/prefixes?limit=0", "", 400},
 		{"GET", "/v1/rpki/prefixes?as=AS1", "", 400},

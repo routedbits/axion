@@ -615,7 +615,7 @@ Logs and metrics.
 | Statement | Meaning |
 |---|---|
 | `logging` | Log of this router and where to send it |
-| `logging buffer-size <64..1048576>` | Memory for the log in KiB (default: 1024) |
+| `logging buffer-size <64..65536>` | Memory for the log in KiB (default: 1024) |
 | `logging syslog <name>` | Syslog server (RFC 5424) |
 | `logging syslog <name> address <text>` **!** | Name or address of the server |
 | `logging syslog <name> port <1..65535>` | Port (default: 514, with tls: 6514) |

@@ -72,8 +72,10 @@ type Status struct {
 type Manager struct {
 	Dir string // for what has been pushed
 	Log *slog.Logger
-	// History returns the saved configurations, newest first.
+	// History returns the saved commits, newest first, without their configurations,
+	// and Read one with it.
 	History func() ([]engine.Commit, error)
+	Read    func(seq uint64) (engine.Commit, error)
 	// Hide returns a configuration without its secrets.
 	Hide func(text string) (string, error)
 	// Key returns the key of this router for SSH.
@@ -360,18 +362,18 @@ func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, comm
 				ErrForeign, d.Directory, d.Branch, d.Name)
 		}
 	}
-	texts, err := m.texts(d, commits)
-	if err != nil {
-		return from, err
-	}
 	if len(commits) == 0 {
 		return to, nil
 	}
 	var p pack
-	for n, c := range commits {
-		to.Seq, to.Tree = c.Seq, p.directory(texts[n])
+	for _, c := range commits {
+		text, err := m.text(d, c.Seq) // one at a time, they may be large
+		if err != nil {
+			return from, err
+		}
+		to.Seq, to.Tree = c.Seq, p.directory(text)
 		to.Head = p.commit(revision{
-			dir: d.Directory, content: texts[n], author: cmp.Or(clean(c.User), "axion"), host: d.Hostname, time: c.Time,
+			dir: d.Directory, content: text, author: cmp.Or(clean(c.User), "axion"), host: d.Hostname, time: c.Time,
 			message: d.Directory + ": " + cmp.Or(strings.TrimSpace(c.Comment), "Configuration change") + fmt.Sprintf("\n\nCommit %d on %s", c.Seq, d.Hostname),
 		}, top, to.Head)
 	}
@@ -396,7 +398,7 @@ func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, comm
 func (m *Manager) find(d *Destination, id [sha1.Size]byte, waiting, history []engine.Commit) *engine.Commit {
 	for _, l := range [][]engine.Commit{waiting, history} {
 		for i := range l {
-			if texts, err := m.texts(d, l[i:i+1]); err == nil && rawName(new(pack).directory(texts[0])) == id {
+			if text, err := m.text(d, l[i].Seq); err == nil && rawName(new(pack).directory(text)) == id {
 				return &l[i]
 			}
 		}
@@ -404,17 +406,15 @@ func (m *Manager) find(d *Destination, id [sha1.Size]byte, waiting, history []en
 	return nil
 }
 
-// texts returns the configurations as they may be sent.
-func (m *Manager) texts(d *Destination, commits []engine.Commit) (out []string, err error) {
-	for _, c := range commits {
-		text := c.Config
-		if !d.IncludeSecrets {
-			// Never send it as it is if this fails.
-			if text, err = m.Hide(text); err != nil {
-				return nil, fmt.Errorf("commit %d: %w", c.Seq, err)
-			}
-		}
-		out = append(out, text)
+// text returns the configuration of a commit as it may be sent.
+func (m *Manager) text(d *Destination, seq uint64) (string, error) {
+	c, err := m.Read(seq)
+	if err != nil || d.IncludeSecrets {
+		return c.Config, err
 	}
-	return out, nil
+	text, err := m.Hide(c.Config)
+	if err != nil {
+		return "", fmt.Errorf("commit %d: %w", seq, err) // never send it as it is
+	}
+	return text, nil
 }

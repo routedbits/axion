@@ -122,6 +122,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Dir:     configDir,
 		Log:     p.logOf("backup"),
 		History: store.List,
+		Read:    store.Read,
 		Key:     func() (ssh.Signer, error) { return sshd.HostKey(filepath.Join(configDir, "backup.key")) },
 		Hide:    p.hideSecrets,
 	}
@@ -186,6 +187,10 @@ func (p *parts) buildMachine(exit func()) {
 		Exit:     exit,
 		Watchdog: "/dev/watchdog",
 		Parts:    p.tasks,
+		Groups:   "/sys/fs/cgroup",
+		File:     filepath.Join(runDir, "ended"),
+		Busy:     func() bool { return p.engine.Busy() },
+		Wanted:   p.logs.Used,
 		Checks: map[string]func(context.Context) error{
 			health.Bird:  p.router.Ping,
 			health.Axion: answers(client.Unix(Socket)),
@@ -227,6 +232,7 @@ func (p *parts) buildMachine(exit func()) {
 	}
 	if p.container {
 		p.watch.Watchdog, p.watch.NoRestart = "", platform.ErrContainer
+		p.watch.Groups = "" // whoever runs the container limits its memory
 		p.clock.Unavailable = "a container has the clock of its host"
 		p.guest.Unavailable = "a container is not a virtual machine"
 	}

@@ -174,6 +174,13 @@ before you have to pull the plug:
 
 1. BIRD has a limit, so that some memory is always left for the rest: the API, SSH and
    the firewall keep working. `show system memory` tells whether BIRD was stopped.
+   The management daemon must not take the memory of BIRD either. If it leaks, it starts
+   again: when it uses a quarter of the memory on machines with less than about 512 MB,
+   and 96 to 192 MB on others. Routing goes on, but logins and changes that are not
+   committed are lost. It waits for a commit to be confirmed, and if it happens again and
+   again, the pauses grow to an hour. If the memory runs out faster than that, the kernel
+   ends it at 128 to 256 MB. The small machines do not have this second limit, and their
+   watchdog reboots them.
 2. If nothing could run for want of memory for 40 % of the time, two minutes long,
    or for 70 %, ten seconds long, or if the machine stood still for ten seconds,
    or if BIRD reached its limit and the kernel ended it, **BGP and RPKI are stopped**: BIRD starts
@@ -182,6 +189,14 @@ before you have to pull the plug:
 3. After 5 minutes both may start again. If that fails, the pause is 10
    minutes, then 20, up to an hour.
 4. If the machine still crawls without BGP, it reboots.
+
+The log says when BIRD or the daemon has used 70 % of its limit, and why the daemon was
+started again. `show system memory` shows how much of the limits is used, and how many
+processes were ended for want of memory since the start. If the memory runs out before
+anything reaches a limit, the kernel ends what uses the most, and rather BIRD than the
+management. The metrics `axion_service_memory_limit_bytes`,
+`axion_service_memory_limit_used_bytes` and `axion_service_memory_ends_total` tell the
+same.
 
 Little free memory alone is no reason to stop, because a table that just fits is
 fine. `show system memory`, the login message and the metrics

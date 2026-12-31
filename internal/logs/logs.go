@@ -105,6 +105,13 @@ func (b *Buffer) Resize(size int) {
 	b.trim()
 }
 
+// Used returns how much memory the entries need.
+func (b *Buffer) Used() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return int64(b.used)
+}
+
 func (b *Buffer) trim() {
 	n := 0
 	for ; b.used > b.max && n < len(b.entries); n++ {

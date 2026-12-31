@@ -71,7 +71,7 @@ func (Feature) Schema() []*schema.Node {
 	}
 	return []*schema.Node{{Name: "telemetry", Help: "Logs and metrics", Children: []*schema.Node{
 		{Name: "logging", Help: "Log of this router and where to send it", Children: []*schema.Node{
-			leaf("buffer-size", "Memory for the log in KiB (default: 1024)", schema.Uint(64, 1<<20)),
+			leaf("buffer-size", "Memory for the log in KiB (default: 1024)", schema.Uint(64, 64<<10)),
 			{Name: "syslog", Help: "Syslog server (RFC 5424)", Kind: schema.List, Type: schema.Name, Children: append([]*schema.Node{
 				required(leaf("address", "Name or address of the server", schema.Text)),
 				leaf("port", "Port (default: 514, with tls: 6514)", schema.Uint(1, 65535)),
