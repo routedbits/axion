@@ -45,7 +45,6 @@ import (
 
 // Machine simulates the system below the API and records what is asked of it.
 type Machine struct {
-	Files          map[string]string // by URL
 	Calls          []string
 	Upgraded       string
 	UpgradeOptions api.UpgradeOptions
@@ -55,6 +54,7 @@ type Machine struct {
 	Live           bool
 	Probed         probe.Options
 	Log            *logs.Buffer
+	Files          map[string]string // by URL
 }
 
 var manifest = &image.Manifest{Version: "9.9", Built: time.Unix(0, 0).UTC(), FileSHA256: "c0ffee"}
@@ -403,9 +403,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	a := auth.New(e.Running)
 	a.FailDelay = 0
 	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
-		Download: m.download,
-		Logs:     m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Download: m.download}, m
 }
 
 // CPU implements api.CPU, with a processor that is full of packets.

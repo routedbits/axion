@@ -271,6 +271,19 @@ func TestGuessingIsStopped(t *testing.T) {
 	r.want(401, r.do(r.remote, "", "POST", "/v1/login", guess), "login incorrect")
 }
 
+func TestSecretsOfDownloads(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	var log strings.Builder
+	r.srv.Log = slog.New(slog.NewTextHandler(&log, nil))
+	for _, u := range []string{"https://user:secret@config.example.net/a", "https://config.example.net/secret?token=secret", "https://user:12/secret@config.example.net/a"} {
+		r.want(400, r.do(r.remote, "super-user", "POST", "/v1/config/candidate/fetch", `{"url":"`+u+`"}`), "404")
+	}
+	if s := log.String(); strings.Contains(s, "secret") || !strings.Contains(s, "from=config.example.net") {
+		t.Errorf("log: %s", s)
+	}
+}
+
 func TestLock(t *testing.T) {
 	r := newRig(t)
 	r.withTokens()
@@ -293,17 +306,4 @@ func TestLock(t *testing.T) {
 	}
 	r.want(204, r.do(r.remote, "super-user", "DELETE", path, ""), "")
 	r.want(204, r.do(r.remote, "super-user", "PATCH", "/v1/config/candidate", "{}"), "")
-}
-
-func TestSecretsOfDownloads(t *testing.T) {
-	r := newRig(t)
-	r.withTokens()
-	var log strings.Builder
-	r.srv.Log = slog.New(slog.NewTextHandler(&log, nil))
-	for _, u := range []string{"https://user:secret@config.example.net/a", "https://config.example.net/secret?token=secret", "https://user:12/secret@config.example.net/a"} {
-		r.want(400, r.do(r.remote, "super-user", "POST", "/v1/config/candidate/fetch", `{"url":"`+u+`"}`), "404")
-	}
-	if s := log.String(); strings.Contains(s, "secret") || !strings.Contains(s, "from=config.example.net") {
-		t.Errorf("log: %s", s)
-	}
 }
