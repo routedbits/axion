@@ -41,6 +41,7 @@ func runExclusive(s *Shell, ctx context.Context) error {
 	case l := <-got:
 		s.Client.SetLock(l.ID)
 		s.unlock, s.unlocked = cancel, over
+		s.locked(true)
 	case err := <-ended:
 		cancel()
 		if err == nil {
@@ -83,6 +84,7 @@ func (s *Shell) release(ctx context.Context) {
 	}
 	s.unlock()
 	s.unlock = nil
+	s.locked(false)
 	s.Client.SetLock("")
 }
 

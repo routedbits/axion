@@ -92,6 +92,26 @@ admin@edge1> show users
 `*` is you. A program that uses the API with a password stays in the list until it logs
 out, or for 12 hours. API tokens are not logins; `show log` has the changes made with them.
 
+## Log out who is not there
+
+Off unless configured. This ends sessions of the command line after 15 minutes without
+a key, over SSH and on the console:
+
+```
+set system login idle-timeout 15
+```
+
+* A minute before, a warning appears. Any key keeps the session.
+* It applies to sessions that are open already, too, also with the warning.
+* A command that ends by itself, such as an upgrade, is waited for. Displays that go on
+  until you end them, such as `monitor`, do not keep the session open.
+* Changes that are not committed stay in the candidate, but with `configure exclusive`
+  they are discarded. A `commit confirmed` that nobody confirms undoes itself.
+* `show log` says who was logged out.
+* The command line on another machine, `axion -router`, does the same.
+* API tokens, programs and commands without a terminal are not affected, and neither is
+  a console without a login.
+
 ## Failed logins
 
 After 6 failed logins over SSH or the API, an address is refused for 10 minutes,

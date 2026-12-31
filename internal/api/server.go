@@ -164,6 +164,10 @@ func (s *Server) authenticate(r *http.Request) (auth.Identity, error) {
 	if r.Context().Value(localKey) != nil && bearer(r) == "" && !s.Auth.HasUsers() {
 		return auth.Identity{User: "root", Class: auth.SuperUser}, nil
 	}
+	if r.URL.Path == "/v1/session" {
+		// Sessions of the command line ask for this by themselves while nobody types.
+		return s.Auth.Look(bearer(r))
+	}
 	return s.Auth.Token(bearer(r))
 }
 
@@ -256,6 +260,13 @@ func (s *Server) Handler() http.Handler {
 		return Banner{system.Message(s.Engine.Running(), "banner")}, nil
 	})
 	s.route(mux, "POST /v1/logout", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		if r.URL.Query().Get("reason") == "idle" {
+			for _, l := range s.Auth.Logins(bearer(r)) {
+				if l.Own {
+					s.Log.Info("logged out, as no key was pressed", "user", l.User, "service", l.Service, "from", l.From)
+				}
+			}
+		}
 		s.Auth.Logout(bearer(r))
 		return nil, nil
 	})
@@ -410,8 +421,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) (any, error) {
 
 func (s *Server) session(id auth.Identity, token string) Session {
 	c := s.Engine.Running()
+	idle, _ := strconv.Atoi(c.Get("system", "login").Str("idle-timeout")) // 0 without one
+	if strings.HasPrefix(id.User, auth.TokenPrefix) {
+		idle = 0 // for programs
+	}
 	return Session{Token: token, User: id.User, Class: id.Class.String(),
-		Message: system.Message(c, "message"), HideStatus: c.Get("system", "login").Has("hide-status")}
+		Message: system.Message(c, "message"), HideStatus: c.Get("system", "login").Has("hide-status"), IdleMinutes: idle}
 }
 
 func options(r *http.Request) config.Options {

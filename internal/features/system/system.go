@@ -155,6 +155,7 @@ func (Feature) Schema() []*schema.Node {
 			auth.LockoutSchema(),
 			{Name: "banner", Help: "Text before the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
 			{Name: "message", Help: "Text after the login instead of the logo, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
+			{Name: "idle-timeout", Help: "Minutes without a key after which the command line logs out, over SSH and on the console; displays that only end with a key do not prevent it (default: never)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
 			{Name: "hide-status", Help: "Do not summarize the state of the router after the login", Kind: schema.Flag},
 			{Name: "user", Help: "Account", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 				class(),

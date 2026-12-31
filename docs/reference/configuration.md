@@ -560,6 +560,7 @@ Host settings.
 | `login lockout exempt [ <prefix/length> ]` | Networks that are never locked out |
 | `login banner <text>` | Text before the login, with \n for new lines |
 | `login message <text>` | Text after the login instead of the logo, with \n for new lines |
+| `login idle-timeout <1..1440>` | Minutes without a key after which the command line logs out, over SSH and on the console; displays that only end with a key do not prevent it (default: never) |
 | `login hide-status` | Do not summarize the state of the router after the login |
 | `login user <name>` | Account |
 | `login user <name> class read-only \| operator \| super-user` **!** | Permissions |

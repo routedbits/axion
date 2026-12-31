@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -75,12 +77,27 @@ func Command(ctx context.Context, c *client.Client, rw Terminal, line string, op
 	k.during(cancel)
 	s := &Shell{Client: c, Out: crlf{rw}, Open: open, Confirm: func(string) bool { return true }, screen: &screen{rw, k}}
 	defer s.release(ctx)
-	return s.Run(ctx, line)
+	if c.HasToken() {
+		own, out := *c, s.Out // the others are not for two at a time
+		supervise.Go("cli", func() { s.idle(ctx, &own, out, time.Minute) })
+	}
+	err := s.Run(ctx, line)
+	if k.idled() {
+		return errors.Join(errIdle, c.LogoutIdle(context.WithoutCancel(ctx)))
+	}
+	return err
 }
 
 // Interact runs an interactive session on a terminal. open opens system
 // images.
 func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) error {
+	return interact(ctx, c, rw, open, time.Minute)
+}
+
+// interact has the unit of the time without a key as a parameter for tests.
+func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, minute time.Duration) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	k := newKeys(rw)
 	defer k.close()
 	t := term.NewTerminal(k, "")
@@ -94,12 +111,16 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 	}
 	s.User = session.User
 	s.welcome(ctx, session)
+	if c.HasToken() { // without users, nobody has to log in
+		own := *c // the other one is not for two at a time
+		supervise.Go("cli", func() { s.idle(ctx, &own, t, minute) })
+	}
 	gone := false // the user, while a question waited
 	s.Confirm = func(q string) bool {
 		t.SetPrompt(q + " [yes,no] (no) ")
 		l, err := t.ReadLine()
 		gone = gone || errors.Is(err, io.EOF)
-		return err == nil && strings.EqualFold(strings.TrimSpace(l), "yes")
+		return err == nil && !k.idled() && strings.EqualFold(strings.TrimSpace(l), "yes")
 	}
 	s.ReadBlock = func() (string, error) {
 		t.SetPrompt("")
@@ -156,12 +177,18 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		reading, t.History = true, commands
 		line, err := t.ReadLine()
 		reading, t.History = false, forgetful{}
+		if k.idled() { // the line editor may still have lines that were typed ahead
+			err = errIdle
+		}
 		switch {
 		case errors.Is(err, io.EOF) && s.configuring:
 			err = s.leave(ctx)
 		case err != nil && !errors.Is(err, term.ErrPasteIndicator):
 			if errors.Is(err, io.EOF) {
 				err = nil
+			}
+			if errors.Is(err, errIdle) {
+				return errors.Join(err, c.LogoutIdle(ctx))
 			}
 			return errors.Join(err, c.Logout(ctx))
 		default:
