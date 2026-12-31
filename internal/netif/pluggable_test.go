@@ -3,6 +3,7 @@ package netif
 import (
 	"encoding/binary"
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -116,5 +117,61 @@ func TestQSFP(t *testing.T) {
 	m[147] = 0xa0
 	if o, _ := decodeModule(layout8636, m); o.Temperature != nil {
 		t.Error("a copper cable has no readings")
+	}
+}
+
+// Every byte takes a while to read, so only what is decoded may be read. The
+// memory is full of noise, so that a byte which is missed changes the result.
+func TestModuleMemory(t *testing.T) {
+	noise := func(size int) []byte {
+		m := make([]byte, size)
+		for i := range m {
+			m[i] = byte(i*37 + 11)
+		}
+		return m
+	}
+	sfpWith := func(diagnostics byte) []byte {
+		m := noise(sizeWithDiagnostics)
+		m[92] = diagnostics
+		for i := range 5 {
+			binary.BigEndian.PutUint32(m[256+56+4*i:], math.Float32bits(float32(i)))
+		}
+		return m
+	}
+	qsfpWith := func(technology byte) []byte {
+		m := noise(qsfpSize)
+		m[147] = technology << 4
+		return m
+	}
+	for name, tc := range map[string]struct {
+		layout uint32
+		memory []byte
+		bytes  int
+	}{
+		"SFP":                       {layout8472, sfpWith(sfpDiagnostics), 102},
+		"SFP, external calibration": {layout8472, sfpWith(sfpDiagnostics | sfpExternal), 138},
+		"SFP without diagnostics":   {layout8472, sfpWith(0), 52},
+		"SFP of 256 bytes":          {layout8079, sfpWith(0)[:256], 52},
+		"QSFP":                      {layout8636, qsfpWith(0), 120},
+		"QSFP, copper":              {layout8636, qsfpWith(0x0a), 80},
+	} {
+		read := 0
+		got, err := moduleMemory(tc.layout, uint32(len(tc.memory)), func(offset uint32, into []byte) error {
+			read += copy(into, tc.memory[offset:])
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if read != tc.bytes {
+			t.Errorf("%s: read %d bytes, want %d", name, read, tc.bytes)
+		}
+		want, err := decodeModule(tc.layout, tc.memory)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if o, err := decodeModule(tc.layout, got); err != nil || !reflect.DeepEqual(o, want) {
+			t.Errorf("%s: %+v, %v, want %+v", name, o, err, want)
+		}
 	}
 }
