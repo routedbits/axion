@@ -248,7 +248,12 @@ func (Feature) Schema() []*schema.Node {
 // Validate implements engine.Feature.
 func (Feature) Validate(c *config.Node) []error {
 	var errs []error
-	owner := map[netip.Addr]string{}
+	// The same addresses may exist in several instances.
+	type place struct {
+		instance string
+		address  netip.Addr
+	}
+	owner := map[place]string{}
 	for _, i := range List(c) {
 		fail := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("interfaces "+i.label()+": "+format, a...))
@@ -266,10 +271,11 @@ func (Feature) Validate(c *config.Node) []error {
 				if a.IsLinkLocalUnicast() && a.Is6() {
 					continue // unique per link only
 				}
-				if o, used := owner[a]; used {
+				here := place{vrf.Of(c, i.Name), a}
+				if o, used := owner[here]; used {
 					fail("address %s is already used on %s", a, o)
 				}
-				owner[a] = i.Name
+				owner[here] = i.Name
 			}
 			if k := kindOf(i.Name); k != netif.Ethernet && k != netif.VLAN && (f.Has("dhcp") || f.Has("autoconf")) {
 				fail("dhcp and autoconf are only possible on ethN interfaces and their units")
