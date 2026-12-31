@@ -85,9 +85,10 @@ func addresses(l netif.Link) string {
 	return strings.Join(out, " ")
 }
 
+// interfaceTable prints errors and drops like the rates: input first.
 func (s *Shell) interfaceTable(l []api.Interface) {
 	s.table(func(row func(...any)) {
-		row("Interface", "Admin", "Link", "Speed", "MTU", "Input", "Output", "Errors", "Drops", "Description")
+		row("Interface", "Link", optional(4, "Speed"), optional(5, "MTU"), "Input", "Output", "Errors", "Drops", optional(3, "Instance"), optional(6, "Changed"), freeText(2, "Description"))
 		for _, i := range l {
 			speed, in, out := "-", "-", "-"
 			if h := i.Hardware; h != nil && h.Speed > 0 {
@@ -96,7 +97,15 @@ func (s *Shell) interfaceTable(l []api.Interface) {
 			if r := i.Rates; r != nil {
 				in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
 			}
-			row(i.Name, upDown(i.Up), upDown(i.Carrier), speed, i.MTU, in, out, i.RxErrors+i.TxErrors, i.RxDropped+i.TxDropped, i.Description)
+			link, changed := upDown(i.Carrier), "-"
+			if !i.Up {
+				link = "disabled"
+			}
+			if !i.LastChange.IsZero() {
+				changed = duration(time.Since(i.LastChange)) + " ago"
+			}
+			both := func(in, out uint64) amounts { return amounts(fmt.Sprintf("%d/%d", in, out)) }
+			row(i.Name, link, speed, i.MTU, in, out, both(i.RxErrors, i.TxErrors), both(i.RxDropped, i.TxDropped), cmp.Or(i.Instance, "default"), changed, i.Description)
 		}
 	})
 }
@@ -122,7 +131,7 @@ func showAddresses(s *Shell, ctx context.Context) error {
 	}
 	return s.show(all, func() {
 		s.table(func(row func(...any)) {
-			row("Interface", "Address", "Origin", "Instance", "Description")
+			row("Interface", "Address", optional(1, "Origin"), "Instance", freeText(2, "Description"))
 			for _, a := range all {
 				origin := "static"
 				if a.Dynamic {
@@ -144,7 +153,7 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 	}
 	changes := fmt.Sprintf("%d changes", i.CarrierChanges)
 	if !i.LastChange.IsZero() {
-		changes = fmt.Sprintf("last change %s ago, %s", time.Since(i.LastChange).Round(time.Second), changes)
+		changes = fmt.Sprintf("last change %s ago, %s", duration(time.Since(i.LastChange)), changes)
 	}
 	s.printf("%s: %s, link is %s (%s)\n", i.Name, state, upDown(i.Carrier), changes)
 	s.table(func(row func(...any)) {
@@ -197,8 +206,8 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 		row("    Errors", i.RxErrors, i.TxErrors)
 		row("    Drops", i.RxDropped, i.TxDropped)
 	})
-	s.printf("  Input errors: crc %d, frame %d, length %d, overrun %d; multicast %d\n", i.RxCRC, i.RxFrame, i.RxLength, i.RxOverrun, i.Multicast)
-	s.printf("  Output errors: carrier %d, aborted %d, overrun %d; collisions %d\n", i.TxCarrier, i.TxAborted, i.TxOverrun, i.Collisions)
+	s.paragraph(fmt.Sprintf("  Input errors: crc %d, frame %d, length %d, overrun %d; multicast %d", i.RxCRC, i.RxFrame, i.RxLength, i.RxOverrun, i.Multicast))
+	s.paragraph(fmt.Sprintf("  Output errors: carrier %d, aborted %d, overrun %d; collisions %d", i.TxCarrier, i.TxAborted, i.TxOverrun, i.Collisions))
 }
 
 // speedName writes a speed like the configuration does.

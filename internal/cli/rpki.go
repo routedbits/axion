@@ -22,7 +22,7 @@ func (s *Shell) rpkiHeld(ctx context.Context) string {
 	if err != nil || m.HeldUntil.IsZero() {
 		return ""
 	}
-	return fmt.Sprintf("%s for want of memory, see: show system memory\n", s.paint(red, "Stopped until "+m.HeldUntil.Local().Format(time.DateTime)))
+	return fmt.Sprintf("%s for want of memory\n", s.paint(red, "Stopped until "+m.HeldUntil.Local().Format(time.DateTime)))
 }
 
 func showRPKI(s *Shell, ctx context.Context) error {
@@ -37,10 +37,10 @@ func showRPKI(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.table(func(row func(...any)) {
-			row("Name", "State", "For", "Address", "IPv4 prefixes", "IPv6 prefixes")
+			row("Name", "State", optional(1, "For"), "IPv4 prefixes", "IPv6 prefixes", freeText(0, "Address"))
 			for _, x := range l {
 				c := cmp.Or(x.RPKI, &bird.Cache{})
-				row(x.Name, s.connectionState(x), age(x.Since), cmp.Or(c.Address, "-"), count(c.IPv4), count(c.IPv6))
+				row(x.Name, s.connectionState(x), age(x.Since), amounts(count(c.IPv4)), amounts(count(c.IPv6)), cmp.Or(c.Address, "-"))
 			}
 		})
 		s.printf("%s", held)
@@ -84,7 +84,7 @@ func (s *Shell) cache(x bird.Connection) {
 	c := cmp.Or(x.RPKI, &bird.Cache{})
 	s.printf("%s, %s for %s\n", s.paint(bold, x.Name), s.connectionState(x), age(x.Since))
 	if c.Address == "" {
-		s.printf("  Not tried: it is disabled, stopped, or its name was never found in DNS. \"show log match rpki\" tells more.\n")
+		s.paragraph("  Not tried: it is disabled, stopped, or its name was never found in DNS.")
 		return
 	}
 	seconds := func(n int) string { return duration(time.Duration(n) * time.Second) }
@@ -170,7 +170,7 @@ func showOrigins(s *Shell, ctx context.Context, args []string) error {
 			}
 		})
 		if r.Truncated {
-			s.printf("Only the first %d are shown. Give a prefix or an AS to see less.\n", len(r.Prefixes))
+			s.printf("Only the first %d are shown.\n", len(r.Prefixes))
 		}
 	})
 }

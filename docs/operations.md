@@ -20,7 +20,7 @@ command can be run as it is.
 | Behind a command | |
 |---|---|
 | `\| display json` | For programs; every command that shows data can do it |
-| `\| match <text>` | Only lines with this text |
+| `\| match <text>` | Only lines with this text, also in columns that the terminal is too narrow for |
 | `\| no-more` | Do not stop when the screen is full |
 | `\| refresh [seconds]` | Repeat on a full screen until `q` |
 | `\| display request` | The request to the API behind the command, see [API](api.md#find-the-right-request) |
@@ -33,6 +33,21 @@ left and right arrows show the rest of long lines. What was printed
 stays in the history of your terminal. To copy everything, add `| no-more`.
 
 Scripts and single commands never stop.
+
+Tables fit the width of the terminal; a serial console has 80 columns. If it is too narrow,
+long descriptions are shortened and less important columns are left out:
+
+```
+admin@edge1> show bgp
+Neighbor        AS  State        For   Family  Received  Active  Description
+192.0.2.2    65001  Established  1d3h  inet         120     118  Transit A
+                                       inet6         40      40
+2001:db8::3  65002  Active       3m0s                            Peering B
+2001:db8::3: last error: Connection refused
+```
+
+A wider terminal, `| display json` and `| match` have everything, and so do commands without
+a terminal.
 
 Without a terminal, colors are left out:
 `ssh admin@edge1 'show bgp | display json' | jq '.[].state'`.

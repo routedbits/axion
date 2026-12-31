@@ -68,8 +68,11 @@ func (s *Shell) utilization(m *meter, i api.Interface, name string, rate float64
 
 func (s *Shell) interfaceRates(m *meter, l []api.Interface, columns int) {
 	now := time.Now()
+	steady := func(v float64, unit string) string { // the columns must not come and go
+		return fmt.Sprintf("%-*s", len("999.99 M"+unit), si(v, unit))
+	}
 	s.table(func(row func(...any)) {
-		row("Interface", "Link", "In", "", "pps", "Out", "", "pps", "Errors", "Drops", "Description")
+		row("Interface", "Link", "In", optional(2, "Load in"), optional(3, "pps in"), "Out", optional(2, "Load out"), optional(3, "pps out"), "Errors", "Drops", freeText(4, "Description"))
 		for _, i := range l {
 			link := s.paint(green, "up")
 			if !i.Up {
@@ -86,7 +89,7 @@ func (s *Shell) interfaceRates(m *meter, l []api.Interface, columns int) {
 				}
 				return text
 			}
-			row(i.Name, link, si(in, "bps"), s.utilization(m, i, i.Name+" in", in, columns), si(pin, ""), si(out, "bps"), s.utilization(m, i, i.Name+" out", out, columns), si(pout, ""),
+			row(i.Name, link, steady(in, "bps"), s.utilization(m, i, i.Name+" in", in, columns), steady(pin, ""), steady(out, "bps"), s.utilization(m, i, i.Name+" out", out, columns), steady(pout, ""),
 				problem(" errors", i.RxErrors+i.TxErrors), problem(" drops", i.RxDropped+i.TxDropped), i.Description)
 		}
 	})
@@ -189,7 +192,7 @@ func order(l []*bird.Session) []*bird.Session {
 func (s *Shell) bgpRates(m *meter, l []*bird.Session) {
 	now := time.Now()
 	s.table(func(row func(...any)) {
-		row("Neighbor", "AS", "State", "For", "Family", "Received", "Active", "Advertised", "In/s", "Out/s", "Activity", "Description")
+		row("Neighbor", "AS", "State", optional(3, "For"), "Family", optional(1, "Received"), "Active", optional(4, "Advertised"), "In/s", "Out/s", optional(5, "Activity"), freeText(6, "Description"))
 		for _, b := range order(l) {
 			if len(b.Families) == 0 {
 				row(b.Neighbor, b.PeerAS, s.state(b), age(b.Since), "", "", "", "", "", "", "", b.Description)
@@ -266,7 +269,7 @@ func (s *Shell) dashboard(ctx context.Context) dashboard {
 // problems lists what needs attention.
 func (d dashboard) problems() (out []string) {
 	if t := d.memory.HeldUntil; !t.IsZero() {
-		out = append(out, "BGP and RPKI are stopped until "+t.Local().Format(time.TimeOnly)+" for want of memory, see: show system memory")
+		out = append(out, "BGP and RPKI are stopped until "+t.Local().Format(time.TimeOnly)+" for want of memory")
 	}
 	for _, x := range d.services {
 		if !x.Healthy {
@@ -362,7 +365,7 @@ func (d dashboard) brief(s *Shell) string {
 	problems := d.problems()
 	for n, p := range problems {
 		if n == 4 {
-			fmt.Fprintf(&b, "  %s\n", s.paint(yellow, fmt.Sprintf("! and %d more, see: monitor", len(problems)-n)))
+			fmt.Fprintf(&b, "  %s\n", s.paint(yellow, fmt.Sprintf("! and %d more", len(problems)-n)))
 			break
 		}
 		fmt.Fprintf(&b, "  %s\n", s.paint(yellow, "! "+p))
@@ -395,13 +398,17 @@ func (s *Shell) drawDashboard(m *meter, d dashboard) {
 	i := d.info
 	used := 1 - float64(i.MemoryFree)/float64(max(i.MemoryTotal, 1))
 	s.printf("%s  axion %s  up %s\n", s.paint(bold, i.Hostname), i.Version, duration(time.Duration(i.Uptime)*time.Second))
-	s.printf("cpu  %s %3.0f%%  load %.2f   mem  %s %3.0f%% of %d MiB", s.bar(i.CPUPercent/100, 20), i.CPUPercent, i.Load, s.bar(used, 20), 100*used, i.MemoryTotal>>20)
-	if i.SwapTotal > 0 {
-		s.printf("   zram %d MiB", (i.SwapTotal-i.SwapFree)>>20)
+	bar := 20
+	if n := s.columns(); n > 0 && n < 110 {
+		bar = 8
 	}
-	s.printf("\n")
+	load := fmt.Sprintf("cpu  %s %3.0f%%  load %.2f   mem  %s %3.0f%% of %d MiB", s.bar(i.CPUPercent/100, bar), i.CPUPercent, i.Load, s.bar(used, bar), 100*used, i.MemoryTotal>>20)
+	if i.SwapTotal > 0 {
+		load += fmt.Sprintf("   zram %d MiB", (i.SwapTotal-i.SwapFree)>>20)
+	}
+	s.paragraph(load)
 	for _, p := range d.problems() {
-		s.printf("%s\n", s.paint(yellow, "! "+p))
+		s.paragraph(s.paint(yellow, "! "+p))
 	}
 	s.heading("Interfaces")
 	s.interfaceRates(m, d.interfaces, 12)

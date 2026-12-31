@@ -133,8 +133,8 @@ func TestOperations(t *testing.T) {
 
 	ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established")
 	ssh.eventually(t, "show bgp neighbor 2001:db8::2", "Established")
-	ssh.eventually(t, "show route 10.2.3.4 instance red", "192.0.2.2 on eth1")
-	ssh.eventually(t, "show route 2001:db8:2::1 instance red", "on eth1")
+	ssh.eventually(t, "show route 10.2.3.4 instance red detail", "192.0.2.2 on eth1")
+	ssh.eventually(t, "show route 2001:db8:2::1 instance red detail", "on eth1")
 	if out, _ := ssh.run(nil, "show route 10.2.3.4"); strings.Contains(out, "192.0.2.2") {
 		t.Errorf("the route is not limited to its instance:\n%s", out)
 	}
@@ -331,8 +331,8 @@ func TestProviderMachine(t *testing.T) {
 	}
 	shell("show dhcp", "10.0.2.15/24")
 	shell("show interfaces eth0", "fec0::")
-	shell("show route 192.0.2.1", "10.0.2.2 on eth0") // the gateway of the provider, known to BGP
-	shell("show route 2001:db8::1", "on eth0")
+	shell("show route 192.0.2.1 detail", "10.0.2.2 on eth0") // the gateway of the provider, known to BGP
+	shell("show route 2001:db8::1 detail", "on eth0")
 	shell("show system services", "healthy")
 	// A restart of the management must not take the address away.
 	check(t, c.Do(ctx, "POST", "/v1/services/axion/restart", nil, nil, nil))

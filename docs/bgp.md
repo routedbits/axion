@@ -435,7 +435,7 @@ routing-options {
 ## Displays
 
 ```
-show bgp summary               one line for each neighbor, and totals
+show bgp summary               all sessions, and totals
 show bgp                       all sessions, by address family
 show bgp neighbor 192.0.2.1    one of them, with timers and counters
 show bgp neighbor 192.0.2.1 detail

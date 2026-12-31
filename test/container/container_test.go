@@ -140,7 +140,7 @@ nat {
 	// Docker drops packets to its own addresses in the wrong network.
 	docker(t, "exec", b, "ip", "route", "add", "10.98.6.10/32", "dev", "eth0", "src", "10.97.6.1")
 	docker(t, "exec", b, "ip", "route", "add", "unreachable", "10.97.5.0/24") // an answer needs NAT
-	eventually(t, r, "show route 10.97.6.1", "10.98.6.20 on eth1")
+	eventually(t, r, "show route 10.97.6.1 detail", "10.98.6.20 on eth1")
 
 	docker(t, "exec", "-d", b, "nc", "-lk", "-p", "4000", "-e", "echo", "outside")
 	docker(t, "exec", "-d", a, "nc", "-lk", "-p", "4000", "-e", "echo", "inside")
@@ -197,7 +197,7 @@ routing-options { static { 10.97.1.0/24 { next-hop 10.98.3.20; } 10.97.2.0/24 { 
 		docker(t, "exec", x[0], "ip", "addr", "add", x[1]+"/32", "dev", "lo")
 		docker(t, "exec", x[0], "ip", "route", "add", x[2], "via", x[3], "src", x[1])
 	}
-	eventually(t, r, "show route 10.97.2.1", "10.98.4.20 on eth1")
+	eventually(t, r, "show route 10.97.2.1 detail", "10.98.4.20 on eth1")
 
 	const n = 2000 // much more than the 200 per second for the router itself
 	forwarded := func() uint64 {
@@ -283,7 +283,7 @@ func TestLab(t *testing.T) {
 		docker(t, "network", "connect", "--driver-opt", "com.docker.network.endpoint.ifname=eth1", link, n)
 	}
 	eventually(t, names[0], "show bgp", "Established")
-	eventually(t, names[0], "show route 10.2.3.4", "10.99.0.2 on eth1")
+	eventually(t, names[0], "show route 10.2.3.4 detail", "10.99.0.2 on eth1")
 	// The management interface is not configured and stays as it was.
 	eventually(t, names[0], "show interfaces eth0", "10.98.1.11/24")
 	docker(t, "exec", names[0], "ping", "-c1", "-W5", "10.98.1.12")

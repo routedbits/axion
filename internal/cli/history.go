@@ -145,7 +145,7 @@ func showBackup(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Backup", "State", "Pushed", "Commit", "Branch", "Directory", "Repository")
+			row("Backup", "State", "Pushed", optional(3, "Commit"), optional(2, "Branch"), optional(1, "Directory"), "Repository")
 			for _, b := range l {
 				state, pushed, commit := s.paint(green, "up to date"), "-", "-"
 				switch {
@@ -165,7 +165,9 @@ func showBackup(s *Shell, ctx context.Context) error {
 				s.printf("\n%s: key of this router, allow it to write to the repository:\n%s\n", b.Name, b.PublicKey)
 			}
 			if b.Error != "" {
-				s.printf("\n%s: %s\nNext attempt at %s.\n", b.Name, b.Error, b.NextAttempt.Format(time.DateTime))
+				s.printf("\n")
+				s.paragraph(fmt.Sprintf("%s: %s", b.Name, b.Error))
+				s.printf("Next attempt at %s.\n", b.NextAttempt.Format(time.DateTime))
 			}
 		}
 	})

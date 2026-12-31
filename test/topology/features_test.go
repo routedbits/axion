@@ -47,8 +47,8 @@ func (n network) reachesNetwork(router string, own, other int) time.Duration {
 // networkVia waits until a router uses a neighbor on a link for a network.
 func (n network) networkVia(router string, network, link, via int) {
 	n.t.Helper()
-	n.shows(router, fmt.Sprintf("show route 10.92.%d.1", network), fmt.Sprintf("10.91.%d.%d on", link, via))
-	n.shows(router, fmt.Sprintf("show route 2001:db8:920%d::1", network), fmt.Sprintf("2001:db8:%d::%d on", link, via))
+	n.shows(router, fmt.Sprintf("show route 10.92.%d.1 detail", network), fmt.Sprintf("10.91.%d.%d on", link, via))
+	n.shows(router, fmt.Sprintf("show route 2001:db8:920%d::1 detail", network), fmt.Sprintf("2001:db8:%d::%d on", link, via))
 }
 
 // lacks waits until a router has no route to a network.

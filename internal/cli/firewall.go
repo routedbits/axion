@@ -95,7 +95,7 @@ func showFirewall(s *Shell, ctx context.Context, x scope) error {
 			s.nothingAt(x)
 		}
 		for _, f := range l {
-			s.printf("%s (%s)\n", s.paint(bold, f.Name), place(f))
+			s.paragraph(fmt.Sprintf("%s (%s)", s.paint(bold, f.Name), place(f)))
 			s.table(func(row func(...any)) {
 				row("  Term", "Action", "Packets", "Bytes")
 				for _, t := range f.Terms {
@@ -156,7 +156,7 @@ func monitorFirewall(s *Shell, ctx context.Context, x scope) error {
 			return nil
 		}
 		s.table(func(row func(...any)) {
-			row("Filter", "Term", "Packets/s", "Rate", "Packets", "Activity")
+			row("Filter", "Term", "Packets/s", optional(2, "Rate"), optional(1, "Packets"), optional(3, "Activity"))
 			for _, f := range l {
 				for _, t := range f.Terms {
 					key := f.Name + "/" + t.Name

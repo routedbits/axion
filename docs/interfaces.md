@@ -203,7 +203,7 @@ Received traffic cannot be shaped: it has already used the line. See
 ## State
 
 ```
-show interfaces                  all, with rates and descriptions
+show interfaces                  all: rates, errors and drops (in/out), description
 show interfaces addresses        one line for each address
 show interfaces eth0             errors, drops, driver, slot, speed
 show interfaces eth0 pluggables  type, light levels and temperature of its module

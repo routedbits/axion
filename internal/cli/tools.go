@@ -225,31 +225,29 @@ func (p *path) data() any {
 func (s *Shell) printPath(p *path, history bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var notes []string
 	s.table(func(row func(...any)) {
-		head := []any{"Hop", "Host", "AS", "Loss", "Sent", "Last", "Avg", "Best", "Worst", "Jitter"}
+		head := []any{"Hop", "Address", freeText(1, "Name"), optional(2, "AS"), "Loss", optional(3, "Sent"), "Last", "Avg", optional(4, "Best"), optional(4, "Worst"), optional(5, "Jitter")}
 		if history {
-			head = append(head, "History")
+			head = append(head, optional(6, "History"))
 		}
 		row(head...)
 		for _, h := range p.path.Hops() {
 			if h.Received == 0 {
-				row(h.Hop, s.paint(dim, "no answer"), "", s.paint(dim, "100%"), h.Sent)
+				row(h.Hop, s.paint(dim, "no answer"), "", "", s.paint(dim, "100%"), h.Sent)
 				continue
 			}
 			latest := h.From[len(h.From)-1]
 			host := p.hosts[latest]
-			name := latest.String()
-			if host.Name != "" {
-				name = host.Name + " (" + name + ")"
-			}
+			address, name := latest.String(), host.Name
 			if n := len(h.From) - 1; n > 0 {
-				name += fmt.Sprintf(" +%d", n) // the path is shared by several
+				address += fmt.Sprintf(" +%d", n) // the path is shared by several
 			}
 			if len(h.MPLS) > 0 {
-				name += fmt.Sprintf(" [MPLS %v]", h.MPLS)
+				notes = append(notes, fmt.Sprintf("Hop %d: MPLS %v", h.Hop, h.MPLS))
 			}
 			if h.Detail != "" {
-				name += " " + s.paint(red, h.Detail)
+				notes = append(notes, fmt.Sprintf("Hop %d: %s", h.Hop, s.paint(red, h.Detail)))
 			}
 			color := green
 			if h.Loss() >= 20 {
@@ -258,13 +256,16 @@ func (s *Shell) printPath(p *path, history bool) {
 				color = yellow
 			}
 			ms := func(v float64) string { return fmt.Sprintf("%.1f", v) }
-			cells := []any{h.Hop, name, host.AS, s.paint(color, fmt.Sprintf("%.0f%%", h.Loss())), h.Sent, ms(h.Last), ms(h.Avg), ms(h.Best), ms(h.Worst), ms(h.Jitter)}
+			cells := []any{h.Hop, address, name, host.AS, s.paint(color, fmt.Sprintf("%.0f%%", h.Loss())), h.Sent, ms(h.Last), ms(h.Avg), ms(h.Best), ms(h.Worst), ms(h.Jitter)}
 			if history {
 				cells = append(cells, sparkline(h.History, 20))
 			}
 			row(cells...)
 		}
 	})
+	for _, n := range notes {
+		s.paragraph(n)
+	}
 	if !p.path.Reached() && p.rounds > 0 {
 		s.printf("%s has not answered.\n", p.target)
 	}
@@ -452,5 +453,7 @@ func (s *Shell) welcome(ctx context.Context, session api.Session) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second) // nobody likes to wait for a greeting
 	defer cancel()
 	d := s.dashboard(ctx)
-	s.printf("%s", strings.TrimLeft(d.brief(s), "\n"))
+	for line := range strings.Lines(strings.TrimLeft(d.brief(s), "\n")) {
+		s.paragraph(strings.TrimSuffix(line, "\n"))
+	}
 }
