@@ -4,8 +4,8 @@
 |---|---|
 | `eth0`, `eth1`, ... | Network cards |
 | `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
-| `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks) |
-| `wg0`, ... | WireGuard tunnels |
+| `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
+| `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
 
 A name belongs to a PCI slot. At the first start, cards are numbered in the
 order of their slots; from then on a slot keeps its name, across reboots,
