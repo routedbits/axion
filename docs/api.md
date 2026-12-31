@@ -97,7 +97,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/config/commit` | super-user | `comment`, `confirm_minutes`, `revision` |
 | `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
 | `GET /v1/interfaces` | read-only | State, counters, rates |
-| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP |
+| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` reads only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
 | `GET /v1/dhcp` | read-only | Leases |
 | `GET /v1/wireguard` | read-only | Tunnels |

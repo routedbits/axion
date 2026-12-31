@@ -79,6 +79,9 @@ const (
 	qsfpLimits          = 512 // QSFP: page 3 follows pages 0 (256 bytes), 1 and 2
 	qsfpSize            = 640
 
+	sfpDiagnostics = 1 << 6 // byte 92 of an SFP: it measures
+	sfpExternal    = 1 << 4 // and the values need calibration
+
 	noLight = -40.0 // dBm, for zero power
 )
 
@@ -105,15 +108,16 @@ func ioctl(name string, data unsafe.Pointer) error {
 	return nil
 }
 
-// Pluggables lists the modules of all network cards that have some.
-func (k Kernel) Pluggables() ([]Pluggable, error) {
+// Pluggables lists the modules of all network cards that have some, or only the
+// one of the named interface. Reading a module is slow, so no others are read.
+func (k Kernel) Pluggables(name string) ([]Pluggable, error) {
 	links, err := k.Links()
 	if err != nil {
 		return nil, err
 	}
 	out := []Pluggable{}
 	for _, l := range links {
-		if l.Hardware == nil {
+		if l.Hardware == nil || name != "" && name != l.Name {
 			continue
 		}
 		layout, memory, err := readModule(l.Name)
@@ -138,15 +142,57 @@ func readModule(name string) (layout uint32, memory []byte, err error) {
 	if err := ioctl(name, unsafe.Pointer(&info)); err != nil {
 		return 0, nil, err
 	}
-	var req struct {
-		cmd, magic, offset, size uint32
-		data                     [1024]byte
+	memory, err = moduleMemory(info.layout, info.size, func(offset uint32, into []byte) error {
+		var req struct {
+			cmd, magic, offset, size uint32
+			data                     [1024]byte
+		}
+		req.cmd, req.offset, req.size = unix.ETHTOOL_GMODULEEEPROM, offset, uint32(len(into))
+		if err := ioctl(name, unsafe.Pointer(&req)); err != nil {
+			return err
+		}
+		copy(into, req.data[:])
+		return nil
+	})
+	return info.layout, memory, err
+}
+
+// moduleMemory reads the bytes of the memory of a module that are decoded, and
+// leaves the rest zero. Some cards take milliseconds for every byte.
+func moduleMemory(layout, size uint32, read func(offset uint32, into []byte) error) ([]byte, error) {
+	m := make([]byte, min(size, 1024))
+	get := func(spans ...[2]int) error {
+		for _, s := range spans {
+			from, to := s[0], min(s[1], len(m))
+			if from >= to {
+				continue
+			}
+			if err := read(uint32(from), m[from:to]); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	req.cmd, req.size = unix.ETHTOOL_GMODULEEEPROM, min(info.size, uint32(len(req.data)))
-	if err := ioctl(name, unsafe.Pointer(&req)); err != nil {
-		return 0, nil, err
+	if layout == layout8636 || layout == layout8436 {
+		// Type, readings and identity.
+		err := get([2]int{0, 1}, [2]int{22, 24}, [2]int{26, 28}, [2]int{34, 58}, [2]int{147, 164}, [2]int{168, 184}, [2]int{186, 188}, [2]int{196, 212})
+		if err != nil || len(m) <= 147 || m[147]>>4 >= 0x0a { // a copper cable has no limits
+			return m, err
+		}
+		return m, get([2]int{qsfpLimits, qsfpLimits + 8}, [2]int{qsfpLimits + 16, qsfpLimits + 24}, [2]int{qsfpLimits + 48, qsfpLimits + 72})
 	}
-	return info.layout, req.data[:req.size], nil
+	// Identity, and at 92 what the module can measure.
+	err := get([2]int{8, 9}, [2]int{20, 36}, [2]int{40, 56}, [2]int{60, 62}, [2]int{68, 84}, [2]int{92, 93})
+	if err != nil || len(m) <= 92 || m[92]&sfpDiagnostics == 0 {
+		return m, err
+	}
+	if err := get([2]int{256, 296}, [2]int{352, 362}); err != nil { // limits and readings
+		return nil, err
+	}
+	if m[92]&sfpExternal == 0 {
+		return m, nil
+	}
+	return m, get([2]int{312, 348}) // calibration
 }
 
 func decodeModule(layout uint32, m []byte) (*Pluggable, error) {
@@ -195,19 +241,18 @@ func decodeSFP(m []byte) *Pluggable {
 	if copper := m[8]&0x0c != 0; !copper {
 		o.Wavelength = u16(m, 60)
 	}
-	const available, external = 1 << 6, 1 << 4
-	if len(m) < sizeWithDiagnostics || m[92]&available == 0 {
+	if len(m) < sizeWithDiagnostics || m[92]&sfpDiagnostics == 0 {
 		return o
 	}
 	d := m[256:]
 	linear := func(slope, offset int) func(float64) float64 {
-		if m[92]&external == 0 {
+		if m[92]&sfpExternal == 0 {
 			return func(v float64) float64 { return v }
 		}
 		return func(v float64) float64 { return v*u16(d, slope)/256 + s16(d, offset) }
 	}
 	rx := func(v float64) float64 { return v }
-	if m[92]&external != 0 {
+	if m[92]&sfpExternal != 0 {
 		rx = func(v float64) float64 { // a polynomial, highest power first
 			sum := 0.0
 			for i := range 5 {
