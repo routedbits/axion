@@ -540,3 +540,59 @@ func TestServerAnswers(t *testing.T) {
 		}
 	}
 }
+
+// TestOwnDirectoryIsRecognized: whatever the router has forgotten, it compares the
+// directory with its own configurations before it speaks of somebody else.
+func TestOwnDirectoryIsRecognized(t *testing.T) {
+	dir := repo(t)
+	srv := overHTTPS(t, dir, "")
+	r := newRig(t)
+	r.transport = srv.Client().Transport
+	r.save("jo", "one", "one")
+	d := Destination{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: "edge1", Hostname: "edge1"}
+	r.Configure([]Destination{d})
+	r.start(t)
+	r.wait(t, "first", done)
+
+	// With another name, nothing is known about it. Meanwhile there are more.
+	r.Configure(nil)
+	r.save("jo", "two", "two")
+	r.save("jo", "three", "three")
+	d.Name = "y"
+	r.Configure([]Destination{d})
+	r.wait(t, "another name", done)
+	log := func() string {
+		return strings.ReplaceAll(git(t, dir, "log", "--reverse", "--format=%s", "main"), "\n", " ")
+	}
+	if got := log(); got != "edge1: one edge1: two edge1: three " {
+		t.Errorf("log: %s", got)
+	}
+
+	// The answer to a push gets lost, and the same configuration comes again
+	// after another one. All of them have to arrive.
+	r.Manager.mu.Lock()
+	old := r.entries["y"].state
+	r.Manager.mu.Unlock()
+	r.save("jo", "a", "same")
+	r.wait(t, "a", done)
+	r.Configure(nil)
+	r.save("jo", "b", "other")
+	r.save("jo", "c", "same")
+	if err := r.Manager.save("y", old); err != nil {
+		t.Fatal(err)
+	}
+	r.Configure([]Destination{d})
+	r.wait(t, "c", done)
+	if got := log(); got != "edge1: one edge1: two edge1: three edge1: a edge1: b edge1: c " {
+		t.Errorf("log: %s", got)
+	}
+
+	// Permission to replace a change is not kept for the next one.
+	if err := r.Push("y", true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	change(t, clone(t, dir), "edge1/axion.conf", "by hand")
+	r.save("jo", "later", "later")
+	r.wait(t, "changed by hand", failed(ErrForeign.Error()))
+}

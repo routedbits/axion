@@ -24,7 +24,8 @@ const (
 	objRefDelta = 7
 
 	maxObjects = 1 << 20
-	maxKept    = 4 << 20   // bytes of commits and directories in memory
+	maxKept    = 8 << 20   // bytes of commits and directories in memory
+	overhead   = 256       // of each one of them
 	maxPassing = 512 << 20 // bytes of files that are not kept
 )
 
@@ -114,7 +115,7 @@ func readPack(in *bufio.Reader) (commits, trees map[string][]byte, err error) {
 			base, keep = trees[hex.EncodeToString(id[:])]
 		}
 		if keep {
-			kept += size
+			kept += size + overhead
 		} else {
 			passing += size
 		}
@@ -130,18 +131,20 @@ func readPack(in *bufio.Reader) (commits, trees map[string][]byte, err error) {
 		if err != nil {
 			return nil, nil, errPack
 		}
-		var content bytes.Buffer
-		to := io.Discard
+		var b []byte
 		if keep {
-			to = &content
+			b = make([]byte, size)
+			if _, err := io.ReadFull(z, b); err != nil {
+				return nil, nil, errPack
+			}
+			size = 0 // is left
 		}
-		if got, err := io.Copy(to, io.LimitReader(z, size+1)); err != nil || got != size {
+		if got, err := io.Copy(io.Discard, io.LimitReader(z, size+1)); err != nil || got != size {
 			return nil, nil, errPack
 		}
 		if !keep {
 			continue
 		}
-		b := content.Bytes()
 		if kind == objRefDelta {
 			if b, err = applyDelta(base, b); err != nil {
 				return nil, nil, err

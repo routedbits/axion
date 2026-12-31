@@ -1,7 +1,12 @@
 package backup
 
 import (
+	"bufio"
 	"bytes"
+	"compress/zlib"
+	"encoding/binary"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -66,5 +71,23 @@ func TestDelta(t *testing.T) {
 		if b, err := applyDelta(base, delta); err == nil {
 			t.Errorf("%s: %q", name, b)
 		}
+	}
+}
+
+// TestTooManyDirectories: tiny ones take few bytes on the wire, but much more in
+// memory, which is what the limit is about.
+func TestTooManyDirectories(t *testing.T) {
+	const n = maxKept/overhead + 1
+	in := binary.BigEndian.AppendUint32([]byte("PACK\x00\x00\x00\x02"), n)
+	z := zlib.NewWriter(io.Discard)
+	for i := range uint32(n) {
+		var b bytes.Buffer
+		z.Reset(&b)
+		_, _ = z.Write(binary.BigEndian.AppendUint32(nil, i))
+		_ = z.Close()
+		in = append(append(in, objTree<<4|4), b.Bytes()...)
+	}
+	if _, _, err := readPack(bufio.NewReader(bytes.NewReader(in))); !errors.Is(err, errBig) {
+		t.Errorf("err = %v", err)
 	}
 }

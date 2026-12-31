@@ -4,6 +4,8 @@ package backup
 import (
 	"cmp"
 	"context"
+	"crypto/sha1" //nolint:gosec // that is how git names objects
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -267,11 +269,15 @@ func (m *Manager) attempt(ctx context.Context, e *entry) time.Duration {
 	m.mu.Unlock()
 	missing := from.missing(history)
 	if len(missing) == 0 {
+		// Permission to replace something is for now, and not for a later commit.
+		m.mu.Lock()
+		e.adopt = false
+		m.mu.Unlock()
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
-	to, err := m.push(ctx, &e.Destination, from, missing, adopt)
+	to, err := m.push(ctx, &e.Destination, from, missing, history, adopt)
 	if err == nil {
 		err = m.save(e.Name, to)
 	}
@@ -300,9 +306,9 @@ func (m *Manager) save(name string, s state) error {
 }
 
 // push repeats an attempt if another router was faster.
-func (m *Manager) push(ctx context.Context, d *Destination, from state, commits []engine.Commit, adopt bool) (to state, err error) {
+func (m *Manager) push(ctx context.Context, d *Destination, from state, commits, history []engine.Commit, adopt bool) (to state, err error) {
 	for n := range maxRaces {
-		to, err = m.pushOnce(ctx, d, from, commits, adopt)
+		to, err = m.pushOnce(ctx, d, from, commits, history, adopt)
 		if !errors.Is(err, errMoved) {
 			return to, err
 		}
@@ -315,7 +321,7 @@ func (m *Manager) push(ctx context.Context, d *Destination, from state, commits 
 	return from, err
 }
 
-func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, commits []engine.Commit, adopt bool) (state, error) {
+func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, commits, history []engine.Commit, adopt bool) (state, error) {
 	s, err := m.open(ctx, d)
 	if err != nil {
 		return from, err
@@ -331,30 +337,25 @@ func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, comm
 			return from, err
 		}
 	}
-	texts, err := m.texts(d, commits)
-	if err != nil {
-		return from, err
-	}
 	to := from
 	to.Head, to.Pushed = remote, time.Now().UTC()
-	i := slices.IndexFunc(top, func(e dirEntry) bool { return e.name == d.Directory })
-	has := func(tree string) bool { return top[i].mode == modeDir && top[i].id == rawName(tree) }
-	if i >= 0 && !has(from.Tree) {
-		// If the answer got lost last time, some of it is there already.
-		arrived := -1
-		for n, text := range texts {
-			if has(new(pack).directory(text)) {
-				arrived = n
-			}
+	if i := slices.IndexFunc(top, func(e dirEntry) bool { return e.name == d.Directory }); i >= 0 && (top[i].mode != modeDir || top[i].id != rawName(from.Tree)) {
+		last := (*engine.Commit)(nil)
+		if top[i].mode == modeDir {
+			last = m.find(d, top[i].id, commits, history)
 		}
-		if arrived < 0 && !adopt {
+		switch {
+		case last != nil:
+			to.Seq, to.Tree = last.Seq, hex.EncodeToString(top[i].id[:])
+			commits = to.missing(history)
+		case !adopt:
 			return from, fmt.Errorf("%w: %s in branch %s. Is there another router with the same host name? To replace what is there: request system backup push %s adopt",
 				ErrForeign, d.Directory, d.Branch, d.Name)
 		}
-		if arrived >= 0 {
-			to.Seq, to.Tree = commits[arrived].Seq, new(pack).directory(texts[arrived])
-			commits, texts = commits[arrived+1:], texts[arrived+1:]
-		}
+	}
+	texts, err := m.texts(d, commits)
+	if err != nil {
+		return from, err
 	}
 	if len(commits) == 0 {
 		return to, nil
@@ -379,6 +380,21 @@ func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, comm
 		}
 	}
 	return from, err
+}
+
+// find tells which configuration of this router a directory has. First come those
+// that wait, as the answer of the server may have got lost, and the oldest one of
+// them, so that none is left out. Then all others, newest first: the router may
+// have forgotten what it did, such as after the URL was changed.
+func (m *Manager) find(d *Destination, id [sha1.Size]byte, waiting, history []engine.Commit) *engine.Commit {
+	for _, l := range [][]engine.Commit{waiting, history} {
+		for i := range l {
+			if texts, err := m.texts(d, l[i:i+1]); err == nil && rawName(new(pack).directory(texts[0])) == id {
+				return &l[i]
+			}
+		}
+	}
+	return nil
 }
 
 // texts returns the configurations as they may be sent.

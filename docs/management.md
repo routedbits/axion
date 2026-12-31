@@ -345,7 +345,11 @@ system {
   `request system backup push github adopt`. That replaces the whole directory; what was
   there stays in the history. So two routers with the same host name notice it, and a
   router that was installed anew asks before it goes on. Give each router a `host-name`.
-* With a new host name, a new directory begins. The old one stays until you delete it.
+* With a new host name, a new directory begins with the current configuration. The router
+  does not touch the old one any more, and never deletes it: do that yourself in the
+  repository, or keep it. If the router gets its old name back, it goes on there if the
+  directory has one of its last 50 configurations. Otherwise it stops until you allow it
+  with `adopt`.
 * **Passwords and keys are left out**, and appear as `SECRET-DATA`. After loading
   such a backup, set them again. `include-secrets` stores them too: only use it
   with a private repository, as git never forgets.
