@@ -2,7 +2,7 @@
 # them, all with this label; the name of the runner tells which one it was.
 # They are privileged: never let them run changes of strangers. If this
 # repository becomes public, use those of GitHub (ubuntu-24.04).
-name: CI
+name: Checks
 on:
   push:
     branches: [main]
@@ -13,9 +13,20 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  test:
+  lint:
+    name: Lint
     runs-on: routedbits-dind
-    timeout-minutes: 90
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: make lint
+
+  tests:
+    name: Tests
+    runs-on: routedbits-dind
+    timeout-minutes: 60
     outputs:
       coverage: ${{ steps.coverage.outputs.report }}
     steps:
@@ -23,12 +34,8 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
       # Tests use wireguard, vrf, 8021q and sch_cake of the node, which has
       # loaded them before the runner started.
-      - run: make lint
       - run: make test
       - name: Report the coverage
         id: coverage
@@ -37,23 +44,63 @@ jobs:
           build/coverage-report.sh 85 "$RUNNER_TEMP/changed" | tee "$GITHUB_STEP_SUMMARY" >"$RUNNER_TEMP/report.md"
           { echo 'report<<END_OF_REPORT'; cat "$RUNNER_TEMP/report.md"; echo END_OF_REPORT; } >>"$GITHUB_OUTPUT"
       - run: make coverage
+
+  container:
+    name: Container
+    runs-on: routedbits-dind
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # with the commit that a pull request is compared to
+          persist-credentials: false
+      - name: Find out what has changed
+        id: changes
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          echo "need=$(build/changes.sh <"$RUNNER_TEMP/changed")" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+        with:
+          go-version-file: go.mod
       - run: make container container-test
-  image:
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+
+  # A pull request boots the images in the tests that find most: installation and
+  # upgrade, two routers, too little memory. All tests run if it changes the images
+  # or these tests, and always on main and for a release.
+  vm:
+    name: VM tests
     runs-on: routedbits-dind
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
+      - name: Find out what has changed
+        id: changes
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          echo "need=$(build/changes.sh <"$RUNNER_TEMP/changed")" | tee -a "$GITHUB_OUTPUT"
       # Signed with a key that exists for this run only: not for real routers.
       - run: make image
+        if: ${{ steps.changes.outputs.need != 'docs' }}
       # Without KVM, the processor is emulated, which takes much longer.
-      - run: make e2e
+      - name: Most important tests
+        if: ${{ steps.changes.outputs.need == 'some' }}
+        run: make e2e E2E="-run 'TestLifeCycle|TestTwoRouters|TestTooLittleMemory'"
+      - name: All tests
+        if: ${{ steps.changes.outputs.need != 'docs' && steps.changes.outputs.need != 'some' }}
+        run: make e2e
 
   # Separate, so that nothing from a pull request runs with a token that may write.
-  comment:
-    needs: test
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.test.outputs.coverage != '' }}
+  coverage:
+    name: Coverage report
+    needs: tests
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.tests.outputs.coverage != '' }}
     runs-on: routedbits-dind
     timeout-minutes: 5
     permissions:
@@ -64,7 +111,7 @@ jobs:
           TOKEN: ${{ github.token }}
           COMMENTS: ${{ github.api_url }}/repos/${{ github.repository }}/issues
           NUMBER: ${{ github.event.pull_request.number }}
-          REPORT: ${{ needs.test.outputs.coverage }}
+          REPORT: ${{ needs.tests.outputs.coverage }}
         run: |
           api() { curl -fsS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
           mark='<!-- coverage -->'
@@ -76,10 +123,11 @@ jobs:
           else
             api -X POST "$COMMENTS/$NUMBER/comments" -d @"$RUNNER_TEMP/comment.json" >/dev/null
           fi
-  # The one check to require before a merge, whatever jobs there are.
+
+  # The one check to look at before a merge, whatever jobs there are.
   passed:
-    name: CI passed
-    needs: [test, image]
+    name: All passed
+    needs: [lint, tests, container, vm]
     if: ${{ always() }}
     runs-on: routedbits-dind
     timeout-minutes: 5
@@ -88,4 +136,4 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          [ "$RESULTS" = "success success" ]
+          [ "$RESULTS" = "success success success success" ]

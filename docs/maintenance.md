@@ -69,14 +69,25 @@ with the same key. Run it before a release.
 
 ## Pull requests
 
-CI runs `make lint`, the tests, the container and the virtual machines, and refuses a coverage
-below 85 %. It writes the coverage of the changed files into the pull request. The check
-*CI passed* sums it up, and *Title follows the rules* looks at the title.
+| Check | What it does |
+|---|---|
+| Checks / Lint | `make lint` |
+| Checks / Tests | `make test`, and refuses a coverage below 85 % |
+| Checks / Container | Builds and tests the container image |
+| Checks / VM tests | Builds the images and boots them |
+| Checks / Coverage report | Writes the coverage of the changed files into the pull request |
+| Checks / All passed | Sums up those above, except for the report |
+| Pull request / Title | The title has the format of a commit message |
+
+To save time, the virtual machines of a pull request run the most important tests only:
+installation and upgrade, two routers, and too little memory. All of them run if it changes the
+images or these tests (`build/changes.sh` decides), after each merge, and for a release. If only
+documentation changes, there is no container and no virtual machine.
 
 GitHub enforces checks in private repositories with a paid plan only. With one, or once the
-repository is public, protect `main`: require a pull request with one approval and these two
-checks. Until then it is up to whoever merges. Allow squash merges only, so that titles become
-the commits.
+repository is public, protect `main`: require a pull request with one approval and the checks
+*All passed* and *Title*. Until then it is up to whoever merges. Allow squash merges only, so
+that titles become the commits.
 
 ## Release
 

@@ -11,7 +11,7 @@ go test ./...            # seconds; skips what needs BIRD or a network of its ow
 make container           # a router to play with, see docs/containers.md
 git switch -c my-change
 # change something, with a test
-make lint test           # what CI runs too, minutes
+make lint test           # what pull requests run too, minutes
 git push -u origin my-change && gh pr create
 ```
 
@@ -20,7 +20,7 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
 
 ## How we work together
 
-* **`main` always works.** Changes come as pull requests, and are merged when CI passes and
+* **`main` always works.** Changes come as pull requests, and are merged when all checks pass and
   somebody else has had a look.
 * **One subject per pull request.** The title follows the rules for commit messages, because
   the release notes are made of titles. Say what a user notices, and how you tested it.

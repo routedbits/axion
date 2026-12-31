@@ -1,12 +1,12 @@
 # Titles of pull requests become commit messages and release notes.
-name: Title
+name: Pull request
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 permissions: {}
 jobs:
   title:
-    name: Title follows the rules
+    name: Title
     if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: routedbits-dind
     timeout-minutes: 5
