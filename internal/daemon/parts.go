@@ -1,0 +1,329 @@
+package daemon
+
+import (
+	"context"
+	"crypto/tls"
+	"log/slog"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/backup"
+	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/certs"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/clock"
+	"github.com/routedbits/axion/internal/collector"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/cpu"
+	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/features"
+	"github.com/routedbits/axion/internal/features/firewall"
+	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/features/routing"
+	"github.com/routedbits/axion/internal/features/system"
+	"github.com/routedbits/axion/internal/features/telemetry"
+	"github.com/routedbits/axion/internal/gateway"
+	"github.com/routedbits/axion/internal/guest"
+	"github.com/routedbits/axion/internal/health"
+	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/memguard"
+	"github.com/routedbits/axion/internal/names"
+	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/nft"
+	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/platform"
+	"github.com/routedbits/axion/internal/privileged"
+	"github.com/routedbits/axion/internal/probe"
+	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/sshd"
+	export "github.com/routedbits/axion/internal/telemetry"
+	"github.com/routedbits/axion/internal/vrf"
+)
+
+// parts are the parts of the daemon. To add one: create it in build, tell the
+// others about it in the same place, and run it in start.
+type parts struct {
+	version   string
+	container bool
+	log       *slog.Logger
+	logs      *logs.Buffer
+
+	// The machine and what runs on it.
+	machine  *platform.Machine
+	watch    *health.Monitor
+	guard    *memguard.Guard
+	clock    *clock.Client
+	guest    *guest.Agent
+	links    *netif.Monitor
+	leases   *dhcp.Manager
+	router   bird.Daemon
+	firewall *firewall.Feature
+	nat      *nat.Feature
+	cpu      *cpu.Meter
+	gateways *gateway.Tracker
+	names    *names.Cache
+
+	// Management.
+	engine       *engine.Engine
+	logins       *auth.Authenticator
+	server       *api.Server
+	handler      http.Handler   // of the server
+	remote       *api.Listeners // the API
+	scrape       *api.Listeners // metrics
+	shell        *sshd.Server
+	certificates *certs.Manager
+	backups      *backup.Manager
+}
+
+// build creates all parts, but runs none of them. Some use p.engine and p.logins,
+// which come last: such functions must not be called before build returns.
+func build(version string, buffer *logs.Buffer, log *slog.Logger, container bool, exit func()) (*parts, error) {
+	p := &parts{version: version, container: container, log: log, logs: buffer}
+	cert, fingerprint, err := api.Certificate(filepath.Join(configDir, "tls.pem"))
+	if err != nil {
+		return nil, err
+	}
+	hostKey, err := sshd.HostKey(filepath.Join(configDir, "ssh_host_key"))
+	if err != nil {
+		return nil, err
+	}
+
+	p.links = netif.NewMonitor(netif.Kernel{})
+	p.router = bird.Daemon{
+		Socket:       filepath.Join(birdDir, "bird.ctl"),
+		Config:       filepath.Join(birdDir, "bird.conf"),
+		StartTimeout: 20 * time.Second,
+	}
+	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
+	p.gateways = gateway.New(log)
+	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
+	p.names = names.New(log, outbound.Resolver.LookupNetIP)
+	p.leases = &dhcp.Manager{
+		Net:    netif.Kernel{},
+		Socket: filepath.Join(runDir, "dhcp.sock"),
+		Log:    log,
+	}
+	p.buildMachine(exit)
+
+	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
+	p.backups = &backup.Manager{
+		Dir:     configDir,
+		Log:     log,
+		History: store.List,
+		Key:     func() (ssh.Signer, error) { return sshd.HostKey(filepath.Join(configDir, "backup.key")) },
+		Hide:    p.hideSecrets,
+	}
+	p.certificates = &certs.Manager{
+		Dir:        filepath.Join(configDir, "acme"),
+		Log:        log,
+		HTTP:       http.DefaultClient,
+		Cloudflare: certs.CloudflareAPI,
+		DialDNS: func(ctx context.Context, network, server string) (net.Conn, error) {
+			return outbound.Dialer().DialContext(ctx, network, net.JoinHostPort(server, "53"))
+		},
+		Listen: func(ctx context.Context) (net.Listener, error) {
+			return api.ListenOn(ctx, strconv.Itoa(system.ChallengePort))
+		},
+	}
+
+	sources := p.sources()
+	p.buildServer(sources, fingerprint, ssh.FingerprintSHA256(hostKey.PublicKey()))
+	p.shell = &sshd.Server{Key: hostKey, Log: log}
+	p.remote = &api.Listeners{
+		Log:          log,
+		TLS:          &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13},
+		Certificates: p.certificates.Get,
+	}
+	p.scrape = &api.Listeners{
+		Log:          log,
+		Server:       api.HTTPServer(p.server.MetricsHandler(), log),
+		Certificates: p.certificates.Get,
+	}
+	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
+
+	p.engine, err = engine.New(backup.Store{Store: store, Saved: p.backups.Saved}, log, p.features(exporter)...)
+	if err != nil {
+		return nil, err
+	}
+	p.logins = auth.New(p.engine.Running)
+	p.server.Engine, p.server.Auth = p.engine, p.logins
+	p.shell.Auth, p.shell.Serve = p.logins, commandLine(p.logins)
+	p.handler = p.server.Handler()
+	p.remote.Server = api.HTTPServer(p.handler, log)
+	return p, nil
+}
+
+// buildMachine creates what looks after the machine.
+func (p *parts) buildMachine(exit func()) {
+	p.machine = &platform.Machine{
+		System:    privileged.Dial(rootSocket),
+		Version:   p.version,
+		Slot:      slot(p.container),
+		Container: p.container,
+		Proc:      "/proc",
+		Sys:       "/sys",
+		Assets:    filepath.Join(assetsDir, "boot"),
+	}
+	p.watch = &health.Monitor{
+		Proc:     "/proc",
+		PIDFile:  filepath.Join(birdDir, "bird.pid"),
+		Log:      p.log,
+		Exit:     exit,
+		Watchdog: "/dev/watchdog",
+		Checks: map[string]func(context.Context) error{
+			health.Bird:  p.router.Ping,
+			health.Axion: answers(client.Unix(Socket)),
+		},
+	}
+	p.guard = &memguard.Guard{
+		Proc:   "/proc",
+		File:   filepath.Join(runDir, "memory.json"),
+		Log:    p.log,
+		Reboot: p.machine.Reboot,
+		Events: "/sys/fs/cgroup/bird/memory.events",
+		PID:    func() int { return p.watch.PID(health.Bird) },
+		Apply:  func(ctx context.Context) error { return p.engine.Reapply(ctx) },
+	}
+	p.clock = &clock.Client{
+		Log:    p.log,
+		Kernel: clock.System{},
+		Lookup: outbound.Resolver.LookupHost,
+		Dial: func(ctx context.Context, instance, network, address string) (net.Conn, error) {
+			return outbound.DialerIn(vrf.Device(instance)).DialContext(ctx, network, address)
+		},
+	}
+	p.guest = &guest.Agent{
+		Sys:  "/sys",
+		Dev:  "/dev",
+		Proc: "/proc",
+		Log:  p.log,
+		Machine: guest.Machine{
+			Identity: func() (guest.Identity, error) {
+				i, err := p.machine.Info()
+				return guest.Identity{Hostname: i.Hostname, Version: i.Version, Kernel: i.Kernel}, err
+			},
+			Links:    p.links.Links,
+			Reboot:   p.machine.Reboot,
+			PowerOff: p.machine.PowerOff,
+			Freeze:   p.machine.Freeze,
+			Thaw:     p.machine.Thaw,
+		},
+	}
+	if p.container {
+		p.watch.Watchdog, p.watch.NoRestart = "", platform.ErrContainer
+		p.clock.Unavailable = "a container has the clock of its host"
+		p.guest.Unavailable = "a container is not a virtual machine"
+	}
+}
+
+// sources are what metrics are made of.
+func (p *parts) sources() collector.Sources {
+	return collector.Sources{
+		Status:       p.links,
+		Routing:      p.router,
+		Firewall:     p.firewall,
+		NAT:          p.nat,
+		Platform:     p.machine,
+		Health:       p.watch,
+		Memory:       p.guard,
+		Clock:        p.clock,
+		CPU:          p.cpu,
+		Gateways:     p.gateways,
+		Logs:         p.logs,
+		Certificates: p.certificates,
+		Backups:      p.backups,
+		Sources:      func() ([]auth.Source, uint64) { return p.logins.Sources() },
+		Log:          p.log,
+	}
+}
+
+// buildServer creates the API. Its engine and logins follow.
+func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerprint string) {
+	p.server = &api.Server{
+		Status:         p.links,
+		Routing:        p.router,
+		Firewall:       p.firewall,
+		NAT:            p.nat,
+		Platform:       p.machine,
+		Health:         p.watch,
+		Memory:         p.guard,
+		Clock:          p.clock,
+		CPU:            p.cpu,
+		Gateways:       p.gateways,
+		Guest:          p.guest,
+		DHCP:           p.leases,
+		Log:            p.log,
+		Logs:           p.logs,
+		Probe:          probe.Run,
+		Resolver:       outbound.Resolver,
+		Collect:        sources.Collect,
+		Certificates:   p.certificates,
+		Backups:        p.backups,
+		Fingerprint:    fingerprint,
+		SSHFingerprint: sshFingerprint,
+	}
+	if p.container {
+		p.server.LastResorts = netif.LastResorts
+	}
+}
+
+// features gives each feature the parts that it configures.
+func (p *parts) features(exporter *export.Exporter) []engine.Feature {
+	sys := system.Feature{
+		ResolvConf:          resolvConf,
+		API:                 p.remote,
+		SSH:                 p.shell,
+		SetHostname:         p.machine.SetHostname,
+		SetDomain:           p.machine.SetDomain,
+		SetDevice:           outbound.SetDevice,
+		SetCertificates:     p.certificates.Configure,
+		SetMemoryProtection: p.guard.Configure,
+		SetNTP:              p.clock.Configure,
+	}
+	if p.container {
+		sys.SetNameServers = outbound.SetServers // its /etc/resolv.conf is not ours
+	}
+	return features.All(features.Backends{
+		Net:       netif.Kernel{},
+		Shared:    p.container,
+		Router:    p.router,
+		Held:      p.guard.Held,
+		Names:     p.names,
+		Gateways:  p.gateways,
+		BMP:       &relay.Relay{Log: p.log, Sessions: peers(p.router)},
+		DHCP:      p.leases,
+		System:    sys,
+		Backup:    p.backups,
+		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
+		Guest:     p.guest.Configure,
+	}, p.firewall, p.nat)
+}
+
+// connect lets parts change the configuration of others when something happens.
+func (p *parts) connect(ctx context.Context) {
+	reapply := func(problem string) func() {
+		return func() {
+			if err := p.engine.Reapply(ctx); err != nil {
+				p.log.Error(problem, "error", err)
+			}
+		}
+	}
+	p.gateways.Changed = func(ctx context.Context) error { return p.engine.ReapplyFeature(ctx, routing.Feature{}.Name()) }
+	p.names.Changed = reapply("cannot use the new address of a server")
+	p.leases.Changed = reapply("cannot use the name servers from DHCP")
+}
+
+// hideSecrets prepares a configuration for a backup.
+func (p *parts) hideSecrets(text string) (string, error) {
+	c := config.New(p.engine.Running().Schema)
+	err := c.ParseText(text)
+	return config.Text(c, config.Options{HideSecrets: true}), err
+}
