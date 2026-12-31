@@ -233,6 +233,7 @@ func TestBadRequests(t *testing.T) {
 		{"GET", "/v1/rpki/prefixes?server=nobody", "", 400},
 		{"GET", "/v1/nat/translations?address=x", "", 400},
 		{"GET", "/v1/routes?for=bogus", "", 400},
+		{"GET", "/v1/routes?as-path=", "", 400},
 		{"GET", "/v1/nope", "", 404},
 	} {
 		if w := r.do(r.local, "", tt.method, tt.path, tt.body); w.Code != tt.status {

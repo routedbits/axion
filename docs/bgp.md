@@ -447,3 +447,41 @@ show route summary             size of the tables, memory of BIRD
 show route after 10.0.0.0/8    routes behind a prefix
 monitor bgp                    sessions and update rates, live
 ```
+
+### Find routes
+
+| Question | Command |
+|---|---|
+| What does AS 13335 announce? | `show route bgp origin-as 13335` |
+| What passes AS 174? | `show route bgp through-as 174` |
+| What comes directly from AS 174? | `show route bgp neighbor-as 174` |
+| Where is 13335 right behind 174, at the end? | `show route bgp as-path "174 13335$"` |
+| Which paths are longer than 8? | `show route bgp as-path-length 9-100` |
+| Which routes carry a community? | `show route bgp community 174:*` |
+| Which routes are invalid? | `show route bgp rpki invalid` |
+| What is inside of a prefix? | `show route 10.0.0.0/8 orlonger` |
+| How many? | `show route bgp origin-as 13335 count` |
+
+All of them can be combined, also with `inet6`, `vrf`, `neighbor`, `active` and `orlonger`.
+They work for the routes of a neighbor, too:
+`show bgp neighbor 192.0.2.1 received-routes through-as 174`. Communities are written as in [policies](policy.md).
+With a full table, a search takes about one to two seconds.
+
+`rpki` judges by the last AS in the path, as policies do. A route from your own AS has an
+empty path inside of it, and is `invalid` if a ROA covers it.
+
+`as-path` takes a regular expression whose smallest unit is an AS, not a digit. In a session,
+it needs quotes if it has spaces or brackets. From another shell, quote the whole command:
+`ssh admin@edge1 'show route bgp as-path "174 13335$"'`.
+
+| | |
+|---|---|
+| `174` | AS 174 anywhere in the path, but not 1745 |
+| `174 13335` | One behind the other; `_` is the same as a space |
+| `^174`, `13335$` | First, last |
+| `^$` | Empty path, from your own AS |
+| `.` | Any AS |
+| `.*`, `.+` | Any number of them, at least one |
+| `174+` | Once or more, such as with prepending |
+| `[64512-65534]`, `(174\|3356)` | One of these |
+| `^174 \| 3356$` | One or the other expression |

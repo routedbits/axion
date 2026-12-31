@@ -78,7 +78,7 @@ func (o options) parse(args []string, maxPlain int) (values map[string]string, p
 			values[x.name], args = x.name, args[1:]
 			continue
 		}
-		if len(args) < 2 {
+		if len(args) < 2 || args[1] == "" {
 			return nil, nil, fmt.Errorf("%s needs a value: %s", x.name, x.value)
 		}
 		if len(x.choices) > 0 && !slices.Contains(x.choices, args[1]) {

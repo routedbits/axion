@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
@@ -21,16 +22,13 @@ import (
 // the same share a function.
 
 var (
-	variable  = regexp.MustCompile(`\$[a-z][a-z0-9-]*`)
-	template  = regexp.MustCompile(`^[A-Za-z0-9_.:/+*$-]+$`)
-	callForm  = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_.-]*)(?:\((.*)\))?$`)
-	varName   = schema.Match("<variable>", `[a-z][a-z0-9-]{0,62}`)
-	varValue  = schema.Match("<value>", `[A-Za-z0-9_.:/+*-]{1,255}`)
-	builtins  = []string{"local-as", "peer-as", "peer-address"}
-	signed    = schema.Match("<[+|-]number>", `[+-]?[0-9]{1,10}`)
-	wellKnown = map[string]string{
-		"no-export": "65535:65281", "no-advertise": "65535:65282", "graceful-shutdown": "65535:0", "blackhole": "65535:666",
-	}
+	variable = regexp.MustCompile(`\$[a-z][a-z0-9-]*`)
+	template = regexp.MustCompile(`^[A-Za-z0-9_.:/+*$-]+$`)
+	callForm = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_.-]*)(?:\((.*)\))?$`)
+	varName  = schema.Match("<variable>", `[a-z][a-z0-9-]{0,62}`)
+	varValue = schema.Match("<value>", `[A-Za-z0-9_.:/+*-]{1,255}`)
+	builtins = []string{"local-as", "peer-as", "peer-address"}
+	signed   = schema.Match("<[+|-]number>", `[+-]?[0-9]{1,10}`)
 )
 
 // param accepts values of a type, and variables standing for them.
@@ -108,66 +106,6 @@ func calls(name, help string) *schema.Node {
 	return n
 }
 
-// parseCommunity accepts all three kinds. Extended ones begin with their type.
-func parseCommunity(s string) (string, error) {
-	if v := wellKnown[s]; v != "" {
-		return v, nil
-	}
-	parts := strings.Split(s, ":")
-	if isExtended(s) {
-		return parseExtended(s, parts)
-	}
-	bits := map[int]int{2: 16, 3: 32}[len(parts)]
-	for i, p := range parts {
-		if p == "*" && i > 0 {
-			continue
-		}
-		n, err := strconv.ParseUint(p, 10, max(bits, 1))
-		if err != nil || bits == 0 {
-			return "", fmt.Errorf("%q is not a community (16:16 bit), large community (32:32:32 bit) or extended community (rt:<as>:<value>, ro:<as>:<value>)", s)
-		}
-		if i > 1 && parts[i-1] == "*" {
-			return "", fmt.Errorf("%q: after a *, only another * can follow", s)
-		}
-		parts[i] = strconv.FormatUint(n, 10)
-	}
-	return strings.Join(parts, ":"), nil
-}
-
-// isExtended tells whether a community is a route target or route origin.
-func isExtended(s string) bool {
-	return strings.HasPrefix(s, "rt:") || strings.HasPrefix(s, "ro:")
-}
-
-// parseExtended accepts a type, an AS or IPv4 address, and a value. Six bytes hold
-// the last two, so there is less room for the value after a large AS number.
-func parseExtended(s string, parts []string) (string, error) {
-	if len(parts) != 3 {
-		return "", fmt.Errorf("%q is not an extended community such as %s:65000:100", s, parts[0])
-	}
-	bits := 16
-	if a, err := netip.ParseAddr(parts[1]); err == nil && a.Is4() {
-		parts[1] = a.String()
-	} else {
-		as, err := strconv.ParseUint(parts[1], 10, 32)
-		if err != nil {
-			return "", fmt.Errorf("%q: %q is neither the number of an AS nor an IPv4 address", s, parts[1])
-		}
-		if as < 1<<16 {
-			bits = 32
-		}
-		parts[1] = strconv.FormatUint(as, 10)
-	}
-	if parts[2] != "*" {
-		n, err := strconv.ParseUint(parts[2], 10, bits)
-		if err != nil {
-			return "", fmt.Errorf("%q: the value after %s must be * or a number up to %d", s, parts[1], uint64(1)<<bits-1)
-		}
-		parts[2] = strconv.FormatUint(n, 10)
-	}
-	return strings.Join(parts, ":"), nil
-}
-
 // parsePath accepts a pattern of AS numbers, ranges and wildcards.
 func parsePath(s string) (string, error) {
 	words := strings.Fields(s)
@@ -238,7 +176,7 @@ func policyNodes() []*schema.Node {
 	}
 	return []*schema.Node{
 		list("community", "Named set of communities", schema.Name,
-			leafList("members", "Standard (as:value), large (as:value:value) or extended communities (rt:as:value, ro:as:value), * at the end matches any value", schema.Func("<[type:]as:value[:value]>", parseCommunity))),
+			leafList("members", "Standard (as:value), large (as:value:value) or extended communities (rt:as:value, ro:as:value), * at the end matches any value", schema.Func("<[type:]as:value[:value]>", bird.ParseCommunity))),
 		list("as-path", "Named set of AS path patterns", schema.Name,
 			leafList("path", `Pattern such as "65001 * 65002"`, schema.Func("<pattern>", parsePath))),
 		list("variable", "Variable that all policies can use as $name", varName,
@@ -545,7 +483,7 @@ func (c *compiler) conditions(from *config.Node, fail failFunc) []string {
 	if v := from.Strs("community"); len(v) > 0 {
 		var alt []string
 		for _, s := range c.communities(v) {
-			alt = append(alt, s.attr+" ~ "+s.set())
+			alt = append(alt, s.Attribute+" ~ "+s.Set())
 		}
 		add("%s", anyOf(alt))
 	}
@@ -651,47 +589,13 @@ func (c *compiler) prefixCondition(from *config.Node, fail failFunc) string {
 	return anyOf(alt) // nothing matches if all prefix lists are empty
 }
 
-// communitySet holds communities of one kind.
-type communitySet struct {
-	attr   string
-	values []string
-}
-
-// set is for matching and deleting.
-func (s communitySet) set() string {
-	items := make([]string, len(s.values))
-	for i, v := range s.values {
-		items[i] = v
-		// BIRD takes an address in a set only as an expression, and then no "*".
-		if strings.Contains(v, ".") {
-			items[i] = "(" + v + ")"
-			if start, wild := strings.CutSuffix(v, "*)"); wild {
-				items[i] = "(" + start + "0))..(" + start + "65535))"
-			}
-		}
-	}
-	return "[ " + strings.Join(items, ", ") + " ]"
-}
-
-// communities splits the members of named communities by kind.
-func (c *compiler) communities(names []string) []communitySet {
-	std := communitySet{attr: "bgp_community"}
-	large := communitySet{attr: "bgp_large_community"}
-	extended := communitySet{attr: "bgp_ext_community"}
+// communities returns the members of named communities by kind.
+func (c *compiler) communities(names []string) []bird.CommunitySet {
+	var members []string
 	for _, name := range names {
-		for _, m := range c.root.Get("policy-options").Entry("community", name).Strs("members") {
-			v := "(" + strings.ReplaceAll(m, ":", ",") + ")"
-			switch {
-			case isExtended(m):
-				extended.values = append(extended.values, v)
-			case strings.Count(m, ":") == 2:
-				large.values = append(large.values, v)
-			default:
-				std.values = append(std.values, v)
-			}
-		}
+		members = append(members, c.root.Get("policy-options").Entry("community", name).Strs("members")...)
 	}
-	return slices.DeleteFunc([]communitySet{std, large, extended}, func(s communitySet) bool { return len(s.values) == 0 })
+	return bird.CommunitySets(members)
 }
 
 func (c *compiler) actions(then *config.Node, env map[string]string, fail failFunc) []string {
@@ -731,15 +635,15 @@ func (c *compiler) actions(then *config.Node, env map[string]string, fail failFu
 		out = append(out, "bgp_community = -empty-", "bgp_large_community = ---empty---")
 	}
 	for _, s := range c.communities(slices.Concat(com.Strs("set"), com.Strs("add"))) {
-		for _, v := range s.values {
+		for _, v := range s.Values {
 			if strings.Contains(v, "*") {
 				fail("community %s: a wildcard can only be matched or deleted", strings.ReplaceAll(strings.Trim(v, "()"), ",", ":"))
 			}
-			out = append(out, s.attr+".add("+v+")")
+			out = append(out, s.Attribute+".add("+v+")")
 		}
 	}
 	for _, s := range c.communities(com.Strs("delete")) {
-		out = append(out, s.attr+".delete("+s.set()+")")
+		out = append(out, s.Attribute+".delete("+s.Set()+")")
 	}
 	for _, a := range then.Strs("apply") {
 		out = append(out, c.apply(a, env, fail)+"()")

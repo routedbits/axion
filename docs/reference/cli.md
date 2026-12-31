@@ -35,6 +35,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show neighbors` | Hosts on connected networks (ARP, ND) | yes |
 | `show route` | Routing table | yes |
 | `show route advertised` | Routes that are sent to a neighbor | yes |
+| `show route bgp` | Routes from BGP, also by AS path, community and RPKI state | yes |
 | `show route checks` | Whether the gateways of static routes answer | yes |
 | `show route filtered` | Routes that an import policy has rejected (needs keep-filtered) | yes |
 | `show route received` | Routes as a neighbor sent them, before any policy (needs keep-filtered) | yes |
@@ -129,13 +130,31 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `active` | Only routes that are used, the best of each prefix |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `vrf <instance>` | Routing instance (VRF) |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `after <prefix>` | Continue behind this prefix |
-| `show route, show route received, show route filtered, show route advertised` | `inet` | IPv4, which is the default |
-| `show route, show route received, show route filtered, show route advertised` | `inet6` | IPv6 |
-| `show route, show route received, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
-| `show route, show route received, show route filtered, show route advertised` | `active` | Only routes that are used, the best of each prefix |
-| `show route, show route received, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
-| `show route, show route received, show route filtered, show route advertised` | `vrf <instance>` | Routing instance (VRF) |
-| `show route, show route received, show route filtered, show route advertised` | `after <prefix>` | Continue behind this prefix |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `orlonger` | Also the routes inside of the prefix |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `count` | Only the number of routes |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `origin-as <as>` | Last AS in the path, which announces the route |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `through-as <as>` | Any AS in the path |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `neighbor-as <as>` | First AS in the path |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `as-path <expression>` | Regular expression of whole AS numbers, such as "174 .* 13335$" |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `as-path-length <number[-number]>` | Number of AS in the path |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `community <community>` | Standard, large or extended community, * at the end matches any value |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `rpki <state>` | Result of origin validation |
+| `show route bgp` | `origin-as <as>` | Last AS in the path, which announces the route |
+| `show route bgp` | `through-as <as>` | Any AS in the path |
+| `show route bgp` | `neighbor-as <as>` | First AS in the path |
+| `show route bgp` | `as-path <expression>` | Regular expression of whole AS numbers, such as "174 .* 13335$" |
+| `show route bgp` | `as-path-length <number[-number]>` | Number of AS in the path |
+| `show route bgp` | `community <community>` | Standard, large or extended community, * at the end matches any value |
+| `show route bgp` | `rpki <state>` | Result of origin validation |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `inet` | IPv4, which is the default |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `inet6` | IPv6 |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `active` | Only routes that are used, the best of each prefix |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `vrf <instance>` | Routing instance (VRF) |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `after <prefix>` | Continue behind this prefix |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `orlonger` | Also the routes inside of the prefix |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `count` | Only the number of routes |
 | `show log, monitor log` | `last <count>` | Number of messages (default: 200) |
 | `show log, monitor log` | `source <source>` | Only messages from kernel, firewall, bird, axion, ... |
 | `show log, monitor log` | `level <level>` | This level and more severe ones |

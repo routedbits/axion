@@ -390,18 +390,40 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 	return s.Client.Do(ctx, "POST", "/v1/bgp/clear", nil, api.ClearRequest{Instance: o["vrf"], Neighbor: neighbor[0], Soft: soft}, nil)
 }
 
-// neighborRouteOptions are for a command that has the neighbor already.
-var neighborRouteOptions = options{{name: bird.Inet, help: "Only IPv4"}, {name: bird.Inet6, help: "Only IPv6"}, {name: "detail", help: "Everything that is known about each route"}, {name: "active", help: "Only routes that are used, the best of each prefix"}, instanceOption,
-	{name: "after", value: "<prefix>", help: "Continue behind this prefix"}}
+// anyRoute are options for routes of all protocols, behind those for the family.
+var anyRoute = options{
+	{name: "detail", help: "Everything that is known about each route"},
+	{name: "active", help: "Only routes that are used, the best of each prefix"},
+	instanceOption,
+	{name: "after", value: "<prefix>", help: "Continue behind this prefix"},
+	{name: "orlonger", help: "Also the routes inside of the prefix"},
+	{name: "count", help: "Only the number of routes"},
+}
 
-var routeOptions = options{{name: bird.Inet, help: "IPv4, which is the default"}, {name: bird.Inet6, help: "IPv6"}, neighborRouteOptions[2], neighborRouteOptions[3], {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption,
-	neighborRouteOptions[5]}
+// bgpFilters are for what only BGP has.
+var bgpFilters = options{
+	{name: "origin-as", value: "<as>", help: "Last AS in the path, which announces the route"},
+	{name: "through-as", value: "<as>", help: "Any AS in the path"},
+	{name: "neighbor-as", value: "<as>", help: "First AS in the path"},
+	{name: "as-path", value: "<expression>", help: `Regular expression of whole AS numbers, such as "174 .* 13335$"`},
+	{name: "as-path-length", value: "<number[-number]>", help: "Number of AS in the path"},
+	{name: "community", value: "<community>", help: "Standard, large or extended community, * at the end matches any value"},
+	{name: "rpki", value: "<state>", choices: []string{"valid", "invalid", "unknown"}, help: "Result of origin validation"},
+}
+
+var (
+	routeOptions = slices.Concat(options{{name: bird.Inet, help: "IPv4, which is the default"}, {name: bird.Inet6, help: "IPv6"},
+		{name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}}, anyRoute)
+	bgpRouteOptions = slices.Concat(routeOptions, bgpFilters)
+	// neighborRouteOptions are for a command that has the neighbor already.
+	neighborRouteOptions = slices.Concat(options{{name: bird.Inet, help: "Only IPv4"}, {name: bird.Inet6, help: "Only IPv6"}}, anyRoute, bgpFilters)
+)
 
 var completeRoute = hint("<address|prefix>", "Best match for an address, or an exact prefix")
 
-func showRoute(view string) func(*Shell, context.Context, []string) error {
+func showRoute(view, protocol string, known options) func(*Shell, context.Context, []string) error {
 	return func(s *Shell, ctx context.Context, args []string) error {
-		o, dest, err := routeOptions.parse(args, 1)
+		o, dest, err := known.parse(args, 1)
 		if err != nil {
 			return err
 		}
@@ -412,6 +434,7 @@ func showRoute(view string) func(*Shell, context.Context, []string) error {
 			family := map[bool]string{true: bird.Inet6, false: bird.Inet}[strings.Contains(o["after"], ":")]
 			o[family] = family
 		}
+		o["protocol"] = protocol
 		return s.routesOf(ctx, view, o, dest)
 	}
 }
@@ -420,12 +443,18 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 	if o[bird.Inet] != "" && o[bird.Inet6] != "" {
 		return errors.New("inet and inet6 exclude each other")
 	}
-	q := bird.RouteQuery{View: view, Family: o[bird.Inet] + o[bird.Inet6], Instance: o["vrf"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != "", After: o["after"]}
+	q := bird.RouteQuery{View: view, Family: o[bird.Inet] + o[bird.Inet6], Instance: o["vrf"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != "", After: o["after"], Protocol: o["protocol"],
+		OrLonger: o["orlonger"] != "", Count: o["count"] != "", OriginAS: o["origin-as"], NeighborAS: o["neighbor-as"], ThroughAS: o["through-as"],
+		ASPath: o["as-path"], PathLength: o["as-path-length"], Community: o["community"], RPKI: o["rpki"]}
 	r, err := s.Client.Routes(ctx, q)
 	if err != nil {
 		return err
 	}
-	if view == bird.Filtered && len(r.Routes) == 0 && q.After == "" && !s.json {
+	if q.Count && !s.json {
+		s.printf("%d\n", r.Total)
+		return nil
+	}
+	if view == bird.Filtered && len(r.Routes) == 0 && q.After == "" && !q.Filters() && !s.json {
 		s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
 		return nil
 	}
@@ -452,7 +481,7 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 		if paged && m.all {
 			rest--
 		}
-		if !paged || m.quit || m.view != "" || rest == 0 || q.For != "" {
+		if !paged || m.quit || m.view != "" || rest == 0 || q.For != "" && !q.OrLonger {
 			s.printf("%s of %s routes are shown.\n", count(uint64(shown)), count(uint64(r.Total)))
 			return nil
 		}
