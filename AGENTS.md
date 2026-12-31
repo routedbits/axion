@@ -41,7 +41,7 @@ before a change that crosses packages.
 | `internal/gateway` | Pings the gateways of static routes |
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
-| `build/` | Images; `build/image/modules-*` lists the kernel modules that ship |
+| `build/` | Images; `build/image/modules-*` lists the kernel modules that ship, `build/bird` has patches for BIRD |
 | `test/` | `e2e` (VMs), `container`, `topology` (several routers), `docs`, and `feed`, a synthetic internet table |
 
 ## Rules

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Moves base images that are pinned by digest to what their tag means now.
 set -eu
-FILES="Makefile build/image/Dockerfile build/test/Dockerfile build/e2e/Dockerfile build/container/Dockerfile"
+FILES="Makefile build/image/Dockerfile build/test/Dockerfile build/e2e/Dockerfile build/container/Dockerfile build/bird/Dockerfile"
 # shellcheck disable=SC2086
 grep -ohE '[a-z][a-z/-]*:[a-z0-9.-]+@sha256:[0-9a-f]{64}' $FILES | sort -u | while read -r pinned; do
 	tag=${pinned%@*}

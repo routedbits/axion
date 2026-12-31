@@ -165,6 +165,46 @@ build main xz 5.8.5-r0 xz 700aabbf527fd9e0b80fb261c693fdd6eb58c832ec8fe3de3e48fd
 build main xz-libs 5.8.5-r0 xz b83186e63e847012ac95f2edd34e61ccf8a6e117079902d576df775846884d5b GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later
 build main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
 build main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
+bird main binutils 2.45.1-r1 binutils b654eb77cca70812ea7c4fe1797f6b3bbf1dbfa94f5496144afa1cd373b15f13 GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause
+bird main bison 3.8.2-r3 bison db86c128434ebafb24951dfd7a90d3a087a59cd4717409d433b9f084e415a0b5 GPL-3.0-or-later
+bird main flex 2.6.4-r8 flex b88cef0ba4d13e5ea9384212c72011de775c7b2797bd8c9a4bd21dd3577f9e14 BSD-2-Clause
+bird main fortify-headers 3.0.2-r0 fortify-headers 27ad613c2e2dd3c4f69889c85ea77cd37b75986a24b6a2d9dbf80d57dc1d4c7c 0BSD
+bird main gcc 15.2.0-r9 gcc 5ddc7e643557f363e2b033108e81ba93b32ec82fc2887cae7394e456723a5f84 GPL-2.0-or-later AND LGPL-2.1-or-later
+bird main gmp 6.3.0-r4 gmp 2f453d0d7f508170a311cd49bf23024eb36079c2626919fd0d251918d64cde98 LGPL-3.0-or-later OR GPL-2.0-or-later
+bird main isl26 0.26-r2 isl26 782cbf6fb40a40b3a7bdc6d72ed3f9217d61f72aec4caedf8646331b0f0535d2 MIT
+bird main jansson 2.15.1-r0 jansson 510b7e602c913e4a1a1957b764b1191003d49132cad82adf4e3980dd277d9376 MIT
+bird main libatomic 15.2.0-r9 gcc c6fb201728605a2a3b3a336801d317b6d319bc1c7c322b2341fb25ed90423746 GPL-2.0-or-later AND LGPL-2.1-or-later
+bird main libcrypto3 3.5.10-r0 openssl 9c3030ec11ed1e93de79ed2075e2621d3f40595581df91fe75935d70b68a7b1a Apache-2.0
+bird main libformw 6.6_p20261114-r0 ncurses ff91c2cbc2e699631e7cfba52e6330fbbb5d9b8a000fc072653e58aaf1f7340b X11
+bird main libgcc 15.2.0-r9 gcc fa47fc50c5b1e8d99a4419203b64042d8c022e2d51d53c3770e3931a0ee68c16 GPL-2.0-or-later AND LGPL-2.1-or-later
+bird main libgcc-static 15.2.0-r9 gcc a1afacfc4b1c678f14a1597aa5dc9a68a934ccbcacfb2ec7789a5dffd8f29eae GPL-2.0-or-later AND LGPL-2.1-or-later
+bird main libgomp 15.2.0-r9 gcc 4a97a9ebf8d0f54cbfd7cd135367f4bd45f10350b52a8df0239864565177cab1 GPL-2.0-or-later AND LGPL-2.1-or-later
+bird main libhistory 8.3.3-r1 readline aa2c9279a9361381afc1144dd4cc527a1ff882baa092c7d282fa2edf61822f94 GPL-3.0-or-later
+bird main libmenuw 6.6_p20261114-r0 ncurses 0aa5a7375daa500f00d8bf27c2cd33c13cba6183a7e2dedecd3c70ae480a24df X11
+bird main libncurses++ 6.6_p20261114-r0 ncurses 8949b1504253886d84c53b2f450bbe68c0d7b4d1838ec5e2c5350390071a63a0 X11
+bird main libncursesw 6.6_p20261114-r0 ncurses 8b587a65d09ecbd5d83ad02bec88eaacf7c7420539bf4a8597b42c541216dceb X11
+bird main libpanelw 6.6_p20261114-r0 ncurses da2afccec5890bf43a38973209ce60bc029d9aabdf06c91b651e7eb87652c7b0 X11
+bird community libssh 0.12.2-r0 libssh e2451fa84c42822ccd66956777f1cd2e05d29c9e9714f67bea4ede57d360da8c LGPL-2.1-or-later BSD-2-Clause
+bird community libssh-dev 0.12.2-r0 libssh 92fdafd2843bfad77d700defd90ba003b224c91107ee6839021ca4fbc0e7e0ba LGPL-2.1-or-later BSD-2-Clause
+bird main libssl3 3.5.10-r0 openssl 6a470f7a398d115425f2e0393408f5e13e6eba2eebb11091f488e51c91e5d5da Apache-2.0
+bird main libstdc++ 15.2.0-r9 gcc f4929ec367086be137ccf13149faae1675e3a6d5affaa9ed3bb21d8202c3f37f GPL-2.0-or-later AND LGPL-2.1-or-later
+bird main linux-headers 7.2.1-r0 linux-headers 45e0d4df3e4002122c953d0af6e208f1e8369fc6c88c67138400b87f871fd54b GPL-2.0-only
+bird main m4 1.4.21-r0 m4 b803a13df2b084ced5e87db5445889cd49c3a08ba1587052147800c98228f9ab GPL-3.0-or-later
+bird main make 4.4.1-r4 make 34b7947c646fffeb8a1aabe41d223e8b195f64c96cd12fea2bb376d09e2b989c GPL-3.0-or-later
+bird main mpc1 1.3.1-r1 mpc1 9ed0cea03ed6ffbda84f5a34d53652cd75e2f24af3afb3c398a3d89e93ba4f51 LGPL-3.0-or-later
+bird main mpfr4 4.2.2-r0 mpfr4 63c36cd475bad2a18d1fc17b96156e31058e3af9f3f66804772847e22ff71bca LGPL-3.0-or-later
+bird main musl 1.2.6-r9 musl abd5638563409610d200098550575d482d8d8da2115052659beed0a4d905f688 MIT
+bird main musl-dev 1.2.6-r9 musl 30d0d96cc1bcd6f13e3efc13af867eb18506174e761f71d20254c51481a79a1b MIT
+bird main ncurses-dev 6.6_p20261114-r0 ncurses 0e08fe4ce3e14ffd9185d286fb7d58be339e92881b833d70bd9d59cf25f06b24 X11
+bird main ncurses-terminfo-base 6.6_p20261114-r0 ncurses 6649525d0ab6e6e0654b7a91b06295e72b97e79cd9b875280680f6fc6a687f4b X11
+bird main openssl-dev 3.5.10-r0 openssl e5fdcc285a2ec2eb3e7fd14d70e993c70db031bca96307a60758dcaf1646c7aa Apache-2.0
+bird main patch 2.8.1-r0 patch a4e3a6d2c33d4604ac5939f4d993e857cd383b85b91c28861539028d1a2ac3e2 GPL-3.0-or-later
+bird main pkgconf 3.0.11-r0 pkgconf bf6361f7686aa95977b688a3f14ca0c58f040d11ec6585e394f4f7034f0278a6 ISC
+bird main readline 8.3.3-r1 readline 066658219a8e18f88abefff0dd71d44fabf30b65acb5ed28de03d56edc1d117a GPL-3.0-or-later
+bird main readline-dev 8.3.3-r1 readline d581bd1bd3eb05f8601571731c5612158b8dd4c85a740d20dc98af1c414bb9f7 GPL-3.0-or-later
+bird main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
+bird main zlib-dev 1.4-r0 zlib b970ed0aa0473cc5e1a73d6a9d79580704a5f646b0777e8764f0b2f0c633e860 Zlib
+bird main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
 test main binutils 2.45.1-r1 binutils b654eb77cca70812ea7c4fe1797f6b3bbf1dbfa94f5496144afa1cd373b15f13 GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause
 test community bird 3.4.1-r0 bird aaaea42d63ad8630193b00a3105e59d5d2c3fc02fe6afd49eff4260fa80dddf9 GPL-2.0-or-later
 test main brotli-libs 1.2.1-r0 brotli c67ba30081a2718359e979d9985e5c2cc361eab02ec050d8a24e74ead74e44e4 MIT

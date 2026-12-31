@@ -6,8 +6,15 @@ TOOL = docker run --rm -v $(CURDIR):/src -w /src -v axion-gocache:/root/.cache -
 ALPINE = v3.25
 RUN = docker run --rm --cap-add NET_ADMIN -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-test
 
+.PHONY: bird
+bird: ## compile BIRD with the patches in build/bird, for the images and tests
+	$(TOOL) go run ./cmd/axtool fetch bird
+	$(TOOL) build/bird/fetch.sh
+	docker build -q -t axion-bird -f build/bird/Dockerfile . >/dev/null
+	docker run --rm --network none -v $(CURDIR)/cache:/cache axion-bird install -D -m 755 /bird /cache/bin/bird
+
 .PHONY: test test-image
-test-image:
+test-image: bird
 	$(TOOL) go run ./cmd/axtool fetch test
 	docker build -q -t axion-test -f build/test/Dockerfile . >/dev/null
 
@@ -43,7 +50,7 @@ image: ## system image, ISO and disk image for virtual and real machines: out/ax
 image-vm: KERNEL = virt
 image-vm: VARIANT = vm
 image-vm: ## the same without drivers for real hardware, a bit smaller: out/axion-<version>-vm.iso and so on
-image image-vm:
+image image-vm: bird
 	$(TOOL) go run ./cmd/axtool fetch build boot image kernel-$(KERNEL)
 	docker build -q -t axion-build -f build/image/Dockerfile . >/dev/null
 	docker run --rm -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-build build/image/build.sh $(VERSION) $(VARIANT)
@@ -57,7 +64,7 @@ e2e: ## test the images from "make image" in virtual machines
 	docker run --rm $(KVM) -e AXION_MEMORY -e AXION_FEEDS -e AXION_OUT $(if $(OLD),-e AXION_OLD=/old.qcow2 -v $(abspath $(OLD)):/old.qcow2:ro) -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-e2e go test -tags e2e -count 1 -v -timeout 40m $(E2E) ./test/e2e
 
 .PHONY: container
-container: ## container image axion:latest, for labs; also as a file in out/
+container: bird ## container image axion:latest, for labs; also as a file in out/
 	$(TOOL) go run ./cmd/axtool fetch container
 	docker build -q -t axion:latest -t axion:$(VERSION) --build-arg VERSION=$(VERSION) -f build/container/Dockerfile .
 	mkdir -p out
@@ -86,8 +93,9 @@ key: ## create a signing key, keys/<NAME>.key, to replace the current one with l
 	@cat "keys/$(NAME).pub"
 
 .PHONY: packages
-packages: ## download all locked packages to cache/apk; keep that directory to build old versions again
+packages: ## download all locked packages and the source of BIRD to cache; keep that directory to build old versions again
 	$(TOOL) go run ./cmd/axtool fetch
+	$(TOOL) build/bird/fetch.sh
 
 .PHONY: audit
 audit: ## known vulnerabilities and available updates of everything that ships

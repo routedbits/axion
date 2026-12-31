@@ -8,7 +8,7 @@ in priority order: correct and recoverable, small (disk and RAM), easy to extend
 | Topic | Choice | Alternatives and why not |
 |---|---|---|
 | Base | Alpine userland and kernel, modules trimmed to a list | Debian minimal: glibc, dpkg and systemd cost 100+ MB. Buildroot: smaller still, but we would own every CVE rebuild. |
-| Routing | BIRD 3 from Alpine (tracks upstream) | FRR: several daemons, far more RAM. |
+| Routing | BIRD 3 from Alpine (tracks upstream), the daemon compiled with [our patches](maintenance.md#bird) | FRR: several daemons, far more RAM. |
 | Management language | Go, one static binary for daemon and command line | Rust: a few MB less RAM, slower to extend. Shell/Python: untestable or large. |
 | Process supervision | BusyBox init (`respawn`) | systemd/OpenRC: size. BIRD is a sibling of the daemon, so restarting management never drops BGP. |
 | Firewall | nftables, whole ruleset replaced in one atomic transaction | |
