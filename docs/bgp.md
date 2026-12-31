@@ -363,6 +363,9 @@ the last address. As long as a name was never found, the server is `down` in
 configuration; `delete` the word to use it again. What it said is forgotten at once, so
 that without another server all routes are `unknown`.
 
+If the memory does not suffice, the router stops BGP and all RPKI servers
+[for a while](operations.md#when-the-memory-does-not-suffice), and `show rpki` says so.
+
 `from rpki invalid` matches in policies. When the data of the cache changes, or arrives
 after the routes, as it does after a start, the routes are evaluated again. For that, the
 router remembers what neighbors with such an import policy sent, as with `keep-filtered`. As long as no cache answers, all routes are `unknown`, so reject `invalid` and not

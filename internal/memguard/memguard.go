@@ -3,7 +3,7 @@
 // of its time on moving memory around, for hours, and answers nobody.
 //
 // The guard ends BIRD, which has the memory, and lets it start with all BGP
-// sessions down. Neighbors then use other paths, and administrators can log in.
+// sessions down, and without RPKI data. Neighbors then use other paths, and administrators can log in.
 // The sessions get another chance later, after longer and longer pauses.
 package memguard
 
@@ -60,7 +60,7 @@ type Status struct {
 	// Stalled is the percentage of the last ten seconds in which nothing
 	// could run for want of memory.
 	Stalled float64 `json:"stalled_percent"`
-	// HeldUntil is when BGP sessions may start again, missing if they may.
+	// HeldUntil is when BGP and RPKI may start again, missing if they may.
 	HeldUntil time.Time `json:"bgp_held_until,omitzero"`
 	Stops     int       `json:"stops"` // without a long time between them
 	LastStop  time.Time `json:"last_stop,omitzero"`
@@ -125,7 +125,7 @@ func (g *Guard) Load() {
 	}
 }
 
-// Held tells whether BGP sessions must stay down.
+// Held tells whether BGP sessions and RPKI servers must stay down.
 func (g *Guard) Held() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -146,9 +146,9 @@ func (g *Guard) Status() Status {
 // Resume lets BGP sessions start now.
 func (g *Guard) Resume(ctx context.Context) error {
 	if !g.Held() {
-		return errors.New("BGP is not held")
+		return errors.New("BGP and RPKI are not stopped")
 	}
-	g.Log.Info("BGP sessions may start again")
+	g.Log.Info("BGP and RPKI may start again")
 	g.mu.Lock()
 	g.state.HeldUntil, g.since = time.Time{}, time.Time{}
 	g.save()
@@ -198,10 +198,10 @@ func (g *Guard) step(ctx context.Context) {
 	case resume:
 		err = g.Resume(ctx)
 	case reboot:
-		g.Log.Error("out of memory even without BGP, rebooting", "reason", why)
+		g.Log.Error("out of memory even without BGP and RPKI, rebooting", "reason", why)
 		err = g.Reboot()
 	case stop:
-		g.Log.Error("out of memory: stopping BGP to keep the router usable", "reason", why, "until", g.Status().HeldUntil.Format(time.DateTime))
+		g.Log.Error("out of memory: stopping BGP and RPKI to keep the router usable", "reason", why, "until", g.Status().HeldUntil.Format(time.DateTime))
 		// Not asked nicely, because it has no time to answer. init starts it
 		// again; until Apply has run it may begin to open sessions.
 		if pid != 0 {

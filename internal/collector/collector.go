@@ -146,7 +146,7 @@ func (s Sources) certificates(_ context.Context, m *metrics.Set) error {
 func (s Sources) memory(_ context.Context, m *metrics.Set) error {
 	st := s.Memory.Status()
 	m.Add("axion_memory_stalled_ratio", metrics.Gauge, "Share of the last ten seconds in which nothing could run for want of memory", st.Stalled/100)
-	m.Add("axion_bgp_held", metrics.Gauge, "Whether BGP is stopped for want of memory", boolean(!st.HeldUntil.IsZero()))
+	m.Add("axion_bgp_held", metrics.Gauge, "Whether BGP and RPKI are stopped for want of memory", boolean(!st.HeldUntil.IsZero()))
 	return nil
 }
 

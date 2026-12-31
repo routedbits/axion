@@ -23,7 +23,7 @@ type Backends struct {
 	Net    netif.Backend
 	Shared bool // the network cards, see interfaces.Feature
 	Router routing.Daemon
-	// Held tells whether BGP must stay down, see routing.Feature.
+	// Held tells whether BGP and RPKI must stay down, see routing.Feature.
 	Held func() bool
 	// Names looks up servers for BIRD.
 	Names routing.Names

@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/test/feed"
+	"github.com/routedbits/axion/test/rtr"
 )
 
 func setting(name string, def int) int {
@@ -32,7 +33,7 @@ func setting(name string, def int) int {
 // its size in MiB, AXION_FEEDS the number of neighbors with a full table.
 func TestFullTable(t *testing.T) {
 	feeds := setting("AXION_FEEDS", 1)
-	v, c := fullTable(t, "18491", "full1", setting("AXION_MEMORY", 1024), feeds)
+	v, c := fullTable(t, "18491", "full1", "", setting("AXION_MEMORY", 1024), feeds)
 	begin := time.Now()
 
 	want := uint64(feed.Internet.IPv4 + feed.Internet.IPv6)
@@ -84,10 +85,11 @@ func TestFullTable(t *testing.T) {
 	v.expect("admin@full1> ")
 }
 
-// fullTable boots a router that begins to load full tables.
-func fullTable(t *testing.T, port, name string, memory, feeds int) (*vm, *client.Client) {
+// fullTable boots a router that begins to load full tables. options are further
+// routing options.
+func fullTable(t *testing.T, port, name, options string, memory, feeds int) (*vm, *client.Client) {
 	t.Helper()
-	conf := `routing-options { router-id 10.0.2.15; autonomous-system 65000; }
+	conf := "routing-options { router-id 10.0.2.15; autonomous-system 65000; " + options + ` }
 interfaces { eth0 { family inet6 { address fec0::15/64; } } }
 policy-options { policy-statement ALL { term all { then accept; } } policy-statement NONE { term all { then reject; } } }
 protocols { bgp { group transit { type external; import ALL; export NONE; family inet; family inet6;
@@ -113,9 +115,16 @@ protocols { bgp { group transit { type external; import ALL; export NONE; family
 	return v, c
 }
 
-// TestTooLittleMemory: a table that does not fit must not freeze the machine.
+// TestTooLittleMemory: neither a table nor RPKI data that does not fit may freeze
+// the machine, or make BIRD start again and again.
 func TestTooLittleMemory(t *testing.T) {
-	_, c := fullTable(t, "18495", "small1", setting("AXION_SMALL_MEMORY", 256), 1)
+	origins := make([]rtr.Origin, 300_000)
+	for i := range origins {
+		origins[i] = rtr.Origin{Prefix: fmt.Sprintf("%d.%d.%d.0/24", 20+i>>16, i>>8&255, i&255), Max: 24, AS: 65000}
+	}
+	// QEMU connects 10.0.2.2 with this machine.
+	rpki := fmt.Sprintf("rpki { server a { address 10.0.2.2; port %d; } }", rtr.Serve(t, 1, origins).Port())
+	_, c := fullTable(t, "18495", "small1", rpki, setting("AXION_SMALL_MEMORY", 256), 1)
 	begin := time.Now()
 	since := func() time.Duration { return time.Since(begin).Round(time.Second) }
 	state := func() (st memguard.Status, err error) {
@@ -159,5 +168,15 @@ func TestTooLittleMemory(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("services %+v", l)
 		}
+	}
+	process := func() int {
+		l, err := client.Get[[]health.Service](ctx, c, "/v1/services", nil)
+		check(t, err)
+		return l[slices.IndexFunc(l, func(s health.Service) bool { return s.Name == health.Bird })].PID
+	}
+	before := process()
+	time.Sleep(20 * time.Second)
+	if now := process(); now != before {
+		t.Errorf("BIRD has started again, process %d after %d", now, before)
 	}
 }

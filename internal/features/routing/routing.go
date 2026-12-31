@@ -31,7 +31,7 @@ type Feature struct {
 	// SetStations tells which BMP stations need the relay, such as those in routing instances, where
 	// BIRD cannot reach them on its own.
 	SetStations func([]relay.Station)
-	// Held, if set, tells whether BGP must stay down for want of memory.
+	// Held, if set, tells whether BGP and RPKI must stay down for want of memory.
 	Held func() bool
 	// Names, if set, knows the addresses of servers with a name.
 	Names Names

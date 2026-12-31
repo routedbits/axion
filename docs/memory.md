@@ -63,5 +63,5 @@ somewhat, and real VMs load much faster.
   accepted routes. With `keep-filtered`, or BMP before the policy, rejected ones need memory
   too: add a `receive-limit`, which counts everything that the neighbor sends.
 
-If the memory still does not suffice, the router
-[stops BGP before it freezes](operations.md#when-the-memory-does-not-suffice).
+If the memory still does not suffice, be it for routes or for RPKI data, the router
+[stops BGP and RPKI before it freezes](operations.md#when-the-memory-does-not-suffice).
