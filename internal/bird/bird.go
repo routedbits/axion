@@ -762,9 +762,9 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 			err = missing(q, err)
 		}
 		ask()
-		if strings.HasPrefix(which, "for ") && err == nil && len(page.Routes) == 0 && (q.View == "" || q.View == Advertised) {
-			var hidden bool
-			if which, hidden, err = d.behindFiltered(ctx, q, which, families[0]); err == nil && hidden {
+		if addr, e := netip.ParseAddr(q.For); e == nil && err == nil && len(page.Routes) == 0 && (q.View == "" || q.View == Advertised) {
+			var ok bool
+			if which, ok, err = d.behindFiltered(ctx, q, addr); ok && err == nil {
 				ask()
 			}
 		}
