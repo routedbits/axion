@@ -16,6 +16,7 @@ before a change that crosses packages.
 | `make image` | ISO, disk and upgrade image in `out/` |
 | `make e2e` | Boots them in QEMU. `E2E="-run TestTwoRouters"` selects; slow without `/dev/kvm` |
 | `make container container-test` | Container image and its test |
+| `make topology-test` | Networks of several routers, with the image from `make container` |
 | `make audit` | Known vulnerabilities and newer versions of what ships |
 | `make release VERSION=1.2.3` | Tests and builds everything as that version. Releases themselves are made on GitHub, see [docs/maintenance.md](docs/maintenance.md#release) |
 | `make update` | Moves all locked versions, see [docs/maintenance.md](docs/maintenance.md) |
@@ -39,7 +40,7 @@ before a change that crosses packages.
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
 | `build/` | Images; `build/image/modules-*` lists the kernel modules that ship |
-| `test/` | `e2e` (VMs), `container`, `docs`, and `feed`, a synthetic internet table |
+| `test/` | `e2e` (VMs), `container`, `topology` (several routers), `docs`, and `feed`, a synthetic internet table |
 
 ## Rules
 
@@ -84,6 +85,16 @@ before a change that crosses packages.
 
 * Test behavior through public interfaces, preferably with the real thing: BIRD
   parses what we render, nft loads it, the kernel is asked what it does.
+* **A new feature is not done without a test that fails if it stops working**, at the cheapest
+  level that proves it:
+  * Always `go test`: configuration, validation, and what BIRD, nft and the kernel make of it.
+  * `test/topology` if it needs another router or reacts to a failure: real traffic, IPv4 and
+    IPv6, and what happens when something fails.
+  * `test/container` if it talks to a server, such as for logs, metrics or backups, or depends
+    on what is in the image.
+  * `test/e2e` only if it needs a machine: boot, disks, upgrades, clock, memory.
+* One test for what users would notice, not one for each combination of options. Break the
+  feature once to see that the test notices.
 * No tests for the sake of coverage. It must still not drop below 85 %.
 * A bug fix starts with a test that fails.
 * Examples in the documentation (blocks marked `axion`) are validated by

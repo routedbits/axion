@@ -425,3 +425,48 @@ func TestNameServer(t *testing.T) {
 	}
 	t.Error("the configured name server got no query")
 }
+
+// TestMonitoring: logs and metrics arrive at servers, and Prometheus can collect.
+func TestMonitoring(t *testing.T) {
+	n := network(t, "monitoring", "10.98.14.0/24")
+	dir := sharedDir(t)
+	build := exec.Command("go", "build", "-o", filepath.Join(dir, "sink"), "./sink")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	sink := host(t, "sink", n, "10.98.14.20")
+	docker(t, "cp", filepath.Join(dir, "sink"), sink+":/usr/bin/sink")
+	docker(t, "exec", "-d", sink, "sh", "-c", "sink >/tmp/seen 2>&1")
+	conf := filepath.Join(dir, "startup.conf")
+	if err := os.WriteFile(conf, []byte(`system {
+  host-name monitored;
+}
+telemetry { logging {
+    syslog central { address 10.98.14.20; }
+    loki grafana { url http://10.98.14.20/loki/api/v1/push; tenant lab; }
+}
+metrics {
+    remote-write mimir { url http://10.98.14.20/api/v1/push; tenant lab; interval 5; }
+    scrape { enable; }
+} }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	start(t, "monitored", n, "10.98.14.10", "-v", conf+":/config/startup.conf:ro", image)
+	seen := ""
+	for _, want := range []string{" monitored axion ", "POST /loki/api/v1/push tenant=lab", "POST /api/v1/push tenant=lab encoding=snappy"} {
+		for end := time.Now().Add(time.Minute); !strings.Contains(seen, want) && time.Now().Before(end); time.Sleep(time.Second) {
+			seen = docker(t, "exec", sink, "cat", "/tmp/seen")
+		}
+		if !strings.Contains(seen, want) {
+			t.Errorf("no %q arrived, but:\n%s", want, seen)
+		}
+	}
+	metrics := docker(t, "exec", sink, "wget", "-q", "-O", "-", "http://10.98.14.10:9100/metrics")
+	for _, want := range []string{"axion_", `interface="eth0"`} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("no %q in the metrics:\n%.2000s", want, metrics)
+		}
+	}
+}
