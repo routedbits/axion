@@ -453,6 +453,9 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
+		if err := s.instance(req.Instance); err != nil {
+			return nil, badRequest(err)
+		}
 		err = s.Routing.Clear(r.Context(), req.Instance, req.Neighbor, req.Soft)
 		if errors.Is(err, bird.ErrQuery) {
 			err = badRequest(err)

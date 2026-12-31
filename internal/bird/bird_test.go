@@ -564,3 +564,35 @@ protocol bgp b { local 127.0.0.1 as 65001; neighbor 127.0.0.2 port %d as 65002; 
 		}
 	}
 }
+
+// TestNeighborIsNoCommand: the interface of a link-local address goes into commands
+// for BIRD, which end with the line, and Go accepts any text there.
+func TestNeighborIsNoCommand(t *testing.T) {
+	d := Daemon{Socket: filepath.Join(t.TempDir(), "none")} // nothing may get that far
+	for _, neighbor := range []string{"fe80::9%zz\ndisable static1\n", "fe80::9%eth0 all", "fe80::9%eth0\r", "fe80::9%\"", "fe80::9%eth0;", "fe80::9%eth0123456789012"} {
+		for _, view := range []string{"", Received, Advertised, Filtered} {
+			if _, err := d.Routes(t.Context(), RouteQuery{Neighbor: neighbor, View: view}); !errors.Is(err, ErrQuery) {
+				t.Errorf("routes %q of %q: %v", view, neighbor, err)
+			}
+		}
+		if err := d.Clear(t.Context(), "", neighbor, false); !errors.Is(err, ErrQuery) {
+			t.Errorf("clear %q: %v", neighbor, err)
+		}
+	}
+	for _, instance := range []string{"red__static4 #", "red\ndisable all\n", "red;"} {
+		if err := d.Clear(t.Context(), instance, "192.0.2.1", false); !errors.Is(err, ErrQuery) {
+			t.Errorf("clear in %q: %v", instance, err)
+		}
+		if _, err := d.Routes(t.Context(), RouteQuery{Instance: instance}); !errors.Is(err, ErrQuery) {
+			t.Errorf("routes in %q: %v", instance, err)
+		}
+	}
+	for _, neighbor := range []string{"fe80::9%eth0", "fe80::9%eth1.1050", "fe80::9%wg4242420207", "192.0.2.1"} {
+		if _, err := d.Routes(t.Context(), RouteQuery{Neighbor: neighbor}); err == nil || errors.Is(err, ErrQuery) {
+			t.Errorf("%q is refused: %v", neighbor, err)
+		}
+	}
+	if err := d.command(t.Context(), "show status\ndisable all", func(line) bool { return true }); !errors.Is(err, ErrQuery) {
+		t.Errorf("two lines: %v", err)
+	}
+}
