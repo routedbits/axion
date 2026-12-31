@@ -29,8 +29,13 @@ func setting(name string, def int) int {
 }
 
 // TestFullTable sends the whole internet to a small machine: AXION_MEMORY is
-// its size in MiB, AXION_FEEDS the number of neighbors with a full table.
+// its size in MiB, AXION_FEEDS the number of neighbors with a full table. It is
+// for measurements by hand: no machine has to hold a certain table, but each has
+// to survive one that is too large, see TestTooLittleMemory.
 func TestFullTable(t *testing.T) {
+	if os.Getenv("AXION_MEMORY") == "" && os.Getenv("AXION_FEEDS") == "" {
+		t.Skip("needs AXION_MEMORY or AXION_FEEDS")
+	}
 	feeds := setting("AXION_FEEDS", 1)
 	v, c := fullTable(t, "18491", "full1", setting("AXION_MEMORY", 1024), feeds)
 	begin := time.Now()

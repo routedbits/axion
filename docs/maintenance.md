@@ -81,8 +81,10 @@ with the same key. Run it before a release.
 | Pull request / Title | The title has the format of a commit message |
 
 To save time, the virtual machines of a pull request run the most important tests only:
-installation and upgrade, two routers, and too little memory. All of them run if it changes the
-images or these tests (`build/changes.sh` decides), after each merge, and for a release. If only
+installation and upgrade, two routers, and too little memory. If it changes the images or these
+tests (`build/changes.sh` decides), all of them run, but on two of five kinds of disk. Nothing
+is left out after a merge and for a release. How much memory a full table needs is only
+measured by hand: `AXION_MEMORY=1024 make e2e E2E="-run TestFullTable"`. If only
 documentation changes, none of the container, topology and VM tests run.
 
 GitHub enforces checks in private repositories with a paid plan only. With one, or once the

@@ -12,7 +12,8 @@ import (
 )
 
 // TestDisks installs on every kind of disk that hypervisors offer. The live
-// system is already running from its medium when some of them are found.
+// system is already running from its medium when some of them are found. With
+// -short, only on the two most common ones.
 func TestDisks(t *testing.T) {
 	const port = "18498"
 	for controller, device := range map[string][]string{
@@ -27,6 +28,9 @@ func TestDisks(t *testing.T) {
 			name = "nvme0n1"
 		}
 		t.Run(controller, func(t *testing.T) {
+			if testing.Short() && controller != "virtio-scsi" && controller != "nvme" {
+				t.Skip("not with -short")
+			}
 			disk := append([]string{"-drive", "if=none,id=d,format=qcow2,file=" + blankDisk(t)}, device...)
 			v := boot(t, args(disk, nic(port), []string{"-cdrom", out + "axion.iso", "-boot", "d"})...)
 			v.configure(management("disks1"))
