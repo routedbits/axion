@@ -35,7 +35,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 	operationalCommands = []*command{
 		{name: "show", help: "Show information", sub: []*command{
 			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(nil), sub: []*command{
-				{name: "summary", help: "One line for each neighbor, and totals", run: showBGPSummary, data: true, options: bgpOptions, complete: bgpOptions.completer(nil)},
+				{name: "summary", help: "All sessions, and totals", run: showBGPSummary, data: true, options: bgpOptions, complete: bgpOptions.completer(nil)},
 				{name: "neighbor", help: "Session with one neighbor, or with all of them", run: showNeighbor, data: true, options: neighborOptions, complete: completeShowNeighbor},
 			}},
 			{name: "configuration", help: "Active configuration", run: showConfiguration,
@@ -247,7 +247,7 @@ func showGateways(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.table(func(row func(...any)) {
-			row("Address", "Interface", "VRF", "State", "For", "Last answer", "Lost", "Sent")
+			row("Address", "Interface", "Instance", "State", "For", optional(1, "Last answer"), "Lost", "Sent")
 			for _, g := range l {
 				state, rtt := s.paint(green, "answers"), "-"
 				if !g.Up {
@@ -282,14 +282,14 @@ func showClock(s *Shell, ctx context.Context) error {
 		}
 		s.printf("\n")
 		s.table(func(row func(...any)) {
-			row("", "Server", "Address", "Stratum", "Offset", "Delay", "Problem")
+			row("  Server", "Address", optional(1, "Stratum"), "Offset", optional(2, "Delay"), "Problem")
 			for _, x := range c.Sources {
-				mark := map[bool]string{true: "*", false: " "}[x.Selected]
+				name := map[bool]string{true: "* ", false: "  "}[x.Selected] + x.Name
 				if x.Error != "" {
-					row(mark, x.Name, cmp.Or(x.Address, "-"), "-", "-", "-", s.paint(yellow, x.Error))
+					row(name, cmp.Or(x.Address, "-"), "-", "-", "-", s.paint(yellow, x.Error))
 					continue
 				}
-				row(mark, x.Name, x.Address, x.Stratum, x.Offset.Round(time.Microsecond), x.Delay.Round(time.Microsecond), "-")
+				row(name, x.Address, x.Stratum, x.Offset.Round(time.Microsecond), x.Delay.Round(time.Microsecond), "-")
 			}
 		})
 	})
@@ -461,7 +461,7 @@ func showMemory(s *Shell, ctx context.Context) error {
 		s.printf("\n")
 		switch {
 		case !p.HeldUntil.IsZero():
-			s.printf("%s until %s, then they are tried again.\nStart it now with: request system resume-bgp\n", s.paint(red, "BGP and RPKI are stopped"), p.HeldUntil.Local().Format(time.DateTime))
+			s.printf("%s until %s, then they are tried again.\n", s.paint(red, "BGP and RPKI are stopped"), p.HeldUntil.Local().Format(time.DateTime))
 		case p.Inactive != "":
 			s.printf("Protection is not active: %s\n", p.Inactive)
 		default:
@@ -480,7 +480,7 @@ func showUsers(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("  User", "Class", "Service", "From", "Since", "Idle")
+			row("  User", "Class", "Service", "From", optional(1, "Since"), "Idle")
 			for _, x := range l {
 				mark, since, idle := "  ", "-", "-"
 				if x.Own {
@@ -506,7 +506,7 @@ func showLockouts(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.table(func(row func(...any)) {
-			row("Source", "Failures", "Service", "Last user", "Last", "Locked out until")
+			row("Source", "Failures", optional(2, "Service"), freeText(1, "Last user"), "Last", "Locked out until")
 			for _, x := range l {
 				until := "-"
 				if !x.LockedUntil.IsZero() {
@@ -552,7 +552,7 @@ func showCertificates(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Certificate", "Source", "State", "Until", "Issuer", "Names")
+			row("Certificate", optional(2, "Source"), "State", "Until", freeText(1, "Issuer"), "Names")
 			for _, c := range l {
 				state, until := s.paint(red, "missing"), "-"
 				if !c.NotAfter.IsZero() {
@@ -566,7 +566,7 @@ func showCertificates(s *Shell, ctx context.Context) error {
 		})
 		for _, c := range l {
 			if c.Error != "" {
-				s.printf("%s: %s, next attempt at %s\n", c.Name, c.Error, c.NextAttempt.Format(time.DateTime))
+				s.paragraph(fmt.Sprintf("%s: %s, next attempt at %s", c.Name, c.Error, c.NextAttempt.Format(time.DateTime)))
 			}
 		}
 	})
@@ -638,7 +638,7 @@ func showSoftware(s *Shell, ctx context.Context) error {
 				row(x.Name, version, built, strings.Join(state, ", "))
 			}
 		})
-		s.printf("\nSHA-256 of the images, as sha256sum prints it for the file:\n")
+		s.printf("\nSHA-256 of the images:\n")
 		for _, x := range l {
 			if x.Manifest != nil {
 				s.printf("%s  %s\n", x.Name, x.Manifest.FileSHA256)
@@ -660,8 +660,12 @@ func showWireGuard(s *Shell, ctx context.Context) error {
 				if !p.LastHandshake.IsZero() {
 					seen = p.LastHandshake.Format(time.DateTime)
 				}
-				s.printf("  peer %s\n    endpoint %s, last handshake %s, received %d bytes, sent %d bytes\n    allowed IPs %v\n",
-					p.PublicKey, p.Endpoint, seen, p.RxBytes, p.TxBytes, p.AllowedIPs)
+				var allowed []string
+				for _, a := range p.AllowedIPs {
+					allowed = append(allowed, fmt.Sprint(a))
+				}
+				s.printf("  peer %s\n", p.PublicKey)
+				s.facts([][2]string{{"  Endpoint", fmt.Sprint(p.Endpoint)}, {"  Last handshake", seen}, {"  Received", amount(uint64(p.RxBytes))}, {"  Sent", amount(uint64(p.TxBytes))}, {"  Allowed IPs", strings.Join(allowed, " ")}})
 			}
 		}
 	})

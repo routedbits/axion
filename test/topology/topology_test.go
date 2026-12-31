@@ -53,10 +53,10 @@ protocols { bgp { %[4]s } }
 		t.Helper()
 		n.established("a", 4)
 		n.established("d", 4)
-		n.shows("a", "show route 10.92.4.1", "10.91.12.2 on eth1")
-		n.shows("a", "show route 2001:db8:9204::1", "2001:db8:12::2 on eth1")
-		n.shows("d", "show route 10.92.1.1", "10.91.24.2 on eth1")
-		n.shows("d", "show route 2001:db8:9201::1", "2001:db8:24::2 on eth1")
+		n.shows("a", "show route 10.92.4.1 detail", "10.91.12.2 on eth1")
+		n.shows("a", "show route 2001:db8:9204::1 detail", "2001:db8:12::2 on eth1")
+		n.shows("d", "show route 10.92.1.1 detail", "10.91.24.2 on eth1")
+		n.shows("d", "show route 2001:db8:9201::1 detail", "2001:db8:24::2 on eth1")
 	}
 	traffic := func() time.Duration {
 		t.Helper()
@@ -73,8 +73,8 @@ protocols { bgp { %[4]s } }
 	} else {
 		t.Logf("traffic was interrupted for %v", d.Round(100*time.Millisecond))
 	}
-	n.shows("a", "show route 10.92.4.1", "10.91.13.3 on eth2")
-	n.shows("a", "show route 2001:db8:9204::1", "2001:db8:13::3 on eth2")
+	n.shows("a", "show route 10.92.4.1 detail", "10.91.13.3 on eth2")
+	n.shows("a", "show route 2001:db8:9204::1 detail", "2001:db8:13::3 on eth2")
 
 	n.revive("b")
 	preferred()
@@ -106,13 +106,13 @@ func TestTwoProviders(t *testing.T) {
 		}
 	}
 	// The first provider is preferred, also for networks of the second.
-	n.shows("r1", "show route 203.0.113.1", "10.0.12.2 on eth1")
-	n.shows("r1", "show route 2001:db8:3::1", "2001:db8:12::2 on eth1")
+	n.shows("r1", "show route 203.0.113.1 detail", "10.0.12.2 on eth1")
+	n.shows("r1", "show route 2001:db8:3::1 detail", "2001:db8:12::2 on eth1")
 	reachesBoth()
 
 	n.cut(between)
-	n.shows("r1", "show route 203.0.113.1", "10.0.13.2 on eth2")
-	n.shows("r1", "show route 2001:db8:3::1", "2001:db8:13::2 on eth2")
+	n.shows("r1", "show route 203.0.113.1 detail", "10.0.13.2 on eth2")
+	n.shows("r1", "show route 2001:db8:3::1 detail", "2001:db8:13::2 on eth2")
 	reachesBoth()
 	for _, x := range []struct{ provider, customer, ours, other string }{
 		{"r2", "10.0.12.1", "192.0.2.0/24", "203.0.113.0/24"},

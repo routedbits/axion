@@ -43,6 +43,7 @@ type Shell struct {
 	In io.Reader
 
 	screen *screen // nil without a terminal
+	whole  bool    // tables are as wide as they are, for "| match"
 	plain  bool    // no colors
 	json   bool    // data instead of text
 	once   bool    // live displays draw a single frame
@@ -356,8 +357,8 @@ func (s *Shell) match(ctx context.Context, words, pattern []string) error {
 	defer func() { s.Out = out }()
 	m := &matcher{out: out, text: strings.ToLower(pattern[0])}
 	defer m.end()
-	s.Out, s.plain = m, true
-	defer func() { s.plain = false }()
+	s.Out, s.plain, s.whole = m, true, true
+	defer func() { s.plain, s.whole = false, false }()
 	return s.pipe(ctx, words)
 }
 

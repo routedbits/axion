@@ -27,7 +27,7 @@ func showCPU(s *Shell, ctx context.Context) error {
 		s.printf("\n")
 		percent := func(v float64) amounts { return amounts(fmt.Sprintf("%.0f%%", v)) }
 		s.table(func(row func(...any)) {
-			row("Processor", "Busy", "Now", "1 min", "5 min", "15 min", "Programs", "Kernel", "Packets", "Disk", "Stolen")
+			row("Processor", optional(1, "Busy"), "Now", "1 min", "5 min", "15 min", "Programs", "Kernel", "Packets", "Disk", "Stolen")
 			for _, p := range append([]cpu.Processor{u.All}, u.Processors...) {
 				x := p.Now
 				row(p.Name, s.bar(x.Busy()/100, 10), percent(x.Busy()), percent(p.Minute.Busy()), percent(p.FiveMinutes.Busy()), percent(p.FifteenMinutes.Busy()),
@@ -44,7 +44,7 @@ func showProcesses(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("PID", "Process", "User", "CPU", "CPU time", "Memory", "Swapped", "Uptime")
+			row("PID", "Process", optional(3, "User"), "CPU", optional(2, "CPU time"), "Memory", optional(4, "Swapped"), optional(1, "Uptime"))
 			for _, p := range l {
 				name, memory, swapped := p.Name, mebibytes(p.Memory), mebibytes(p.Swapped)
 				if p.Kernel {

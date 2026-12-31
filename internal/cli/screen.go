@@ -85,45 +85,6 @@ func pad(text string, columns int) string {
 // amounts are numbers that were written for people.
 type amounts string
 
-// table prints rows in aligned columns. Numbers are aligned to the right.
-func (s *Shell) table(f func(row func(cells ...any))) {
-	var rows [][]string
-	var widths []int
-	var right []bool
-	f(func(cells ...any) {
-		line := make([]string, len(cells))
-		for i, c := range cells {
-			line[i] = fmt.Sprint(c)
-			if i == len(widths) {
-				widths, right = append(widths, 0), append(right, false)
-			}
-			widths[i] = max(widths[i], width(line[i]))
-			switch c.(type) {
-			case int, uint, uint16, uint32, uint64, int64, amounts:
-				right[i] = true
-			}
-		}
-		rows = append(rows, line)
-	})
-	for _, line := range rows {
-		var b strings.Builder
-		for i, c := range line {
-			fill := strings.Repeat(" ", widths[i]-width(c))
-			switch {
-			case right[i]:
-				c = fill + c
-			case i < len(line)-1:
-				c += fill
-			}
-			if i > 0 {
-				b.WriteString("  ")
-			}
-			b.WriteString(c)
-		}
-		s.printf("%s\n", strings.TrimRight(b.String(), " "))
-	}
-}
-
 const barGlyphs = "▏▎▍▌▋▊▉█"
 
 // bar draws a horizontal bar that is filled to a share from 0 to 1.

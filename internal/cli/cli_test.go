@@ -180,7 +180,7 @@ func TestInterfaceTables(t *testing.T) {
 	r := newRig(t)
 	l := api.Interface{Link: netif.Link{Name: "eth0", Up: true, Carrier: true, MTU: 9000, Addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}}, Description: "Uplink to A"}
 	r.interfaceTable([]api.Interface{l})
-	if out := r.out.String(); !strings.Contains(out, "Drops  Description\n") || !strings.Contains(out, "0      0  Uplink to A\n") || strings.Contains(out, "192.0.2.1") {
+	if out := r.out.String(); !strings.Contains(out, "Description\n") || !strings.Contains(out, "  Uplink to A\n") || strings.Contains(out, "192.0.2.1") {
 		t.Errorf("table:\n%s", out)
 	}
 	r.contains(r.run("show interfaces addresses"),
@@ -193,18 +193,18 @@ func TestInterfaceTables(t *testing.T) {
 func TestShowCommands(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
-		"show interfaces": {"eth0       up     up    1g/full  1500  1.50 Gbps  12.35 kbps       5      9", "dum0       down   down  -"},
+		"show interfaces": {"eth0       up        1g/full  1500  1.50 Gbps  12.35 kbps     5/0    0/9", "dum0       disabled  -"},
 		"show interfaces eth0": {"eth0: enabled, link is up", "last change 1m3", "3 changes", "02:00:00:00:00:01 (card: 52:54:00:00:00:01)",
 			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4242", "crc 4", "collisions 11"},
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},
 		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3: last error: Connection refused"},
-		"show wireguard":                         {"wg0: port 51820, public key PUB", "last handshake 1970", "never"},
+		"show wireguard":                         {"wg0: port 51820, public key PUB", "Last handshake:  1970", "never"},
 		"show firewall":                          {"control-plane (before input)", "discard over 20/s per source", "F (input, output)", "T          accept up to 7/s, log", "(default)  discard                1,204,331  5.0 GiB", "SPARE (not in use)"},
 		"show firewall input":                    {"F (input, output)"},
 		"show firewall forward":                  {"There is no filter for forward, all packets are accepted."},
 		"show firewall control-plane":            {"management"},
 		"show firewall filter SPARE":             {"(default)"},
-		"show route":                             {"*  10.0.0.0/8  BGP", "192.0.2.2 on eth0", "65001 IGP", "blackhole", "Only the first 2 routes"},
+		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "65001 IGP", "blackhole", "Only the first 2 routes"},
 		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show users":                             {"* root  super-user  console  -"},
 		"show system disks":                      {"vda", "1024 MiB"},

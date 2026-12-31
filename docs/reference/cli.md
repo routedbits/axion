@@ -9,7 +9,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | Command | Purpose | JSON |
 |---|---|---|
 | `show bgp` | BGP sessions | yes |
-| `show bgp summary` | One line for each neighbor, and totals | yes |
+| `show bgp summary` | All sessions, and totals | yes |
 | `show bgp neighbor` | Session with one neighbor, or with all of them | yes |
 | `show configuration` | Active configuration |  |
 | `show bmp` | Connections to BMP collectors | yes |

@@ -22,6 +22,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 const established = "Established"
@@ -151,27 +152,7 @@ func (s *Shell) bgpSummary(x bgpSummary) {
 		s.printf("%s: %s destinations, %s routes\n", strings.TrimSpace(t.Instance+" "+t.Family), count(t.Networks), count(t.Routes))
 	}
 	s.printf("\n")
-	withInstance := instances(x.Neighbors)
-	s.table(func(row func(...any)) {
-		line := func(instance string, cells ...any) {
-			if withInstance {
-				cells = append([]any{cmp.Or(instance, "-")}, cells...)
-			}
-			row(cells...)
-		}
-		line("Instance", "Neighbor", "AS", "State", "For", "IPv4 recv/act/adv", "IPv6 recv/act/adv", "Updates in", "Updates out", "Description")
-		for _, b := range x.Neighbors {
-			var in, out uint64
-			routes := map[string]string{}
-			for _, f := range b.Families {
-				in, out = in+f.UpdatesReceived+f.WithdrawsReceived, out+f.UpdatesSent+f.WithdrawsSent
-				if b.State == established {
-					routes[f.Name] = fmt.Sprintf("%d/%d/%d", f.Imported+f.Filtered, f.Active, f.Exported)
-				}
-			}
-			line(b.Instance, b.Neighbor, b.PeerAS, s.state(b), age(b.Since), cmp.Or(routes["inet"], "-"), cmp.Or(routes["inet6"], "-"), in, out, b.Description)
-		}
-	})
+	s.bgpTable(x.Neighbors)
 }
 
 func showNeighbor(s *Shell, ctx context.Context, args []string) error {
@@ -260,29 +241,32 @@ func instances(l []*bird.Session) bool {
 func (s *Shell) bgpTable(l []*bird.Session) {
 	withInstance := instances(l)
 	s.table(func(row func(...any)) {
-		line := func(instance string, cells ...any) {
+		line := func(neighbor, instance any, cells ...any) {
 			if withInstance {
-				cells = append([]any{cmp.Or(instance, "-")}, cells...)
+				cells = append([]any{instance}, cells...)
 			}
-			row(cells...)
+			row(append([]any{neighbor}, cells...)...)
 		}
-		line("Instance", "Neighbor", "AS", "State", "For", "Family", "Received", "Active", "Advertised", "Description")
+		line("Neighbor", "Instance", "AS", "State", optional(2, "For"), "Family", "Received", "Active", optional(4, "Advertised"),
+			optional(5, "Updates in"), optional(6, "Updates out"), freeText(3, "Description"))
 		for _, b := range l {
+			head := []any{b.PeerAS, s.state(b), age(b.Since)}
 			if len(b.Families) == 0 {
-				line(b.Instance, b.Neighbor, b.PeerAS, s.state(b), age(b.Since), "", "", "", "", b.Description)
+				line(b.Neighbor, cmp.Or(b.Instance, vrf.Default), append(head, "", "", "", "", "", "", b.Description)...)
 			}
 			for i, f := range b.Families {
-				if i > 0 {
-					line(" ", "", "", "", "", f.Name, f.Imported+f.Filtered, f.Active, f.Exported)
+				numbers := []any{f.Name, f.Imported + f.Filtered, f.Active, f.Exported, f.UpdatesReceived + f.WithdrawsReceived, f.UpdatesSent + f.WithdrawsSent}
+				if i > 0 && s.columns() > 0 { // programs and "| match" look at single lines
+					line("", "", append([]any{"", "", ""}, numbers...)...)
 					continue
 				}
-				line(b.Instance, b.Neighbor, b.PeerAS, s.state(b), age(b.Since), f.Name, f.Imported+f.Filtered, f.Active, f.Exported, b.Description)
+				line(b.Neighbor, cmp.Or(b.Instance, vrf.Default), append(append(slices.Clone(head), numbers...), b.Description)...)
 			}
 		}
 	})
 	for _, b := range l {
 		if b.LastError != "" && b.State != established {
-			s.printf("%s: last error: %s\n", b.Neighbor, s.paint(yellow, b.LastError))
+			s.paragraph(fmt.Sprintf("%s: last error: %s", b.Neighbor, s.paint(yellow, b.LastError)))
 		}
 	}
 }
@@ -309,7 +293,7 @@ func (s *Shell) bgpDetail(b *bird.Session, all bool) {
 	}
 	s.facts(append(facts, [2]string{"Last error", b.LastError}))
 	s.table(func(row func(...any)) {
-		row("  Family", "Accepted", "Rejected", "Active", "Advertised", "Limit", "Updates in", "Withdraws in", "Updates out", "Withdraws out")
+		row("  Family", "Accepted", "Rejected", "Active", "Advertised", "Limit", optional(1, "Updates in"), optional(3, "Withdraws in"), optional(2, "Updates out"), optional(4, "Withdraws out"))
 		for _, f := range b.Families {
 			limit := "-"
 			if f.Limit > 0 {
@@ -382,7 +366,7 @@ func (s *Shell) familyDetail(f *bird.Family) {
 		return
 	}
 	s.table(func(row func(...any)) {
-		row("  Changes", "Received", "Rejected", "Filtered", "Ignored", "Over limit", "Accepted")
+		row("  Changes", "Received", "Rejected", "Filtered", optional(2, "Ignored"), optional(1, "Over limit"), "Accepted")
 		for _, c := range f.Changes {
 			row("  "+c.Name, c.Received, c.Rejected, c.Filtered, c.Ignored, c.Limited, c.Accepted)
 		}
@@ -506,21 +490,49 @@ func (s *Shell) routeDetail(r *bird.Route) {
 func (s *Shell) routes(r api.Routes) error {
 	return s.show(r, func() {
 		s.table(func(row func(...any)) {
-			row("", "Prefix", "Protocol", "Pref", "Next hop", "LocPref", "MED", "AS path")
+			row("  Prefix", "Protocol", optional(4, "Pref"), "Next hop", optional(5, "Interface"), optional(6, "Age"), optional(2, "LocPref"), optional(3, "MED"), "AS path")
 			for _, x := range r.Routes {
-				mark := ""
+				prefix := "  " + x.Prefix
 				if x.Active {
-					mark = s.paint(green, "*")
+					prefix = s.paint(green, "*") + " " + x.Prefix
 				}
 				hops := x.NextHops
-				if x.Type != "unicast" {
+				if x.Type != "unicast" || len(hops) == 0 {
 					hops = []string{x.Type}
 				}
-				row(mark, x.Prefix, x.Protocol, x.Preference, strings.Join(hops, ", "), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
+				for i, h := range hops {
+					gateway, device := hop(h)
+					if i > 0 && s.columns() > 0 { // programs and "| match" look at single lines
+						row("", "", "", gateway, device)
+						continue
+					}
+					row(prefix, x.Protocol, x.Preference, gateway, device, age(x.Age), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
+				}
 			}
 		})
 		s.truncated(r)
 	})
+}
+
+// hop splits a next hop, such as "192.0.2.1 on eth0 weight 2" or "dev wg0", into its
+// address and interface. The first says enough if there is no room for the interface.
+func hop(text string) (gateway, device string) {
+	rest, direct := strings.CutPrefix(text, "dev ")
+	if direct {
+		gateway = "on"
+	} else {
+		gateway, rest, _ = strings.Cut(text, " on ")
+	}
+	device, more, _ := strings.Cut(rest, " ")
+	if direct {
+		gateway += " " + device
+	} else if a, err := netip.ParseAddr(gateway); err == nil && a.Is6() && a.IsLinkLocalUnicast() && a.Zone() == "" && device != "" {
+		gateway += "%" + device
+	}
+	if more != "" {
+		gateway += " " + more
+	}
+	return gateway, device
 }
 
 func showRouteSummary(s *Shell, ctx context.Context) error {
@@ -634,7 +646,7 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Address", "MAC address", "Interface", "Instance", "State")
+			row("Address", "MAC address", "Interface", "Instance", "State") // a long address gets a line of its own
 			for _, n := range l {
 				row(n.Address, cmp.Or(n.MAC, "-"), n.Interface, cmp.Or(n.Instance, "default"), n.State)
 			}
@@ -649,7 +661,7 @@ func showDHCP(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Interface", "Instance", "Address", "Gateway", "Name servers", "Server", "Expires in")
+			row("Interface", "Instance", "Address", optional(1, "Gateway"), optional(2, "Name servers"), optional(3, "Server"), "Expires in")
 			for _, x := range l {
 				gateway, dns := "-", []string{}
 				for _, r := range x.Routes {
@@ -683,7 +695,7 @@ func showServices(s *Shell, ctx context.Context, args []string) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Service", "State", "User", "PID", "Uptime", "Restarts", "Memory", "Swapped", "CPU time")
+			row("Service", freeText(0, "State"), optional(3, "User"), optional(2, "PID"), "Uptime", "Restarts", "Memory", optional(4, "Swapped"), optional(5, "CPU time"))
 			for _, x := range l {
 				if x.Part {
 					row(x.Name, s.serviceState(x), "", "", serviceUptime(x), x.Restarts)
@@ -692,7 +704,6 @@ func showServices(s *Shell, ctx context.Context, args []string) error {
 				row(x.Name, s.serviceState(x), cmp.Or(x.User, "-"), x.PID, serviceUptime(x), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
 			}
 		})
-		s.printf("\nServices without a PID are parts of the management daemon (axion).\n")
 	})
 }
 
@@ -815,19 +826,14 @@ func showTranslations(s *Shell, ctx context.Context, args []string) error {
 	}
 	return s.show(x, func() {
 		s.table(func(row func(...any)) {
-			row("Protocol", "Source", "Destination", "New source", "New destination", "State", "Expires")
-			text := func(e *nat.End) string {
-				if e == nil {
-					return "-"
-				}
-				return e.String()
-			}
+			row("Protocol", "State", "Expires", "Source -> destination, before and after")
 			for _, t := range x.Translations {
-				row(t.Protocol, t.Source, t.Destination, text(t.NewSource), text(t.NewDestination), t.State, time.Duration(t.Expires)*time.Second)
+				row(t.Protocol, t.State, duration(time.Duration(t.Expires)*time.Second),
+					fmt.Sprintf("%s -> %s as %s -> %s", t.Source, t.Destination, cmp.Or(t.NewSource, &t.Source), cmp.Or(t.NewDestination, &t.Destination)))
 			}
 		})
 		if x.Truncated {
-			s.printf("Only %d translations are shown. Name an address or prefix to see others.\n", len(x.Translations))
+			s.printf("Only %d translations are shown.\n", len(x.Translations))
 		}
 	})
 }
@@ -873,12 +879,12 @@ func showPluggables(s *Shell, ctx context.Context, name string) error {
 			}
 			s.printf("\n")
 			s.table(func(row func(...any)) {
-				row("  ", "Value", "State", "Low alarm", "Low warning", "High warning", "High alarm")
+				row("  ", "Value", "State", "Warning outside", "Alarm outside")
 				reading := func(name, unit string, r netif.Reading) {
 					state := map[string]string{"ok": s.paint(green, "ok"), "warning": s.paint(yellow, "warning"), "alarm": s.paint(red, "ALARM")}[r.State()]
 					cells := []any{"  " + name, fmt.Sprintf("%g %s", r.Value, unit), state}
 					if m := r.Limits; m != nil {
-						cells = append(cells, m.LowAlarm, m.LowWarning, m.HighWarning, m.HighAlarm)
+						cells = append(cells, fmt.Sprintf("%g to %g", m.LowWarning, m.HighWarning), fmt.Sprintf("%g to %g", m.LowAlarm, m.HighAlarm))
 					}
 					row(cells...)
 				}

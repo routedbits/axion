@@ -160,7 +160,7 @@ func TestRefresh(t *testing.T) {
 }
 
 func TestDrawing(t *testing.T) {
-	s := &Shell{Out: io.Discard, screen: &screen{}}
+	s := &Shell{Out: io.Discard, screen: &screen{Terminal: newConsole()}}
 	if got := s.bar(0.5, 4); got != "\x1b[32m██\x1b[0m\x1b[2m··\x1b[0m" {
 		t.Errorf("half: %q", got)
 	}
