@@ -455,13 +455,10 @@ metrics {
 	}
 	start(t, "monitored", n, "10.98.14.10", "-v", conf+":/config/startup.conf:ro", image)
 	seen := ""
-	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
-		seen = docker(t, "exec", sink, "cat", "/tmp/seen")
-		if strings.Contains(seen, "POST /loki/") && strings.Contains(seen, "POST /api/") && strings.Contains(seen, "syslog ") {
-			break
-		}
-	}
 	for _, want := range []string{" monitored axion ", "POST /loki/api/v1/push tenant=lab", "POST /api/v1/push tenant=lab encoding=snappy"} {
+		for end := time.Now().Add(time.Minute); !strings.Contains(seen, want) && time.Now().Before(end); time.Sleep(time.Second) {
+			seen = docker(t, "exec", sink, "cat", "/tmp/seen")
+		}
 		if !strings.Contains(seen, want) {
 			t.Errorf("no %q arrived, but:\n%s", want, seen)
 		}
