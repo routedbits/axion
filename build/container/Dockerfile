@@ -19,6 +19,8 @@ RUN --mount=type=bind,source=cache/apk,target=/cache CACHE=/cache /build/install
 COPY build/image/rootfs/etc/sysctl.d/network.conf /etc/sysctl.d/network.conf
 COPY --from=build /axion /usr/bin/axion
 COPY --from=build /sbom.json /usr/share/axion/sbom.json
+# GitHub shows the image with this repository, and gives the same people access.
+LABEL org.opencontainers.image.source="https://github.com/routedbits/axion"
 VOLUME /config
 EXPOSE 22 8443
 HEALTHCHECK --interval=10s --start-period=10s CMD ["axion", "show", "bgp"]
