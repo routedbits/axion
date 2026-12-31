@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/routedbits/axion/internal/engine"
 
@@ -47,6 +48,9 @@ type line struct {
 // command sends a command and passes the reply to f line by line. f may return
 // false to stop early.
 func (d Daemon) command(ctx context.Context, cmd string, f func(line) bool) error {
+	if strings.ContainsFunc(cmd, unicode.IsControl) {
+		return queryError("%q is not one command", cmd) // each line would be one
+	}
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", d.Socket)
 	if err != nil {
@@ -457,9 +461,9 @@ func (d Daemon) Connections(ctx context.Context) ([]*Connection, error) {
 // Clear restarts the session with a neighbor. If soft is set, both sides only
 // send their routes again and the session stays up.
 func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool) error {
-	a, err := netip.ParseAddr(neighbor)
-	if err != nil {
-		return fmt.Errorf("%w: %q is not an address", ErrQuery, neighbor)
+	a, err := parseNeighbor(neighbor)
+	if err := errors.Join(err, checkInstance(instance)); err != nil {
+		return err
 	}
 	err = d.clear(ctx, ProtocolName(instance, a), soft)
 	var unknown *Error
@@ -673,6 +677,9 @@ func queryError(format string, args ...any) error {
 
 // Routes lists routes, ordered by prefix.
 func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
+	if err := checkInstance(q.Instance); err != nil {
+		return Page{}, err
+	}
 	which := "" // a single destination
 	families := []bool{true, false}
 	if q.For != "" {
@@ -724,9 +731,9 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 		options += " primary"
 	}
 	if q.Neighbor != "" {
-		a, err := netip.ParseAddr(q.Neighbor)
+		a, err := parseNeighbor(q.Neighbor)
 		if err != nil {
-			return Page{}, queryError("%q is not an address", q.Neighbor)
+			return Page{}, err
 		}
 		protocol = cmp.Or(q.session, ProtocolName(q.Instance, a))
 		switch q.View {
@@ -762,7 +769,7 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 	var refused *Error
 	if errors.As(err, &refused) && q.Neighbor != "" && q.session == "" {
 		// No instance has its name; it may be one that connected to a range.
-		if a, _ := netip.ParseAddr(q.Neighbor); a.IsValid() {
+		if a, _ := parseNeighbor(q.Neighbor); a.IsValid() {
 			if q.session, err = d.find(ctx, q.Instance, a); err != nil {
 				return Page{}, err
 			}
@@ -901,6 +908,31 @@ func Symbol(instance string) string {
 // prefix. Those that connect get this name with a number.
 func RangeName(instance string, p netip.Prefix) string {
 	return Symbol(instance) + "bgp_range_" + strings.NewReplacer(".", "_", ":", "_", "/", "_").Replace(p.String())
+}
+
+var zone = regexp.MustCompile(`^[a-z0-9.]{1,15}$`)
+
+// parseNeighbor reads the address of a neighbor, with the interface if it is
+// link-local. Package netip accepts any text as interface, even several lines, and
+// it becomes a part of commands for BIRD.
+func parseNeighbor(s string) (netip.Addr, error) {
+	a, err := netip.ParseAddr(s)
+	if err != nil || a.Zone() != "" && !zone.MatchString(a.Zone()) {
+		return netip.Addr{}, queryError("%q is not the address of a neighbor", s)
+	}
+	return a, nil
+}
+
+// checkInstance refuses names that no instance can have, as they become a part of
+// commands as well.
+func checkInstance(name string) error {
+	if name == "" {
+		return nil
+	}
+	if _, err := vrf.NameType.Parse(name); err != nil {
+		return queryError("%w", err)
+	}
+	return nil
 }
 
 // ProtocolName is the name of the protocol for a BGP neighbor.
