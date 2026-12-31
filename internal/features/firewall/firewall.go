@@ -38,12 +38,7 @@ var hooks = []string{"input", "forward", "output"}
 
 // Schema implements engine.Feature.
 func (*Feature) Schema() []*schema.Node {
-	list := func(name, help string, t schema.Type) *schema.Node {
-		return &schema.Node{Name: name, Help: help, Kind: schema.LeafList, Type: t}
-	}
-	flag := func(name, help string) *schema.Node {
-		return &schema.Node{Name: name, Help: help, Kind: schema.Flag}
-	}
+	leafList, flag := schema.NewLeafList, schema.NewFlag
 	plist := func(name, help string) *schema.Node {
 		return &schema.Node{Name: name, Help: help, Kind: schema.LeafList, Type: schema.Name, Ref: prefixlist.Ref}
 	}
@@ -54,23 +49,23 @@ func (*Feature) Schema() []*schema.Node {
 		hook("input", "Filter for packets addressed to this router"),
 		hook("forward", "Filter for packets passing through this router"),
 		hook("output", "Filter for packets sent by this router"),
-		list("clamp-mss", "Limit TCP segments to the MTU of the path through these interfaces, for tunnels", interfaces.NameType),
+		leafList("clamp-mss", "Limit TCP segments to the MTU of the path through these interfaces, for tunnels", interfaces.NameType),
 		controlPlaneSchema(),
 		{Name: "filter", Help: "Ordered list of terms", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "default-action", Help: "For packets no term decides on (default: discard)", Kind: schema.Leaf, Type: schema.Enum("accept", "discard", "reject")},
 			{Name: "term", Help: "Rule", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 				{Name: "from", Help: "Conditions, all of which must match", Children: []*schema.Node{
 					{Name: "family", Help: "Address family", Kind: schema.Leaf, Type: schema.Enum("inet", "inet6")},
-					list("interface", "Incoming interface", interfaces.NameType),
-					list("out-interface", "Outgoing interface", interfaces.NameType),
-					list("source-address", "Source prefix", schema.Prefix),
+					leafList("interface", "Incoming interface", interfaces.NameType),
+					leafList("out-interface", "Outgoing interface", interfaces.NameType),
+					leafList("source-address", "Source prefix", schema.Prefix),
 					plist("source-prefix-list", "Source prefix list"),
-					list("destination-address", "Destination prefix", schema.Prefix),
+					leafList("destination-address", "Destination prefix", schema.Prefix),
 					plist("destination-prefix-list", "Destination prefix list"),
-					list("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "esp", "ah", "sctp")),
-					list("source-port", "TCP or UDP source port", schema.PortRange),
-					list("destination-port", "TCP or UDP destination port", schema.PortRange),
-					list("state", "Connection state", schema.Enum("new", "established", "related", "invalid")),
+					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "esp", "ah", "sctp")),
+					leafList("source-port", "TCP or UDP source port", schema.PortRange),
+					leafList("destination-port", "TCP or UDP destination port", schema.PortRange),
+					leafList("state", "Connection state", schema.Enum("new", "established", "related", "invalid")),
 					{Name: "limit", Help: "Match at most this many packets per second", Kind: schema.Leaf, Type: schema.Uint(1, 10000000)},
 				}},
 				{Name: "then", Help: "Actions", Children: []*schema.Node{

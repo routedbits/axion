@@ -37,18 +37,13 @@ func (*Feature) Name() string { return "nat" }
 
 // Schema implements engine.Feature.
 func (*Feature) Schema() []*schema.Node {
-	list := func(name, help string, t schema.Type) *schema.Node {
-		return &schema.Node{Name: name, Help: help, Kind: schema.LeafList, Type: t}
-	}
-	leaf := func(name, help string, t schema.Type) *schema.Node {
-		return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: t}
-	}
+	leafList, leaf := schema.NewLeafList, schema.NewLeaf
 	off := &schema.Node{Name: "off", Help: "Leave the address alone; later rules do not count", Kind: schema.Flag}
 	rule := func(from, then []*schema.Node) []*schema.Node {
 		from = append(from,
-			list("destination-address", "Destination prefix", schema.Prefix),
-			list("protocol", "IP protocol", schema.Enum("tcp", "udp", "sctp", "icmp", "icmpv6", "gre", "esp")),
-			list("destination-port", "TCP or UDP destination port", schema.PortRange))
+			leafList("destination-address", "Destination prefix", schema.Prefix),
+			leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "sctp", "icmp", "icmpv6", "gre", "esp")),
+			leafList("destination-port", "TCP or UDP destination port", schema.PortRange))
 		return []*schema.Node{{Name: "rule", Help: "Ordered rules, the first that matches counts", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "from", Help: "Conditions, all of which must match", Children: from},
 			{Name: "then", Help: "Translation", Children: append(then, off)},
@@ -57,8 +52,8 @@ func (*Feature) Schema() []*schema.Node {
 	return []*schema.Node{{Name: "nat", Help: "Translation of addresses (NAT)", Children: []*schema.Node{
 		{Name: Source, Help: "Change where packets seem to come from, on their way out", Children: rule(
 			[]*schema.Node{
-				list("out-interface", "Outgoing interface", interfaces.NameType),
-				list("source-address", "Source prefix", schema.Prefix),
+				leafList("out-interface", "Outgoing interface", interfaces.NameType),
+				leafList("source-address", "Source prefix", schema.Prefix),
 			}, []*schema.Node{
 				{Name: "masquerade", Help: "Use the address of the outgoing interface", Kind: schema.Flag},
 				leaf("address", "Use this address", schema.Address),
@@ -66,8 +61,8 @@ func (*Feature) Schema() []*schema.Node {
 			})},
 		{Name: Destination, Help: "Change where packets go to, on their way in", Children: rule(
 			[]*schema.Node{
-				list("interface", "Incoming interface", interfaces.NameType),
-				list("source-address", "Source prefix", schema.Prefix),
+				leafList("interface", "Incoming interface", interfaces.NameType),
+				leafList("source-address", "Source prefix", schema.Prefix),
 			}, []*schema.Node{
 				leaf("address", "Send to this address", schema.Address),
 				leaf("port", "Send to this port, default: the same", schema.Uint(1, 65535)),

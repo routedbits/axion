@@ -93,25 +93,14 @@ func serverNames(c *config.Node) (out []string) {
 	return out
 }
 
-func leaf(name, help string, t schema.Type) *schema.Node {
-	return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: t}
-}
-
-func leafList(name, help string, t schema.Type) *schema.Node {
-	return &schema.Node{Name: name, Help: help, Kind: schema.LeafList, Type: t}
-}
-
-func flag(name, help string) *schema.Node {
-	return &schema.Node{Name: name, Help: help, Kind: schema.Flag}
-}
-
-func box(name, help string, children ...*schema.Node) *schema.Node {
-	return &schema.Node{Name: name, Help: help, Children: children}
-}
-
-func list(name, help string, key schema.Type, children ...*schema.Node) *schema.Node {
-	return &schema.Node{Name: name, Help: help, Kind: schema.List, Type: key, Children: children}
-}
+// Short names, because there are so many nodes here.
+var (
+	leaf     = schema.NewLeaf
+	leafList = schema.NewLeafList
+	flag     = schema.NewFlag
+	box      = schema.NewContainer
+	list     = schema.NewList
+)
 
 func ref(n *schema.Node, path ...string) *schema.Node {
 	n.Ref = path

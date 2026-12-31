@@ -20,9 +20,7 @@ func (Feature) Name() string { return "guest-agent" }
 
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
-	flag := func(name, help string) *schema.Node {
-		return &schema.Node{Name: name, Help: help, Kind: schema.Flag}
-	}
+	flag := schema.NewFlag
 	return []*schema.Node{{Name: "system", Help: "Host settings", Children: []*schema.Node{
 		{Name: "guest-agent", Help: "Answer the host of this virtual machine, if it offers the channel of the QEMU guest agent. It can never run commands, read files or set passwords", Children: []*schema.Node{
 			flag("disable", "Do not answer at all"),

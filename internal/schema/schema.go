@@ -41,6 +41,31 @@ type Node struct {
 	Transform func(value string) (leaf, stored string, err error)
 }
 
+// NewLeaf returns a node with one value.
+func NewLeaf(name, help string, t Type) *Node {
+	return &Node{Name: name, Help: help, Kind: Leaf, Type: t}
+}
+
+// NewLeafList returns a node with any number of values.
+func NewLeafList(name, help string, t Type) *Node {
+	return &Node{Name: name, Help: help, Kind: LeafList, Type: t}
+}
+
+// NewFlag returns a node that is there or not.
+func NewFlag(name, help string) *Node {
+	return &Node{Name: name, Help: help, Kind: Flag}
+}
+
+// NewContainer returns a node that groups others.
+func NewContainer(name, help string, children ...*Node) *Node {
+	return &Node{Name: name, Help: help, Children: children}
+}
+
+// NewList returns a node with entries that have a key each.
+func NewList(name, help string, key Type, children ...*Node) *Node {
+	return &Node{Name: name, Help: help, Kind: List, Type: key, Children: children}
+}
+
 // Child returns the named child, or nil.
 func (n *Node) Child(name string) *Node {
 	for _, c := range n.Children {
