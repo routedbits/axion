@@ -1,0 +1,27 @@
+Compare next hops with the kernel without the gap in front of them
+
+The kernel protocol compares next hops as memory. Four bytes in front of the
+first one are not always initialized, so it took routes for changed and wrote
+them again, up to the whole table, whenever it scanned the kernel. BIRD stood
+still for 10 seconds and more meanwhile.
+
+https://github.com/routedbits/axion/issues/53
+Remove this once a release of BIRD does it.
+
+--- a/sysdep/unix/krt.c
++++ b/sysdep/unix/krt.c
+@@ -394,7 +394,13 @@
+   eattr *nhea_k = ea_find(ka, &ea_gen_nexthop);
+   eattr *nhea_e = ea_find(ea, &ea_gen_nexthop);
+ 
+-  return (!nhea_k == !nhea_e) && adata_same(nhea_k->u.ptr, nhea_e->u.ptr);
++  if (!nhea_k || !nhea_e)
++    return !nhea_k == !nhea_e;
++
++  /* The gap in front of the nexthop is not initialized everywhere */
++  const struct adata *x = nhea_k->u.ptr, *y = nhea_e->u.ptr;
++  const uint gap = OFFSETOF(struct nexthop_adata, nh) - OFFSETOF(struct adata, data);
++  return (x->length == y->length) && !memcmp(x->data + gap, y->data + gap, x->length - gap);
+ }
+ 
+ /*

@@ -10,6 +10,7 @@ The same commit always builds from the same parts:
 | Part | Locked in |
 |---|---|
 | Alpine packages, with all that they need: kernel, BIRD, nftables, BusyBox, GRUB, and the tools for building | `build/packages.lock`: version and SHA-256 |
+| The source of BIRD, and our patches for it | `build/bird`: version and SHA-256 |
 | Go libraries | `go.mod` and `go.sum` |
 | Go itself, and the images that builds run in | Digests in the `Dockerfile`s and the `Makefile` |
 | GitHub actions | Commits in `.github/workflows` |
@@ -18,9 +19,27 @@ The same commit always builds from the same parts:
 from it. Builds install from `cache/apk` without network, after checking the
 checksums and the signatures of Alpine.
 
-**Keep `cache/apk`** if you want to build old versions again: the mirrors of
+**Keep `cache`** if you want to build old versions again: the mirrors of
 Alpine delete a package when there is a newer one. `make packages` downloads
 everything that is locked.
+
+### BIRD
+
+The program `bird` is compiled from the source, with the patches in `build/bird`. All
+images and the tests use it. Everything else of BIRD is from the package of Alpine, which
+has to be of the same version. Each patch says why it is there and when it can go.
+
+If `make update` brings another package of BIRD, even if only the number after `-r` is new,
+builds stop until `build/bird/source` names it:
+
+* **Another version of BIRD:** enter its address and checksum, and remove the patches that it
+  contains already.
+* **The same version:** see what has changed in `community/bird` of Alpine's
+  [aports](https://gitlab.alpinelinux.org/alpine/aports). A fix for BIRD goes to
+  `build/bird` as another patch.
+
+Without any patches left, remove `build/bird` and what refers to it: the package of Alpine is
+enough then.
 
 ## Is anything vulnerable?
 

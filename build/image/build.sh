@@ -41,6 +41,8 @@ for d in bin sbin lib usr/bin usr/sbin usr/lib; do
 	mkdir -p "$ROOT/$d"
 	[ ! -d "$PKG/$d" ] || (cd "$PKG/$d" && tar cf - --exclude=./apk --exclude=./birdc --exclude=./birdcl .) | tar xf - -C "$ROOT/$d"
 done
+# With our patches, see build/bird.
+install -m 755 cache/bin/bird "$ROOT/usr/sbin/bird"
 mkdir -p "$ROOT/etc/ssl/certs" "$ROOT/usr/share/axion/boot" "$ROOT/boot"
 for d in proc sys dev run tmp var config; do mkdir -p "$ROOT/$d"; done
 cp /etc/ssl/certs/ca-certificates.crt "$ROOT/etc/ssl/certs/"

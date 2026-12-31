@@ -27,6 +27,25 @@ type component struct {
 	Version  string    `json:"version"`
 	PURL     string    `json:"purl,omitempty"`
 	Licenses []license `json:"licenses,omitempty"`
+	Pedigree *pedigree `json:"pedigree,omitempty"`
+}
+
+// pedigree tells how a component differs from the original.
+type pedigree struct {
+	Patches []patch `json:"patches"`
+}
+
+type patch struct {
+	Type string `json:"type"`
+	Diff diff   `json:"diff"`
+}
+
+type diff struct {
+	Text attachment `json:"text"`
+}
+
+type attachment struct {
+	Content string `json:"content"`
 }
 
 type license struct {
@@ -39,16 +58,24 @@ type Component struct {
 	Version string `json:"version"`
 	Kind    string `json:"kind"` // alpine or go
 	License string `json:"license,omitempty"`
+	Patched bool   `json:"patched,omitempty"` // by us
 }
 
-// WriteBOM lists packages, and what the Go program consists of.
-func WriteBOM(file, version, release, program string, l []Package) error {
+// WriteBOM lists packages, and what the Go program consists of. Patches are ours,
+// by the name of the package.
+func WriteBOM(file, version, release, program string, l []Package, patches map[string][]string) error {
 	b := bom{Format: "CycloneDX", Spec: "1.6", Version: 1, Metadata: metadata{component{Type: "operating-system", Name: "axion", Version: version}}}
 	for _, p := range l {
 		q := url.Values{"arch": {arch}, "distro": {"alpine-" + strings.TrimPrefix(release, "v")}, "upstream": {p.Origin}}
 		c := component{Type: "library", Name: p.Name, Version: p.Version, PURL: "pkg:apk/alpine/" + p.Name + "@" + p.Version + "?" + q.Encode()}
 		if p.License != "unknown" {
 			c.Licenses = []license{{p.License}}
+		}
+		for _, text := range patches[p.Name] {
+			if c.Pedigree == nil {
+				c.Pedigree = &pedigree{}
+			}
+			c.Pedigree.Patches = append(c.Pedigree.Patches, patch{Type: "unofficial", Diff: diff{attachment{text}}})
 		}
 		b.Components = append(b.Components, c)
 	}
@@ -86,7 +113,7 @@ func ReadBOM(file string) ([]Component, error) {
 	}
 	out := []Component{}
 	for _, c := range b.Components {
-		x := Component{Name: c.Name, Version: c.Version, Kind: "alpine"}
+		x := Component{Name: c.Name, Version: c.Version, Kind: "alpine", Patched: c.Pedigree != nil}
 		if strings.HasPrefix(c.PURL, "pkg:golang/") {
 			x.Kind = "go"
 		}

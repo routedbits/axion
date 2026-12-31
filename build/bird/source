@@ -1,0 +1,6 @@
+# The package bird in ../packages.lock that this has been compared with. If only the
+# number after -r is new, look at what Alpine has changed.
+PACKAGE=3.4.1-r0
+VERSION=3.4.1
+URL=https://bird.nic.cz/download/bird-3.4.1.tar.gz
+SHA256=7f56164eead51c2d16aea85cef784376e13fb58afd167587027e91e401b38209

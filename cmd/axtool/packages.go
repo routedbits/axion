@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/routedbits/axion/internal/packages"
 )
 
 const (
-	setsFile = "build/packages.txt"
-	lockFile = "build/packages.lock"
-	cacheDir = "cache/apk"
+	setsFile    = "build/packages.txt"
+	lockFile    = "build/packages.lock"
+	cacheDir    = "cache/apk"
+	birdPatches = "build/bird/*.patch"
 )
 
 func alpine(release string) packages.Alpine {
@@ -82,7 +85,19 @@ func sbom(file, version, program string, sets []string) error {
 	if err != nil {
 		return err
 	}
-	return packages.WriteBOM(file, version, l.Release, program, l.Select(sets...))
+	files, err := filepath.Glob(birdPatches)
+	if err != nil {
+		return err
+	}
+	patches := map[string][]string{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		patches["bird"] = append(patches["bird"], string(b))
+	}
+	return packages.WriteBOM(file, version, l.Release, program, l.Select(sets...), patches)
 }
 
 func packageCommand(a []string) (known bool, err error) {

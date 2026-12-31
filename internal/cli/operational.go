@@ -373,7 +373,11 @@ func showPackages(s *Shell, ctx context.Context) error {
 		s.table(func(row func(...any)) {
 			row("Name", "Version", "From", "License")
 			for _, x := range l {
-				row(x.Name, x.Version, x.Kind, cmp.Or(x.License, "-"))
+				from := x.Kind
+				if x.Patched {
+					from += ", patched"
+				}
+				row(x.Name, x.Version, from, cmp.Or(x.License, "-"))
 			}
 		})
 	})

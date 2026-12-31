@@ -146,7 +146,7 @@ func TestBillOfMaterials(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "sbom.json")
-	if err := WriteBOM(file, "1.0", "v3.25", self, []Package{{Name: "bird", Version: "3.4.1-r0", Origin: "bird", License: "GPL-2.0-or-later"}}); err != nil {
+	if err := WriteBOM(file, "1.0", "v3.25", self, []Package{{Name: "bird", Version: "3.4.1-r0", Origin: "bird", License: "GPL-2.0-or-later"}, {Name: "zlib", Version: "1"}}, map[string][]string{"bird": {"--- a/x"}}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(file)
@@ -157,7 +157,7 @@ func TestBillOfMaterials(t *testing.T) {
 		t.Errorf("%s", raw)
 	}
 	l, err := ReadBOM(file)
-	if err != nil || l[0] != (Component{"bird", "3.4.1-r0", "alpine", "GPL-2.0-or-later"}) || !slices.ContainsFunc(l, func(c Component) bool { return c.Name == "stdlib" && c.Kind == "go" }) {
+	if err != nil || l[0] != (Component{"bird", "3.4.1-r0", "alpine", "GPL-2.0-or-later", true}) || l[1].Patched || !slices.ContainsFunc(l, func(c Component) bool { return c.Name == "stdlib" && c.Kind == "go" }) {
 		t.Errorf("%+v, %v", l, err)
 	}
 }
