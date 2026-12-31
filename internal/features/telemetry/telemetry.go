@@ -45,9 +45,7 @@ func (Feature) Name() string { return "telemetry" }
 
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
-	leaf := func(name, help string, t schema.Type) *schema.Node {
-		return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: t}
-	}
+	leaf := schema.NewLeaf
 	required := func(n *schema.Node) *schema.Node { n.Required = true; return n }
 	secret := func(n *schema.Node) *schema.Node { n.Secret = true; return n }
 	labels := func() *schema.Node {

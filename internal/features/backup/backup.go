@@ -30,9 +30,7 @@ func (Feature) Name() string { return "backup" }
 
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
-	leaf := func(name, help string, t schema.Type) *schema.Node {
-		return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: t}
-	}
+	leaf := schema.NewLeaf
 	url := leaf("url", "Repository, https:// or git@host:path", schema.Func("<url>", func(s string) (string, error) {
 		_, err := backup.ParseURL(s)
 		return s, err
