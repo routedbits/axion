@@ -90,6 +90,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/config/schema` | read-only | Explains the statement `path=...`, from the top or by its name |
 | `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after` |
 | `PUT /v1/config/candidate` | super-user | A whole configuration, `mode`, `format` |
+| `POST /v1/config/candidate/fetch` | super-user | The same from a `url`, with `sha256`, `mode` and `format`. The router downloads it |
 | `POST /v1/config/check` | super-user | Check the candidate |
 | `GET /v1/config/lock` | read-only | Who has locked the configuration, or `null` |
 | `POST /v1/config/lock` | super-user | Lock it for as long as this request lasts, see above |

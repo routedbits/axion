@@ -67,7 +67,7 @@ From now on the console asks for a login, and you can use
 [SSH](management.md#ssh).
 
 You can also paste a whole configuration: `load merge` or `load replace`, then
-the text, then Ctrl-D. A complete one for a provider with a static address:
+the text, then Ctrl-D. Or [from a URL](operations.md#load-a-configuration-from-a-url). A complete one for a provider with a static address:
 
 ```axion
 system {

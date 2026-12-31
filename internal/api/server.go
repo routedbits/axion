@@ -66,6 +66,8 @@ type Server struct {
 	// Probe examines the path to a destination, see package probe.
 	Probe    func(ctx context.Context, o probe.Options, emit func(probe.Result) error) error
 	Resolver *net.Resolver
+	// Download reads a small file from another machine, see package outbound.
+	Download func(ctx context.Context, address, sha256 string, limit int64) ([]byte, error)
 	// Collect gathers metrics.
 	Collect      func(ctx context.Context) *metrics.Set
 	Certificates Certificates
@@ -188,6 +190,8 @@ var expensive = map[string]bool{
 	"GET /v1/system/software":  true,
 	"GET /v1/config/history":   true,
 	"GET /v1/system/processes": true,
+
+	"POST /v1/config/candidate/fetch": true,
 }
 
 func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h handler) {
@@ -285,6 +289,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.route(mux, "PATCH /v1/config/candidate", auth.SuperUser, s.edit)
 	s.route(mux, "PUT /v1/config/candidate", auth.SuperUser, s.load)
+	s.route(mux, "POST /v1/config/candidate/fetch", auth.SuperUser, s.loadFrom)
 	s.route(mux, "POST /v1/config/check", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Engine.Check(r.Context())
 	})
@@ -530,19 +535,52 @@ func (s *Server) load(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	q := r.URL.Query()
-	return nil, s.Engine.Edit(r.Header.Get(lockHeader), func(c *config.Node) error {
-		switch q.Get("mode") {
+	return nil, s.loadText(r, q.Get("format"), q.Get("mode"), string(in), true)
+}
+
+// loadText loads a configuration, which may be empty if somebody wants that. A server
+// with a fault must not empty the router.
+func (s *Server) loadText(r *http.Request, format, mode, in string, empty bool) error {
+	return s.Engine.Edit(r.Header.Get(lockHeader), func(c *config.Node) error {
+		switch mode {
 		case "merge":
 		case "", "replace":
 			c.Children = nil
 		default:
-			return badRequest(fmt.Errorf("unknown mode %q", q.Get("mode")))
+			return badRequest(fmt.Errorf("unknown mode %q", mode))
 		}
-		if err := engine.Parse(c, q.Get("format"), string(in)); err != nil {
+		if err := engine.Parse(c, format, in); err != nil {
 			return badRequest(err)
+		}
+		if len(c.Children) == 0 && !empty {
+			return badRequest(errors.New("the file has no configuration"))
 		}
 		return nil
 	})
+}
+
+const configTimeout = time.Minute
+
+// loadFrom loads a configuration from another machine.
+func (s *Server) loadFrom(w http.ResponseWriter, r *http.Request) (any, error) {
+	req, err := body[ConfigFetchRequest](w, r)
+	if err != nil {
+		return nil, err
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(configTimeout + 30*time.Second)) // keep the default if unsupported
+	ctx, cancel := context.WithTimeout(r.Context(), configTimeout)
+	defer cancel()
+	if u, err := url.Parse(req.URL); err == nil { // passwords and tokens may be anywhere in the rest
+		s.Log.Info("configuration requested", "user", identity(r).User, "from", u.Hostname())
+	}
+	in, err := s.Download(ctx, req.URL, req.SHA256, MaxConfig)
+	if err != nil {
+		return nil, badRequest(err)
+	}
+	if start := strings.ToLower(strings.TrimSpace(string(in[:min(len(in), 100)]))); strings.HasPrefix(start, "<!doctype") || strings.HasPrefix(start, "<html") {
+		return nil, badRequest(errors.New("this is a web page, not a configuration"))
+	}
+	return nil, s.loadText(r, req.Format, req.Mode, string(in), false)
 }
 
 func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {

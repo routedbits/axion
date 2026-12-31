@@ -107,9 +107,9 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `help` | Manual of this router |  |
 | `insert` | Reorder: insert <path> before\|after <name> |  |
 | `load certificate` | A certificate and its private key, PEM in any order |  |
-| `load merge` | Add to the candidate |  |
-| `load replace` | Replace the candidate |  |
-| `load set` | Run set and delete commands |  |
+| `load merge` | Add to the candidate, from the terminal or a URL |  |
+| `load replace` | Replace the candidate, from the terminal or a URL |  |
+| `load set` | Run set and delete commands, from the terminal or a URL |  |
 | `rollback` | Load an earlier configuration (0: the active one) |  |
 | `run` | Run a command of operational mode, such as: run show interfaces |  |
 | `set` | Add or change a statement |  |
@@ -183,3 +183,4 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `clear bgp neighbor` | `vrf <instance>` | Routing instance (VRF) |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
 | `request system software add` | `stage` | Only install the image, do not boot it at the next start |
+| `load merge <url>, load replace <url>, load set <url>` | `sha256 <checksum>` | Expected checksum of the file; required for http |

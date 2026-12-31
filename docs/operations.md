@@ -73,6 +73,26 @@ EOF
 
 A line with a single dot ends what follows `load`.
 
+## Load a configuration from a URL
+
+```
+load merge https://config.example.net/edge1.conf
+load replace https://config.example.net/edge1.conf
+load set https://config.example.net/commands.txt
+```
+
+* Only the candidate changes: look at it with `show | compare` before the `commit`. If
+  something fails, it stays as it was.
+* `https` checks the certificate. `http` needs the checksum of the file at the end:
+  `sha256 <checksum>`.
+* The router downloads the file by itself, up to 8 MB. It does not ask itself or
+  link-local addresses. Its `management-instance` applies.
+* A configuration has secrets. For files with a login, `https://user:password@...`
+  works. The log only has the name of the server, but the terminal shows what you type.
+  Another way is to [send the file](#backup) with SSH.
+* A URL with `?`, `;`, `[` or `]` has to be in quotes:
+  `load merge "https://[2001:db8::1]/edge1.conf"`.
+
 ## More than one administrator
 
 The candidate is shared: everybody edits the same one, and a `commit` activates the

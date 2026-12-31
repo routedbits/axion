@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,7 +81,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 	const ro, op, su = "read-only", "operator", "super-user"
 	routes := map[string]string{
 		"POST /v1/logout": ro, "GET /v1/session": ro, "GET /v1/config": ro, "GET /v1/config/diff": ro, "GET /v1/config/history": ro,
-		"GET /v1/config/complete": ro, "GET /v1/config/schema": ro, "PATCH /v1/config/candidate": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
+		"GET /v1/config/complete": ro, "GET /v1/config/schema": ro, "PATCH /v1/config/candidate": su, "POST /v1/config/candidate/fetch": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
 		"POST /v1/config/commit": su, "GET /v1/config/lock": ro, "POST /v1/config/lock": su, "DELETE /v1/config/lock": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
 		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/filters": ro, "GET /v1/nat/rules": ro, "GET /v1/nat/translations": ro,
 		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "GET /v1/system/lockouts": ro, "GET /v1/users": ro, "GET /v1/system/memory": ro, "GET /v1/system/clock": ro, "POST /v1/system/clock": su, "GET /v1/system/packages": ro, "POST /v1/system/memory/resume": op, "POST /v1/system/lockouts/clear": op, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/pluggables": ro,
@@ -292,4 +293,17 @@ func TestLock(t *testing.T) {
 	}
 	r.want(204, r.do(r.remote, "super-user", "DELETE", path, ""), "")
 	r.want(204, r.do(r.remote, "super-user", "PATCH", "/v1/config/candidate", "{}"), "")
+}
+
+func TestSecretsOfDownloads(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	var log strings.Builder
+	r.srv.Log = slog.New(slog.NewTextHandler(&log, nil))
+	for _, u := range []string{"https://user:secret@config.example.net/a", "https://config.example.net/secret?token=secret", "https://user:12/secret@config.example.net/a"} {
+		r.want(400, r.do(r.remote, "super-user", "POST", "/v1/config/candidate/fetch", `{"url":"`+u+`"}`), "404")
+	}
+	if s := log.String(); strings.Contains(s, "secret") || !strings.Contains(s, "from=config.example.net") {
+		t.Errorf("log: %s", s)
+	}
 }
