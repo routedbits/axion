@@ -158,7 +158,7 @@ func Interact(ctx context.Context, c *client.Client, rw Terminal, open Opener) e
 		reading, t.History = false, forgetful{}
 		switch {
 		case errors.Is(err, io.EOF) && s.configuring:
-			err = s.leave(ctx)
+			err = s.leave(ctx, s.Confirm)
 		case err != nil && !errors.Is(err, term.ErrPasteIndicator):
 			if errors.Is(err, io.EOF) {
 				err = nil

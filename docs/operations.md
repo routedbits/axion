@@ -78,7 +78,8 @@ A line with a single dot ends what follows `load`.
 The candidate is shared: everybody edits the same one, and a `commit` activates the
 changes of all. If you leave configuration mode with changes that are not committed, you
 are asked whether to discard them, which includes those of others. Whoever only looked
-is not asked, and leaves them alone. If a session breaks off, its changes stay.
+is not asked, and leaves them alone. `exit discard` does the same without the question,
+from any level. If a session breaks off, its changes stay.
 
 To work alone:
 
