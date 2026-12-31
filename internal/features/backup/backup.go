@@ -14,7 +14,10 @@ import (
 	"github.com/routedbits/axion/internal/vrf"
 )
 
-const defaultHostname = "axion"
+const (
+	defaultHostname = "axion"
+	defaultBranch   = "main"
+)
 
 // Feature implements engine.Feature.
 type Feature struct {
@@ -38,9 +41,9 @@ func (Feature) Schema() []*schema.Node {
 	password := leaf("password", "Password or access token for https", schema.Text)
 	password.Secret = true
 	return []*schema.Node{{Name: "system", Help: "Host name, users and management services", Children: []*schema.Node{
-		{Name: "backup", Help: "Git repository that gets each saved configuration", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+		{Name: "backup", Help: "Git repository that gets each saved configuration, in a directory named like the host", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			url,
-			leaf("branch", "Branch, only for this router (default: the host name)", schema.Match("<branch>", `[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9_-]+)*`)),
+			leaf("branch", "Branch, which other routers may use too (default: main)", schema.Match("<branch>", `[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9_-]+)*`)),
 			leaf("username", "User for https (default: git)", schema.Text),
 			password,
 			{Name: "host-key", Help: "Public keys of the server for ssh, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
@@ -86,7 +89,7 @@ func Translate(c *config.Node) (out []backup.Destination) {
 	host := cmp.Or(c.Get("system").Str("host-name"), defaultHostname)
 	for _, n := range c.Get("system").Entries("backup") {
 		out = append(out, backup.Destination{
-			Name: n.Key, URL: n.Str("url"), Branch: cmp.Or(n.Str("branch"), strings.ToLower(host)), Username: n.Str("username"), Password: n.Str("password"),
+			Name: n.Key, URL: n.Str("url"), Branch: cmp.Or(n.Str("branch"), defaultBranch), Directory: strings.ToLower(host), Username: n.Str("username"), Password: n.Str("password"),
 			HostKeys: n.Strs("host-key"), IncludeSecrets: n.Has("include-secrets"), Instance: vrf.Selected(n), Hostname: host,
 		})
 	}

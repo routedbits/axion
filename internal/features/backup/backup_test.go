@@ -31,8 +31,8 @@ func TestApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []backup.Destination{
-		{Name: "a", URL: "https://git.example.net/x.git", Branch: "edge1", Password: "p", Hostname: "Edge1"},
-		{Name: "b", URL: "git@git.example.net:x.git", Branch: "routers/edge1", HostKeys: []string{key}, IncludeSecrets: true, Instance: "mgmt", Hostname: "Edge1"},
+		{Name: "a", URL: "https://git.example.net/x.git", Branch: "main", Directory: "edge1", Password: "p", Hostname: "Edge1"},
+		{Name: "b", URL: "git@git.example.net:x.git", Branch: "routers/edge1", Directory: "edge1", HostKeys: []string{key}, IncludeSecrets: true, Instance: "mgmt", Hostname: "Edge1"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

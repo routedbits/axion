@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,11 +21,16 @@ import (
 	"github.com/routedbits/axion/internal/vrf"
 )
 
-const service = "git-receive-pack"
+const (
+	receive = "git-receive-pack"
+	upload  = "git-upload-pack"
+)
 
 // session is a connection for one push: read what is there, then send.
 type session interface {
 	head(branch string) (string, error)
+	// top returns the top directory of a commit, which the branch must be at.
+	top(branch, commit string) ([]dirEntry, error)
 	update(branch, from, to string, objects []byte) error
 	close()
 }
@@ -74,7 +80,7 @@ func (m *Manager) open(ctx context.Context, d *Destination) (session, error) {
 		return nil, err
 	}
 	if u.Scheme == "ssh" {
-		return m.openSSH(ctx, d, u)
+		return m.openSSH(ctx, d, u, receive)
 	}
 	transport := m.transport
 	if transport == nil {
@@ -101,7 +107,7 @@ type httpSession struct {
 
 func (s *httpSession) close() {}
 
-func (s *httpSession) do(method, path string, body []byte) (io.ReadCloser, error) {
+func (s *httpSession) do(method, path, service string, body []byte) (io.ReadCloser, error) {
 	r, err := http.NewRequestWithContext(s.ctx, method, s.base+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -135,18 +141,42 @@ func (s *httpSession) do(method, path string, body []byte) (io.ReadCloser, error
 }
 
 func (s *httpSession) head(branch string) (string, error) {
-	body, err := s.do(http.MethodGet, "/info/refs?service="+service, nil)
+	return writableHead(s.refs(receive, branch))
+}
+
+func (s *httpSession) refs(service, branch string) (head string, features []string, err error) {
+	body, err := s.do(http.MethodGet, "/info/refs?service="+service, service, nil)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer func() { _ = body.Close() }()
 	if p, ok, err := readPacket(body); err != nil || !ok || p != "# service="+service {
-		return "", errors.New("there is no git repository at this address")
+		return "", nil, errors.New("there is no git repository at this address")
 	}
 	if _, ok, err := readPacket(body); err != nil || ok {
-		return "", errors.New("the server does not speak the git protocol")
+		return "", nil, errors.New("the server does not speak the git protocol")
 	}
 	return readHead(body, branch)
+}
+
+func (s *httpSession) top(branch, commit string) ([]dirEntry, error) {
+	now, features, err := s.refs(upload, branch)
+	if err != nil {
+		return nil, err
+	}
+	if now != commit {
+		return nil, errMoved
+	}
+	var b bytes.Buffer
+	if err := writeWant(&b, commit, features); err != nil {
+		return nil, err
+	}
+	body, err := s.do(http.MethodPost, "/"+upload, upload, b.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = body.Close() }()
+	return readTop(body, commit)
 }
 
 func (s *httpSession) update(branch, from, to string, objects []byte) error {
@@ -154,7 +184,7 @@ func (s *httpSession) update(branch, from, to string, objects []byte) error {
 	if err := writeUpdate(&b, branch, from, to, objects); err != nil {
 		return err
 	}
-	body, err := s.do(http.MethodPost, "/"+service, b.Bytes())
+	body, err := s.do(http.MethodPost, "/"+receive, receive, b.Bytes())
 	if err != nil {
 		return err
 	}
@@ -167,9 +197,13 @@ type sshSession struct {
 	in     io.WriteCloser
 	out    io.Reader
 	stop   func() bool
+	// another connects once more, for another program. Not all servers can run
+	// two over the same connection.
+	another func(service string) (*sshSession, error)
 }
 
-func (m *Manager) openSSH(ctx context.Context, d *Destination, u *url.URL) (session, error) {
+// openSSH starts a program of git on the server.
+func (m *Manager) openSSH(ctx context.Context, d *Destination, u *url.URL, service string) (*sshSession, error) {
 	key, err := m.Key()
 	if err != nil {
 		return nil, err
@@ -203,7 +237,7 @@ func (m *Manager) openSSH(ctx context.Context, d *Destination, u *url.URL) (sess
 		}
 		return nil, err
 	}
-	s := &sshSession{client: ssh.NewClient(c, channels, requests)}
+	s := &sshSession{client: ssh.NewClient(c, channels, requests), another: func(service string) (*sshSession, error) { return m.openSSH(ctx, d, u, service) }}
 	s.stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
 	command, err := s.client.NewSession()
 	if err == nil {
@@ -244,11 +278,30 @@ func (s *sshSession) close() {
 }
 
 func (s *sshSession) head(branch string) (string, error) {
-	h, err := readHead(s.out, branch)
+	h, err := writableHead(readHead(s.out, branch))
 	if errors.Is(err, io.EOF) {
 		err = errors.New("the git server does not know the repository, or the key of this router may not write to it")
 	}
 	return h, err
+}
+
+func (s *sshSession) top(branch, commit string) ([]dirEntry, error) {
+	r, err := s.another(upload)
+	if err != nil {
+		return nil, err
+	}
+	defer r.close()
+	now, features, err := readHead(r.out, branch)
+	if err != nil {
+		return nil, err
+	}
+	if now != commit {
+		return nil, errMoved
+	}
+	if err := writeWant(r.in, commit, features); err != nil {
+		return nil, err
+	}
+	return readTop(r.out, commit)
 }
 
 func (s *sshSession) update(branch, from, to string, objects []byte) error {
@@ -256,6 +309,14 @@ func (s *sshSession) update(branch, from, to string, objects []byte) error {
 		return err
 	}
 	return readReport(s.out)
+}
+
+// writableHead checks that the server tells whether an update worked.
+func writableHead(head string, features []string, err error) (string, error) {
+	if err == nil && !slices.Contains(features, "report-status") {
+		err = errors.New("the git server lacks a feature: report-status")
+	}
+	return head, err
 }
 
 const pushTimeout = 2 * time.Minute

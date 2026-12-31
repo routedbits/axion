@@ -26,11 +26,11 @@ func TestRedirects(t *testing.T) {
 	c.CheckRedirect = sameServer
 	s := &httpSession{ctx: t.Context(), d: &Destination{Password: "secret"}, base: srv.URL, client: *c}
 	target = other.URL
-	if _, err := s.do("GET", "/info/refs", nil); err == nil || !strings.Contains(err.Error(), "redirects to http://") || asked.Load() != 0 {
+	if _, err := s.do("GET", "/info/refs", receive, nil); err == nil || !strings.Contains(err.Error(), "redirects to http://") || asked.Load() != 0 {
 		t.Errorf("%v, asked %d times", err, asked.Load())
 	}
 	target = srv.URL + "/new"
-	body, err := s.do("GET", "/info/refs", nil)
+	body, err := s.do("GET", "/info/refs", receive, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
