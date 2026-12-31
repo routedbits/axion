@@ -115,7 +115,7 @@ protocols { bgp { group transit { type external; import ALL; export NONE; family
 
 // TestTooLittleMemory: a table that does not fit must not freeze the machine.
 func TestTooLittleMemory(t *testing.T) {
-	_, c := fullTable(t, "18495", "small1", setting("AXION_SMALL_MEMORY", 448), 1)
+	_, c := fullTable(t, "18495", "small1", setting("AXION_SMALL_MEMORY", 256), 1)
 	begin := time.Now()
 	since := func() time.Duration { return time.Since(begin).Round(time.Second) }
 	state := func() (st memguard.Status, err error) {
@@ -128,15 +128,15 @@ func TestTooLittleMemory(t *testing.T) {
 	}
 	var st memguard.Status
 	for st.HeldUntil.IsZero() {
-		if since() > 15*time.Minute {
+		if since() > 3*time.Minute {
 			t.Fatal("BGP was not stopped")
 		}
-		time.Sleep(5 * time.Second)
+		time.Sleep(2 * time.Second)
 		if s, err := state(); err == nil {
 			st = s
 		}
 	}
-	time.Sleep(time.Minute)
+	time.Sleep(10 * time.Second) // BIRD starts again
 	for range 5 {
 		if _, err := state(); err != nil {
 			t.Errorf("not usable: %v", err)
