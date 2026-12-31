@@ -27,7 +27,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "commit", help: "Activate the changes", run: runCommit, ready: func(args []string) bool { return len(args) == 0 || args[len(args)-1] != "comment" }, complete: completeCommit},
 		{name: "delete", help: "Remove a statement", run: editOp("delete"), ready: atLeast(1), complete: here},
 		{name: "edit", help: "Move to a level of the hierarchy", run: runEdit, ready: atLeast(1), complete: here},
-		{name: "exit", help: "Go up a level or leave configuration mode", run: noArgs(runExit)},
+		{name: "exit", help: "Go up a level or leave configuration mode", run: noArgs(runExit), sub: []*command{
+			{name: "discard", help: "Leave without a question. If you have changed something, all that is not committed is discarded, also of others", run: noArgs(func(s *Shell, ctx context.Context) error { return s.leave(ctx, func(string) bool { return true }) })},
+		}},
 		{name: "help", help: "Manual of this router", run: help, complete: completeHelp},
 		{name: "insert", help: "Reorder: insert <path> before|after <name>", run: runInsert, ready: func(args []string) bool {
 			n := len(args)
@@ -104,7 +106,7 @@ func runExit(s *Shell, ctx context.Context) error {
 	if len(s.path) > 0 {
 		return runUp(s, ctx)
 	}
-	return s.leave(ctx)
+	return s.leave(ctx, s.Confirm)
 }
 
 // changed notes that this session has changed the candidate, if it worked.
@@ -113,27 +115,35 @@ func (s *Shell) changed(err error) error {
 	return err
 }
 
+const changesOfOthers = "The candidate has changes of somebody else that are not committed. They are kept.\n"
+
 // leave ends configuration mode. Changes that are not committed would be
 // activated by the next commit of anybody, so they are discarded, unless the
-// user wants to stay. Whoever changed nothing leaves those of others alone.
-func (s *Shell) leave(ctx context.Context) error {
+// user, who is asked with confirm, wants to stay. Whoever changed nothing leaves those of others alone.
+func (s *Shell) leave(ctx context.Context, confirm func(string) bool) error {
 	diff, err := s.Client.Diff(ctx, "running", "candidate")
 	switch lost := s.unlock != nil && !s.holdsLock(); {
 	case err != nil:
 		return err
 	case diff == "" || lost:
 	case !s.edited:
-		s.printf("The candidate has changes of somebody else that are not committed. They are kept.\n")
+		s.printf(changesOfOthers)
 	default:
 		question := "Your changes are not committed. Discard them and leave?"
 		if s.unlock == nil {
 			question = "The candidate has changes that are not committed, by you and maybe by others. Discard all of them and leave?"
 		}
-		if !s.Confirm(question) {
+		if !confirm(question) {
 			return nil
 		}
-		if err := s.Client.Rollback(ctx, 0); err != nil {
+		switch err := s.Client.Rollback(ctx, 0); {
+		case client.IsLocked(err):
+			// Whoever has the lock found a candidate without changes, so these are theirs.
+			s.printf(changesOfOthers)
+		case err != nil:
 			return err
+		default:
+			s.printf("The changes are discarded.\n")
 		}
 	}
 	s.release(ctx)
@@ -174,6 +184,9 @@ func runRollback(s *Shell, ctx context.Context, args []string) error {
 	}
 	if err := s.changed(s.Client.Rollback(ctx, id)); err != nil {
 		return err
+	}
+	if id == 0 { // nothing is left of what this session has changed
+		s.edited = false
 	}
 	s.printf("load complete\n")
 	return nil
@@ -239,7 +252,7 @@ func runCommit(s *Shell, ctx context.Context, args []string) error {
 		s.printf("It will be rolled back in %d minutes unless you commit again.\n", req.ConfirmMinutes)
 	}
 	if quit {
-		return s.leave(ctx)
+		return s.leave(ctx, s.Confirm)
 	}
 	return nil
 }

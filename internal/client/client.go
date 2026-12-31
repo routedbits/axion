@@ -66,6 +66,12 @@ func IsUnauthorized(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusUnauthorized
 }
 
+// IsLocked tells whether err means that somebody else has locked the configuration.
+func IsLocked(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusLocked
+}
+
 // Unix returns a client for the local socket.
 func Unix(socket string) *Client {
 	return &Client{base: "http://axion", http: &http.Client{Transport: &http.Transport{
