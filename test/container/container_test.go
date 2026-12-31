@@ -29,6 +29,22 @@ func docker(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 
+// sharedDir returns a directory that Docker can mount. Its daemon may run
+// somewhere else and see the source only, not /tmp, such as in our CI.
+func sharedDir(t *testing.T) string {
+	t.Helper()
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(here, "tmp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func network(t *testing.T, name, subnet string, more ...string) string {
 	t.Helper()
 	docker(t, append([]string{"network", "create", "--subnet", subnet, prefix + name}, more...)...)
@@ -93,7 +109,7 @@ func start(t *testing.T, name, network, address string, args ...string) string {
 // router starts one between two networks.
 func router(t *testing.T, conf, left, leftAddress, right, rightAddress string) string {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "startup.conf")
+	file := filepath.Join(sharedDir(t), "startup.conf")
 	if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +259,7 @@ func TestLab(t *testing.T) {
 	link := network(t, "link", "10.98.2.0/24")
 	var names []string
 	for i := 1; i <= 2; i++ {
-		conf := filepath.Join(t.TempDir(), "startup.conf")
+		conf := filepath.Join(sharedDir(t), "startup.conf")
 		if err := os.WriteFile(conf, []byte(fmt.Sprintf(startup, i, 3-i)), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +312,7 @@ func TestLab(t *testing.T) {
 
 // TestRights checks what the processes may do.
 func TestRights(t *testing.T) {
-	conf := filepath.Join(t.TempDir(), "startup.conf")
+	conf := filepath.Join(sharedDir(t), "startup.conf")
 	if err := os.WriteFile(conf, []byte("system { host-name r1; }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +371,7 @@ func TestSameLinkLocal(t *testing.T) {
 	first, second := network(t, "ll1", "10.98.11.0/24", "--ipv6", "--subnet", "fd98:11::/64"), network(t, "ll2", "10.98.12.0/24", "--ipv6", "--subnet", "fd98:12::/64")
 	var names []string
 	for i := 1; i <= 2; i++ {
-		conf := filepath.Join(t.TempDir(), "startup.conf")
+		conf := filepath.Join(sharedDir(t), "startup.conf")
 		text := fmt.Sprintf(`interfaces {
   eth0 { family inet6 { address fe80::%[1]d/64; } }
   eth1 { family inet6 { address fe80::%[1]d/64; } }
@@ -396,7 +412,7 @@ func TestNameServer(t *testing.T) {
 	dns := host(t, "dns1", n, "10.98.13.53")
 	seen := func() bool { return strings.TrimSpace(docker(t, "exec", dns, "sh", "-c", "wc -c </tmp/query")) != "0" }
 	docker(t, "exec", "-d", dns, "sh", "-c", "nc -u -l -p 53 >/tmp/query")
-	conf := filepath.Join(t.TempDir(), "startup.conf")
+	conf := filepath.Join(sharedDir(t), "startup.conf")
 	if err := os.WriteFile(conf, []byte("system { name-server 10.98.13.53; }\nrouting-options { rpki { server a { address cache.example.net; } } }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
