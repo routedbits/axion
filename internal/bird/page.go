@@ -260,6 +260,26 @@ func (d Daemon) pages(ctx context.Context, q RouteQuery, protocol string, famili
 	return *w.page, nil
 }
 
+// behindFiltered looks for a less specific match if all routes to the best one have been
+// rejected and are only kept: BIRD finds nothing then, but packets take the next one.
+func (d Daemon) behindFiltered(ctx context.Context, q RouteQuery, which string, v4 bool) (next string, hidden bool, err error) {
+	table := d.source(RouteQuery{Instance: q.Instance, Table: q.Table}, "", v4)
+	for { // each round has a shorter prefix
+		if l, err := d.read(ctx, "show route "+which+" all"+table); err != nil || len(l) > 0 {
+			return which, hidden, err
+		}
+		l, err := d.read(ctx, "show route "+which+" all filtered"+table)
+		if err != nil || len(l) == 0 {
+			return which, false, err
+		}
+		p, err := netip.ParsePrefix(l[0].Prefix)
+		if err != nil || p.Bits() == 0 {
+			return which, false, err
+		}
+		which, hidden = "for "+netip.PrefixFrom(p.Addr(), p.Bits()-1).Masked().String(), true
+	}
+}
+
 // source is the table of a query.
 func (d Daemon) source(q RouteQuery, protocol string, v4 bool) string {
 	switch {
