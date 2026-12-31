@@ -52,8 +52,7 @@ func Container(ctx context.Context) error {
 		return err
 	}
 	services.Go(func() {
-		supervise(ctx, log, time.Second, "bird", "-f", "-u", "bird", "-g", "bird", "-c", filepath.Join(birdDir, "bird.conf"),
-			"-s", filepath.Join(birdDir, "bird.ctl"), "-P", filepath.Join(birdDir, "bird.pid"))
+		supervise(ctx, log, time.Second, "bird", birdArguments)
 	})
 	return root(ctx, log, stop)
 }
@@ -68,6 +67,10 @@ func prepareBird() error {
 	if err != nil {
 		return err
 	}
+	// Left by a container that was killed. The kernel has nothing of it any more.
+	if err := os.Remove(filepath.Join(birdDir, "bird.pid")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	return errors.Join(
 		os.MkdirAll(birdDir, 0o770),
 		os.Chown(birdDir, 0, gid),
@@ -76,10 +79,22 @@ func prepareBird() error {
 	)
 }
 
+// birdArguments are those for the next start of BIRD.
+func birdArguments() []string {
+	pid := filepath.Join(birdDir, "bird.pid")
+	args := []string{"-f", "-u", "bird", "-g", "bird", "-c", filepath.Join(birdDir, "bird.conf"), "-s", filepath.Join(birdDir, "bird.ctl"), "-P", pid}
+	// It removes this file when it ends in order. Otherwise its routes are still in
+	// the kernel, and have to stay until neighbors with graceful restart are back.
+	if _, err := os.Stat(pid); err == nil {
+		args = append(args, "-R")
+	}
+	return args
+}
+
 // supervise keeps a program running until ctx ends.
-func supervise(ctx context.Context, log *slog.Logger, pause time.Duration, name string, args ...string) {
+func supervise(ctx context.Context, log *slog.Logger, pause time.Duration, name string, args func() []string) {
 	for ctx.Err() == nil {
-		cmd := exec.CommandContext(ctx, name, args...)
+		cmd := exec.CommandContext(ctx, name, args()...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 		cmd.WaitDelay = 3 * time.Second

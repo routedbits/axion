@@ -247,7 +247,8 @@ Points worth knowing:
 | Protect against distant attackers | `ttl-security`, on both sides |
 | Exchange IPv4 over an IPv6 session | `family inet { extended-next-hop; }` |
 | Detect failures in less than a second | `bfd` |
-| Survive restarts of a side | `graceful-restart enable`, `long-lived-graceful-restart-time 86400` |
+| Keep forwarding if BIRD crashes | `graceful-restart enable`. The neighbor must support it. A restart with `request system service restart bird` closes the sessions in order instead |
+| Keep the routes of a lost neighbor as last resort | `long-lived-graceful-restart-time 86400` |
 | Use another own AS | `local-as 64999` |
 | Accept the own AS in the path | `allow-own-as 1` |
 | Hide private AS numbers | `remove-private-as` |
