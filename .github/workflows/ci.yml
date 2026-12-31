@@ -1,91 +1,31 @@
-# Our own runners, in containers with 2 CPUs and 3 GB. Several clusters can have
-# them, all with this label; the name of the runner tells which one it was.
-# They are privileged: never let them run changes of strangers. If this
-# repository becomes public, use those of GitHub (ubuntu-24.04).
+# Throwaway: repeats tests that fail now and then. Never merge this.
 name: CI
 on:
-  push:
-    branches: [main]
   pull_request:
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  test:
+  measure:
     runs-on: routedbits-dind
     timeout-minutes: 90
-    outputs:
-      coverage: ${{ steps.coverage.outputs.report }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 2 # with the commit that a pull request is compared to
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      # Tests use wireguard, vrf, 8021q and sch_cake of the node, which has
-      # loaded them before the runner started.
-      - run: make lint
-      - run: make test
-      - name: Report the coverage
-        id: coverage
-        run: |
-          git diff --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed" || : >"$RUNNER_TEMP/changed"
-          build/coverage-report.sh 85 "$RUNNER_TEMP/changed" | tee "$GITHUB_STEP_SUMMARY" >"$RUNNER_TEMP/report.md"
-          { echo 'report<<END_OF_REPORT'; cat "$RUNNER_TEMP/report.md"; echo END_OF_REPORT; } >>"$GITHUB_OUTPUT"
-      - run: make coverage
-      - run: make container container-test
-  image:
-    runs-on: routedbits-dind
-    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: too little memory
+            e2e: -run TestTooLittleMemory -count 8
+          - name: operations
+            e2e: -run TestOperations -count 10
+          - name: 768 MB
+            e2e: -run TestFullTable -count 6
+            memory: "768"
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # Signed with a key that exists for this run only: not for real routers.
       - run: make image
-      # Without KVM, the processor is emulated, which takes much longer.
-      - run: make e2e
-
-  # Separate, so that nothing from a pull request runs with a token that may write.
-  comment:
-    needs: test
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.test.outputs.coverage != '' }}
-    runs-on: routedbits-dind
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Write the coverage into the pull request
+      - run: make e2e "E2E=$E2E"
         env:
-          TOKEN: ${{ github.token }}
-          COMMENTS: ${{ github.api_url }}/repos/${{ github.repository }}/issues
-          NUMBER: ${{ github.event.pull_request.number }}
-          REPORT: ${{ needs.test.outputs.coverage }}
-        run: |
-          api() { curl -fsS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
-          mark='<!-- coverage -->'
-          jq -n --arg body "$mark"$'\n'"$REPORT" '{body: $body}' >"$RUNNER_TEMP/comment.json"
-          # The first one is updated, so that there is only one per pull request.
-          old=$(api "$COMMENTS/$NUMBER/comments?per_page=100" | jq -r --arg mark "$mark" 'map(select(.user.login == "github-actions[bot]" and (.body | startswith($mark)))) | .[0].id // empty')
-          if [ -n "$old" ]; then
-            api -X PATCH "$COMMENTS/comments/$old" -d @"$RUNNER_TEMP/comment.json" >/dev/null
-          else
-            api -X POST "$COMMENTS/$NUMBER/comments" -d @"$RUNNER_TEMP/comment.json" >/dev/null
-          fi
-  # The one check to require before a merge, whatever jobs there are.
-  passed:
-    name: CI passed
-    needs: [test, image]
-    if: ${{ always() }}
-    runs-on: routedbits-dind
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "$RESULTS"
-          [ "$RESULTS" = "success success" ]
+          E2E: ${{ matrix.e2e }}
+          AXION_MEMORY: ${{ matrix.memory }}
