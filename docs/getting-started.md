@@ -140,6 +140,7 @@ a part fails, the configuration before is restored.
 | `rollback 1`, then `commit` | The configuration before the last commit |
 | `rollback 0` | Forget the changes in the candidate |
 | `exit` | Leave. Asks before it discards changes that you have not committed |
+| `exit discard` | Leave and discard them, without the question |
 
 `run` works with every command of operational mode, such as `run show interfaces` or
 `run ping 192.0.2.1`. Without it, `show` is about the candidate.

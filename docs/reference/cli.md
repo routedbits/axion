@@ -104,6 +104,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `delete` | Remove a statement |  |
 | `edit` | Move to a level of the hierarchy |  |
 | `exit` | Go up a level or leave configuration mode |  |
+| `exit discard` | Leave without a question. If you have changed something, all that is not committed is discarded, also of others |  |
 | `help` | Manual of this router |  |
 | `insert` | Reorder: insert <path> before\|after <name> |  |
 | `load certificate` | A certificate and its private key, PEM in any order |  |

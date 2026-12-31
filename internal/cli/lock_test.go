@@ -55,6 +55,53 @@ func TestExclusive(t *testing.T) {
 	r.run("exit", "configure", "set system host-name again", "commit", "exit")
 }
 
+// TestExitDiscard never asks, and leaves alone what only others have changed.
+func TestExitDiscard(t *testing.T) {
+	for _, configure := range []string{"configure", "configure exclusive"} {
+		r := newRig(t)
+		r.Confirm = func(q string) bool { t.Errorf("%s: %s", configure, q); return false }
+		r.run(configure, "set system host-name unwanted", "edit system", "exit discard | display request")
+		r.contains(r.run("show"), "unwanted") // the request was only shown
+		if r.contains(r.run("exit discard"), "are discarded"); r.configuring || len(r.path) > 0 {
+			t.Errorf("%s: still configuring at %q", configure, r.path)
+		}
+		r.contains(r.run("show system configuration-lock"), "Nobody")
+		if s := r.run("configure", "show"); strings.Contains(s, "unwanted") {
+			t.Errorf("%s: kept: %s", configure, s)
+		}
+		r.run("exit")
+	}
+
+	r := newRig(t)
+	c := *r.Client
+	other := &Shell{Client: &c, Out: io.Discard, Confirm: func(string) bool { return true }}
+	run := func(lines ...string) {
+		t.Helper()
+		for _, l := range lines {
+			if err := other.Run(context.Background(), l); err != nil {
+				t.Fatalf("%s: %v", l, err)
+			}
+		}
+	}
+	kept := func() {
+		t.Helper()
+		if r.contains(r.run("exit discard"), "They are kept"); r.configuring {
+			t.Error("still configuring")
+		}
+		r.contains(r.run("configure", "show"), "theirs")
+	}
+	run("configure", "set system host-name theirs")
+	r.run("configure")
+	kept()
+	r.run("set system host-name mine", "rollback 0") // nothing of it is left
+	run("set system host-name theirs")
+	kept()
+	r.run("set system host-name mine")
+	run("rollback 0", "exit", "configure exclusive", "set system host-name theirs")
+	kept()
+	r.fails("exit now", "")
+}
+
 // TestLeaveExclusive asks before it discards something.
 func TestLeaveExclusive(t *testing.T) {
 	r := newRig(t)

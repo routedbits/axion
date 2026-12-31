@@ -218,7 +218,23 @@ type Commit struct {
 }
 
 // Routes is the answer to a route query.
-type Routes = bird.Page
+type Routes struct {
+	// Lookup is set if the routes to a name were asked for.
+	Lookup *Lookup `json:"lookup,omitempty"`
+	bird.Page
+}
+
+// Lookup is what DNS has told this router about a name.
+type Lookup struct {
+	Name      string       `json:"name"`
+	Addresses []netip.Addr `json:"addresses"`
+	// More addresses were left out.
+	More int `json:"more,omitempty"`
+	// Failed are the families for which there was no answer, inet or inet6.
+	Failed []string `json:"failed,omitempty"`
+	// Without are those of the addresses to which no route was found.
+	Without []netip.Addr `json:"without_route,omitempty"`
+}
 
 // Origins is a part of the validated origins.
 type Origins struct {

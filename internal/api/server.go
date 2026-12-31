@@ -80,7 +80,7 @@ type Server struct {
 	// for the default.
 	RevokeInterval time.Duration
 
-	streams, expensive, configs quota
+	streams, expensive, configs, lookups quota
 }
 
 type ctxKey int
@@ -89,6 +89,7 @@ const (
 	localKey ctxKey = iota
 	identityKey
 	connKey
+	lookupKey
 )
 
 // Local marks requests that arrive on the console socket.
@@ -218,6 +219,13 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 				}
 				trust(r.Context())
 				r = r.WithContext(context.WithValue(r.Context(), identityKey, id))
+				if pattern == "GET /v1/routes" {
+					// Before the next one: a name server that is slow must not keep others
+					// from asking for routes.
+					if r, err = s.lookUp(r, id.User); err != nil {
+						return err
+					}
+				}
 				if costs != nil {
 					if err := costs.wait(r.Context(), id.User); err != nil {
 						return err
@@ -254,6 +262,7 @@ func (s *Server) Handler() http.Handler {
 	s.streams.perUser, s.streams.total = 8, 32
 	s.expensive.perUser, s.expensive.total = 2, 4
 	s.configs.perUser, s.configs.total = 2, 8
+	s.lookups.perUser, s.lookups.total = 4, 16
 	mux := http.NewServeMux()
 	s.route(mux, "POST /v1/login", auth.None, s.login)
 	s.route(mux, "GET /v1/banner", auth.None, func(http.ResponseWriter, *http.Request) (any, error) {
@@ -650,7 +659,15 @@ func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if query.Limit, err = limit(q, defaultRoutes); err != nil {
 		return nil, err
 	}
-	page, err := s.Routing.Routes(r.Context(), query)
+	if l, ok := r.Context().Value(lookupKey).(*Lookup); ok {
+		return s.routesToName(r.Context(), l, query)
+	}
+	page, err := s.routesTo(r.Context(), query)
+	return Routes{Page: page}, err
+}
+
+func (s *Server) routesTo(ctx context.Context, query bird.RouteQuery) (bird.Page, error) {
+	page, err := s.Routing.Routes(ctx, query)
 	if errors.Is(err, bird.ErrQuery) {
 		err = badRequest(err)
 	}
