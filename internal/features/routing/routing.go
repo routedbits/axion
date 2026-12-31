@@ -290,7 +290,7 @@ func (Feature) Validate(c *config.Node) []error {
 		}
 	}
 	v := validator{root: c, pc: newCompiler(c), sound: len(errs) == 0}
-	owner, distinguishers := map[string]string{}, map[string]string{}
+	owner, distinguishers, names := map[string]string{}, map[string]string{}, map[string]string{}
 	for _, i := range instances(c) {
 		where := ""
 		if i.Name != "" {
@@ -310,9 +310,14 @@ func (Feature) Validate(c *config.Node) []error {
 				}
 				distinguishers[rd] = i.Name
 			}
-			if i.Name == vrf.Default {
+			// The kernel and BIRD can tell them apart, but people mix them up.
+			lower := strings.ToLower(i.Name)
+			if lower == vrf.Default {
 				fail("%s: this name is reserved", strings.TrimSpace(where))
+			} else if o := names[lower]; o != "" {
+				fail("%s: differs from %s only in capital letters", strings.TrimSpace(where), o)
 			}
+			names[lower] = i.Name
 		}
 		v.instance(i, func(format string, a ...any) { fail(where+format, a...) })
 	}

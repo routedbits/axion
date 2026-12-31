@@ -4,7 +4,9 @@
 package vrf
 
 import (
+	"fmt"
 	"hash/fnv"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,7 +21,14 @@ const prefix = "vrf-"
 
 // NameType is the type of instance names. With the prefix they must fit into
 // the 15 characters of an interface name.
-var NameType = schema.Match("<instance>", `[a-z][a-z0-9-]{0,10}`)
+var NameType = schema.Func("<instance>", func(s string) (string, error) {
+	if !validName.MatchString(s) {
+		return "", fmt.Errorf("%q is not a valid instance: up to 11 letters, digits and -, with a letter first", s)
+	}
+	return s, nil
+})
+
+var validName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,10}$`)
 
 // Instance is a routing instance with its part of the configuration.
 type Instance struct {
