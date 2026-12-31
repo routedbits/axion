@@ -12,7 +12,8 @@ prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 | 448 MB | 1 | does not fit | | |
 
 **Take 1 GB for one or two full tables**, and more if you can: tables grow, and
-an upgrade needs memory too. 768 MB work with one, but without any reserve.
+an upgrade needs memory too. 768 MB are not
+enough: one full table just fits, but some of our test runs then stopped BGP.
 Without a full table, 128 MB are enough. **RPKI comes on top**: with it and a full table,
 take 2 GB.
 
