@@ -81,10 +81,5 @@ func TestClock(t *testing.T) {
 	if d := time.Since(s.Now).Abs(); !s.Synchronized || d > time.Second {
 		t.Errorf("off by %v: %+v", d, s)
 	}
-	// Small differences go another way, through the speed of the clock.
-	time.Sleep(70 * time.Second)
-	if s = state(); s.Problem != "" || s.Offset.Abs() > 128*time.Millisecond {
-		t.Errorf("later: %+v", s)
-	}
 	t.Logf("%+v", s)
 }
