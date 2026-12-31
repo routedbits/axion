@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -201,7 +202,7 @@ func TestBackupOverHTTPS(t *testing.T) {
 	r.transport = srv.Client().Transport
 	r.save("before", "an old one", "old")
 	r.save("jo", "first <one>", "password hunter2;\n"+strings.Repeat("a line of configuration\n", 500))
-	d := Destination{Name: "x", URL: srv.URL + "/routers.git", Branch: "edge1", Password: "wrong", Hostname: "edge1"}
+	d := Destination{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: "edge1", Password: "wrong", Hostname: "edge1"}
 	r.Configure([]Destination{d})
 	r.start(t)
 	r.wait(t, "wrong token", failed("does not accept the password or token"))
@@ -209,13 +210,13 @@ func TestBackupOverHTTPS(t *testing.T) {
 	r.Configure([]Destination{d})
 	s := r.wait(t, "first push", done)
 
-	if log := git(t, dir, "log", "--format=%an|%ae|%at|%s", "edge1"); log != "jo|jo@edge1|1767000002|first <one>\n" {
+	if log := git(t, dir, "log", "--format=%an|%ae|%at|%s", "main"); log != "jo|jo@edge1|1767000002|edge1: first <one>\n" {
 		t.Errorf("log: %s", log)
 	}
-	if text := git(t, dir, "show", "edge1:axion.conf"); strings.Contains(text, "hunter2") || !strings.HasPrefix(text, "password SECRET-DATA;\na line of") || len(text) < 10000 {
+	if text := git(t, dir, "show", "main:edge1/axion.conf"); strings.Contains(text, "hunter2") || !strings.HasPrefix(text, "password SECRET-DATA;\na line of") || len(text) < 10000 {
 		t.Errorf("configuration of %d bytes: %.60s", len(text), text)
 	}
-	if id := strings.TrimSpace(git(t, dir, "rev-parse", "edge1")); id != s.Commit {
+	if id := strings.TrimSpace(git(t, dir, "rev-parse", "main")); id != s.Commit {
 		t.Errorf("status has %s, git %s", s.Commit, id)
 	}
 	git(t, dir, "fsck", "--strict")
@@ -231,7 +232,7 @@ func TestBackupOverHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.wait(t, "catch up", done)
-	if log := git(t, dir, "log", "--format=%an|%s", "edge1"); log != "axion|Configuration change\njo|second\njo|first <one>\n" {
+	if log := git(t, dir, "log", "--format=%an|%s", "main"); log != "axion|edge1: Configuration change\njo|edge1: second\njo|edge1: first <one>\n" {
 		t.Errorf("log: %s", log)
 	}
 
@@ -248,14 +249,14 @@ func TestBackupOverHTTPS(t *testing.T) {
 	r.Configure([]Destination{d})
 	r.save("jo", "", "password hunter2;")
 	r.wait(t, "with secrets", done)
-	if text := git(t, dir, "show", "edge1:axion.conf"); text != "password hunter2;" {
+	if text := git(t, dir, "show", "main:edge1/axion.conf"); text != "password hunter2;" {
 		t.Errorf("got %s", text)
 	}
 	d.IncludeSecrets = false
 	r.Configure([]Destination{d})
 	r.save("jo", "", "broken hunter2")
 	r.wait(t, "cannot hide", failed("cannot read it"))
-	if text := git(t, dir, "show", "edge1:axion.conf"); text != "password hunter2;" {
+	if text := git(t, dir, "show", "main:edge1/axion.conf"); text != "password hunter2;" {
 		t.Errorf("something was pushed: %s", text)
 	}
 	if err := r.Push("bogus", false); !errors.Is(err, ErrUnknown) {
@@ -263,49 +264,173 @@ func TestBackupOverHTTPS(t *testing.T) {
 	}
 }
 
-func TestForeignCommitsAreKept(t *testing.T) {
-	dir := repo(t)
-	work := t.TempDir()
-	git(t, work, "init", "-q")
-	if err := os.WriteFile(filepath.Join(work, "README"), []byte("mine"), 0o644); err != nil {
+// clone checks a branch out, for somebody who changes files by hand.
+func clone(t *testing.T, dir string) string {
+	t.Helper()
+	work := filepath.Join(t.TempDir(), "work")
+	git(t, ".", "clone", "-q", "-b", "main", dir, work)
+	return work
+}
+
+func change(t *testing.T, work, name, text string) {
+	t.Helper()
+	file := filepath.Join(work, name)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	git(t, work, "add", ".")
-	git(t, work, "commit", "-q", "-m", "somebody else")
-	git(t, work, "push", "-q", dir, "HEAD:refs/heads/main")
+	git(t, work, "commit", "-q", "-m", "change "+name)
+	git(t, work, "push", "-q", "origin", "HEAD:refs/heads/main")
+}
 
+func files(t *testing.T, dir string) string {
+	t.Helper()
+	return strings.Join(strings.Fields(git(t, dir, "ls-tree", "-r", "--name-only", "main")), " ")
+}
+
+// TestSharedRepository: routers have directories next to each other and to what
+// else is there, with servers that can leave files out and with others.
+func TestSharedRepository(t *testing.T) {
+	for name, filter := range map[string]string{"with filter": "true", "without filter": "false"} {
+		t.Run(name, func(t *testing.T) {
+			dir := repo(t)
+			git(t, dir, "config", "uploadpack.allowFilter", filter)
+			seed := t.TempDir()
+			git(t, seed, "init", "-q", "-b", "main")
+			git(t, seed, "remote", "add", "origin", dir)
+			// Large directories that are alike: git sends the difference only.
+			for i := range 60 {
+				for _, d := range []string{"docs", "docs-old"} {
+					file := filepath.Join(seed, d, fmt.Sprintf("a-rather-long-name-%d", i))
+					if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, fmt.Appendf(nil, "%d\n%s", i, strings.Repeat("text\n", 1000)), 0o644)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			change(t, seed, "docs-old/one-more", "x")
+			change(t, seed, "README.md", "mine")
+			change(t, seed, "edge.txt", "sorts between names of directories")
+			before := files(t, dir)
+
+			srv := overHTTPS(t, dir, "")
+			r := newRig(t)
+			r.transport = srv.Client().Transport
+			r.save("jo", "one", "one")
+			r.Configure([]Destination{{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: "edge", Hostname: "edge"}})
+			r.start(t)
+			if s := r.wait(t, "first", done); s.Directory != "edge" || s.Branch != "main" {
+				t.Errorf("status %+v", s)
+			}
+			if got := files(t, dir); strings.Replace(got, " edge/axion.conf", "", 1) != before {
+				t.Errorf("files before: %s\nafter: %s", before, got)
+			}
+
+			// Others go on meanwhile. That is not our business.
+			work := clone(t, dir)
+			change(t, work, "README.md", "changed")
+			r.save("jo", "two", "two")
+			r.wait(t, "after others", done)
+			if text := git(t, dir, "show", "main:README.md") + git(t, dir, "show", "main:edge/axion.conf"); text != "changedtwo" {
+				t.Errorf("got %s", text)
+			}
+
+			// In the directory it is.
+			git(t, work, "pull", "-q", "origin", "main")
+			change(t, work, "edge/axion.conf", "by hand")
+			head := git(t, dir, "rev-parse", "main")
+			r.save("jo", "three", "three")
+			r.wait(t, "own directory", failed(ErrForeign.Error()))
+			if git(t, dir, "rev-parse", "main") != head {
+				t.Error("the branch was changed")
+			}
+			if err := r.Push("x", true); err != nil {
+				t.Fatal(err)
+			}
+			r.wait(t, "adopted", done)
+
+			// An answer that got lost: the server has the commit, the router does
+			// not know. It must not take that for somebody else's.
+			old := r.entries["x"].state
+			r.save("jo", "four", "four")
+			r.wait(t, "fourth", done)
+			r.Manager.mu.Lock()
+			r.entries["x"].state = old
+			r.Manager.mu.Unlock()
+			r.save("jo", "five", "five")
+			r.wait(t, "after a lost answer", done)
+			if log := git(t, dir, "log", "--format=%s", "-6", "main"); log != "edge: five\nedge: four\nedge: three\nchange edge/axion.conf\nedge: two\nchange README.md\n" {
+				t.Errorf("log: %s", log)
+			}
+			git(t, dir, "fsck", "--strict")
+		})
+	}
+}
+
+// TestRoutersAtTheSameTime: nothing gets lost if several push at once.
+func TestRoutersAtTheSameTime(t *testing.T) {
+	dir := repo(t)
 	srv := overHTTPS(t, dir, "")
-	r := newRig(t)
-	r.transport = srv.Client().Transport
-	r.save("jo", "one", "one")
-	r.Configure([]Destination{{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Hostname: "edge1"}})
-	r.start(t)
-	r.wait(t, "foreign branch", failed(ErrForeign.Error()))
-	if log := git(t, dir, "log", "--format=%s", "main"); log != "somebody else\n" {
-		t.Fatalf("the branch was changed: %s", log)
+	const routers, commits = 4, 3
+	var rigs []*rig
+	for i := range routers {
+		r, name := newRig(t), fmt.Sprintf("r%d", i)
+		r.transport = srv.Client().Transport
+		r.save("jo", "0", name+" 0")
+		r.Configure([]Destination{{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: name, Hostname: name}})
+		rigs = append(rigs, r)
 	}
-	if err := r.Push("x", true); err != nil {
-		t.Fatal(err)
+	for _, r := range rigs {
+		r.start(t)
 	}
-	r.wait(t, "adopted", done)
-	if log := git(t, dir, "log", "--format=%s", "main"); log != "one\nsomebody else\n" {
-		t.Errorf("log: %s", log)
+	for n := range commits {
+		for _, r := range rigs {
+			// One that has lost too often waits for a minute, which is too long here.
+			for end := time.Now().Add(time.Minute); !done(r.Status()[0]) && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+				if s := r.Status()[0]; s.Error != "" {
+					if !strings.Contains(s.Error, errMoved.Error()) {
+						t.Fatalf("%+v", s)
+					}
+					_ = r.Push("x", false)
+				}
+			}
+			r.wait(t, "push", done)
+		}
+		if n == commits-1 {
+			break
+		}
+		for i, r := range rigs {
+			r.save("jo", fmt.Sprint(n+1), fmt.Sprintf("r%d %d", i, n+1))
+		}
 	}
-
-	// An answer that got lost: the server has the commit, the router does not
-	// know. It must not take that for somebody else's.
-	before := r.entries["x"].state
-	r.save("jo", "two", "two")
-	r.wait(t, "second", done)
-	r.Manager.mu.Lock()
-	r.entries["x"].state = before
-	r.Manager.mu.Unlock()
-	r.save("jo", "three", "three")
-	r.wait(t, "after a lost answer", done)
-	if log := git(t, dir, "log", "--format=%s", "main"); log != "three\ntwo\none\nsomebody else\n" {
-		t.Errorf("log: %s", log)
+	for i := range routers {
+		if text := git(t, dir, "show", fmt.Sprintf("main:r%d/axion.conf", i)); text != fmt.Sprintf("r%d %d", i, commits-1) {
+			t.Errorf("r%d: %s", i, text)
+		}
+	}
+	if n := strings.Count(git(t, dir, "log", "--format=%s", "main"), "\n"); n != routers*commits {
+		t.Errorf("%d commits, want %d", n, routers*commits)
 	}
 	git(t, dir, "fsck", "--strict")
+}
+
+// TestSameHostName: the second router with a name does not overwrite the first.
+func TestSameHostName(t *testing.T) {
+	dir := repo(t)
+	srv := overHTTPS(t, dir, "")
+	for i, want := range []func(Status) bool{done, failed("another router with the same host name")} {
+		r := newRig(t)
+		r.transport = srv.Client().Transport
+		r.save("jo", "", fmt.Sprintf("router %d", i))
+		r.Configure([]Destination{{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: "edge1", Hostname: "edge1"}})
+		r.start(t)
+		r.wait(t, "push", want)
+	}
+	if text := git(t, dir, "show", "main:edge1/axion.conf"); text != "router 0" {
+		t.Errorf("got %s", text)
+	}
 }
 
 func TestBackupOverSSH(t *testing.T) {
@@ -315,7 +440,7 @@ func TestBackupOverSSH(t *testing.T) {
 	host := signer(t)
 	address := overSSH(t, host, key.PublicKey(), filepath.Dir(dir))
 	r.save("jo", "one", "one")
-	d := Destination{Name: "x", URL: "ssh://git@" + address + dir, Branch: "edge1", Hostname: "edge1"}
+	d := Destination{Name: "x", URL: "ssh://git@" + address + dir, Branch: "main", Directory: "edge1", Hostname: "edge1"}
 	r.Configure([]Destination{d})
 	r.start(t)
 
@@ -329,8 +454,14 @@ func TestBackupOverSSH(t *testing.T) {
 	d.HostKeys = append(d.HostKeys, line(host.PublicKey())+" new")
 	r.Configure([]Destination{d})
 	r.wait(t, "push", done)
-	if log := git(t, dir, "log", "--format=%an|%s", "edge1"); log != "jo|one\n" {
+	if log := git(t, dir, "log", "--format=%an|%s", "main"); log != "jo|edge1: one\n" {
 		t.Errorf("log: %s", log)
+	}
+
+	r.save("jo", "two", "two") // now there is something to read
+	r.wait(t, "second push", done)
+	if text := git(t, dir, "show", "main:edge1/axion.conf"); text != "two" {
+		t.Errorf("got %s", text)
 	}
 
 	d.URL += "-missing"
@@ -389,7 +520,10 @@ func TestServerAnswers(t *testing.T) {
 		"0003":                                                                  "error: bad packet",
 		packet(id + " refs/heads/b" + caps):                                     "error: EOF",
 	} {
-		got, err := readHead(strings.NewReader(in), "b")
+		got, features, err := readHead(strings.NewReader(in), "b")
+		if err == nil && !slices.Equal(features, []string{"report-status", "delete-refs"}) {
+			t.Errorf("%q: features %v", in, features)
+		}
 		if e, bad := strings.CutPrefix(want, "error: "); bad != (err != nil) || bad && !strings.Contains(err.Error(), e) || !bad && got != want {
 			t.Errorf("%q: %q, %v", in, got, err)
 		}

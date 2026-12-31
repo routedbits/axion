@@ -17,13 +17,13 @@ import (
 )
 
 // This is the part of git that is needed to add commits to a branch: objects,
-// packs and the push protocol (gitprotocol-pack). Nothing is ever fetched: a
-// commit only names its parent, which the server has.
+// packs and the push protocol (gitprotocol-pack). See fetch.go for what is read.
 
 const (
 	objCommit = 1
 	objTree   = 2
 	objBlob   = 3
+	objTag    = 4
 )
 
 var objNames = map[int]string{objCommit: "commit", objTree: "tree", objBlob: "blob"}
@@ -36,12 +36,16 @@ type pack struct {
 	seen    map[string]bool
 }
 
-// add returns the name of an object after adding it.
-func (p *pack) add(kind int, content []byte) string {
+func objectName(kind int, content []byte) string {
 	h := sha1.New()                                                             //nolint:gosec // see above
 	_, _ = h.Write(fmt.Appendf(nil, "%s %d\x00", objNames[kind], len(content))) // never fails
 	_, _ = h.Write(content)
-	id := hex.EncodeToString(h.Sum(nil))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// add returns the name of an object after adding it.
+func (p *pack) add(kind int, content []byte) string {
+	id := objectName(kind, content)
 	if p.seen[id] {
 		return id
 	}
@@ -73,10 +77,10 @@ func (p *pack) bytes() []byte {
 
 // revision is one configuration to store.
 type revision struct {
-	file, content string
-	author, host  string
-	time          time.Time
-	message       string
+	dir, content string
+	author, host string
+	time         time.Time
+	message      string
 }
 
 // clean removes what would end a name in a commit.
@@ -89,11 +93,20 @@ func clean(s string) string {
 	}, s))
 }
 
-// commit adds a commit with a single file. The same input always has the same
-// name, which tells whether an interrupted push has arrived.
-func (p *pack) commit(r revision, parent string) string {
-	blob, _ := hex.DecodeString(p.add(objBlob, []byte(r.content))) // is hexadecimal
-	tree := p.add(objTree, append([]byte("100644 "+r.file+"\x00"), blob...))
+func rawName(id string) (raw [sha1.Size]byte) {
+	_, _ = hex.Decode(raw[:], []byte(id)) // is hexadecimal
+	return raw
+}
+
+// directory adds the directory of a router. The same content always has the same
+// name, which tells whether it is on the server.
+func (p *pack) directory(content string) string {
+	return p.add(objTree, formatTree([]dirEntry{{mode: "100644", name: file, id: rawName(p.add(objBlob, []byte(content)))}}))
+}
+
+// commit adds a commit that changes one directory, next to others.
+func (p *pack) commit(r revision, others []dirEntry, parent string) string {
+	tree := p.add(objTree, formatTree(withDir(others, r.dir, rawName(p.directory(r.content)))))
 	var b strings.Builder
 	fmt.Fprintf(&b, "tree %s\n", tree)
 	if parent != "" {
@@ -132,29 +145,27 @@ func readPacket(r io.Reader) (s string, ok bool, err error) {
 }
 
 // readHead reads what the server has and returns the commit of a branch, or ""
-// if there is no such branch.
-func readHead(r io.Reader, branch string) (string, error) {
-	head := ""
+// if there is no such branch, and the features of the server.
+func readHead(r io.Reader, branch string) (head string, features []string, err error) {
 	for first := true; ; {
 		s, ok, err := readPacket(r)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if !ok {
-			return head, nil
+			return head, features, nil
 		}
 		if msg, bad := strings.CutPrefix(s, "ERR "); bad {
-			return "", fmt.Errorf("the git server says: %s", msg)
+			return "", nil, fmt.Errorf("the git server says: %s", msg)
 		}
 		if strings.HasPrefix(s, "version ") {
 			continue
 		}
-		s, features, _ := strings.Cut(s, "\x00")
+		s, list, _ := strings.Cut(s, "\x00")
 		if first {
-			first = false
-			f := strings.Fields(features)
-			if !slices.Contains(f, "report-status") || slices.Contains(f, "object-format=sha256") {
-				return "", errors.New("the git server lacks a feature: report-status and SHA-1 repositories are needed")
+			first, features = false, strings.Fields(list)
+			if slices.Contains(features, "object-format=sha256") {
+				return "", nil, errors.New("the git server has a SHA-256 repository, only SHA-1 is supported")
 			}
 		}
 		if id, name, _ := strings.Cut(s, " "); name == "refs/heads/"+branch && len(id) == len(noObject) {

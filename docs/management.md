@@ -319,7 +319,7 @@ system {
         internal {
             url https://git.example.net/network/routers.git;
             password "access token";
-            branch backup/edge1;
+            branch routers;
         }
     }
 }
@@ -330,17 +330,28 @@ system {
 * The git commit has the user, the time and the comment of the commit on the
   router. If the server cannot be reached, commits wait and are pushed later,
   all of them and in order.
-* Each router has **a branch of its own**, named like the host, with the file
-  `axion.conf`. It never forces a push. If the branch has commits of somebody
-  else, nothing happens until you allow it with
-  `request system backup push github adopt`; those commits stay in the history,
-  but their files are not in the newest version any more.
+* Each router has **a directory of its own**, named like the host in lower case, with the
+  file `axion.conf`. All routers can share a repository and its branch `main`:
+
+  ```
+  README.md
+  edge1/axion.conf
+  edge2/axion.conf
+  ```
+
+  A router changes nothing outside of its directory, and never forces a push. If two push
+  at the same time, the second one tries again.
+* If somebody else has changed the directory, nothing happens until you allow it with
+  `request system backup push github adopt`. That replaces the whole directory; what was
+  there stays in the history. So two routers with the same host name notice it, and a
+  router that was installed anew asks before it goes on. Give each router a `host-name`.
+* With a new host name, a new directory begins. The old one stays until you delete it.
 * **Passwords and keys are left out**, and appear as `SECRET-DATA`. After loading
   such a backup, set them again. `include-secrets` stores them too: only use it
   with a private repository, as git never forgets.
 
 With **ssh** the router uses a key of its own. `show system backup` prints it;
-allow it to write, on GitHub under *Settings, Deploy keys*. Without `host-key`,
+allow it to read and write, on GitHub under *Settings, Deploy keys*. Without `host-key`,
 the error message tells the key of the server: compare it with the one that the
 operator of the server publishes, then configure it. The one above is that of
 GitHub.

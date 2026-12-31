@@ -156,7 +156,7 @@ type Backups struct{ M *Machine }
 
 // Status implements api.Backups.
 func (Backups) Status() []backup.Status {
-	return []backup.Status{{Name: "repo", URL: "git@git.example.net:me/routers.git", Branch: "r1", Commit: "0123456789abcdef", Pushed: time.Unix(0, 0).UTC(),
+	return []backup.Status{{Name: "repo", URL: "git@git.example.net:me/routers.git", Branch: "main", Directory: "r1", Commit: "0123456789abcdef", Pushed: time.Unix(0, 0).UTC(),
 		Waiting: 2, Error: "connection refused", NextAttempt: time.Now().Add(time.Minute), PublicKey: "ssh-ed25519 AAAA"}}
 }
 

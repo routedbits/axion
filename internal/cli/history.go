@@ -145,7 +145,7 @@ func showBackup(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Backup", "State", "Pushed", "Commit", "Branch", "Repository")
+			row("Backup", "State", "Pushed", "Commit", "Branch", "Directory", "Repository")
 			for _, b := range l {
 				state, pushed, commit := s.paint(green, "up to date"), "-", "-"
 				switch {
@@ -157,7 +157,7 @@ func showBackup(s *Shell, ctx context.Context) error {
 				if !b.Pushed.IsZero() {
 					pushed, commit = b.Pushed.Format(time.DateTime), b.Commit[:min(12, len(b.Commit))]
 				}
-				row(b.Name, state, pushed, commit, b.Branch, b.URL)
+				row(b.Name, state, pushed, commit, b.Branch, b.Directory, b.URL)
 			}
 		})
 		for _, b := range l {
@@ -188,7 +188,7 @@ func pushBackup(s *Shell, ctx context.Context, args []string) error {
 
 func completeBackup(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
 	if len(args) == 1 {
-		return []config.Candidate{{Word: "adopt", Help: "Continue a branch that has commits of somebody else"}}
+		return []config.Candidate{{Word: "adopt", Help: "Replace what somebody else has put into the directory of this router"}}
 	}
 	if len(args) > 1 {
 		return nil

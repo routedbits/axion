@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,18 +28,21 @@ const (
 	file       = "axion.conf"
 	firstRetry = time.Minute
 	lastRetry  = time.Hour
+	maxRaces   = 8 // lost against other routers, in a row
 )
 
 // Errors that callers may want to tell apart.
 var (
 	ErrUnknown = errors.New("no such backup")
-	ErrForeign = errors.New("the branch has commits that this router did not make")
+	ErrForeign = errors.New("the directory has changes that this router did not make")
 )
 
-// Destination is a branch of a repository. It belongs to this router alone.
+// Destination is a directory in a repository. It belongs to this router alone,
+// other routers have theirs next to it.
 type Destination struct {
 	Name               string
 	URL, Branch        string
+	Directory          string
 	Username, Password string   // for https
 	HostKeys           []string // for ssh
 	IncludeSecrets     bool
@@ -51,6 +55,7 @@ type Status struct {
 	Name        string    `json:"name"`
 	URL         string    `json:"url"`
 	Branch      string    `json:"branch"`
+	Directory   string    `json:"directory"`
 	Commit      string    `json:"commit,omitempty"` // of git
 	Pushed      time.Time `json:"pushed,omitzero"`
 	Waiting     int       `json:"waiting"` // commits that are not there yet
@@ -89,11 +94,13 @@ type entry struct {
 
 // state is what survives a restart.
 type state struct {
-	URL    string    `json:"url"`
-	Branch string    `json:"branch"`
-	Seq    uint64    `json:"seq"` // of the last configuration that was pushed
-	Head   string    `json:"head"`
-	Pushed time.Time `json:"pushed"`
+	URL       string    `json:"url"`
+	Branch    string    `json:"branch"`
+	Directory string    `json:"directory"`
+	Seq       uint64    `json:"seq"`  // of the last configuration that was pushed
+	Head      string    `json:"head"` // the commit with it
+	Tree      string    `json:"tree"` // what git calls the content of the directory
+	Pushed    time.Time `json:"pushed"`
 }
 
 // Store wraps where configurations are saved. Each new one is pushed.
@@ -146,8 +153,8 @@ func (m *Manager) Configure(l []Destination) {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			m.Log.Warn("cannot read the state of the backup", "backup", d.Name, "error", err)
 		}
-		if e.state.URL != d.URL || e.state.Branch != d.Branch {
-			e.state = state{URL: d.URL, Branch: d.Branch}
+		if e.state.URL != d.URL || e.state.Branch != d.Branch || e.state.Directory != d.Directory {
+			e.state = state{URL: d.URL, Branch: d.Branch, Directory: d.Directory}
 		}
 		m.entries[d.Name] = e
 	}
@@ -165,8 +172,8 @@ func (m *Manager) Saved() {
 	m.poke()
 }
 
-// Push tries again without waiting. With adopt, the branch may have commits of
-// somebody else; they stay in its history.
+// Push tries again without waiting. With adopt, it replaces what somebody else
+// has put into the directory; that stays in the history.
 func (m *Manager) Push(name string, adopt bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -186,7 +193,7 @@ func (m *Manager) Status() []Status {
 	defer m.mu.Unlock()
 	out := []Status{}
 	for _, e := range m.entries {
-		s := Status{Name: e.Name, URL: e.URL, Branch: e.Branch, Commit: e.state.Head, Pushed: e.state.Pushed, Waiting: len(e.state.missing(history)), NextAttempt: e.next}
+		s := Status{Name: e.Name, URL: e.URL, Branch: e.Branch, Directory: e.Directory, Commit: e.state.Head, Pushed: e.state.Pushed, Waiting: len(e.state.missing(history)), NextAttempt: e.next}
 		if e.err != nil {
 			s.Error = e.err.Error()
 		}
@@ -292,7 +299,23 @@ func (m *Manager) save(name string, s state) error {
 	return errors.Join(os.MkdirAll(m.Dir, 0o700), engine.WriteFileAtomic(m.path(name), b, 0o600))
 }
 
-func (m *Manager) push(ctx context.Context, d *Destination, from state, commits []engine.Commit, adopt bool) (state, error) {
+// push repeats an attempt if another router was faster.
+func (m *Manager) push(ctx context.Context, d *Destination, from state, commits []engine.Commit, adopt bool) (to state, err error) {
+	for n := range maxRaces {
+		to, err = m.pushOnce(ctx, d, from, commits, adopt)
+		if !errors.Is(err, errMoved) {
+			return to, err
+		}
+		select {
+		case <-ctx.Done():
+			return from, err
+		case <-time.After(rand.N(time.Duration(n+1) * 250 * time.Millisecond)): //nolint:gosec // only spreads them
+		}
+	}
+	return from, err
+}
+
+func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, commits []engine.Commit, adopt bool) (state, error) {
 	s, err := m.open(ctx, d)
 	if err != nil {
 		return from, err
@@ -302,47 +325,73 @@ func (m *Manager) push(ctx context.Context, d *Destination, from state, commits 
 	if err != nil {
 		return from, err
 	}
-	parent := from.Head
-	if remote == "" {
-		parent = "" // new, or deleted by somebody: start again
-	}
-	to, objects, arrived, err := m.build(d, parent, remote, commits)
-	if err != nil {
-		return from, err
-	}
-	if remote != parent && !arrived {
-		if !adopt {
-			return from, fmt.Errorf("%w: %s. Use another branch, or: request system backup push %s adopt", ErrForeign, d.Branch, d.Name)
-		}
-		if to, objects, _, err = m.build(d, remote, remote, commits); err != nil {
+	var top []dirEntry
+	if remote != "" { // otherwise new, or deleted by somebody: start again
+		if top, err = s.top(d.Branch, remote); err != nil {
 			return from, err
 		}
 	}
-	if to.Head == remote {
-		return to, nil // the answer got lost last time
+	texts, err := m.texts(d, commits)
+	if err != nil {
+		return from, err
 	}
-	return to, s.update(d.Branch, remote, to.Head, objects)
+	to := from
+	to.Head, to.Pushed = remote, time.Now().UTC()
+	i := slices.IndexFunc(top, func(e dirEntry) bool { return e.name == d.Directory })
+	has := func(tree string) bool { return top[i].mode == modeDir && top[i].id == rawName(tree) }
+	if i >= 0 && !has(from.Tree) {
+		// If the answer got lost last time, some of it is there already.
+		arrived := -1
+		for n, text := range texts {
+			if has(new(pack).directory(text)) {
+				arrived = n
+			}
+		}
+		if arrived < 0 && !adopt {
+			return from, fmt.Errorf("%w: %s in branch %s. Is there another router with the same host name? To replace what is there: request system backup push %s adopt",
+				ErrForeign, d.Directory, d.Branch, d.Name)
+		}
+		if arrived >= 0 {
+			to.Seq, to.Tree = commits[arrived].Seq, new(pack).directory(texts[arrived])
+			commits, texts = commits[arrived+1:], texts[arrived+1:]
+		}
+	}
+	if len(commits) == 0 {
+		return to, nil
+	}
+	var p pack
+	for n, c := range commits {
+		to.Seq, to.Tree = c.Seq, p.directory(texts[n])
+		to.Head = p.commit(revision{
+			dir: d.Directory, content: texts[n], author: cmp.Or(clean(c.User), "axion"), host: d.Hostname, time: c.Time,
+			message: d.Directory + ": " + cmp.Or(strings.TrimSpace(c.Comment), "Configuration change") + fmt.Sprintf("\n\nCommit %d on %s", c.Seq, d.Hostname),
+		}, top, to.Head)
+	}
+	err = s.update(d.Branch, remote, to.Head, p.bytes())
+	if err == nil {
+		return to, nil
+	}
+	// Refused because the branch has moved meanwhile, or for good?
+	if again, openErr := m.open(ctx, d); openErr == nil {
+		defer again.close()
+		if now, headErr := again.head(d.Branch); headErr == nil && now != remote {
+			return from, errMoved
+		}
+	}
+	return from, err
 }
 
-// build makes a git commit for each configuration. arrived tells that the
-// server has one of them already.
-func (m *Manager) build(d *Destination, parent, remote string, commits []engine.Commit) (to state, objects []byte, arrived bool, err error) {
-	var p pack
-	to = state{URL: d.URL, Branch: d.Branch, Head: parent, Pushed: time.Now().UTC()}
+// texts returns the configurations as they may be sent.
+func (m *Manager) texts(d *Destination, commits []engine.Commit) (out []string, err error) {
 	for _, c := range commits {
 		text := c.Config
 		if !d.IncludeSecrets {
 			// Never send it as it is if this fails.
 			if text, err = m.Hide(text); err != nil {
-				return to, nil, false, fmt.Errorf("commit %d: %w", c.Seq, err)
+				return nil, fmt.Errorf("commit %d: %w", c.Seq, err)
 			}
 		}
-		to.Head = p.commit(revision{
-			file: file, content: text, author: cmp.Or(clean(c.User), "axion"), host: d.Hostname, time: c.Time,
-			message: cmp.Or(strings.TrimSpace(c.Comment), "Configuration change") + fmt.Sprintf("\n\nCommit %d on %s", c.Seq, d.Hostname),
-		}, to.Head)
-		to.Seq = c.Seq
-		arrived = arrived || to.Head == remote
+		out = append(out, text)
 	}
-	return to, p.bytes(), arrived, nil
+	return out, nil
 }
