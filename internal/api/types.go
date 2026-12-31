@@ -27,7 +27,7 @@ import (
 // Routing gives access to the state of the routing daemon.
 type Routing interface {
 	Sessions(ctx context.Context) ([]*bird.Session, error)
-	Routes(ctx context.Context, q bird.RouteQuery) ([]*bird.Route, bool, error)
+	Routes(ctx context.Context, q bird.RouteQuery) (bird.Page, error)
 	Summary(ctx context.Context) (bird.Summary, error)
 	Connections(ctx context.Context) ([]*bird.Connection, error)
 	Origins(ctx context.Context, q bird.OriginQuery) ([]*bird.Origin, bool, error)
@@ -209,11 +209,7 @@ type Commit struct {
 }
 
 // Routes is the answer to a route query.
-type Routes struct {
-	Routes []*bird.Route `json:"routes"`
-	// Truncated is set if there are more routes than were asked for.
-	Truncated bool `json:"truncated"`
-}
+type Routes = bird.Page
 
 // Origins is a part of the validated origins.
 type Origins struct {

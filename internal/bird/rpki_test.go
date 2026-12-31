@@ -58,7 +58,7 @@ protocol rpki rpki_d { disabled; description "d"; roa4 { table rpki4; }; remote 
 	}
 
 	// What the caches say about prefixes are no routes.
-	if l, _, err := d.Routes(ctx, RouteQuery{}); err != nil || len(l) != 1 || l[0].Protocol != "static" {
+	if l, err := d.Routes(ctx, RouteQuery{}); err != nil || len(l.Routes) != 1 || l.Routes[0].Protocol != "static" {
 		t.Errorf("routes: %+v, %v", l, err)
 	}
 

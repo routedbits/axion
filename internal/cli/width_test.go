@@ -66,13 +66,13 @@ func (long) Sessions(context.Context) ([]*bird.Session, error) {
 	return []*bird.Session{long, &down}, nil
 }
 
-func (long) Routes(_ context.Context, _ bird.RouteQuery) ([]*bird.Route, bool, error) {
+func (long) Routes(_ context.Context, _ bird.RouteQuery) (bird.Page, error) {
 	path := strings.Repeat("4200000001 ", 12) + "64496"
 	r := bird.Route{Prefix: longAddress + "/128", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{longAddress + " on eth10.4094", "fe80::1 on eth0"}, Age: time.Now().Add(-1000 * time.Hour).UTC().Format(time.RFC3339),
 		LocalPref: "4294967295", MED: "4294967295", ASPath: path, Origin: "IGP", From: longAddress, BGPNextHop: longAddress, Communities: strings.Repeat("65535:65281 ", 20), Other: []string{longText}}
 	short := r
 	short.Prefix, short.NextHops, short.LocalPref, short.MED, short.Active = "10.0.0.0/8", []string{"192.0.2.1 on eth0"}, "100", "", false
-	return []*bird.Route{&r, &short}, true, nil
+	return bird.Page{Routes: []*bird.Route{&r, &short}, Truncated: true, Total: 1105498}, nil
 }
 
 func (long) Leases() []dhcp.Lease {

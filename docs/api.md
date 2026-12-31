@@ -104,7 +104,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |
 | `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
-| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000) |
+| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000), `after=<prefix>`. Ordered by prefix, with the `total`. All paths to a prefix are together, also if they are more than `limit`. If the answer is `truncated`, continue with the last prefix as `after` |
 | `GET /v1/routes/checks` | read-only | Whether the gateways of static routes answer |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |

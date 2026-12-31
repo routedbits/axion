@@ -128,12 +128,14 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `detail` | Everything that is known about each route |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `active` | Only routes that are used, the best of each prefix |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `vrf <instance>` | Routing instance (VRF) |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `after <prefix>` | Continue behind this prefix |
 | `show route, show route received, show route filtered, show route advertised` | `inet` | IPv4, which is the default |
 | `show route, show route received, show route filtered, show route advertised` | `inet6` | IPv6 |
 | `show route, show route received, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
 | `show route, show route received, show route filtered, show route advertised` | `active` | Only routes that are used, the best of each prefix |
 | `show route, show route received, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
 | `show route, show route received, show route filtered, show route advertised` | `vrf <instance>` | Routing instance (VRF) |
+| `show route, show route received, show route filtered, show route advertised` | `after <prefix>` | Continue behind this prefix |
 | `show log, monitor log` | `last <count>` | Number of messages (default: 200) |
 | `show log, monitor log` | `source <source>` | Only messages from kernel, firewall, bird, axion, ... |
 | `show log, monitor log` | `level <level>` | This level and more severe ones |

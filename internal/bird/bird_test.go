@@ -150,9 +150,9 @@ const routes = "1007-Table master4:\n" +
 
 func TestRoutes(t *testing.T) {
 	d, cmds := serve(t, hello, routes)
-	got, more, err := d.Routes(context.Background(), RouteQuery{Limit: 3})
-	if err != nil || more {
-		t.Fatal(err, more)
+	got, err := d.Routes(context.Background(), RouteQuery{For: "10.9.0.0/16", Limit: 3})
+	if err != nil || got.Truncated || got.Total != 3 {
+		t.Fatalf("%+v, %v", got, err)
 	}
 	want := []*Route{
 		{Prefix: "10.9.0.0/16", Active: true, Type: "blackhole", Protocol: "static", Preference: 200, NextHops: []string{}, Age: "00:48:58.002"},
@@ -161,14 +161,14 @@ func TestRoutes(t *testing.T) {
 			LocalPref: "100", MED: "5", Communities: "65000:1 65000:2 65000:1:2"},
 		{Prefix: "2001:db8::/48", Active: true, Type: "unicast", Protocol: "device", Preference: 240, NextHops: []string{"dev eth0"}, Age: "00:49:12.886"},
 	}
-	if !reflect.DeepEqual(got, want) {
-		for _, r := range got {
+	if !reflect.DeepEqual(got.Routes, want) {
+		for _, r := range got.Routes {
 			t.Errorf("got %+v", r)
 		}
 	}
 	<-cmds
-	if got, more, err = d.Routes(context.Background(), RouteQuery{Limit: 1}); err != nil || !more || len(got) != 1 {
-		t.Errorf("limit: %d routes, more=%v, %v", len(got), more, err)
+	if got, err = d.Routes(context.Background(), RouteQuery{For: "10.9.0.0/16", Limit: 1}); err != nil || !got.Truncated || len(got.Routes) != 1 || got.Total != 3 {
+		t.Errorf("limit: %+v, %v", got, err)
 	}
 }
 
@@ -185,7 +185,8 @@ func TestRouteAttributes(t *testing.T) {
 protocol bgp b { local 127.0.0.2 port 17904 as 65001; neighbor 127.0.0.1 port 17903 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export all; }; }`)
 	var l []*Route
 	for range 150 {
-		if l, _, _ = d.Routes(context.Background(), RouteQuery{Neighbor: "127.0.0.2"}); len(l) > 0 {
+		p, _ := d.Routes(context.Background(), RouteQuery{Neighbor: "127.0.0.2"})
+		if l = p.Routes; len(l) > 0 {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -213,11 +214,11 @@ func TestRareRouteAttributes(t *testing.T) {
 	d, _ := serve(t, hello, "1007-Table master4:\n 10.0.0.0/8  unicast [bgp_b 00:49:01.933 from 192.0.2.1] * (100/10) [i]\n \tvia 192.0.2.1 on eth0\n"+
 		"1012-\tigp_metric: 10\n \tbgp_path: \n \tbgp_originator_id: 3.3.3.3\n \tbgp_cluster_list: 4.4.4.4 5.5.5.5\n \tbgp_aggregator: 6.6.6.6 AS65006\n"+
 		" \tbgp_atomic_aggr: \n \tbgp_otc: 65007\n \tbgp_aigp: 20\n \tbgp_unknown_99: 01 02\n0000 \n")
-	l, _, err := d.Routes(context.Background(), RouteQuery{})
-	if err != nil || len(l) != 1 {
-		t.Fatal(l, err)
+	p, err := d.Routes(context.Background(), RouteQuery{For: "10.0.0.0/8"})
+	if err != nil || len(p.Routes) != 1 {
+		t.Fatal(p, err)
 	}
-	r := l[0]
+	r := p.Routes[0]
 	if r.ASPath != "" || r.IGPMetric != "10" || r.OriginatorID != "3.3.3.3" || r.ClusterList != "4.4.4.4 5.5.5.5" || r.Aggregator != "6.6.6.6 AS65006" ||
 		!r.AtomicAggregate || r.OnlyToCustomer != "65007" || r.AIGP != "20" || !slices.Equal(r.Other, []string{"bgp_unknown_99: 01 02"}) {
 		t.Errorf("%+v", r)
@@ -229,21 +230,21 @@ func TestRouteQueries(t *testing.T) {
 		q    RouteQuery
 		want string // "" means rejected
 	}{
-		{RouteQuery{}, "show route all table master4 table master6"},
+		{RouteQuery{}, "show route table master4 count"},
 		{RouteQuery{For: "192.0.2.1"}, "show route for 192.0.2.1 all table master4"},
 		{RouteQuery{For: "192.0.2.1/24"}, "show route 192.0.2.0/24 all table master4"},
-		{RouteQuery{Neighbor: "2001:db8::1"}, "show route all protocol bgp_2001_db8__1 table master4 table master6"},
-		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route all protocol bgp_fe80__1_on_eth0 table master4 table master6"},
-		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised}, "show route all export bgp_192_0_2_1"},
-		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised, Instance: "a"}, "show route all export vrf_a__bgp_192_0_2_1"},
+		{RouteQuery{Neighbor: "2001:db8::1"}, "show route protocol bgp_2001_db8__1 table master4 count"},
+		{RouteQuery{Neighbor: "fe80::1%eth0"}, "show route protocol bgp_fe80__1_on_eth0 table master4 count"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised}, "show route export bgp_192_0_2_1 table master4 count"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Advertised, Instance: "a"}, "show route export vrf_a__bgp_192_0_2_1 table vrf_a__master4 count"},
 		{RouteQuery{For: "192.0.2.1", View: Filtered}, "show route for 192.0.2.1 all filtered table master4"},
-		{RouteQuery{Neighbor: "192.0.2.1", View: Filtered, Instance: "a"}, "show route all filtered protocol vrf_a__bgp_192_0_2_1 table vrf_a__master4 table vrf_a__master6"},
-		{RouteQuery{Neighbor: "192.0.2.1", Active: true}, "show route all primary protocol bgp_192_0_2_1 table master4 table master6"},
+		{RouteQuery{Neighbor: "192.0.2.1", View: Filtered, Instance: "a"}, "show route filtered protocol vrf_a__bgp_192_0_2_1 table vrf_a__master4 count"},
+		{RouteQuery{Neighbor: "192.0.2.1", Active: true}, "show route primary protocol bgp_192_0_2_1 table master4 count"},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Received, For: "10.0.0.1"}, "show route for 10.0.0.1 all import table bgp_192_0_2_1.ipv4"},
-		{RouteQuery{Family: Inet6}, "show route all table master6"},
-		{RouteQuery{Family: Inet, Instance: "a"}, "show route all table vrf_a__master4"},
-		{RouteQuery{Family: Inet6, Neighbor: "192.0.2.1", View: Advertised}, "show route all export bgp_192_0_2_1 table master6"},
-		{RouteQuery{Family: Inet, Neighbor: "192.0.2.1", View: Received}, "show route all import table bgp_192_0_2_1.ipv4"},
+		{RouteQuery{Family: Inet6}, "show route table master6 count"},
+		{RouteQuery{Family: Inet, Instance: "a"}, "show route table vrf_a__master4 count"},
+		{RouteQuery{Family: Inet6, Neighbor: "192.0.2.1", View: Advertised}, "show route export bgp_192_0_2_1 table master6 count"},
+		{RouteQuery{Family: Inet, Neighbor: "192.0.2.1", View: Received}, "show route import table bgp_192_0_2_1.ipv4 count"},
 		{RouteQuery{Family: Inet6, For: "192.0.2.1"}, ""},
 		{RouteQuery{Family: "x"}, ""},
 		{RouteQuery{Neighbor: "192.0.2.1", View: Received, Active: true}, ""},
@@ -253,17 +254,19 @@ func TestRouteQueries(t *testing.T) {
 		{RouteQuery{For: "x\nconfigure"}, ""},
 		{RouteQuery{For: "fe80::1%x\ny"}, ""},
 		{RouteQuery{Neighbor: "bogus"}, ""},
+		{RouteQuery{After: "x table t"}, ""},
+		{RouteQuery{For: "10.0.0.0/8", After: "10.0.0.0/9"}, ""},
 	} {
 		d, cmds := serve(t, hello, "8001 Network not found\n")
-		got, _, err := d.Routes(context.Background(), tt.q)
+		got, err := d.Routes(context.Background(), tt.q)
 		if tt.want == "" {
 			if err == nil {
 				t.Errorf("%+v accepted", tt.q)
 			}
 			continue
 		}
-		if err != nil || len(got) != 0 {
-			t.Errorf("%+v: %v, %v", tt.q, got, err)
+		if err != nil || len(got.Routes) != 0 {
+			t.Errorf("%+v: %+v, %v", tt.q, got, err)
 		}
 		if c := <-cmds; c != tt.want {
 			t.Errorf("%+v: sent %q, want %q", tt.q, c, tt.want)
@@ -355,11 +358,11 @@ func TestRealDaemon(t *testing.T) {
 	if len(s) != 1 || s[0].Neighbor != "192.0.2.1" || s[0].PeerAS != 65001 || s[0].State != "Down" {
 		t.Errorf("sessions: %+v", s)
 	}
-	r, _, err := d.Routes(ctx, RouteQuery{For: "10.1.2.3"})
-	if err != nil || len(r) != 1 || r[0].Type != "blackhole" || r[0].Protocol != "static" {
+	r, err := d.Routes(ctx, RouteQuery{For: "10.1.2.3"})
+	if err != nil || len(r.Routes) != 1 || r.Routes[0].Type != "blackhole" || r.Routes[0].Protocol != "static" {
 		t.Errorf("routes: %+v, %v", r, err)
 	}
-	if r, _, err = d.Routes(ctx, RouteQuery{For: "99.1.2.3"}); err != nil || len(r) != 0 {
+	if r, err = d.Routes(ctx, RouteQuery{For: "99.1.2.3"}); err != nil || len(r.Routes) != 0 {
 		t.Errorf("no route: %+v, %v", r, err)
 	}
 }
@@ -420,8 +423,8 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 	ctx := context.Background()
 	routes := func() []*Route {
 		for range 100 {
-			if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2"}); err == nil && len(r) > 0 {
-				return r
+			if r, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2"}); err == nil && len(r.Routes) > 0 {
+				return r.Routes
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -431,37 +434,37 @@ protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 6500
 		t.Fatalf("routes: %+v", r)
 	}
 	for view, want := range map[string]string{Filtered: "11.0.0.0/8", Advertised: "12.0.0.0/8"} {
-		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view}); err != nil || len(r) != 1 || r[0].Prefix != want {
+		if r, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view}); err != nil || len(r.Routes) != 1 || r.Routes[0].Prefix != want {
 			t.Errorf("%s: %+v, %v, want %s", view, r, err, want)
 		}
 	}
 	for _, view := range []string{"", Filtered, Advertised, Received} {
-		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view, Family: Inet6}); err != nil || len(r) != 0 {
+		if r, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view, Family: Inet6}); err != nil || len(r.Routes) != 0 {
 			t.Errorf("%q, only IPv6: %+v, %v", view, r, err)
 		}
-		if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view, Family: Inet}); err != nil || len(r) == 0 {
+		if r, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: view, Family: Inet}); err != nil || len(r.Routes) == 0 {
 			t.Errorf("%q, only IPv4: %+v, %v", view, r, err)
 		}
 	}
 	// What the policy rejected and changed is as it came. There is no IPv6.
-	r, more, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received})
-	slices.SortFunc(r, func(a, b *Route) int { return strings.Compare(a.Prefix, b.Prefix) })
-	if err != nil || more || len(r) != 2 || r[0].Prefix != "10.0.0.0/8" || r[1].Prefix != "11.0.0.0/8" || r[0].LocalPref != "100" || r[0].Type != "unicast" || !slices.Equal(r[0].NextHops, []string{"127.0.0.2"}) {
-		t.Errorf("received: %+v, %v, %v", r, more, err)
+	p, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received})
+	r := p.Routes
+	if err != nil || p.Truncated || p.Total != 2 || len(r) != 2 || r[0].Prefix != "10.0.0.0/8" || r[1].Prefix != "11.0.0.0/8" || r[0].LocalPref != "100" || r[0].Type != "unicast" || !slices.Equal(r[0].NextHops, []string{"127.0.0.2"}) {
+		t.Errorf("received: %+v, %v", p, err)
 	}
-	if r, more, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received, Limit: 1}); err != nil || !more || len(r) != 1 {
-		t.Errorf("received, limited: %+v, %v, %v", r, more, err)
+	if r, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received, Limit: 1}); err != nil || !r.Truncated || len(r.Routes) != 1 {
+		t.Errorf("received, limited: %+v, %v", r, err)
 	}
-	if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received, For: "11.1.2.3"}); err != nil || len(r) != 1 || r[0].Prefix != "11.0.0.0/8" {
+	if r, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", View: Received, For: "11.1.2.3"}); err != nil || len(r.Routes) != 1 || r.Routes[0].Prefix != "11.0.0.0/8" {
 		t.Errorf("received, for an address: %+v, %v", r, err)
 	}
-	if r, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", Active: true}); err != nil || len(r) != 1 || r[0].LocalPref != "777" {
+	if r, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.2", Active: true}); err != nil || len(r.Routes) != 1 || r.Routes[0].LocalPref != "777" {
 		t.Errorf("active: %+v, %v", r, err)
 	}
-	if _, _, err := other.Routes(ctx, RouteQuery{Neighbor: "127.0.0.1", View: Received}); !errors.Is(err, ErrNotKept) {
+	if _, err := other.Routes(ctx, RouteQuery{Neighbor: "127.0.0.1", View: Received}); !errors.Is(err, ErrNotKept) {
 		t.Errorf("received, but not kept: %v", err)
 	}
-	if _, _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.3", View: Advertised}); !errors.Is(err, ErrQuery) || !strings.Contains(err.Error(), "127.0.0.3") {
+	if _, err := d.Routes(ctx, RouteQuery{Neighbor: "127.0.0.3", View: Advertised}); !errors.Is(err, ErrQuery) || !strings.Contains(err.Error(), "127.0.0.3") {
 		t.Errorf("routes of an unknown neighbor: %v", err)
 	}
 	if err := d.Clear(ctx, "", "127.0.0.2", true); err != nil {

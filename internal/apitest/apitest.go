@@ -98,21 +98,24 @@ func (*Machine) Sessions(context.Context) ([]*bird.Session, error) {
 }
 
 // Routes implements api.Routing.
-func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) ([]*bird.Route, bool, error) {
+func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) (bird.Page, error) {
 	m.mu.Lock()
 	m.Query = q
 	m.mu.Unlock()
 	if q.View == bird.Filtered {
-		return []*bird.Route{}, false, nil
+		return bird.Page{Routes: []*bird.Route{}}, nil
 	}
 	if q.For == "bogus" {
-		return nil, false, bird.ErrQuery
+		return bird.Page{}, bird.ErrQuery
 	}
-	return []*bird.Route{
+	if q.After == "10.0.0.0/8" { // the last page
+		return bird.Page{Total: 3, Routes: []*bird.Route{{Prefix: "11.0.0.0/8", Active: true, Type: "blackhole", Protocol: "static", Preference: 200}}}, nil
+	}
+	return bird.Page{Total: 3, Truncated: true, Routes: []*bird.Route{
 		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP",
 			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true},
 		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 200},
-	}, true, nil
+	}}, nil
 }
 
 // Info implements api.Platform.

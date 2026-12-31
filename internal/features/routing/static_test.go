@@ -68,9 +68,9 @@ func active(t *testing.T, d bird.Daemon, want4, want6 string) {
 	var got [2]string
 	for range 150 {
 		for i, p := range []string{"0.0.0.0/0", "::/0"} {
-			l, _, _ := d.Routes(context.Background(), bird.RouteQuery{For: p, Limit: 10}) // BIRD may be starting
+			l, _ := d.Routes(context.Background(), bird.RouteQuery{For: p, Limit: 10}) // BIRD may be starting
 			got[i] = ""
-			for _, r := range l {
+			for _, r := range l.Routes {
 				if r.Active {
 					got[i] = strings.TrimSpace(r.Type + " " + strings.Join(r.NextHops, " "))
 				}
