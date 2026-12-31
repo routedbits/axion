@@ -44,6 +44,8 @@ func link(t *testing.T, k Kernel, name string) *Link {
 
 func TestKernelDummy(t *testing.T) {
 	k := requireNamespace(t)
+	must(t, k.Create("dum999999999999", Dummy)) // the longest name
+	must(t, k.Delete("dum999999999999"))
 	must(t, k.Create("dum0", Dummy))
 	must(t, k.SetMTU("dum0", 1400))
 	must(t, k.SetUp("dum0", true))
@@ -161,11 +163,12 @@ func TestKernelErrors(t *testing.T) {
 }
 
 func TestKernelWireGuard(t *testing.T) {
+	const name = "wg9999999999999" // the longest one
 	k := requireNamespace(t)
-	if err := k.Create("wg0", WireGuard); err != nil {
+	if err := k.Create(name, WireGuard); err != nil {
 		t.Skipf("kernel without WireGuard: %v", err)
 	}
-	defer func() { must(t, k.Delete("wg0")) }()
+	defer func() { must(t, k.Delete(name)) }()
 	priv, pub, err := GenerateKey()
 	must(t, err)
 	_, peer1, _ := GenerateKey()
@@ -175,7 +178,7 @@ func TestKernelWireGuard(t *testing.T) {
 		{PublicKey: peer1, Endpoint: netip.MustParseAddrPort("192.0.2.1:51820"), AllowedIPs: allowed, Keepalive: 25 * time.Second},
 		{PublicKey: peer2, PresharedKey: psk},
 	}}
-	must(t, k.SetTunnel("wg0", tun))
+	must(t, k.SetTunnel(name, tun))
 	s, err := k.Tunnels()
 	must(t, err)
 	if len(s) != 1 || s[0].PublicKey != pub || s[0].ListenPort != 51820 || len(s[0].Peers) != 2 {
@@ -186,7 +189,7 @@ func TestKernelWireGuard(t *testing.T) {
 		t.Errorf("got %+v", p)
 	}
 	tun.Peers = tun.Peers[:1]
-	must(t, k.SetTunnel("wg0", tun))
+	must(t, k.SetTunnel(name, tun))
 	if s, err = k.Tunnels(); err != nil || len(s[0].Peers) != 1 || s[0].Peers[0].PublicKey != peer1 {
 		t.Errorf("peer was not removed: %+v, %v", s, err)
 	}
@@ -195,7 +198,7 @@ func TestKernelWireGuard(t *testing.T) {
 		{PrivateKey: priv, Peers: []Peer{{PublicKey: "x"}}},
 		{PrivateKey: priv, Peers: []Peer{{PublicKey: peer1, PresharedKey: "x"}}},
 	} {
-		if k.SetTunnel("wg0", bad) == nil {
+		if k.SetTunnel(name, bad) == nil {
 			t.Errorf("accepted %+v", bad)
 		}
 	}

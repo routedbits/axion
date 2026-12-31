@@ -264,6 +264,7 @@ func TestMACType(t *testing.T) {
 func TestNames(t *testing.T) {
 	for name, ok := range map[string]bool{
 		"eth0": true, "eth12": true, "dum0": true, "wg7": true,
+		"wg424242420207": true, "wg9999999999999": true, "wg99999999999999": false, "wg01": false, "dum999999999999": true, "dum9999999999999": false, // 15 characters
 		"eth": false, "eth01": false, "ETH0": false, "eth10000": false,
 		"eth0.100": true, "eth0.4094": true, "eth0.200.100": false, "eth0.s200": false, "eth0.0": true, "eth0.9999": true, "eth0.10000": false, "eth0.": false,
 		"eth0.1.2.3": false, "eth0.01": false, "dum0.5": false, "wg0.5": false, "eth0x5": false,

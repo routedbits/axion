@@ -35,12 +35,16 @@ type Feature struct {
 // Name implements engine.Feature.
 func (Feature) Name() string { return "interfaces" }
 
-const number = `(0|[1-9][0-9]{0,3})`
+// Linux has room for 15 characters in the name of an interface.
+const (
+	number  = `(0|[1-9][0-9]{0,3})` // leaves room for a unit
+	virtual = `dum(0|[1-9][0-9]{0,11})|wg(0|[1-9][0-9]{0,12})`
+)
 
 var (
-	entryType = schema.Match("<ethN|dumN|wgN>", `(eth|dum|wg)`+number)
+	entryType = schema.Match("<ethN|dumN|wgN>", `eth`+number+`|`+virtual)
 	// NameType accepts the names of interfaces, those of units included.
-	NameType = schema.Match("<ethN[.UNIT]|dumN|wgN>", `eth`+number+`(\.`+number+`)?|(dum|wg)`+number)
+	NameType = schema.Match("<ethN[.UNIT]|dumN|wgN>", `eth`+number+`(\.`+number+`)?|`+virtual)
 )
 
 // outerType is a VLAN ID with an optional TPID in front of it.
