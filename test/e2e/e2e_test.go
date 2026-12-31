@@ -346,9 +346,9 @@ func TestTwoRouters(t *testing.T) {
 			}
 		}
 	}
-	// Which side opens the BGP session is up to them. That to the API is older than
-	// the filter, and thus established.
-	if len(packets) != 5 || packets["wireguard"] == 0 || packets["bgp"]+packets["established"] == 0 {
+	// Which side begins with BGP and WireGuard is up to them, and answers are
+	// established. So is the connection to the API, which is older than the filter.
+	if len(packets) != 5 || packets["wireguard"]+packets["established"] == 0 || packets["bgp"]+packets["established"] == 0 {
 		t.Errorf("filters: %+v", filters)
 	}
 

@@ -169,6 +169,21 @@ func TestWatchdog(t *testing.T) {
 	}
 }
 
+// TestWatchdogDoesNotWaitForBIRD: a slow answer must not restart the machine.
+func TestWatchdogDoesNotWaitForBIRD(t *testing.T) {
+	r := newRig(t)
+	r.Watchdog = filepath.Join(t.TempDir(), "watchdog")
+	if err := os.WriteFile(r.Watchdog, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan struct{}, 1)
+	r.Checks[Bird] = func(context.Context) error { asked <- struct{}{}; <-t.Context().Done(); return nil }
+	go r.Run(t.Context())
+	<-asked
+	before, _ := os.ReadFile(r.Watchdog)
+	wait(t, "food", func() bool { b, _ := os.ReadFile(r.Watchdog); return len(b) > len(before)+3 })
+}
+
 func TestRecordCrashes(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "crash")
 	if err := os.WriteFile(file, []byte("panic: oops"), 0o600); err != nil {

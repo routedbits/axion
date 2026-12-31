@@ -36,6 +36,13 @@ const (
 	// Loading a table that just fits stalls a slow machine half of the time for
 	// more than a minute, but then it is done.
 	patience = 2 * time.Minute
+	// From here on it does not get better any more. A fast machine takes less
+	// than a minute to get here, and soon after that it stands still: nothing
+	// runs, not even this.
+	severe         = 70.0 // percent
+	severePatience = 10 * time.Second
+	// It stood still if this did not run for so long.
+	frozen = 10 * time.Second
 	// If it goes on without BGP, something else has the memory.
 	lastResort = 5 * time.Minute
 	maxPause   = time.Hour
@@ -79,6 +86,8 @@ type Guard struct {
 	retry    time.Duration
 	state    Status
 	since    time.Time // when the machine began to stall
+	worse    time.Time // and to do so severely
+	last     time.Time // when this ran
 	pid      int
 	kills    uint64
 	started  bool
@@ -223,6 +232,13 @@ func (g *Guard) decide() (what action, pid int, why string) {
 	} else if g.since.IsZero() {
 		g.since = now
 	}
+	if share < severe {
+		g.worse = time.Time{}
+	} else if g.worse.IsZero() {
+		g.worse = now
+	}
+	stood := !g.last.IsZero() && now.Sub(g.last) >= frozen && share >= stalled
+	g.last = now
 	held := !g.state.HeldUntil.IsZero()
 	long := func(d time.Duration) bool { return !g.since.IsZero() && now.Sub(g.since) >= d }
 	switch {
@@ -237,7 +253,9 @@ func (g *Guard) decide() (what action, pid int, why string) {
 	case held:
 	case killed:
 		return stop, pid, g.hold(now, "the kernel had to end the routing daemon")
-	case long(patience):
+	case stood:
+		return stop, pid, g.hold(now, "the machine stood still for want of memory")
+	case long(patience), !g.worse.IsZero() && now.Sub(g.worse) >= severePatience:
 		return stop, pid, g.hold(now, fmt.Sprintf("nothing could run for want of memory %.0f %% of the time", share))
 	case g.state.Stops > 0 && now.Sub(g.state.LastStop) > maxPause+forget:
 		g.state.Stops = 0
@@ -257,7 +275,7 @@ func (g *Guard) hold(now time.Time, reason string) string {
 	}
 	g.state.Stops++
 	g.state.LastStop, g.state.HeldUntil, g.state.Reason = now, now.Add(pause), reason
-	g.since = time.Time{}
+	g.since, g.worse = time.Time{}, time.Time{}
 	g.save()
 	return reason
 }

@@ -142,6 +142,7 @@ before you have to pull the plug:
 1. The management daemon has its own share of the memory. The API and SSH answer
    even under pressure.
 2. If nothing could run for want of memory for 40 % of the time, two minutes long,
+   or for 70 %, ten seconds long, or if the machine stood still for ten seconds,
    or if the kernel had to end BIRD, **BGP is stopped**: BIRD starts again with
    all sessions down. Neighbors use other paths; static routes, interfaces and
    the firewall stay.

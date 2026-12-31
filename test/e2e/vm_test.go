@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/logs"
 )
 
 const (
@@ -199,12 +200,36 @@ func remote(t *testing.T, port string) *client.Client {
 			c := client.Remote(addr, m[1])
 			c.SetToken(token)
 			if _, err := client.Get[api.Session](context.Background(), c, "/v1/session", nil); err == nil {
+				t.Cleanup(func() { showLog(t, c) })
 				return c
 			}
 		}
 	}
 	t.Fatalf("API of %s is not reachable: %v", addr, last)
 	return nil
+}
+
+// showLog prints the log of a machine after a failure. If its daemon has crashed,
+// the next one tells why.
+func showLog(t *testing.T, c *client.Client) {
+	if !t.Failed() {
+		return
+	}
+	var err error
+	for range 6 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var l []logs.Entry
+		l, err = client.Get[[]logs.Entry](ctx, c, "/v1/logs", nil)
+		cancel()
+		if err == nil {
+			for _, e := range l[max(0, len(l)-80):] {
+				t.Logf("%s %s %s: %s", e.Time.Format(time.TimeOnly), e.Level, e.Source, e.Message)
+			}
+			return
+		}
+		time.Sleep(5 * time.Second)
+	}
+	t.Logf("no log: %v", err)
 }
 
 func check(t *testing.T, err error) {

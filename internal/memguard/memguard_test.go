@@ -72,7 +72,7 @@ func (m *machine) want(calls ...string) {
 func TestStopsBGPAndTriesAgainLater(t *testing.T) {
 	m := newMachine(t)
 	m.pass(time.Minute)
-	m.set(80, 0, 100000)
+	m.set(60, 0, 100000)
 	m.pass(patience - 10*time.Second) // a table loads
 	m.set(10, 0, 100000)
 	m.pass(time.Minute)
@@ -80,7 +80,7 @@ func TestStopsBGPAndTriesAgainLater(t *testing.T) {
 
 	pause := DefaultRetry
 	for range 6 {
-		m.set(80, 0, 100000)
+		m.set(60, 0, 100000)
 		m.pass(patience + 2*interval)
 		m.want(fmt.Sprintf("kill %d", m.pid-1), "apply held=true")
 		if s := m.Status(); s.HeldUntil.Sub(s.LastStop) != pause || s.Reason == "" {
@@ -97,6 +97,31 @@ func TestStopsBGPAndTriesAgainLater(t *testing.T) {
 	if s := m.Status(); s.Stops != 0 {
 		t.Errorf("not forgotten: %+v", s)
 	}
+}
+
+// TestFastMachine gets into trouble within seconds.
+func TestFastMachine(t *testing.T) {
+	m := newMachine(t)
+	m.set(75, 0, 100000)
+	m.pass(severePatience - interval)
+	m.set(50, 0, 100000) // a short peak
+	m.pass(10 * time.Second)
+	m.want()
+	m.set(75, 0, 100000)
+	m.pass(severePatience + 2*interval)
+	m.want("kill 100", "apply held=true")
+}
+
+func TestMachineStoodStill(t *testing.T) {
+	m := newMachine(t)
+	m.pass(10 * time.Second)
+	m.clock = m.clock.Add(time.Minute) // for another reason, such as a snapshot
+	m.pass(10 * time.Second)
+	m.want()
+	m.set(50, 0, 100000)
+	m.clock = m.clock.Add(30 * time.Second)
+	m.pass(interval)
+	m.want("kill 100", "apply held=true")
 }
 
 func TestKernelWasFaster(t *testing.T) {
