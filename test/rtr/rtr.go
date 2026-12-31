@@ -20,8 +20,9 @@ type Origin struct {
 // Cache is an RPKI cache.
 type Cache struct {
 	netip.AddrPort
-	mu      sync.Mutex
-	origins []Origin
+	listener net.Listener
+	mu       sync.Mutex
+	origins  []Origin
 }
 
 // Set replaces the data. Routers get it when they ask the next time.
@@ -42,12 +43,21 @@ func (c *Cache) get() []Origin {
 // that of Cloudflare mostly does.
 func Serve(t *testing.T, newest byte, origins []Origin) *Cache {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	c, err := Listen("127.0.0.1:0", newest, origins)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = l.Close() })
-	cache := &Cache{AddrPort: netip.MustParseAddrPort(l.Addr().String()), origins: origins}
+	t.Cleanup(func() { _ = c.listener.Close() })
+	return c
+}
+
+// Listen does the same without a test, until the program ends.
+func Listen(address string, newest byte, origins []Origin) (*Cache, error) {
+	l, err := net.Listen("tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	cache := &Cache{AddrPort: netip.MustParseAddrPort(l.Addr().String()), listener: l, origins: origins}
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -97,5 +107,5 @@ func Serve(t *testing.T, newest byte, origins []Origin) *Cache {
 			}()
 		}
 	}()
-	return cache
+	return cache, nil
 }

@@ -67,6 +67,28 @@ jobs:
       - run: make container container-test
         if: ${{ steps.changes.outputs.need != 'docs' }}
 
+  topology:
+    name: Topology
+    runs-on: routedbits-dind
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2 # with the commit that a pull request is compared to
+          persist-credentials: false
+      - name: Find out what has changed
+        id: changes
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          echo "need=$(build/changes.sh <"$RUNNER_TEMP/changed")" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+        with:
+          go-version-file: go.mod
+      - run: make container topology-test
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+
   # A pull request boots the images in the tests that find most: installation and
   # upgrade, two routers, too little memory. All tests run if it changes the images
   # or these tests, and always on main and for a release.
@@ -127,7 +149,7 @@ jobs:
   # The one check to look at before a merge, whatever jobs there are.
   passed:
     name: All passed
-    needs: [lint, tests, container, vm]
+    needs: [lint, tests, container, topology, vm]
     if: ${{ always() }}
     runs-on: routedbits-dind
     timeout-minutes: 5
@@ -136,4 +158,4 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          [ "$RESULTS" = "success success success success" ]
+          [ "$RESULTS" = "success success success success success" ]

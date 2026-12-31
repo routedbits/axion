@@ -74,6 +74,7 @@ with the same key. Run it before a release.
 | Checks / Lint | `make lint` |
 | Checks / Tests | `make test`, and refuses a coverage below 85 % |
 | Checks / Container | Builds and tests the container image |
+| Checks / Topology | Connects several routers in containers and tests what they do together |
 | Checks / VM tests | Builds the images and boots them |
 | Checks / Coverage report | Writes the coverage of the changed files into the pull request |
 | Checks / All passed | Sums up those above, except for the report |
@@ -82,7 +83,7 @@ with the same key. Run it before a release.
 To save time, the virtual machines of a pull request run the most important tests only:
 installation and upgrade, two routers, and too little memory. All of them run if it changes the
 images or these tests (`build/changes.sh` decides), after each merge, and for a release. If only
-documentation changes, there is no container and no virtual machine.
+documentation changes, none of the container, topology and VM tests run.
 
 GitHub enforces checks in private repositories with a paid plan only. With one, or once the
 repository is public, protect `main`: require a pull request with one approval and the checks

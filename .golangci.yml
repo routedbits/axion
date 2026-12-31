@@ -31,4 +31,4 @@ linters:
 formatters:
   enable: [gofmt]
 run:
-  build-tags: [e2e, container]
+  build-tags: [e2e, container, topology]

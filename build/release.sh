@@ -25,7 +25,7 @@ if [ -n "${NOTES:-}" ]; then
 	} >"$PAGE.new"
 	mv "$PAGE.new" "$PAGE"
 fi
-make container container-test "VERSION=$VERSION"
+make container container-test topology-test "VERSION=$VERSION"
 make image "VERSION=$VERSION"
 make e2e
 [ -z "${OLD:-}" ] || make e2e "OLD=$OLD" E2E="-run TestUpgradeFromOlder"
