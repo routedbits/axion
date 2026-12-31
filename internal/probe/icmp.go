@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -63,7 +64,7 @@ func open(o Options) (transport, error) {
 	if err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
-	go s.receive()
+	supervise.Go("probe", s.receive)
 	return s, nil
 }
 

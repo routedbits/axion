@@ -81,7 +81,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "processes", help: "All processes, the busiest first", run: noArgs(showProcesses), data: true},
 				{name: "memory", help: "Memory, and what was done to protect it", run: noArgs(showMemory), data: true},
 				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
-				{name: "services", help: "Processes and their health", run: noArgs(showServices), data: true},
+				{name: "services", help: "Processes and parts of the management daemon, and their health; one of them with its log", run: showServices, data: true, complete: completeService},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
 				{name: "version", help: "Version of axion and its main parts", run: noArgs(showVersion), data: true},
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
@@ -136,8 +136,8 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "clock", help: "Manage the clock", sub: []*command{
 					{name: "set", help: "Set date and time by hand", run: requestClock, ready: atLeast(1), complete: hint("<yyyy-mm-dd hh:mm:ss>", "Time in UTC, or like 2026-12-30T14:05:00+01:00")},
 				}},
-				{name: "service", help: "Manage processes", sub: []*command{
-					{name: "restart", help: "Restart a process", run: restartService, ready: atLeast(1), complete: completeService},
+				{name: "service", help: "Manage services", sub: []*command{
+					{name: "restart", help: "Restart a process, or a part of the management daemon", run: restartService, ready: atLeast(1), complete: completeService},
 				}},
 				{name: "software", help: "Manage system images", sub: []*command{
 					{name: "add", help: "Install an image into the unused slot", run: requestUpgrade, ready: atLeast(1),
@@ -448,6 +448,9 @@ func showMemory(s *Shell, ctx context.Context) error {
 		s.table(func(row func(...any)) {
 			row("Process", "Resident", "Compressed")
 			for _, x := range r.Services {
+				if x.Part {
+					continue // of a process that is listed
+				}
 				row(x.Name, fmt.Sprintf("%d MiB", x.Memory>>20), fmt.Sprintf("%d MiB", x.Swapped>>20))
 			}
 		})

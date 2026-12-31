@@ -44,6 +44,7 @@ import (
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sshd"
+	"github.com/routedbits/axion/internal/supervise"
 	export "github.com/routedbits/axion/internal/telemetry"
 	"github.com/routedbits/axion/internal/vrf"
 )
@@ -55,6 +56,8 @@ type parts struct {
 	container bool
 	log       *slog.Logger
 	logs      *logs.Buffer
+	tasks     *supervise.Supervisor
+	again     chan struct{} // asks to apply the configuration again
 
 	// The machine and what runs on it.
 	machine  *platform.Machine
@@ -85,8 +88,8 @@ type parts struct {
 
 // build creates all parts, but runs none of them. Some use p.engine and p.logins,
 // which come last: such functions must not be called before build returns.
-func build(version string, buffer *logs.Buffer, log *slog.Logger, container bool, exit func()) (*parts, error) {
-	p := &parts{version: version, container: container, log: log, logs: buffer}
+func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervise.Supervisor, container bool, exit func()) (*parts, error) {
+	p := &parts{version: version, container: container, log: log, logs: buffer, tasks: tasks, again: make(chan struct{}, 1)}
 	cert, fingerprint, err := api.Certificate(filepath.Join(configDir, "tls.pem"))
 	if err != nil {
 		return nil, err
@@ -103,27 +106,28 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, container bool
 		StartTimeout: 20 * time.Second,
 	}
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
-	p.gateways = gateway.New(log)
+	p.gateways = gateway.New(p.logOf("gateway-checks"))
 	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
-	p.names = names.New(log, outbound.Resolver.LookupNetIP)
+	p.names = names.New(p.logOf("server-names"), outbound.Resolver.LookupNetIP)
 	p.leases = &dhcp.Manager{
 		Net:    netif.Kernel{},
 		Socket: filepath.Join(runDir, "dhcp.sock"),
-		Log:    log,
+		Log:    p.logOf("dhcp"),
+		Parts:  tasks,
 	}
 	p.buildMachine(exit)
 
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	p.backups = &backup.Manager{
 		Dir:     configDir,
-		Log:     log,
+		Log:     p.logOf("backup"),
 		History: store.List,
 		Key:     func() (ssh.Signer, error) { return sshd.HostKey(filepath.Join(configDir, "backup.key")) },
 		Hide:    p.hideSecrets,
 	}
 	p.certificates = &certs.Manager{
 		Dir:        filepath.Join(configDir, "acme"),
-		Log:        log,
+		Log:        p.logOf("certificates"),
 		HTTP:       http.DefaultClient,
 		Cloudflare: certs.CloudflareAPI,
 		DialDNS: func(ctx context.Context, network, server string) (net.Conn, error) {
@@ -147,7 +151,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, container bool
 		Server:       api.HTTPServer(p.server.MetricsHandler(), log),
 		Certificates: p.certificates.Get,
 	}
-	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log}
+	exporter := &export.Exporter{Buffer: buffer, Collect: sources.Collect, Log: log, Parts: tasks}
 
 	p.engine, err = engine.New(backup.Store{Store: store, Saved: p.backups.Saved}, log, p.features(exporter)...)
 	if err != nil {
@@ -160,6 +164,9 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, container bool
 	p.remote.Server = api.HTTPServer(p.handler, log)
 	return p, nil
 }
+
+// logOf returns the log of a part, whose messages users can find by its name.
+func (p *parts) logOf(part string) *slog.Logger { return p.log.With("part", part) }
 
 // buildMachine creates what looks after the machine.
 func (p *parts) buildMachine(exit func()) {
@@ -178,6 +185,7 @@ func (p *parts) buildMachine(exit func()) {
 		Log:      p.log,
 		Exit:     exit,
 		Watchdog: "/dev/watchdog",
+		Parts:    p.tasks,
 		Checks: map[string]func(context.Context) error{
 			health.Bird:  p.router.Ping,
 			health.Axion: answers(client.Unix(Socket)),
@@ -186,14 +194,14 @@ func (p *parts) buildMachine(exit func()) {
 	p.guard = &memguard.Guard{
 		Proc:   "/proc",
 		File:   filepath.Join(runDir, "memory.json"),
-		Log:    p.log,
+		Log:    p.logOf("memory-protection"),
 		Reboot: p.machine.Reboot,
 		Events: "/sys/fs/cgroup/bird/memory.events",
 		PID:    func() int { return p.watch.PID(health.Bird) },
 		Apply:  func(ctx context.Context) error { return p.engine.Reapply(ctx) },
 	}
 	p.clock = &clock.Client{
-		Log:    p.log,
+		Log:    p.logOf("ntp"),
 		Kernel: clock.System{},
 		Lookup: outbound.Resolver.LookupHost,
 		Dial: func(ctx context.Context, instance, network, address string) (net.Conn, error) {
@@ -204,7 +212,7 @@ func (p *parts) buildMachine(exit func()) {
 		Sys:  "/sys",
 		Dev:  "/dev",
 		Proc: "/proc",
-		Log:  p.log,
+		Log:  p.logOf("guest-agent"),
 		Machine: guest.Machine{
 			Identity: func() (guest.Identity, error) {
 				i, err := p.machine.Info()
@@ -298,7 +306,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Held:      p.guard.Held,
 		Names:     p.names,
 		Gateways:  p.gateways,
-		BMP:       &relay.Relay{Log: p.log, Sessions: peers(p.router)},
+		BMP:       &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks},
 		DHCP:      p.leases,
 		System:    sys,
 		Backup:    p.backups,

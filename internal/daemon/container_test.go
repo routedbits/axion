@@ -17,7 +17,7 @@ func TestSupervise(t *testing.T) {
 	go func() {
 		defer close(done)
 		// Fails twice, then stays.
-		supervise(ctx, slog.New(slog.DiscardHandler), time.Millisecond, "sh", "-c",
+		keep(ctx, slog.New(slog.DiscardHandler), time.Millisecond, "sh", "-c",
 			`echo x >>"$0"; [ $(wc -l <"$0") -ge 3 ] || exit 1; exec sleep 60`, file)
 	}()
 	starts := func() int {

@@ -15,6 +15,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/probe"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const maxHops = 30
@@ -392,8 +393,7 @@ func mtr(s *Shell, ctx context.Context, args []string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	failed := make(chan error, 1)
-	go func() { failed <- client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, p.add) }()
+	failed := supervise.Result("cli", func() error { return client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, p.add) })
 	var problem error
 	err = s.live(ctx, 500*time.Millisecond, func(context.Context) error {
 		select {

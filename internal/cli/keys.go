@@ -3,6 +3,8 @@ package cli
 import (
 	"io"
 	"sync"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -37,7 +39,7 @@ type keys struct {
 func newKeys(rw io.ReadWriter) *keys {
 	k := &keys{Writer: rw}
 	k.changed.L = &k.mu
-	go k.pump(rw)
+	supervise.Go("cli", func() { k.pump(rw) })
 	return k
 }
 

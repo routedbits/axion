@@ -52,7 +52,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system processes` | All processes, the busiest first | yes |
 | `show system memory` | Memory, and what was done to protect it | yes |
 | `show system packages` | Software in the image: versions and licenses | yes |
-| `show system services` | Processes and their health | yes |
+| `show system services` | Processes and parts of the management daemon, and their health; one of them with its log | yes |
 | `show system disks` | Installation targets | yes |
 | `show system version` | Version of axion and its main parts | yes |
 | `show system software` | Installed system images | yes |
@@ -86,7 +86,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request system reboot` | Restart the machine |  |
 | `request system resume-bgp` | Start BGP and RPKI again after they were stopped for want of memory |  |
 | `request system clock set` | Set date and time by hand |  |
-| `request system service restart` | Restart a process |  |
+| `request system service restart` | Restart a process, or a part of the management daemon |  |
 | `request system software add` | Install an image into the unused slot |  |
 | `request system software boot` | Select the slot for the next start |  |
 | `request system software rollback` | Boot the other slot next time |  |

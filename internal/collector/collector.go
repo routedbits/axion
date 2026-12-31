@@ -108,6 +108,9 @@ func (s Sources) services(_ context.Context, m *metrics.Set) error {
 	for _, x := range l {
 		m.Add("axion_service_healthy", metrics.Gauge, "Whether the service works", boolean(x.Healthy), "service", x.Name)
 		m.Add("axion_service_restarts_total", metrics.Counter, "Restarts since the management daemon started", float64(x.Restarts), "service", x.Name)
+		if x.Part {
+			continue // nobody knows what it uses
+		}
 		m.Add("axion_service_memory_bytes", metrics.Gauge, "Resident memory", float64(x.Memory), "service", x.Name)
 		m.Add("axion_service_swapped_bytes", metrics.Gauge, "Memory in the swap", float64(x.Swapped), "service", x.Name)
 		m.Add("axion_service_cpu_seconds_total", metrics.Counter, "Used CPU time", x.CPU, "service", x.Name)

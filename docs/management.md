@@ -515,4 +515,4 @@ telemetry {
 | `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
 | `axion_backup_success == 0` | The configuration cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
-| `increase(axion_service_restarts_total[1h]) > 0` | A service crashed |
+| `increase(axion_service_restarts_total[1h]) > 0` | A service or a part of the daemon failed |

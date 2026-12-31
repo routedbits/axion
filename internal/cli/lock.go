@@ -7,6 +7,7 @@ import (
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 func runConfigure(s *Shell, ctx context.Context) error {
@@ -27,15 +28,15 @@ func runConfigure(s *Shell, ctx context.Context) error {
 func runExclusive(s *Shell, ctx context.Context) error {
 	// It outlives this command.
 	held, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	got, ended := make(chan api.Lock, 1), make(chan error, 1)
-	over := make(chan struct{})
-	go func(c client.Client) {
+	got, over := make(chan api.Lock, 1), make(chan struct{})
+	c := *s.Client
+	ended := supervise.Result("cli", func() error {
 		defer close(over)
-		ended <- client.Stream(held, &c, "POST", "/v1/config/lock", nil, nil, func(l api.Lock) error {
+		return client.Stream(held, &c, "POST", "/v1/config/lock", nil, nil, func(l api.Lock) error {
 			got <- l // there is only one
 			return nil
 		})
-	}(*s.Client)
+	})
 	select {
 	case l := <-got:
 		s.Client.SetLock(l.ID)

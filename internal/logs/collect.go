@@ -28,20 +28,21 @@ func ListenSyslog(ctx context.Context, socket string, b *Buffer) error {
 	if err := os.Chmod(socket, 0o666); err != nil { //nolint:gosec // programs without privileges log as well
 		return errors.Join(err, conn.Close())
 	}
-	context.AfterFunc(ctx, func() { _ = conn.Close() })
-	go func() {
-		buf := make([]byte, 8192)
-		for {
-			n, err := conn.Read(buf)
-			if errors.Is(err, net.ErrClosed) {
-				return
-			}
-			if n > 0 {
-				b.Append(parseSyslog(string(buf[:n]), time.Now()))
-			}
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
+	defer func() { _ = conn.Close() }()
+	buf := make([]byte, 8192)
+	for {
+		n, err := conn.Read(buf)
+		if ctx.Err() != nil {
+			return nil
 		}
-	}()
-	return nil
+		if errors.Is(err, net.ErrClosed) {
+			return err
+		}
+		if n > 0 {
+			b.Append(parseSyslog(string(buf[:n]), time.Now()))
+		}
+	}
 }
 
 // <priority>Mmm dd hh:mm:ss program[pid]: message
@@ -70,9 +71,9 @@ func clean(s string) string {
 	}, strings.ToValidUTF8(s, "?"))
 }
 
-// ReadKernel reads kernel messages, beginning with the oldest that the kernel
-// has, until ctx ends.
-func ReadKernel(ctx context.Context, file string, b *Buffer) error {
+// ReadKernel reads kernel messages until ctx ends, beginning with the oldest that
+// the kernel has, or only new ones.
+func ReadKernel(ctx context.Context, file string, onlyNew bool, b *Buffer) error {
 	f, err := os.Open(file)
 	if err != nil {
 		return err
@@ -82,12 +83,20 @@ func ReadKernel(ctx context.Context, file string, b *Buffer) error {
 		return errors.Join(err, f.Close())
 	}
 	booted := time.Now().Add(-time.Duration(up.Nano()))
-	context.AfterFunc(ctx, func() { _ = f.Close() })
-	go readKernel(f, booted, b)
+	defer context.AfterFunc(ctx, func() { _ = f.Close() })()
+	defer func() { _ = f.Close() }()
+	if onlyNew {
+		if _, err := f.Seek(0, io.SeekEnd); err != nil {
+			return err
+		}
+	}
+	if err := readKernel(f, booted, b); ctx.Err() == nil {
+		return err
+	}
 	return nil
 }
 
-func readKernel(r io.Reader, booted time.Time, b *Buffer) {
+func readKernel(r io.Reader, booted time.Time, b *Buffer) error {
 	buf := make([]byte, 8192) // each read returns one record
 	for {
 		n, err := r.Read(buf)
@@ -95,7 +104,7 @@ func readKernel(r io.Reader, booted time.Time, b *Buffer) {
 			continue // records were overwritten, reading goes on after them
 		}
 		if err != nil {
-			return
+			return err
 		}
 		if e, ok := parseKernel(string(buf[:n]), booted); ok {
 			b.Append(e)

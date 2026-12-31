@@ -6,11 +6,13 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // Config is the desired set of destinations.
@@ -28,6 +30,7 @@ type Exporter struct {
 	Buffer  *logs.Buffer
 	Collect func(ctx context.Context) *metrics.Set
 	Log     *slog.Logger
+	Parts   *supervise.Supervisor
 
 	mu    sync.Mutex
 	tasks map[string]*task
@@ -35,9 +38,8 @@ type Exporter struct {
 
 type task struct {
 	settings any
-	stop     context.CancelFunc
-	done     chan struct{}
-	pos      uint64 // of the next log message; valid after done
+	stop     func() // and waits
+	pos      uint64 // of the next log message; valid after stop
 }
 
 // Configure starts and stops tasks.
@@ -65,7 +67,6 @@ func (x *Exporter) Configure(c Config) {
 	for name, t := range x.tasks {
 		if !reflect.DeepEqual(t.settings, want[name]) {
 			t.stop()
-			<-t.done
 			positions[name] = t.pos
 			delete(x.tasks, name)
 		}
@@ -78,22 +79,31 @@ func (x *Exporter) Configure(c Config) {
 }
 
 func (x *Exporter) start(name string, settings any, pos uint64) *task {
-	ctx, stop := context.WithCancel(context.Background())
-	t := &task{settings: settings, stop: stop, done: make(chan struct{}), pos: pos}
-	log := x.Log.With("destination", name)
-	go func() {
-		defer close(t.done)
+	t := &task{settings: settings, pos: pos}
+	part := strings.Replace(name, " ", ":", 1)
+	interrupts := ""
+	if _, ok := settings.(RemoteWrite); ok {
+		interrupts = "nothing, but metrics that were not sent yet are lost"
+	}
+	log := x.Log.With("part", part)
+	run := func(ctx context.Context) {
 		switch s := settings.(type) {
 		case Syslog:
 			c := &syslogConn{Syslog: s}
 			defer c.close()
-			t.pos = shipLogs(ctx, x.Buffer, s.filter(), pos, c.send, log)
+			shipLogs(ctx, x.Buffer, s.filter(), &t.pos, c.send, log)
 		case Loki:
-			t.pos = shipLogs(ctx, x.Buffer, s.filter(), pos, s.send, log)
+			shipLogs(ctx, x.Buffer, s.filter(), &t.pos, s.send, log)
 		case RemoteWrite:
 			shipMetrics(ctx, s, x.Collect, log)
 		}
-	}()
+	}
+	t.stop = x.Parts.Go(context.Background(), supervise.Part{
+		Name:       part,
+		Help:       "Sends logs or metrics to another system",
+		Interrupts: interrupts,
+		Run:        supervise.Loop(run),
+	}).Stop
 	return t
 }
 
@@ -157,30 +167,32 @@ func retry(ctx context.Context, log *slog.Logger, refused *time.Time, send func(
 	}
 }
 
-// shipLogs sends messages from pos on until ctx ends and returns the position
-// after the last one. The buffer is the queue: what it forgets while a
+// shipLogs sends messages from pos on until ctx ends. It moves pos before it sends,
+// so that messages which make it panic are not sent again and again. The buffer is the queue: what it forgets while a
 // destination does not work is lost.
-func shipLogs(ctx context.Context, b *logs.Buffer, f logs.Filter, pos uint64, send func(context.Context, []logs.Entry) error, log *slog.Logger) uint64 {
+func shipLogs(ctx context.Context, b *logs.Buffer, f logs.Filter, pos *uint64, send func(context.Context, []logs.Entry) error, log *slog.Logger) {
 	var refused time.Time
 	for {
-		entries, next, lost, err := b.Next(ctx, f, pos, batchSize)
+		entries, next, lost, err := b.Next(ctx, f, *pos, batchSize)
 		if err != nil {
-			return pos
+			return
 		}
-		if lost > 0 && pos > 1 {
+		if lost > 0 && *pos > 1 {
 			log.Warn("messages were overwritten before they could be sent", "count", lost)
 		}
+		from := *pos
+		*pos = next
 		if len(entries) > 0 {
 			retry(ctx, log, &refused, func(ctx context.Context) error { return send(ctx, entries) })
 		}
 		if ctx.Err() != nil {
-			return pos // possibly sent twice, but not lost
+			*pos = from // possibly sent twice, but not lost
+			return
 		}
-		pos = next
 		if len(entries) < batchSize {
 			select {
 			case <-ctx.Done():
-				return pos
+				return
 			case <-time.After(batchDelay):
 			}
 		}

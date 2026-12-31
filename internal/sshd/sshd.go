@@ -29,6 +29,7 @@ import (
 	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features/system"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -122,7 +123,7 @@ func (s *Server) accept(l net.Listener) {
 			continue
 		}
 		if p := s.admit(c); p != nil {
-			go s.connection(p)
+			supervise.Go("ssh", func() { s.connection(p) })
 		} else {
 			_ = c.Close()
 		}
@@ -272,8 +273,8 @@ func (s *Server) connection(c *pending) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go ssh.DiscardRequests(requests)
-	go s.probe(ctx, conn, credential)
+	supervise.Go("ssh", func() { ssh.DiscardRequests(requests) })
+	supervise.Go("ssh", func() { s.probe(ctx, conn, credential) })
 	var sessions sync.WaitGroup
 	open := make(chan struct{}, 4)
 	for ch := range channels {
@@ -291,7 +292,9 @@ func (s *Server) connection(c *pending) {
 		if err != nil {
 			break
 		}
-		sessions.Go(func() {
+		sessions.Add(1)
+		supervise.Go("ssh", func() {
+			defer sessions.Done()
 			defer func() { <-open }()
 			s.session(ctx, &Session{ReadWriter: channel, Errors: channel.Stderr(), User: conn.User(), From: auth.Host(c.RemoteAddr().String()), Credential: credential}, channel, reqs)
 		})
@@ -326,11 +329,11 @@ func (s *Server) probe(ctx context.Context, conn ssh.Conn, credential auth.Crede
 			return
 		}
 		if lost == 1 { // the others are still waiting
-			go func() {
+			supervise.Go("ssh", func() {
 				if _, _, err := conn.SendRequest("keepalive@openssh.com", true, nil); err == nil {
 					answers <- struct{}{}
 				}
-			}()
+			})
 		}
 	}
 }
@@ -353,7 +356,7 @@ func (s *Server) session(ctx context.Context, sess *Session, ch ssh.Channel, req
 	done := make(chan struct{})
 	start := func() {
 		started = true
-		go func() {
+		supervise.Go("ssh", func() {
 			defer close(done)
 			status := struct{ Status uint32 }{}
 			if err := s.serve(ctx, sess); err != nil {
@@ -362,7 +365,7 @@ func (s *Server) session(ctx context.Context, sess *Session, ch ssh.Channel, req
 			}
 			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(status))
 			_ = ch.Close()
-		}()
+		})
 	}
 	for r := range reqs {
 		ok := false

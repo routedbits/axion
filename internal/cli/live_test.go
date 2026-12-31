@@ -192,7 +192,10 @@ func TestShowState(t *testing.T) {
 		"show bmp":                                                {"collector  start"},
 		"show dhcp":                                               {"eth0       default   192.0.2.1/24  192.0.2.254  192.0.2.53    192.0.2.254  1h0m"},
 		"show route summary":                                      {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
-		"show system services":                                    {"bird     healthy    bird    7  1h1m", "axion    no answer"},
+		"show system services":                                    {"bird     healthy    bird    7  1h1m", "axion    no answer", "ntp      healthy", "parts of the management daemon"},
+		"show system services ntp":                                {"Sets the clock", "panic: broken", "A restart interrupts  nothing"},
+		"show system services bird":                               {"all BGP sessions", "5.0 MiB"},
+		"request system service restart ntp":                      {""},
 		"show interfaces eth0.200":                                {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
 		"show interfaces eth0 plug":                               {"eth0: SFP ACME LR"},
 		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
@@ -231,7 +234,7 @@ func TestShowState(t *testing.T) {
 	for line, want := range map[string]string{
 		"show bgp neighbor 192.0.2.77": "no neighbor", "clear bgp neighbor": "usage", "show bgp 192.0.2.2": "show bgp neighbor", "clear bgp neighbor 192.0.2.9": "no neighbor", "show log level loud": "one of",
 		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
-		"show firewall filter X": "no filter X", "monitor firewall filter X": "no filter X", "show firewall filter": "the name of one filter is needed", "show route instance x": "no routing instance", "show route vrf x inet6": "no routing instance", "show route inet inet6": "exclude each other", "request system service restart": "usage", "request system service restart x": "no such service",
+		"show firewall filter X": "no filter X", "monitor firewall filter X": "no filter X", "show firewall filter": "the name of one filter is needed", "show route instance x": "no routing instance", "show route vrf x inet6": "no routing instance", "show route inet inet6": "exclude each other", "request system service restart": "usage", "request system service restart x": "no such service", "show system services x": "no such service",
 		"show interfaces eth0 x": "usage", "show interfaces detail pluggables": "usage", "show interfaces eth7 pluggables": "no interface eth7", "show interfaces pluggables x": "unexpected", "monitor interfaces a b": "usage", "show bgp neighbor a b": "unexpected", "show route advertised": "usage",
 	} {
 		r.fails(line, want)

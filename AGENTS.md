@@ -31,6 +31,7 @@ before a change that crosses packages.
 | `internal/api`, `internal/client`, `internal/cli` | HTTP API, its client, the command line on top |
 | `internal/bird`, `netif`, `dhcp`, `vrf` | Talk to BIRD, the kernel, DHCP clients |
 | `internal/logs`, `telemetry`, `collector`, `metrics` | Logs and metrics |
+| `internal/supervise` | Runs the parts of the daemon and starts those again that fail |
 | `internal/health`, `platform`, `image` | Watchdog, machine, A/B images |
 | `internal/guest` | Guest agent and power button of virtual machines |
 | `internal/privileged` | The few operations that run as root, for the daemon that does not |
@@ -58,6 +59,11 @@ before a change that crosses packages.
   forgot a statement.
 * **The daemon is not root.** What needs root is an operation in
   `internal/privileged` that is harmless whoever asks for it.
+* **One part must not take others down.** Never write a bare `go`: `internal/supervise` runs
+  background work. What runs all the time is a `supervise.Part` with a name and help for
+  users, returns when its context ends, and calls `supervise.Busy` around work that could hang. What is
+  large or handles much data from strangers becomes a process of its own, with a user and a
+  memory limit.
 * **Memory counts.** No data per route in the daemon, no walks through whole
   tables, no dependency without a reason that is worth its size.
 * **What is not configured costs no memory**, wherever possible: an optional

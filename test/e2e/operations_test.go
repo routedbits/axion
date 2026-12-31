@@ -149,7 +149,8 @@ func TestOperations(t *testing.T) {
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
 		"show users":                            "10.0.2.2",
-		"show system services":                  "axion    healthy  axion",
+		"show system services":                  "kernel-log",
+		"show system services axion":            "User                  axion",
 		"show route summary":                    "red",
 		"show metrics":                          `instance="red"`,
 		"show firewall":                         "control-plane",

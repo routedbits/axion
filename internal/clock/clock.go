@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -183,7 +185,10 @@ func (c *Client) Run(ctx context.Context) {
 		wait := time.Duration(1<<63 - 1)
 		if len(servers) > 0 && c.Unavailable == "" {
 			wait = retry
-			if offset, err := c.round(ctx, servers, instance, poll); err == nil {
+			done := supervise.Busy(ctx)
+			offset, err := c.round(ctx, servers, instance, poll)
+			done()
+			if err == nil {
 				// Ask less often while the clock is good.
 				if offset.Abs() < 5*time.Millisecond {
 					poll = min(2*poll, maxPoll)
@@ -293,7 +298,10 @@ func (c *Client) ask(ctx context.Context, servers []string, instance string) []S
 		if s.Error != "" {
 			continue
 		}
-		wg.Go(func() {
+		wg.Add(1)
+		supervise.Go("ntp", func() {
+			defer wg.Done()
+			s.Error = "internal error, see the log" // if this panics
 			ctx, cancel := context.WithTimeout(ctx, answerTime)
 			defer cancel()
 			conn, err := c.Dial(ctx, instance, "udp", net.JoinHostPort(s.Address, port))
@@ -301,7 +309,7 @@ func (c *Client) ask(ctx context.Context, servers []string, instance string) []S
 				err = measure(ctx, conn, s)
 				_ = conn.Close()
 			}
-			if err != nil {
+			if s.Error = ""; err != nil {
 				s.Error = err.Error()
 				if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() {
 					s.Error = "no answer"

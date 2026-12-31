@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/routedbits/axion/internal/probe"
+	"github.com/routedbits/axion/internal/supervise"
 	"github.com/routedbits/axion/internal/vrf"
 )
 
@@ -153,6 +154,7 @@ func (t *Tracker) Status() []Status {
 
 // Run watches until ctx ends.
 func (t *Tracker) Run(ctx context.Context) {
+	defer t.end()
 	var again <-chan time.Time
 	for {
 		t.start(ctx)
@@ -165,9 +167,24 @@ func (t *Tracker) Run(ctx context.Context) {
 		case <-again:
 		}
 		again = nil
-		if err := t.Changed(ctx); err != nil && ctx.Err() == nil {
+		done := supervise.Busy(ctx)
+		err := t.Changed(ctx)
+		done()
+		if err != nil && ctx.Err() == nil {
 			t.Log.Error("cannot change the routes of a gateway", "error", err)
 			again = time.After(retry)
+		}
+	}
+}
+
+// end lets the next Run start all of them again.
+func (t *Tracker) end() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, s := range t.known {
+		if s.stop != nil {
+			s.stop()
+			s.stop = nil
 		}
 	}
 }
@@ -179,7 +196,15 @@ func (t *Tracker) start(ctx context.Context) {
 		if s.stop == nil {
 			own, stop := context.WithCancel(ctx)
 			s.stop = stop
-			go t.watch(own, c, s)
+			supervise.Go("gateway-checks", func() {
+				for own.Err() == nil { // it only returns early after a panic
+					supervise.Guard("gateway-checks", func() { t.watch(own, c, s) })
+					select {
+					case <-own.Done():
+					case <-time.After(retry):
+					}
+				}
+			})
 		}
 	}
 }

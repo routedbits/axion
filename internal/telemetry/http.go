@@ -21,6 +21,7 @@ import (
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/supervise"
 	"github.com/routedbits/axion/internal/vrf"
 )
 
@@ -142,10 +143,9 @@ const backlog = 120
 func shipMetrics(ctx context.Context, r RemoteWrite, collect func(context.Context) *metrics.Set, log *slog.Logger) {
 	var refused time.Time
 	queue := make(chan []byte, backlog)
-	collected := make(chan struct{})
-	defer func() { <-collected }()
-	go func() {
-		defer close(collected)
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	collected := supervise.Result("remote-write", func() error {
 		extra := slices.Concat(r.Labels, []metrics.Label{{Name: "job", Value: "axion"}, {Name: "instance", Value: cmp.Or(r.Hostname, "axion")}})
 		tick := time.NewTicker(r.Interval)
 		defer tick.Stop()
@@ -162,14 +162,14 @@ func shipMetrics(ctx context.Context, r RemoteWrite, collect func(context.Contex
 			}
 			select {
 			case <-ctx.Done():
-				return
+				return nil
 			case <-tick.C:
 			}
 		}
-	}()
+	})
 	for {
 		select {
-		case <-ctx.Done():
+		case <-collected: // it has ended, because of ctx or a panic
 			return
 		case body := <-queue:
 			retry(ctx, log, &refused, func(ctx context.Context) error {

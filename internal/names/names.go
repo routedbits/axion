@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -67,9 +69,11 @@ func (c *Cache) Run(ctx context.Context) {
 	failed := map[string]bool{} // reported already
 	for {
 		wait := refresh
+		done := supervise.Busy(ctx)
 		if !c.update(ctx, failed) {
 			wait = retry
 		}
+		done()
 		select {
 		case <-ctx.Done():
 			return

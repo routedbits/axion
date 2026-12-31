@@ -165,6 +165,7 @@ func (l *Sockets) Set(addrs []string, serve func(net.Listener)) error {
 			l.open = map[string]net.Listener{}
 		}
 		l.open[a+"%"+device] = ln
+		// essential: nobody can log in without it
 		go serve(ln)
 	}
 	return errors.Join(errs...)

@@ -4,6 +4,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -30,6 +31,7 @@ import (
 	"github.com/routedbits/axion/internal/platform"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sshd"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // Paths of the running system.
@@ -61,32 +63,34 @@ func Run(ctx context.Context, version string, container bool) error {
 	if container {
 		return run(ctx, version, buffer, slog.New(logs.Handler(buffer, os.Stdout)), true)
 	}
-	log := slog.New(logs.Handler(buffer, nil))
-	go func() {
-		if err := logs.ReadKernel(ctx, "/dev/kmsg", buffer); err != nil {
-			log.Error("kernel messages will be missing", "error", err)
-		}
-	}()
-	return run(ctx, version, buffer, log, false)
+	return run(ctx, version, buffer, slog.New(logs.Handler(buffer, nil)), false)
 }
 
 func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Logger, container bool) error {
 	ctx, exit := context.WithCancel(ctx)
 	defer exit()
-	collectSyslog(ctx, buffer, log)
+	slog.SetDefault(log)
+	tasks := &supervise.Supervisor{Log: log, Exit: exit}
+	collectLogs(ctx, tasks, buffer, container)
 	health.RecordCrashes(filepath.Join(runDir, "crash"), log)
 	outbound.Install()
 	// Trade a little CPU for memory: the daemon is idle most of the time.
 	debug.SetGCPercent(30)
 	debug.SetMemoryLimit(memoryLimit)
 
-	p, err := build(version, buffer, log, container, exit)
+	p, err := build(version, buffer, log, tasks, container, exit)
 	if err != nil {
 		return err
 	}
+	tasks.Again = func() {
+		select {
+		case p.again <- struct{}{}:
+		default: // it is about to be
+		}
+	}
 	p.guard.Load()
 	p.connect(ctx)
-	go p.report("DHCP will not work", func() error { return p.leases.Run(ctx) }) // boot needs it
+	tasks.Go(ctx, supervise.Part{Name: "dhcp", Help: "Reports of the DHCP clients", Run: p.leases.Run}) // boot needs it
 
 	// The firewall is applied first. Nobody can log in locally before all of it is.
 	healthy := p.boot(ctx)
@@ -95,10 +99,12 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		return err
 	}
 	errs := make(chan error, 1)
+	// essential: without it nobody can manage the router, so the daemon starts anew
 	go func() { errs <- api.HTTPServer(api.Local(p.handler), log).Serve(local) }()
 	p.start(ctx)
 	log.Info("ready", "version", version, "slot", p.machine.Slot)
 	if healthy != nil {
+		// essential: if this fails, new software must not be kept
 		go p.confirm(ctx, healthy)
 	}
 	select {
@@ -109,13 +115,6 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 			return nil
 		}
 		return err
-	}
-}
-
-// report logs why something has ended that should run all the time.
-func (p *parts) report(problem string, run func() error) {
-	if err := run(); err != nil {
-		p.log.Error(problem, "error", err)
 	}
 }
 
@@ -143,14 +142,21 @@ func (p *parts) boot(ctx context.Context) (healthy func(context.Context) error) 
 	}
 	if bootErr != nil {
 		p.log.Error("startup configuration has problems", "error", bootErr)
-		// Above all, the router must not stay without its firewall.
-		go func() {
-			if p.retry(ctx) {
-				applied.Store(true)
+	}
+	// Above all, the router must not stay without its firewall.
+	failed := bootErr != nil
+	p.tasks.Go(ctx, supervise.Part{Name: "configuration", Help: "Applies the configuration again when something has failed", Run: supervise.Loop(func(ctx context.Context) {
+		repair(ctx, p.again, failed, bootRetry, func(ctx context.Context) error {
+			if !p.container {
+				nameCards(p.engine, p.log) // new ones may have been missed
+			}
+			err := p.engine.Reapply(ctx)
+			if err == nil && !applied.Swap(true) {
 				p.log.Info("the configuration is applied completely now")
 			}
-		}()
-	}
+			return err
+		})
+	})})
 	if recovery {
 		return nil
 	}
@@ -162,62 +168,72 @@ func (p *parts) boot(ctx context.Context) (healthy func(context.Context) error) 
 	}
 }
 
-// retry applies the configuration until that works, or returns false once ctx ends.
-func (p *parts) retry(ctx context.Context) bool {
-	t := time.NewTicker(bootRetry)
-	defer t.Stop()
+// repair applies the configuration when it is asked to, and tries until that works.
+func repair(ctx context.Context, wanted <-chan struct{}, failed bool, pause time.Duration, apply func(context.Context) error) {
 	for {
+		var retry <-chan time.Time
+		if failed {
+			retry = time.After(pause)
+		}
 		select {
 		case <-ctx.Done():
-			return false
-		case <-t.C:
+			return
+		case <-wanted:
+		case <-retry:
 		}
-		if p.engine.Reapply(ctx) == nil {
-			return true
-		}
+		done := supervise.Busy(ctx)
+		failed = apply(ctx) != nil
+		done()
 	}
 }
 
 // start runs everything that works in the background.
 func (p *parts) start(ctx context.Context) {
-	go p.links.Run(ctx)
-	go p.report("new network cards will not be noticed", func() error {
+	run := func(name, help string, f func(context.Context)) {
+		p.tasks.Go(ctx, supervise.Part{Name: name, Help: help, Run: supervise.Loop(f)})
+	}
+	p.tasks.Go(ctx, supervise.Part{Name: "network-cards", Help: "Notices new network cards", Run: func(ctx context.Context) error {
 		return netif.WatchCards(ctx, func(names []string) { p.newCards(ctx, names) })
-	})
-	go p.watch.Run(ctx)
-	go p.clock.Run(ctx)
-	go p.names.Run(ctx)
-	go p.cpu.Run(ctx)
-	go p.gateways.Run(ctx)
-	go p.certificates.Run(ctx)
-	go p.backups.Run(ctx)
+	}})
+	run("interfaces", "Rates and changes of the interfaces", p.links.Run)
+	run("watchdog", "Restarts the daemon or the machine if they hang", p.watch.Run)
+	run("bird-watchdog", "Restarts BIRD if it hangs", p.watch.RunBird)
+	run("ntp", "Sets the clock", p.clock.Run)
+	run("cpu", "Measures what the processors do", p.cpu.Run)
+	run("server-names", "Looks up the names of servers in the configuration", p.names.Run)
+	run("gateway-checks", "Pings the gateways of static routes", p.gateways.Run)
+	run("certificates", "Obtains and renews certificates", p.certificates.Run)
+	run("backup", "Copies the configuration to git repositories", p.backups.Run)
 	if p.container {
 		// Whoever runs the container limits its memory, and the pressure is
 		// that of the whole host.
 		p.guard.Unavailable("a container has the memory that its host gives it")
 		return
 	}
-	go p.guard.Run(ctx)
-	go p.guest.Run(ctx)
-	for _, dev := range guest.Buttons("/sys", "/dev") {
-		go func() {
-			if err := guest.WatchButton(ctx, dev, p.log, p.machine.PowerOff); err != nil {
-				p.log.Warn("the power button does nothing", "error", err)
-			}
-		}()
+	run("memory-protection", "Stops BGP before the machine hangs for want of memory", p.guard.Run)
+	if guest.Channel("/sys", "/dev") != "" {
+		run("guest-agent", "Answers the host of this virtual machine", p.guest.Run)
+	}
+	for i, dev := range guest.Buttons("/sys", "/dev") {
+		name := fmt.Sprintf("power-button:%d", i)
+		p.tasks.Go(ctx, supervise.Part{Name: name, Help: "Turns the machine off when it is pressed", Run: func(ctx context.Context) error {
+			return guest.WatchButton(ctx, dev, p.logOf(name), p.machine.PowerOff)
+		}})
 	}
 }
 
 // newCards configures network cards that have appeared.
 func (p *parts) newCards(ctx context.Context, names []string) {
-	p.log.Info("new network cards", "names", names)
+	defer supervise.Busy(ctx)()
+	log := p.logOf("network-cards")
+	log.Info("new network cards", "names", names)
 	if !p.container {
-		nameCards(p.engine, p.log)
+		nameCards(p.engine, log)
 	} else if err := netif.DemoteDefaultRoutes(); err != nil { // the runtime has set it again
-		p.log.Error("the default route of the container runtime may take precedence", "error", err)
+		log.Error("the default route of the container runtime may take precedence", "error", err)
 	}
 	if err := p.engine.Reapply(ctx); err != nil {
-		p.log.Error("cannot configure everything", "error", err)
+		log.Error("cannot configure everything", "error", err)
 	}
 }
 
@@ -277,13 +293,21 @@ func answers(c *client.Client) func(context.Context) error {
 	}
 }
 
-// collectSyslog receives the messages of other programs, first of all BIRD.
-func collectSyslog(ctx context.Context, buffer *logs.Buffer, log *slog.Logger) {
-	go func() {
-		if err := logs.ListenSyslog(ctx, syslogFile, buffer); err != nil {
-			log.Error("messages of other programs will be missing", "error", err)
-		}
-	}()
+// collectLogs receives the messages of other programs, first of all BIRD, and those of
+// the kernel. A container does not see the latter.
+func collectLogs(ctx context.Context, tasks *supervise.Supervisor, buffer *logs.Buffer, container bool) {
+	tasks.Go(ctx, supervise.Part{Name: "syslog", Help: "Messages of other programs", Run: func(ctx context.Context) error {
+		return logs.ListenSyslog(ctx, syslogFile, buffer)
+	}})
+	if container {
+		return
+	}
+	again := false
+	tasks.Go(ctx, supervise.Part{Name: "kernel-log", Help: "Messages of the kernel", Run: func(ctx context.Context) error {
+		onlyNew := again
+		again = true
+		return logs.ReadKernel(ctx, "/dev/kmsg", onlyNew, buffer)
+	}})
 }
 
 // nameCards must run before any interface is configured.

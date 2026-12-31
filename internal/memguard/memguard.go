@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // DefaultRetry is the first pause; each further one takes twice as long.
@@ -161,7 +162,9 @@ func (g *Guard) Run(ctx context.Context) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
+		done := supervise.Busy(ctx)
 		g.step(ctx)
+		done()
 		select {
 		case <-ctx.Done():
 			return

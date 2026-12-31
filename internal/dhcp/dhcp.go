@@ -21,6 +21,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // Client is an interface that needs an address.
@@ -70,14 +72,14 @@ type Manager struct {
 	Changed func()
 	// Command returns the client to run. Replaced in tests.
 	Command func(ctx context.Context, c Client, args ...string) *exec.Cmd
+	Parts   *supervise.Supervisor
 
 	mu      sync.Mutex
 	running map[Client]*run
 }
 
 type run struct {
-	stop  context.CancelFunc
-	done  chan struct{}
+	stop  func() // and waits
 	lease *Lease
 }
 
@@ -140,6 +142,7 @@ func (m *Manager) Run(ctx context.Context) error {
 		return err
 	}
 	defer context.AfterFunc(ctx, func() { _ = l.Close() })()
+	defer func() { _ = l.Close() }()
 	buf := make([]byte, 64<<10)
 	for {
 		n, _, err := l.ReadFrom(buf)
@@ -154,7 +157,9 @@ func (m *Manager) Run(ctx context.Context) error {
 			m.Log.Warn("report of a DHCP client is not readable", "error", err)
 			continue
 		}
+		done := supervise.Busy(ctx)
 		m.handle(e)
+		done()
 	}
 }
 
@@ -168,8 +173,7 @@ func (m *Manager) Set(clients []Client) error {
 	var errs []error
 	for c, r := range m.running {
 		if !slices.Contains(clients, c) {
-			r.stop()
-			<-r.done // it does not wait for the lock
+			r.stop() // it does not wait for the lock
 			if r.lease != nil {
 				errs = append(errs, m.Net.DropLease(*r.lease))
 			}
@@ -178,27 +182,24 @@ func (m *Manager) Set(clients []Client) error {
 	}
 	for _, c := range clients {
 		if m.running[c] == nil {
-			ctx, stop := context.WithCancel(context.Background())
-			r := &run{stop: stop, done: make(chan struct{})}
-			m.running[c] = r
-			go func() {
-				defer close(r.done)
-				m.supervise(ctx, c)
-			}()
+			m.running[c] = &run{stop: m.Parts.Go(context.Background(), supervise.Part{
+				Name: map[bool]string{false: "dhcp:", true: "dhcp6:"}[c.V6] + c.Interface,
+				Help: "Address from a DHCP server",
+				Run:  func(ctx context.Context) error { return m.keep(ctx, c) },
+			}).Stop}
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// supervise keeps a client running.
-func (m *Manager) supervise(ctx context.Context, c Client) {
+// keep keeps a client running.
+func (m *Manager) keep(ctx context.Context, c Client) error {
 	// The kernel ends the client together with this thread, in case the whole
 	// process crashes.
 	runtime.LockOSThread()
 	self, err := os.Executable()
 	if err != nil {
-		m.Log.Error("DHCP is not possible", "error", err)
-		return
+		return err
 	}
 	command := m.Command
 	if command == nil {
@@ -230,12 +231,12 @@ func (m *Manager) supervise(ctx context.Context, c Client) {
 		cmd.Stdout, cmd.Stderr = &out, &out
 		err := cmd.Run()
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 		m.Log.Warn("the DHCP client ended, starting it again", "client", c.String(), "error", err, "output", lastLine(string(out)))
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-time.After(retry):
 		}
 	}
@@ -305,7 +306,7 @@ func (m *Manager) handle(e event) {
 		m.Log.Info("DHCP lease", "client", c.String(), "address", l.Address.String(), "server", l.Server, "expires", l.Expires)
 	}
 	if (old == nil && len(l.DNS) > 0 || old != nil && !slices.Equal(old.DNS, l.DNS)) && m.Changed != nil {
-		go m.Changed() // it may call Set
+		supervise.Go("dhcp", m.Changed) // it may call Set
 	}
 }
 
