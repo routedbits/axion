@@ -430,6 +430,71 @@ func TestTwoRouters(t *testing.T) {
 	i, err := client.Get[api.Info](ctx, r1, "/v1/system", nil)
 	check(t, err)
 	t.Logf("with BGP, WireGuard and firewall: %d of %d MiB available", i.MemoryFree>>20, i.MemoryTotal>>20)
+
+	sourceCheck(t, r1, routers[1])
+}
+
+// sourceCheck asks the kernel that ships: how it looks up addresses in routing instances
+// differs between versions. All other cases are in test/topology.
+func sourceCheck(t *testing.T, r1, r2 *client.Client) {
+	load := func(c *client.Client, mode, text string) {
+		t.Helper()
+		check(t, c.Load(ctx, "text", mode, strings.NewReader(text)))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+	}
+	load(r2, "merge", `interfaces { dum5 { family inet { address 10.50.0.2/32; address 10.60.0.2/32; } family inet6 { address 2001:db8:50::2/128; address 2001:db8:60::2/128; } } }`)
+	for mode, dropped := range map[string]map[string]uint64{
+		"strict": {"50": 3, "60": 3},
+		"loose":  {"50": 0, "60": 3},
+	} {
+		load(r1, "replace", management("r1")+fmt.Sprintf(`interfaces {
+  eth1 { family inet { address 192.0.2.1/24; } family inet6 { address 2001:db8::1/64; } }
+  dum5 { family inet { address 10.50.0.1/24; } family inet6 { address 2001:db8:50::1/64; } }
+  dum6 { family inet { address 10.60.0.1/24; } family inet6 { address 2001:db8:60::1/64; } }
+}
+routing-instances { red { interface [ eth1 dum5 ]; } }
+firewall { source-check { interface eth1 { inet %[1]s; inet6 %[1]s; } } }`, mode))
+		for _, f := range []struct{ name, target, own, other string }{
+			{"inet", "192.0.2.1", "192.0.2.2", "10.%s.0.2"}, {"inet6", "2001:db8::1", "2001:db8::2", "2001:db8:%s::2"},
+		} {
+			ping := func(from string) (answers int) {
+				t.Helper()
+				check(t, client.Stream(ctx, r2, "POST", "/v1/probe", nil, api.ProbeRequest{Target: f.target, Source: from, Count: 3, IntervalMS: 200}, func(e api.ProbeEvent) error {
+					if e.Result != nil && e.Result.Kind == probe.Reply {
+						answers++
+					}
+					return nil
+				}))
+				return answers
+			}
+			count := func() uint64 {
+				t.Helper()
+				l, err := client.Get[[]firewall.Filter](ctx, r1, "/v1/firewall/filters", nil)
+				check(t, err)
+				i := slices.IndexFunc(l, func(x firewall.Filter) bool { return x.Name == firewall.SourceCheck })
+				if i < 0 {
+					t.Fatalf("no source check: %+v", l)
+				}
+				j := slices.IndexFunc(l[i].Terms, func(x firewall.Term) bool { return x.Name == "eth1/"+f.name })
+				return l[i].Terms[j].Packets
+			}
+			for end := time.Now().Add(patience); ping(f.own) == 0; {
+				if time.Now().After(end) {
+					t.Fatalf("%s: %s does not reach %s", mode, f.own, f.target)
+				}
+			}
+			if n := count(); n != 0 {
+				t.Errorf("%s: %d packets from %s were dropped", mode, n, f.own)
+			}
+			for network, want := range dropped {
+				from, before := fmt.Sprintf(f.other, network), count()
+				ping(from)
+				if got := count() - before; got != want {
+					t.Errorf("%s: %d packets from %s were dropped, want %d", mode, got, from, want)
+				}
+			}
+		}
+	}
 }
 
 // TestInterfaceNames moves network cards around between boots.
