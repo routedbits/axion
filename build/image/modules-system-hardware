@@ -16,6 +16,10 @@ atlantic
 be2net
 qede
 coretemp
-# Keyboard
+# Keyboard. The controllers too: the initramfs only loads them if the system
+# image is on USB.
+xhci-pci
+ehci-pci
+uhci-hcd
 usbhid
 hid-generic
