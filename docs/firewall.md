@@ -168,12 +168,71 @@ never sees one half of the connections.
 without), BGP from your neighbors, SSH and the API, and with DHCPv6 UDP from
 port 547 to 546. Commit it with `commit confirmed`.
 
+## Source addresses that cannot be right
+
+A customer should only send packets from addresses that are theirs. Otherwise they can
+attack others in somebody else's name (BCP 38 and 84). The routing table knows which
+addresses these are:
+
+```axion
+interfaces {
+    eth1 {
+        description "Customer with one connection";
+        family inet {
+            address 203.0.113.1/24;
+        }
+        family inet6 {
+            address 2001:db8:1::1/64;
+        }
+    }
+    eth2 {
+        description "Customer with a second provider";
+        family inet {
+            address 198.51.100.1/24;
+        }
+    }
+}
+firewall {
+    source-check {
+        interface eth1 {
+            inet strict;
+            inet6 strict;
+        }
+        interface eth2 {
+            inet loose;
+        }
+    }
+}
+```
+
+| Mode | A packet passes if | For |
+|---|---|---|
+| `strict` | the best route to its source leaves through this interface | Customers with one connection |
+| `loose` | there is any route to its source | Customers and peers with several connections |
+
+* It is off by default. **`strict` drops good packets if they come in on another path than
+  the way back**, such as from a customer who has a second provider. Do not use it
+  towards transits.
+* If the way back is shared between several interfaces, `strict` accepts all of them with
+  IPv4. With IPv6 it may not: use `loose`.
+* **A default route is a route.** With one, `loose` only drops what is routed to
+  `discard`. This includes the one that Docker gives to a container. With a full table and without a default route, it drops all addresses that
+  nobody announces.
+* Both modes drop packets *from* prefixes that are routed to `discard`, and those that
+  pretend to come from the router itself.
+* In a routing instance, only its own routes count.
+* It concerns all packets that arrive, also those to the router itself. Link-local
+  addresses, neighbor discovery and DHCP go on working.
+
+Commit it with `commit confirmed`, and look at `show firewall source-check`.
+
 ## State
 
 ```
 show firewall                 all filters: terms in their order, packets and bytes
 show firewall input           only the filter used there; also forward and output
 show firewall control-plane   what the protection of the router has dropped
+show firewall source-check    what was dropped for its source address, per interface
 show firewall filter NAME     one filter, also if it is not in use
 show firewall rules           what the kernel has, in nftables language (super-user)
 monitor firewall              packet rates, live; takes input, filter NAME and so on

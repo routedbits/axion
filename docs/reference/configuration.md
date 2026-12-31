@@ -19,6 +19,10 @@ Packet filters.
 | `control-plane icmp-rate <1..10000000>` | ICMP packets per second (default: 200) |
 | `control-plane management-rate <1..10000000>` | New API connections per second and source (default: 20) |
 | `control-plane other-rate <1..10000000>` | Packets per second that belong to no known service (default: 2000) |
+| `source-check` | Drop packets whose source address the routing table says cannot be right |
+| `source-check interface <ethN[.UNIT]|dumN|wgN>` | Interface on which packets arrive |
+| `source-check interface <ethN[.UNIT]|dumN|wgN> inet strict \| loose` | IPv4; strict: the route back leaves here, loose: there is a route |
+| `source-check interface <ethN[.UNIT]|dumN|wgN> inet6 strict \| loose` | IPv6; strict: the route back leaves here, loose: there is a route |
 | `filter <name>` | Ordered list of terms |
 | `filter <name> default-action accept \| discard \| reject` | For packets no term decides on (default: discard) |
 | `filter <name> term <name>` | Rule |
