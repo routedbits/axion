@@ -7,7 +7,7 @@ topology:
   defaults:
     kind: linux
     # AXION_IMAGE=axion:latest selects the one from "make container".
-    image: ${AXION_IMAGE:=ghcr.io/routedbits/axion:0.1.0-rc.2}
+    image: ${AXION_IMAGE:=ghcr.io/routedbits/axion:latest}
   nodes:
     r1:
       binds:

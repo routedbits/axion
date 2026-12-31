@@ -6,7 +6,7 @@ first, see [Get the image](#get-the-image).
 ```sh
 docker run -d --name r1 --cap-add NET_ADMIN --cap-add NET_BROADCAST \
   --sysctl net.ipv4.ip_forward=1 --sysctl net.ipv6.conf.all.forwarding=1 \
-  -v r1-config:/config ghcr.io/routedbits/axion:0.1.0-rc.2
+  -v r1-config:/config ghcr.io/routedbits/axion:latest
 docker exec -it r1 axion
 ```
 
@@ -14,7 +14,7 @@ docker exec -it r1 axion
 
 | From | |
 |---|---|
-| The registry | `ghcr.io/routedbits/axion:<version>`, for each release. There is no `latest`: always name a version, so that a lab does not change by itself |
+| The registry | `ghcr.io/routedbits/axion:latest` is the newest release, without pre-releases. Docker keeps the one it has until you run `docker pull`. To stay with a version, name it: `ghcr.io/routedbits/axion:1.2.3` |
 | The file of a release | `docker load < axion-1.2.3-container.tar.gz` for machines that cannot reach the registry. The image is then called `axion:1.2.3` |
 | The source | `make container` builds `axion:latest` |
 
@@ -175,14 +175,14 @@ topology:
   nodes:
     r1:
       kind: linux
-      image: ghcr.io/routedbits/axion:0.1.0-rc.2
+      image: ghcr.io/routedbits/axion:latest
       binds:
         - r1.conf:/config/startup.conf:ro   # read at the first start only
       volumes:
         - lab-r1:/config                    # optional: keeps what you commit
     r2:
       kind: linux
-      image: ghcr.io/routedbits/axion:0.1.0-rc.2
+      image: ghcr.io/routedbits/axion:latest
   links:
     - endpoints: ["r1:eth1", "r2:eth1"]
 ```

@@ -109,10 +109,10 @@ run the failed job again, or delete the draft and its tag, fix the problem, and 
 
 The notes become part of the images: `help releases` shows them.
 
-Afterwards, change the version of the image in `docs/containers.md` and
-`examples/containerlab/axion.clab.yml`. If you give up a release whose image was pushed
-already, delete that version under *Packages*. The visibility of the image is a setting of its
-own there: it stays private if the repository becomes public.
+The container image gets the version as its tag, and `latest` unless it is a pre-release. If you
+give up a release whose image was pushed already, delete that version under *Packages*. The
+visibility of the image is a setting of its own there: it stays private if the repository becomes
+public.
 
 To try the whole process, use a version such as `v1.2.3-rc.1` and select *Set as a pre-release*.
 
