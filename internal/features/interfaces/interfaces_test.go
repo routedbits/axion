@@ -512,6 +512,13 @@ func TestInstances(t *testing.T) {
 	if len(f.log) > 0 {
 		t.Errorf("nothing changed, but %v", f.log)
 	}
+	const twice = "interfaces { eth0 { family inet { address 192.0.2.1/24; } } eth1 { family inet { address 192.0.2.1/24; } } } "
+	validate := func(text string) []error {
+		return Feature{}.Validate(testutil.Config(t, append(Feature{}.Schema(), node), twice+text))
+	}
+	testutil.WantErrors(t, validate("routing-instances { red { interface eth0; } }"))
+	testutil.WantErrors(t, validate("routing-instances { red { interface eth0; } blue { interface eth1; } }"))
+	testutil.WantErrors(t, validate("routing-instances { red { interface [ eth0 eth1 ]; } }"), "eth1: address 192.0.2.1 is already used on eth0")
 	apply("interfaces { eth0; }")
 	if find(f.links, "vrf-red") != nil || find(f.links, "eth0").Instance != "" {
 		t.Errorf("devices %+v", f.links)
