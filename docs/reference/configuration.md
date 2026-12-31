@@ -128,6 +128,7 @@ Settings shared by all routing protocols.
 | `forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install; those that none decides on are installed |
 | `forwarding-table source-address [ <address> ]` | Source of packets sent by this router, one per family |
 | `forwarding-table multipath <2..64>` | Share traffic between up to this many equal paths |
+| `forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
 | `static <prefix/length>` | Static route |
 | `static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
 | `static <prefix/length> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
@@ -385,6 +386,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> routing-options forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install; those that none decides on are installed |
 | `routing-instances <instance> routing-options forwarding-table source-address [ <address> ]` | Source of packets sent by this router, one per family |
 | `routing-instances <instance> routing-options forwarding-table multipath <2..64>` | Share traffic between up to this many equal paths |
+| `routing-instances <instance> routing-options forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
 | `routing-instances <instance> routing-options static <prefix/length>` | Static route |
 | `routing-instances <instance> routing-options static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
 | `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |

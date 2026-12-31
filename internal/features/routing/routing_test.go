@@ -270,10 +270,10 @@ func TestRenderKernelAndRPKI(t *testing.T) {
     term rest { from family inet; then reject; } }
   policy-statement SAFE { term invalid { from rpki invalid; then reject; } }
 }
-routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address [ 192.0.2.1 2001:db8::1 ]; multipath 4; }
+routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address [ 192.0.2.1 2001:db8::1 ]; multipath 4; check-interval 3600; }
   rpki { server a-1 { address 192.0.2.9; port 3323; } server b { address 2001:db8::9; } } }`))
 	for _, want := range []string{
-		"protocol kernel kernel4 { merge paths on limit 4; scan time 900; ipv4 { table master4; import none; export filter { if proto = \"direct1\" then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",
+		"protocol kernel kernel4 { merge paths on limit 4; scan time 3600; ipv4 { table master4; import none; export filter { if proto = \"direct1\" then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",
 		"krt_prefsrc = 2001:db8::1; policy_FIB_1();", "{0,22}",
 		"(net.type = NET_IP4 && roa_check(rpki4, net, bgp_path.last) = ROA_INVALID)",
 		"protocol rpki rpki_a_m1 {\n\tmax version 1;\n\tdescription \"a-1\";", "remote 192.0.2.9 port 3323;", "remote 2001:db8::9 port 323;",

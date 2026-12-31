@@ -185,3 +185,22 @@ policy-options {
     }
 }
 ```
+
+### Missing and wrong routes
+
+Every 15 minutes the router compares the kernel with its routing table. It installs
+routes that are missing, because the kernel refused them or another program removed
+them, and corrects those that differ. New routes and changes do not wait for that.
+
+With a full table, the comparison takes seconds, during which routes do not change.
+`check-interval` sets how often it happens, in seconds, for each routing instance:
+
+```
+set routing-options forwarding-table check-interval 3600
+```
+
+* **A change of `check-interval` interrupts traffic**: all routes of the instance are
+  removed from the kernel and installed again. With a million routes that takes about ten
+  seconds.
+* `show route summary` shows how many routes there are, and how many are in the kernel.
+* `show log` has the reason if the kernel refused a route.

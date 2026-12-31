@@ -120,6 +120,7 @@ func renderKernel(w *writer, i instance, pc *compiler) {
 	if n := ft.Str("multipath"); n != "" {
 		merge = " merge paths on limit " + n + ";"
 	}
+	scan := cmp.Or(ft.Str("check-interval"), kernelScan)
 	for _, v4 := range []bool{true, false} {
 		f := map[bool]string{true: "4", false: "6"}[v4]
 		source := ""
@@ -135,8 +136,8 @@ func renderKernel(w *writer, i instance, pc *compiler) {
 			// Multihop sessions need to know the way to their neighbor.
 			learnOption, learn = " learn;", fmt.Sprintf("where krt_source ~ [ %d, %d ]", netif.RouteDHCP, netif.RouteRA)
 		}
-		w.line("protocol kernel %s {%s%s%s scan time %d; ipv%s { table %s; import %s; export filter { if proto = %q then reject; %s%saccept; }; }; }",
-			i.name("kernel"+f), number, merge, learnOption, kernelScan, f, i.table(v4), learn, i.name("direct1"), source, policies)
+		w.line("protocol kernel %s {%s%s%s scan time %s; ipv%s { table %s; import %s; export filter { if proto = %q then reject; %s%saccept; }; }; }",
+			i.name("kernel"+f), number, merge, learnOption, scan, f, i.table(v4), learn, i.name("direct1"), source, policies)
 	}
 }
 
@@ -154,9 +155,10 @@ func learns(i instance, v4 bool) bool {
 func learned(family *config.Node) bool { return family.Has("dhcp") || family.Has("autoconf") }
 
 // kernelScan is how often BIRD compares the kernel with its own table, in
-// seconds. That walks through all routes, which is expensive with a full
-// table, and only repairs what somebody else has broken.
-const kernelScan = 900
+// seconds, unless configured. That walks through all routes, during which BIRD
+// stands still, for seconds with a full table. It only repairs what somebody
+// else has broken or what the kernel refused.
+const kernelScan = "900"
 
 func renderRPKI(w *writer, servers []*config.Node, address lookup) {
 	if len(servers) == 0 {
