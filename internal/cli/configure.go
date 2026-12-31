@@ -25,6 +25,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 	}
 	configCommands = []*command{
 		{name: "commit", help: "Activate the changes", run: runCommit, ready: func(args []string) bool { return len(args) == 0 || args[len(args)-1] != "comment" }, complete: completeCommit},
+		{name: "copy", help: "Copy what has a name: copy <path> to <path>", run: runTransfer("copy"), ready: transferReady, complete: completeTransfer},
 		{name: "delete", help: "Remove a statement", run: editOp("delete"), ready: atLeast(1), complete: here},
 		{name: "edit", help: "Move to a level of the hierarchy", run: runEdit, ready: atLeast(1), complete: here},
 		{name: "exit", help: "Go up a level or leave configuration mode", run: noArgs(runExit), sub: []*command{
@@ -41,6 +42,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "replace", help: "Replace the candidate", run: runLoad("text", "replace")},
 			{name: "set", help: "Run set and delete commands", run: runLoad("set", "merge")},
 		}},
+		{name: "rename", help: "Give another name, also where it is used: rename <path> to <path>", run: runTransfer("rename"), ready: transferReady, complete: completeTransfer},
 		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: completeCommits},
 		{name: "run", help: "Run a command of operational mode, such as: run show interfaces", run: runOperational, ready: func([]string) bool { return false }, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 			defer func() { s.configuring = true }()

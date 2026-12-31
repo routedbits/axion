@@ -88,7 +88,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/config/history` | read-only | Commits |
 | `GET /v1/config/complete` | read-only | What may follow `path` |
 | `GET /v1/config/schema` | read-only | Explains the statement `path=...`, from the top or by its name |
-| `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after` |
+| `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after`, and `rename` and `copy` with the new path in `to`. After `rename`, `references` has the statements that changed as well |
 | `PUT /v1/config/candidate` | super-user | A whole configuration, `mode`, `format` |
 | `POST /v1/config/check` | super-user | Check the candidate |
 | `GET /v1/config/lock` | read-only | Who has locked the configuration, or `null` |

@@ -44,7 +44,10 @@ const (
 var (
 	entryType = schema.Match("<ethN|dumN|wgN>", `eth`+number+`|`+virtual)
 	// NameType accepts the names of interfaces, those of units included.
-	NameType = schema.Match("<ethN[.UNIT]|dumN|wgN>", `eth`+number+`(\.`+number+`)?|`+virtual)
+	NameType = schema.Pointing(schema.Match("<ethN[.UNIT]|dumN|wgN>", `eth`+number+`(\.`+number+`)?|`+virtual), Path,
+		func(_ string, path []string) string {
+			return strings.Join(slices.DeleteFunc(slices.Clone(path[1:]), func(s string) bool { return s == "unit" }), ".")
+		})
 )
 
 // outerType is a VLAN ID with an optional TPID in front of it.
@@ -99,6 +102,15 @@ func List(c *config.Node) (out []Interface) {
 		}
 	}
 	return out
+}
+
+// Path is where an interface or unit is in the configuration.
+func Path(name string) []string {
+	card, unit, ok := strings.Cut(name, ".")
+	if ok {
+		return []string{"interfaces", card, "unit", unit}
+	}
+	return []string{"interfaces", card}
 }
 
 // Find returns the configuration of an interface or unit, or nil.

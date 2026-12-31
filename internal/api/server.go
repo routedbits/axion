@@ -502,6 +502,7 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var renamed *EditResult
 	err = s.Engine.Edit(r.Header.Get(lockHeader), func(c *config.Node) error {
 		for _, op := range req.Operations {
 			var err error
@@ -512,6 +513,14 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request) (any, error) {
 				err = c.Delete(op.Path)
 			case "before", "after":
 				err = c.Move(op.Path, op.Ref, op.Op == "after")
+			case "rename":
+				var l []string
+				if l, err = c.Rename(op.Path, op.To); renamed == nil {
+					renamed = &EditResult{References: []string{}}
+				}
+				renamed.References = append(renamed.References, l...)
+			case "copy":
+				err = c.Copy(op.Path, op.To)
 			default:
 				err = fmt.Errorf("unknown operation %q", op.Op)
 			}
@@ -521,7 +530,10 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		return nil
 	})
-	return nil, err
+	if err != nil || renamed == nil {
+		return nil, err
+	}
+	return renamed, nil
 }
 
 func (s *Server) load(w http.ResponseWriter, r *http.Request) (any, error) {

@@ -73,6 +73,32 @@ EOF
 
 A line with a single dot ends what follows `load`.
 
+## Rename and copy
+
+Everything in the configuration that has a name can get another one, or be copied with
+all that is in it:
+
+```
+rename policy-options policy-statement IN to policy-statement IMPORT-TRANSIT
+copy firewall filter EDGE term web to term web-test
+edit protocols bgp
+copy group UPSTREAMS neighbor 192.0.2.1 to neighbor 192.0.2.9
+rename group UPSTREAMS neighbor 192.0.2.1 to group OTHERS neighbor 192.0.2.1
+```
+
+* Behind `to` is another name at the same place, or a path from the current level to
+  another place for the same kind of thing, also in a routing instance.
+* `rename` changes everything that refers to the old name, and lists it. `copy` changes
+  nothing else.
+* The new name must not exist. If anything does not fit, nothing changes.
+* What is renamed keeps its place in the order, a copy comes directly behind the original.
+  `insert` moves it.
+* A copy also has the addresses and VLAN tags of the original. The commit fails until they
+  are different, where that is necessary.
+* **For BGP and the kernel, a neighbor or routing instance with another name is a new one:
+  its sessions start again.** To rename an interface moves its configuration to another
+  card. Policies, filters and groups can be renamed while they are in use.
+
 ## More than one administrator
 
 The candidate is shared: everybody edits the same one, and a `commit` activates the
