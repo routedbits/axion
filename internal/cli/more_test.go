@@ -48,6 +48,10 @@ func TestLongOutput(t *testing.T) {
 			t.Errorf("%s stops: %q", line, s)
 		}
 	}
+	// The next routes are loaded when the user gets there.
+	if s := enter("show route\r", "root@r1> "); !strings.Contains(s, "10.0.0.0/8") || !strings.Contains(s, "11.0.0.0/8") || strings.Contains(s, "are shown") {
+		t.Errorf("not all routes: %q", s)
+	}
 	enter("show metrics\r", stop)
 	enter("q", "root@r1> ")
 	enter("configure\r", "root@r1# ")

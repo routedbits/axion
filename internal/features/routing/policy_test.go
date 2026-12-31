@@ -275,12 +275,12 @@ protocol pipe { table t_dst; peer table t_src; import filter { ` + fn + `(); rej
 	var got []string
 	for range 50 {
 		time.Sleep(100 * time.Millisecond)
-		routes, _, err := d.Routes(context.Background(), bird.RouteQuery{Table: "t_dst"})
+		page, err := d.Routes(context.Background(), bird.RouteQuery{Table: "t_dst", Family: bird.Inet})
 		if err != nil {
 			continue
 		}
 		got = nil
-		for _, r := range routes {
+		for _, r := range page.Routes {
 			got = append(got, strings.Join([]string{r.Prefix, r.LocalPref, r.MED, r.ASPath, r.Communities, r.ExtendedCommunities}, "|"))
 		}
 		if len(got) >= 3 {

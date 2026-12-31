@@ -391,9 +391,11 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 }
 
 // neighborRouteOptions are for a command that has the neighbor already.
-var neighborRouteOptions = options{{name: bird.Inet, help: "Only IPv4"}, {name: bird.Inet6, help: "Only IPv6"}, {name: "detail", help: "Everything that is known about each route"}, {name: "active", help: "Only routes that are used, the best of each prefix"}, instanceOption}
+var neighborRouteOptions = options{{name: bird.Inet, help: "Only IPv4"}, {name: bird.Inet6, help: "Only IPv6"}, {name: "detail", help: "Everything that is known about each route"}, {name: "active", help: "Only routes that are used, the best of each prefix"}, instanceOption,
+	{name: "after", value: "<prefix>", help: "Continue behind this prefix"}}
 
-var routeOptions = options{{name: bird.Inet, help: "IPv4, which is the default"}, {name: bird.Inet6, help: "IPv6"}, neighborRouteOptions[2], neighborRouteOptions[3], {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption}
+var routeOptions = options{{name: bird.Inet, help: "IPv4, which is the default"}, {name: bird.Inet6, help: "IPv6"}, neighborRouteOptions[2], neighborRouteOptions[3], {name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}, instanceOption,
+	neighborRouteOptions[5]}
 
 var completeRoute = hint("<address|prefix>", "Best match for an address, or an exact prefix")
 
@@ -406,8 +408,9 @@ func showRoute(view string) func(*Shell, context.Context, []string) error {
 		if (view == bird.Advertised || view == bird.Received) && o["neighbor"] == "" {
 			return fmt.Errorf("usage: show route %s [<address|prefix>] neighbor <address> [vrf <instance>]", view)
 		}
-		if o[bird.Inet6] == "" && o["neighbor"] == "" && len(dest) == 0 {
-			o[bird.Inet] = bird.Inet
+		if o[bird.Inet]+o[bird.Inet6]+o["neighbor"] == "" && len(dest) == 0 {
+			family := map[bool]string{true: bird.Inet6, false: bird.Inet}[strings.Contains(o["after"], ":")]
+			o[family] = family
 		}
 		return s.routesOf(ctx, view, o, dest)
 	}
@@ -417,33 +420,52 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 	if o[bird.Inet] != "" && o[bird.Inet6] != "" {
 		return errors.New("inet and inet6 exclude each other")
 	}
-	r, err := s.Client.Routes(ctx, bird.RouteQuery{View: view, Family: o[bird.Inet] + o[bird.Inet6], Instance: o["vrf"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != ""})
+	q := bird.RouteQuery{View: view, Family: o[bird.Inet] + o[bird.Inet6], Instance: o["vrf"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != "", After: o["after"]}
+	r, err := s.Client.Routes(ctx, q)
 	if err != nil {
 		return err
 	}
-	if view == bird.Filtered && len(r.Routes) == 0 && !s.json {
+	if view == bird.Filtered && len(r.Routes) == 0 && q.After == "" && !s.json {
 		s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
 		return nil
 	}
-	if o["detail"] != "" {
-		return s.show(r, func() {
+	if s.json {
+		return s.show(r, nil)
+	}
+	for shown, rest := 0, endPages; ; {
+		if o["detail"] != "" {
 			for i, x := range r.Routes {
-				if i > 0 {
+				if shown+i > 0 {
 					s.printf("\n")
 				}
 				s.routeDetail(x)
 			}
-			s.truncated(r)
-		})
+		} else {
+			s.routes(r.Routes)
+		}
+		shown += len(r.Routes)
+		if !r.Truncated {
+			return nil
+		}
+		// Who pages gets the next routes when the last ones have been seen.
+		m, paged := s.Out.(*pager)
+		if paged && m.all {
+			rest--
+		}
+		if !paged || m.quit || m.view != "" || rest == 0 || q.For != "" {
+			s.printf("%s of %s routes are shown.\n", count(uint64(shown)), count(uint64(r.Total)))
+			return nil
+		}
+		q.After = r.Routes[len(r.Routes)-1].Prefix
+		if r, err = s.Client.Routes(ctx, q); err != nil {
+			return err
+		}
 	}
-	return s.routes(r)
 }
 
-func (s *Shell) truncated(r api.Routes) {
-	if r.Truncated {
-		s.printf("Only the first %d routes are shown.\n", len(r.Routes))
-	}
-}
+// endPages is how many pages of routes are loaded after "G, to the end": a full table
+// has more than a thousand of them.
+const endPages = 10
 
 // wellKnown are the names of communities with a meaning for all networks.
 var wellKnown = map[string]string{
@@ -487,30 +509,27 @@ func (s *Shell) routeDetail(r *bird.Route) {
 	})
 }
 
-func (s *Shell) routes(r api.Routes) error {
-	return s.show(r, func() {
-		s.table(func(row func(...any)) {
-			row("  Prefix", "Protocol", optional(4, "Pref"), "Next hop", optional(5, "Interface"), optional(6, "Age"), optional(2, "LocPref"), optional(3, "MED"), "AS path")
-			for _, x := range r.Routes {
-				prefix := "  " + x.Prefix
-				if x.Active {
-					prefix = s.paint(green, "*") + " " + x.Prefix
-				}
-				hops := x.NextHops
-				if x.Type != "unicast" || len(hops) == 0 {
-					hops = []string{x.Type}
-				}
-				for i, h := range hops {
-					gateway, device := hop(h)
-					if i > 0 && s.columns() > 0 { // programs and "| match" look at single lines
-						row("", "", "", gateway, device)
-						continue
-					}
-					row(prefix, x.Protocol, x.Preference, gateway, device, age(x.Age), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
-				}
+func (s *Shell) routes(l []*bird.Route) {
+	s.table(func(row func(...any)) {
+		row("  Prefix", "Protocol", optional(4, "Pref"), "Next hop", optional(5, "Interface"), optional(6, "Age"), optional(2, "LocPref"), optional(3, "MED"), "AS path")
+		for _, x := range l {
+			prefix := "  " + x.Prefix
+			if x.Active {
+				prefix = s.paint(green, "*") + " " + x.Prefix
 			}
-		})
-		s.truncated(r)
+			hops := x.NextHops
+			if x.Type != "unicast" || len(hops) == 0 {
+				hops = []string{x.Type}
+			}
+			for i, h := range hops {
+				gateway, device := hop(h)
+				if i > 0 && s.columns() > 0 { // programs and "| match" look at single lines
+					row("", "", "", gateway, device)
+					continue
+				}
+				row(prefix, x.Protocol, x.Preference, gateway, device, age(x.Age), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
+			}
+		}
 	})
 }
 

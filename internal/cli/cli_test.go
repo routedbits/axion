@@ -204,7 +204,7 @@ func TestShowCommands(t *testing.T) {
 		"show firewall forward":                  {"There is no filter for forward, all packets are accepted."},
 		"show firewall control-plane":            {"management"},
 		"show firewall filter SPARE":             {"(default)"},
-		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "65001 IGP", "blackhole", "Only the first 2 routes"},
+		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "65001 IGP", "blackhole", "2 of 3 routes are shown."},
 		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show users":                             {"* root  super-user  console  -"},
 		"show system disks":                      {"vda", "1024 MiB"},
@@ -304,10 +304,10 @@ func TestCompletion(t *testing.T) {
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system reb", "request system reboot ")
-	tab("show route ", "show route ", "<enter>", "advertised", "checks", "filtered", "received", "summary", "<address|prefix>", "inet", "inet6", "detail", "active", "neighbor", "vrf", "|")
+	tab("show route ", "show route ", "<enter>", "advertised", "checks", "filtered", "received", "summary", "<address|prefix>", "inet", "inet6", "detail", "active", "neighbor", "vrf", "after", "|")
 	tab("show bgp neighbor 192.0.2.2 ", "show bgp neighbor 192.0.2.2 ", "<enter>", "detail", "vrf", "routes", "received-routes", "advertised-routes", "|")
 	tab("show bgp neighbor 192.0.2.2 rec", "show bgp neighbor 192.0.2.2 received-routes ")
-	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix>", "inet", "inet6", "detail", "active", "vrf", "|")
+	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix>", "inet", "inet6", "detail", "active", "vrf", "after", "|")
 	tab("show route neighbor ", "show route neighbor 192.0.2.")
 	tab("show route 10.0.0.0/8 v", "show route 10.0.0.0/8 vrf ")
 	tab("request system software add ", "request system software add ", "<url|file|->")

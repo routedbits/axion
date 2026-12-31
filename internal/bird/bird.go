@@ -631,8 +631,11 @@ type RouteQuery struct {
 	View string
 	// Active limits the result to routes that are used, the best of each prefix.
 	Active bool
-	// Limit is the maximum number of paths returned.
+	// Limit is the maximum number of paths returned, if a single prefix does not
+	// have more.
 	Limit int
+	// After is the last prefix of the page before.
+	After string
 
 	protocol string // of Neighbor, if known
 }
@@ -651,22 +654,26 @@ const (
 
 var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+))?\]( \*)?.*?\((\d+)`)
 
-// Routes lists routes. more tells whether there were more than q.Limit.
-func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more bool, err error) {
-	cmd := "show route all" // the order of its parts does not matter to BIRD
+func queryError(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrQuery}, args...)...)
+}
+
+// Routes lists routes, ordered by prefix.
+func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
+	which := "" // a single destination
 	families := []bool{true, false}
 	if q.For != "" {
 		addr, errA := netip.ParseAddr(q.For)
 		prefix, errP := netip.ParsePrefix(q.For)
 		switch {
+		case q.After != "":
+			return Page{}, queryError("the routes to one destination have no further pages")
 		case errA == nil && addr.Zone() == "":
-			cmd = "show route for " + addr.String() + " all"
-			families = []bool{addr.Is4()}
+			which, families = "for "+addr.String(), []bool{addr.Is4()}
 		case errP == nil:
-			cmd = "show route " + prefix.Masked().String() + " all"
-			families = []bool{prefix.Addr().Is4()}
+			which, families = prefix.Masked().String(), []bool{prefix.Addr().Is4()}
 		default:
-			return nil, false, fmt.Errorf("%w: %q is not an address or prefix", ErrQuery, q.For)
+			return Page{}, queryError("%q is not an address or prefix", q.For)
 		}
 	}
 	switch q.Family {
@@ -674,122 +681,88 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (routes []*Route, more
 	case Inet, Inet6:
 		v4 := q.Family == Inet
 		if !slices.Contains(families, v4) {
-			return nil, false, fmt.Errorf("%w: %s is not in family %s", ErrQuery, q.For, q.Family)
+			return Page{}, queryError("%s is not in family %s", q.For, q.Family)
 		}
 		families = []bool{v4}
 	default:
-		return nil, false, fmt.Errorf("%w: unknown family %q", ErrQuery, q.Family)
+		return Page{}, queryError("unknown family %q", q.Family)
 	}
+	options, protocol := "", "" // the order of the options does not matter to BIRD
 	switch q.View {
 	case "":
 	case Filtered:
-		cmd += " filtered"
+		options = " filtered"
 	case Advertised, Received:
 		if q.Neighbor == "" {
-			return nil, false, fmt.Errorf("%w: a neighbor is needed", ErrQuery)
+			return Page{}, queryError("a neighbor is needed")
 		}
 	default:
-		return nil, false, fmt.Errorf("%w: unknown view %q", ErrQuery, q.View)
+		return Page{}, queryError("unknown view %q", q.View)
 	}
 	if q.Active {
 		if q.View != "" {
-			return nil, false, fmt.Errorf("%w: only routes that take part in the selection can be active", ErrQuery)
+			return Page{}, queryError("only routes that take part in the selection can be active")
 		}
-		cmd += " primary"
+		options += " primary"
 	}
 	if q.Neighbor != "" {
 		a, err := netip.ParseAddr(q.Neighbor)
 		if err != nil {
-			return nil, false, fmt.Errorf("%w: %q is not an address", ErrQuery, q.Neighbor)
+			return Page{}, queryError("%q is not an address", q.Neighbor)
 		}
-		name := cmp.Or(q.protocol, ProtocolName(q.Instance, a))
+		protocol = cmp.Or(q.protocol, ProtocolName(q.Instance, a))
 		switch q.View {
-		case Received:
-			routes, more, err = d.received(ctx, cmd, name, families, q.Limit)
-			return d.retry(ctx, q, routes, more, err)
+		case Received: // has a table of its own
 		case Advertised:
-			cmd += " export " + name
+			options += " export " + protocol
 		default:
-			cmd += " protocol " + name
+			options += " protocol " + protocol
 		}
 	}
-	if q.Table != "" {
-		cmd += " table " + q.Table
-	} else if q.View != Advertised || len(families) == 1 { // or the neighbor tells the tables
-		// Without them, BIRD would add all of the RPKI data, which are no routes.
-		for _, v4 := range families {
-			cmd += " table " + TableName(q.Instance, v4)
+	var page Page
+	var err error
+	if which == "" {
+		page, err = d.pages(ctx, q, protocol, families, options)
+	} else {
+		page.Routes, err = d.read(ctx, "show route "+which+" all"+options+d.source(q, protocol, families[0]))
+		err = missing(q, err)
+		page.Total = len(page.Routes)
+		if q.Limit > 0 && page.Total > q.Limit {
+			page.Routes, page.Truncated = page.Routes[:q.Limit], true
 		}
 	}
-	routes, more, err = d.read(ctx, cmd, q.Limit)
-	if e := (*Error)(nil); q.View == Advertised && errors.As(err, &e) && strings.Contains(e.Text, "No export channel") {
-		return []*Route{}, false, nil // the neighbor does not have this family
-	}
-	return d.retry(ctx, q, routes, more, err)
-}
-
-// received asks for what a neighbor sent, which BIRD has by family.
-func (d Daemon) received(ctx context.Context, cmd, protocol string, families []bool, limit int) (routes []*Route, more bool, err error) {
-	routes = []*Route{}
-	for _, v4 := range families {
-		family := ".ipv6"
-		if v4 {
-			family = ".ipv4"
-		}
-		if limit > 0 && len(routes) == limit {
-			return routes, true, nil // there may be more
-		}
-		l, m, err := d.read(ctx, cmd+" import table "+protocol+family, max(limit-len(routes), 0))
-		var refused *Error
-		switch {
-		case errors.As(err, &refused) && strings.HasPrefix(refused.Text, "Channel "):
-			continue // the session does not have this family
-		case errors.As(err, &refused) && strings.HasPrefix(refused.Text, "No import table"):
-			return nil, false, ErrNotKept
-		case err != nil:
-			return nil, false, err
-		}
-		for _, r := range l {
-			// The next hop has not been looked up yet.
-			if r.Type == "recursive" {
-				r.Type, r.NextHops = "unicast", []string{r.BGPNextHop}
-			}
-		}
-		if routes = append(routes, l...); m {
-			return routes, true, nil
-		}
-	}
-	return routes, false, nil
-}
-
-// retry repeats a query if the name of the protocol was not the usual one.
-func (d Daemon) retry(ctx context.Context, q RouteQuery, routes []*Route, more bool, err error) ([]*Route, bool, error) {
 	var refused *Error
 	if errors.As(err, &refused) && q.Neighbor != "" && q.protocol == "" {
 		// No instance has its name; it may be one that connected to a range.
 		if a, _ := netip.ParseAddr(q.Neighbor); a.IsValid() {
 			if q.protocol, err = d.find(ctx, q.Instance, a); err != nil {
-				return nil, false, err
+				return Page{}, err
 			}
 			return d.Routes(ctx, q)
 		}
 	}
-	return routes, more, err
+	if err != nil {
+		return Page{}, err
+	}
+	if q.View == Received {
+		for _, r := range page.Routes {
+			// The next hop has not been looked up yet.
+			if r.Type == "recursive" {
+				r.Type, r.NextHops = "unicast", []string{r.BGPNextHop}
+			}
+		}
+	}
+	return page, nil
 }
 
-// read runs a command that lists routes.
-func (d Daemon) read(ctx context.Context, cmd string, limit int) (routes []*Route, more bool, err error) {
-	routes = []*Route{}
-	prefix := ""
-	err = d.command(ctx, cmd, func(l line) bool {
+// read runs a command that lists few routes.
+func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
+	routes, prefix := []*Route{}, ""
+	err := d.command(ctx, cmd, func(l line) bool {
 		if !strings.HasPrefix(l.text, "\t") {
 			m := pathLine.FindStringSubmatch(l.text)
 			if m == nil {
 				return true // table header, end of reply
-			}
-			if limit > 0 && len(routes) == limit {
-				more = true
-				return false
 			}
 			if m[1] != "" {
 				prefix = m[1]
@@ -803,11 +776,7 @@ func (d Daemon) read(ctx context.Context, cmd string, limit int) (routes []*Rout
 		}
 		return true
 	})
-	var refused *Error
-	if errors.As(err, &refused) && refused.Code == codeNotFound {
-		err = nil
-	}
-	return routes, more, err
+	return routes, found(err)
 }
 
 func (r *Route) detail(text string) {

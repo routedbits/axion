@@ -292,7 +292,7 @@ func (c *Client) Rollback(ctx context.Context, id int) error {
 
 // Routes queries the routing table.
 func (c *Client) Routes(ctx context.Context, r bird.RouteQuery) (api.Routes, error) {
-	q := url.Values{"instance": {r.Instance}, "for": {r.For}, "neighbor": {r.Neighbor}, "view": {r.View}, "family": {r.Family}}
+	q := url.Values{"instance": {r.Instance}, "for": {r.For}, "neighbor": {r.Neighbor}, "view": {r.View}, "family": {r.Family}, "after": {r.After}}
 	if r.Active {
 		q.Set("active", "true")
 	}

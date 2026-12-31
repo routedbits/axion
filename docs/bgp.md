@@ -444,5 +444,6 @@ show bgp neighbor 192.0.2.1 detail
 show route 1.1.1.1             best match, with all paths
 show route 1.1.1.1 detail      all attributes of these paths, such as communities
 show route summary             size of the tables, memory of BIRD
+show route after 10.0.0.0/8    routes behind a prefix
 monitor bgp                    sessions and update rates, live
 ```

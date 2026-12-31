@@ -596,7 +596,7 @@ func (s *Server) translations(_ http.ResponseWriter, r *http.Request) (any, erro
 
 func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Family: q.Get("family"), Active: q.Get("active") == "true"}
+	query := bird.RouteQuery{Instance: q.Get("instance"), For: q.Get("for"), Neighbor: q.Get("neighbor"), View: q.Get("view"), Family: q.Get("family"), Active: q.Get("active") == "true", After: q.Get("after")}
 	if err := s.instance(query.Instance); err != nil {
 		return nil, badRequest(err)
 	}
@@ -604,14 +604,18 @@ func (s *Server) routes(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if query.Limit, err = limit(q, defaultRoutes); err != nil {
 		return nil, err
 	}
-	routes, more, err := s.Routing.Routes(r.Context(), query)
+	page, err := s.Routing.Routes(r.Context(), query)
 	if errors.Is(err, bird.ErrQuery) {
 		err = badRequest(err)
 	}
 	if err == nil && s.LastResorts != nil && query.Instance == "" && query.Neighbor == "" && query.View == "" {
-		routes = append(lastResorts(s.LastResorts(), query.For, query.Family, len(routes) > 0), routes...)
+		extra := lastResorts(s.LastResorts(), query.For, query.Family, len(page.Routes) > 0)
+		page.Total += len(extra)
+		if query.After == "" {
+			page.Routes = append(extra, page.Routes...)
+		}
 	}
-	return Routes{routes, more}, err
+	return page, err
 }
 
 // lastResorts returns the default routes of a container runtime that answer a

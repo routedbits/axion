@@ -182,9 +182,9 @@ protocols { bgp { group up { type external; peer-as 65010; multihop 2; local-add
 		for _, q := range []bird.RouteQuery{{Neighbor: "127.0.0.2"}, {Instance: "red"}} {
 			var got map[string]string
 			for range 100 {
-				l, _, _ := d.Routes(context.Background(), q)
+				l, _ := d.Routes(context.Background(), q)
 				got = map[string]string{}
-				for _, r := range l {
+				for _, r := range l.Routes {
 					if r.Protocol != "BGP" {
 						continue // networks of this machine
 					}

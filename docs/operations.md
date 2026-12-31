@@ -32,6 +32,11 @@ The up arrow goes back, and `/` searches: `n` finds the next line, `N` the one b
 left and right arrows show the rest of long lines. What was printed
 stays in the history of your terminal. To copy everything, add `| no-more`.
 
+Lists of routes come in parts of 1000, ordered by prefix. In a session the next ones follow when
+you get there, and `G` goes on for 10,000. Search and going back know the parts that were
+loaded. Elsewhere, and for `| match`, `after <prefix>` continues:
+`show route after 10.0.0.0/8`.
+
 Scripts and single commands never stop.
 
 Tables fit the width of the terminal; a serial console has 80 columns. If it is too narrow,
