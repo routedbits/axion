@@ -134,8 +134,9 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	var e *engine.Engine // follows
 	guard := &memguard.Guard{
 		Proc: "/proc", File: filepath.Join(runDir, "memory.json"), Log: log, Reboot: machine.Reboot,
-		PID:   func() int { return watch.PID(health.Bird) },
-		Apply: func(ctx context.Context) error { return e.Reapply(ctx) },
+		Events: "/sys/fs/cgroup/bird/memory.events",
+		PID:    func() int { return watch.PID(health.Bird) },
+		Apply:  func(ctx context.Context) error { return e.Reapply(ctx) },
 	}
 	guard.Load()
 	ntp := &clock.Client{Log: log, Kernel: clock.System{}, Lookup: outbound.Resolver.LookupHost,

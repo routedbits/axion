@@ -108,13 +108,24 @@ func (m *Monitor) Run(ctx context.Context) {
 	}
 	dog := m.openWatchdog()
 	defer dog.close()
-	t := time.NewTicker(m.interval)
-	defer t.Stop()
-	for {
-		m.check(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	// On its own: the watchdog must not wait for BIRD, or the machine restarts
+	// because BIRD is slow.
+	wg.Go(func() { m.every(ctx, func() { m.check(ctx, Bird) }) })
+	m.every(ctx, func() {
+		m.check(ctx, Axion)
 		if !m.hangs(Axion) {
 			dog.feed()
 		}
+	})
+}
+
+func (m *Monitor) every(ctx context.Context, do func()) {
+	t := time.NewTicker(m.interval)
+	defer t.Stop()
+	for {
+		do()
 		select {
 		case <-ctx.Done():
 			return
@@ -132,68 +143,66 @@ func (m *Monitor) hangs(name string) bool {
 
 func (s *state) hangs() bool { return s.idle >= maxFailures || s.failures >= maxBusy }
 
-func (m *Monitor) check(ctx context.Context) {
-	for _, name := range []string{Bird, Axion} {
-		pid := m.pid(name)
-		usage := Service{PID: pid}
-		if pid != 0 {
-			m.usage(&usage)
+func (m *Monitor) check(ctx context.Context, name string) {
+	pid := m.pid(name)
+	usage := Service{PID: pid}
+	if pid != 0 {
+		m.usage(&usage)
+	}
+	c, cancel := context.WithTimeout(ctx, min(checkTimeout, m.interval))
+	err := m.Checks[name](c)
+	cancel()
+	if ctx.Err() != nil {
+		return
+	}
+	m.mu.Lock()
+	if m.state == nil {
+		m.state = map[string]*state{}
+	}
+	s := m.state[name]
+	if s == nil {
+		s = &state{}
+		m.state[name] = s
+	}
+	if pid != s.pid && pid != 0 {
+		if s.pid != 0 {
+			s.restarts++
+			m.Log.Warn("service was restarted", "service", name, "pid", pid)
 		}
-		c, cancel := context.WithTimeout(ctx, min(checkTimeout, m.interval))
-		err := m.Checks[name](c)
-		cancel()
-		if ctx.Err() != nil {
-			return
+		s.pid = pid
+	}
+	now := time.Now()
+	busy := !s.checked.IsZero() && usage.CPU-s.cpu > busyShare*now.Sub(s.checked).Seconds()
+	s.cpu, s.checked = usage.CPU, now
+	switch {
+	case err != nil:
+		s.failures++
+		if !busy {
+			s.idle++
+		}
+	case s.failures > 1:
+		m.Log.Info("service works again", "service", name)
+		fallthrough
+	default:
+		s.failures, s.idle = 0, 0
+	}
+	s.err = err
+	failures, hangs := s.failures, s.hangs()
+	m.mu.Unlock()
+
+	if failures == 1 || failures%maxFailures == 0 && failures > 0 {
+		m.Log.Warn("service does not answer", "service", name, "times", failures, "busy", busy, "error", err)
+	}
+	if hangs {
+		m.Log.Error("ending a service that does not answer", "service", name)
+		if name == Axion {
+			m.Exit()
+		} else if pid != 0 {
+			_ = unix.Kill(pid, unix.SIGKILL) // may just have ended
 		}
 		m.mu.Lock()
-		if m.state == nil {
-			m.state = map[string]*state{}
-		}
-		s := m.state[name]
-		if s == nil {
-			s = &state{}
-			m.state[name] = s
-		}
-		if pid != s.pid && pid != 0 {
-			if s.pid != 0 {
-				s.restarts++
-				m.Log.Warn("service was restarted", "service", name, "pid", pid)
-			}
-			s.pid = pid
-		}
-		now := time.Now()
-		busy := !s.checked.IsZero() && usage.CPU-s.cpu > busyShare*now.Sub(s.checked).Seconds()
-		s.cpu, s.checked = usage.CPU, now
-		switch {
-		case err != nil:
-			s.failures++
-			if !busy {
-				s.idle++
-			}
-		case s.failures > 1:
-			m.Log.Info("service works again", "service", name)
-			fallthrough
-		default:
-			s.failures, s.idle = 0, 0
-		}
-		s.err = err
-		failures, hangs := s.failures, s.hangs()
+		s.failures, s.idle = 0, 0
 		m.mu.Unlock()
-
-		if failures == 1 || failures%maxFailures == 0 && failures > 0 {
-			m.Log.Warn("service does not answer", "service", name, "times", failures, "busy", busy, "error", err)
-		}
-		if hangs {
-			m.Log.Error("ending a service that does not answer", "service", name)
-			if name == Axion {
-				m.Exit()
-			} else if pid != 0 {
-				_ = unix.Kill(pid, unix.SIGKILL) // may just have ended
-			}
-			m.mu.Lock()
-			s.failures, s.idle = 0, 0
-			m.mu.Unlock()
-		}
 	}
 }
 

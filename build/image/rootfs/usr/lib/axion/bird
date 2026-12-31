@@ -1,4 +1,5 @@
 #!/bin/sh
 # Nothing else could be ended to free memory, see also package daemon.
 echo -900 >/proc/self/oom_score_adj
+echo 0 >/sys/fs/cgroup/bird/cgroup.procs # with a limit, see start
 exec /usr/sbin/bird -f -u bird -g bird -c /run/bird/bird.conf -s /run/bird/bird.ctl -P /run/bird/bird.pid

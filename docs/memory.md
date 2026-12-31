@@ -6,13 +6,12 @@ prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 | Memory of the VM | Full tables | Loaded after | Available then | Compressed |
 |---|---|---|---|---|
 | 1024 MB | 1 | 2 min | 37 to 43 MB | 0 |
-| 1024 MB | 2 | 3.5 min | 44 MB | 136 MB |
-| 768 MB | 1 | 3 to 3.5 min | 4 to 26 MB | 130 to 205 MB |
-| 640 MB | 1 | not within 7 min | | |
-| 448 MB | 1 | does not fit | | |
+| 768 MB or less | 1 | does not fit | | |
 
-**Take 1 GB for one or two full tables**, and more if you can: tables grow, and
-an upgrade needs memory too. 768 MB work with one, but without any reserve.
+**Take 1 GB for one full table, 2 GB for two**, and more if you can: tables grow, and an
+upgrade needs memory too. BIRD has a limit, so that the router stays reachable when a
+table does not fit: about 600 MB with 1 GB, and 1.4 GB with 2 GB. Beyond it, [BGP is
+stopped](operations.md#when-the-memory-does-not-suffice) for a while.
 Without a full table, 128 MB are enough. **RPKI comes on top**: with it and a full table,
 take 2 GB.
 
@@ -41,8 +40,8 @@ somewhat, and real VMs load much faster.
 ## How it is saved
 
 * **Compressed memory.** What is not used for a while is compressed instead of
-  written to a disk (zram). That is what makes 768 MB possible: without it, the
-  same VM stopped answering while it loaded the table, and did not recover within
+  written to a disk (zram). BIRD may use it for an eighth of the memory. Without it, a
+  VM with 768 MB stopped answering while it loaded a full table, and did not recover within
   25 minutes. It costs processor time, so it is no replacement for memory.
 * **Shorter pauses.** When a large table begins to fill the memory, a machine with one
   processor stops for moments while the kernel looks for something to compress. The older of

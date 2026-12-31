@@ -72,7 +72,7 @@ func (m *machine) want(calls ...string) {
 func TestStopsBGPAndTriesAgainLater(t *testing.T) {
 	m := newMachine(t)
 	m.pass(time.Minute)
-	m.set(80, 0, 100000)
+	m.set(60, 0, 100000)
 	m.pass(patience - 10*time.Second) // a table loads
 	m.set(10, 0, 100000)
 	m.pass(time.Minute)
@@ -80,7 +80,7 @@ func TestStopsBGPAndTriesAgainLater(t *testing.T) {
 
 	pause := DefaultRetry
 	for range 6 {
-		m.set(80, 0, 100000)
+		m.set(60, 0, 100000)
 		m.pass(patience + 2*interval)
 		m.want(fmt.Sprintf("kill %d", m.pid-1), "apply held=true")
 		if s := m.Status(); s.HeldUntil.Sub(s.LastStop) != pause || s.Reason == "" {
@@ -99,6 +99,31 @@ func TestStopsBGPAndTriesAgainLater(t *testing.T) {
 	}
 }
 
+// TestFastMachine gets into trouble within seconds.
+func TestFastMachine(t *testing.T) {
+	m := newMachine(t)
+	m.set(75, 0, 100000)
+	m.pass(severePatience - interval)
+	m.set(50, 0, 100000) // a short peak
+	m.pass(10 * time.Second)
+	m.want()
+	m.set(75, 0, 100000)
+	m.pass(severePatience + 2*interval)
+	m.want("kill 100", "apply held=true")
+}
+
+func TestMachineStoodStill(t *testing.T) {
+	m := newMachine(t)
+	m.pass(10 * time.Second)
+	m.clock = m.clock.Add(time.Minute) // for another reason, such as a snapshot
+	m.pass(10 * time.Second)
+	m.want()
+	m.set(50, 0, 100000)
+	m.clock = m.clock.Add(30 * time.Second)
+	m.pass(interval)
+	m.want("kill 100", "apply held=true")
+}
+
 func TestKernelWasFaster(t *testing.T) {
 	m := newMachine(t)
 	m.pass(10 * time.Second)
@@ -109,6 +134,24 @@ func TestKernelWasFaster(t *testing.T) {
 	m.pid++
 	m.pass(10 * time.Second)
 	m.want("kill 101", "apply held=true")
+}
+
+// TestLimitOfBIRD: the kernel ends BIRD, which init may have started again before
+// anybody looks, or not yet.
+func TestLimitOfBIRD(t *testing.T) {
+	m := newMachine(t)
+	m.Events = filepath.Join(m.Proc, "events")
+	events := func(n int) {
+		if err := os.WriteFile(m.Events, fmt.Appendf(nil, "low 0\nmax 9\noom 1\noom_kill %d\noom_group_kill 0\n", n), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events(3) // before this process started
+	m.pass(10 * time.Second)
+	m.want()
+	events(4)
+	m.pass(10 * time.Second)
+	m.want("kill 100", "apply held=true")
 }
 
 func TestRebootsIfNothingElseHelps(t *testing.T) {
