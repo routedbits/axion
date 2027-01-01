@@ -15,6 +15,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
@@ -507,6 +508,8 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			note("routing-instances "+i.Name, f.Net.CreateInstance(i.Name))
 		}
 	}
+	links, err = f.dropServices(c, links)
+	note("dns", err)
 	note("tunnels", f.startOuters(c))
 	wanted, member := devices(c), members(c)
 	f.adopt(links, wanted, member)
@@ -562,6 +565,21 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	note("tunnels", f.finishOuters(c, len(errs) == 0))
 	note("dhcp", f.SetDHCP(Clients(c)))
 	return errors.Join(errs...)
+}
+
+// dropServices leaves the interfaces of DNS servers to those. Only if their routing
+// instance goes away, they go first: the kernel would move them to the default one, and
+// their addresses would be announced there.
+func (f Feature) dropServices(c *config.Node, links []netif.Link) (others []netif.Link, err error) {
+	var errs []error
+	for _, l := range links {
+		if l.Kind != netif.Dummy || !strings.HasPrefix(l.Name, dns.DevicePrefix) {
+			others = append(others, l)
+		} else if l.Instance != "" && c.Entry("routing-instances", l.Instance) == nil {
+			errs = append(errs, f.Net.Delete(l.Name))
+		}
+	}
+	return others, errors.Join(errs...)
 }
 
 // depth is 1 for VLANs with two tags, and negative for bundles, which take their units

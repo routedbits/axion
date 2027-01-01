@@ -10,6 +10,7 @@ import (
 	"github.com/routedbits/axion/internal/engine"
 	backupfeature "github.com/routedbits/axion/internal/features/backup"
 	relayfeature "github.com/routedbits/axion/internal/features/dhcprelay"
+	dnsfeature "github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	guestfeature "github.com/routedbits/axion/internal/features/guest"
 	"github.com/routedbits/axion/internal/features/interfaces"
@@ -55,6 +56,8 @@ type Backends struct {
 	DHCPRelay func([]dhcprelay.Relay)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
+	// DNS runs servers for zones.
+	DNS dnsfeature.Feature
 	// VRRP shares addresses with other routers.
 	VRRP func([]vrrp.Group)
 	// SFlow samples the traffic.
@@ -81,6 +84,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		guestfeature.Feature{Configure: b.Guest},
 		relayfeature.Feature{Configure: b.DHCPRelay},
 		lldpfeature.Feature{Configure: b.LLDP},
+		b.DNS,
 		vrrpfeature.Feature{Configure: b.VRRP},
 		b.SFlow,
 	}

@@ -18,6 +18,7 @@ Packet filters.
 | `control-plane disable` | Turn the protection off |
 | `control-plane icmp-rate <1..10000000>` | ICMP packets per second (default: 200) |
 | `control-plane management-rate <1..10000000>` | New API connections per second and source (default: 20) |
+| `control-plane dns-rate <1..10000000>` | Packets per second to the DNS servers of this router (default: 5000) |
 | `control-plane other-rate <1..10000000>` | Packets per second that belong to no known service (default: 2000) |
 | `source-check` | Drop packets whose source address the routing table says cannot be right |
 | `source-check interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface on which packets arrive, without its units |
@@ -759,3 +760,24 @@ Logs and metrics.
 | `sflow sample-rate <10..1000000>` | One of how many packets (default: 1000) |
 | `sflow counter-interval <5..3600>` | Seconds between the counters of the interfaces (default: 30) |
 | `sflow agent-address <address>` | Address by which collectors know this router (default: that of the first connection to a collector) |
+
+## dns
+
+Answer questions about your own zones. This is not a resolver.
+
+| Statement | Meaning |
+|---|---|
+| `server <name>` | DNS server with its own zones and addresses, on port 53 |
+| `server <name> routing-instance <instance>` | Routing instance that the server belongs to. Others cannot ask it (default: default) |
+| `server <name> address [ <address> ]` | Address of an interface to answer on, IPv4 or IPv6 |
+| `server <name> service-address [ <address> ]` | Address that exists only while the server answers, IPv4 or IPv6. Routing protocols see it as a connected network, so that it can be announced |
+| `server <name> memory-limit <32..4096>` | Memory that the server may use, in MB. It is restarted if it needs more (default: 64) |
+| `server <name> response-rate <1..1000000>` | Answers per second to one address over UDP, to be of no use for attacks on others. Beyond that, it is told to use TCP (default: 50) |
+| `server <name> zone <zone>` | Zone to answer for. Its contents are not part of the configuration |
+| `server <name> zone <zone> dnssec` | Sign the zone, with the same keys on all routers that have it |
+| `server <name> zone <zone> dnssec key <name>` | Signing key. The router never makes or replaces keys |
+| `server <name> zone <zone> dnssec key <name> algorithm ecdsap256sha256 \| ecdsap384sha384 \| ed25519 \| rsasha256` | Algorithm of the key (default: ecdsap256sha256) |
+| `server <name> zone <zone> dnssec key <name> role csk \| ksk \| zsk` | What it signs: everything, only the keys, or everything else (default: csk) |
+| `server <name> zone <zone> dnssec key <name> private-key <key>` **!** | Private key, PKCS #8 or the number behind PrivateKey: in files of other servers, in base64 |
+| `server <name> zone <zone> dnssec key <name> publish-only` | Show the key to resolvers, but do not sign with it yet, or any more |
+| `server <name> zone <zone> dnssec nsec3` | Hide the names of the zone from those who would list them (NSEC3) |

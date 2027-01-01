@@ -33,6 +33,7 @@ before a change that crosses packages.
 | `internal/logs`, `telemetry`, `collector`, `metrics` | Logs and metrics |
 | `internal/supervise` | Runs the parts of the daemon and starts those again that fail |
 | `internal/health`, `platform`, `image` | Watchdog, machine, A/B images |
+| `internal/dns` | DNS servers for own zones: contents, keys, Knot, service addresses |
 | `internal/guest` | Guest agent and power button of virtual machines |
 | `internal/privileged` | The few operations that run as root, for the daemon that does not |
 | `internal/memguard` | Stops BGP before the machine hangs for want of memory |

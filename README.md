@@ -117,6 +117,7 @@ This needs only Docker and make. Continue with
 | [Route policy](docs/policy.md) | Terms, parameters, variables |
 | [Firewall](docs/firewall.md) | Filters, protection against floods |
 | [QoS](docs/qos.md) | What goes first when a line is full |
+| [DNS](docs/dns.md) | Answer for your own zones, with DNSSEC and anycast |
 | [NAT](docs/nat.md) | Private networks, port forwarding, prefix translation |
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
 | [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |

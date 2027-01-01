@@ -409,7 +409,7 @@ func TestStreamReportsErrors(t *testing.T) {
 // TestJSON checks that every command that shows data can give it to programs.
 func TestJSON(t *testing.T) {
 	r := newRig(t)
-	args := map[string]string{"ping": " 192.0.2.9", "traceroute": " 192.0.2.9", "mtr": " 192.0.2.9", "advertised": " neighbor 192.0.2.2", "received": " neighbor 192.0.2.2", "filter": " F"}
+	args := map[string]string{"ping": " 192.0.2.9", "traceroute": " 192.0.2.9", "mtr": " 192.0.2.9", "advertised": " neighbor 192.0.2.2", "received": " neighbor 192.0.2.2", "filter": " F", "contents": " ns1 example.net", "history": " ns1 example.net"}
 	tested := 0
 	var visit func(prefix string, cmds []*command)
 	visit = func(prefix string, cmds []*command) {

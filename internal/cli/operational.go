@@ -50,6 +50,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true, sub: []*command{
 				{name: "relay", help: "Messages passed between hosts and DHCP servers", run: noArgs(showDHCPRelay), data: true},
 			}},
+			{name: "dns", help: "DNS servers and their zones", run: noArgs(showDNS), data: true, sub: []*command{
+				{name: "contents", help: "Contents of a zone, as somebody has sent them", run: showZone, ready: atLeast(2), data: true, options: versionOptions, complete: completeVersion},
+				{name: "history", help: "Versions of the contents of a zone", run: showZoneHistory, ready: atLeast(2), data: true, complete: completeZone(false)},
+				{name: "keys", help: "Keys that sign zones, and the DS records for the zones above", run: noArgs(showDNSKeys), data: true},
+			}},
 			{name: "firewall", help: "Filters: what each term does, and how many packets it has matched", run: noArgs(func(s *Shell, ctx context.Context) error { return showFirewall(s, ctx, scope{}) }), data: true,
 				sub: append(scoped(true, showFirewall), &command{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))})},
 			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
@@ -131,6 +136,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 		}},
 		{name: "request", help: "Perform an action", sub: []*command{
 			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
+			{name: "dns", help: "Contents of zones", sub: []*command{
+				{name: "load", help: "Replace the contents of a zone, from the terminal", run: loadZone, ready: atLeast(2), complete: completeZone(false)},
+				{name: "rollback", help: "Return to earlier contents of a zone, the previous ones without a version", run: rollbackZone, ready: atLeast(2), complete: completeZone(false)},
+				{name: "delete", help: "Forget the contents of a zone that is not configured", run: deleteZone, ready: atLeast(2), complete: completeZone(true)},
+			}},
 			{name: "maintenance", help: "Take the router or a BGP neighbor out of service and back", sub: []*command{
 				{name: "start", help: "Move traffic away while all sessions stay up; again for another text or end", run: maintain("start", startOptions), options: startOptions, complete: startOptions.completer(nil)},
 				{name: "shutdown", help: "Close the sessions of what is in maintenance", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},

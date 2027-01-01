@@ -20,6 +20,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/dhcprelay"
+	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
@@ -30,7 +31,7 @@ import (
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, slices.Concat((&Feature{}).Schema(),
-		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dhcprelay.Feature{}).Schema()), text)
+		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema(), (dhcprelay.Feature{}).Schema()), text)
 }
 
 // one renders a filter with a single term and returns its rules.
@@ -269,6 +270,26 @@ func TestControlPlane(t *testing.T) {
 		}
 	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
+}
+
+func TestDNSServers(t *testing.T) {
+	const server = "dns { server ns1 { service-address [ 192.0.2.53 2001:db8::53 ]; address 198.51.100.1; zone example.net; } }\n"
+	got := Render(parse(t, server+"firewall { control-plane { dns-rate 9; } input IN; filter IN { term a { from { state established; } then accept; } } }"))
+	for _, want := range []string{
+		"meta l4proto { tcp, udp } ip daddr { 192.0.2.53/32, 198.51.100.1/32 } th dport 53 limit rate 9/second burst 9 packets accept",
+		"ip6 daddr { 2001:db8::53/128 } th dport 53 counter name c_control-plane/dns drop",
+		"hook prerouting priority raw; policy accept;\n\t\tip daddr { 192.0.2.53/32, 198.51.100.1/32 } udp dport 53 fib daddr type local notrack",
+		"hook output priority raw; policy accept;\n\t\tip saddr { 192.0.2.53/32, 198.51.100.1/32 } udp sport 53 notrack",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	for _, filter := range []string{"input F; filter F { term a { from { state new; } then accept; } }", "output F; filter F { term a { from { state established; } then accept; } }"} {
+		if got := Render(parse(t, server+"firewall { "+filter+" }")); strings.Contains(got, "53 notrack") {
+			t.Errorf("the filter would not see its packets:\n%s", got)
+		}
+	}
 }
 
 const tunnels = `

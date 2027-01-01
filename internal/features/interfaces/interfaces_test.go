@@ -292,6 +292,27 @@ func parse(t *testing.T, text string) *config.Node {
 	return testutil.Config(t, Feature{}.Schema(), text)
 }
 
+func TestInterfacesOfDNSServers(t *testing.T) {
+	n := &fakeNet{links: []netif.Link{{Name: "vrf-red", Kind: netif.VRF}, {Name: "dns-a", Kind: netif.Dummy}, {Name: "dns-b", Kind: netif.Dummy, Instance: "red"}, {Name: "dum0", Kind: netif.Dummy}}}
+	names := func() (out []string) {
+		for _, l := range n.links {
+			out = append(out, l.Name)
+		}
+		return out
+	}
+	instances := schema.NewList("routing-instances", "x", vrf.NameType)
+	apply := func(text string) error {
+		return Feature{Net: n, SetDHCP: n.setDHCP}.Apply(t.Context(), testutil.Config(t, append(Feature{}.Schema(), instances), text))
+	}
+	if err := apply("routing-instances { red; }"); err != nil || !slices.Equal(names(), []string{"vrf-red", "dns-a", "dns-b"}) {
+		t.Error(names(), err)
+	}
+	// Without its instance, it would end up in the default one.
+	if err := apply(""); err != nil || !slices.Equal(names(), []string{"dns-a"}) {
+		t.Error(names(), err)
+	}
+}
+
 func apply(t *testing.T, n *fakeNet, text string) error {
 	t.Helper()
 	return Feature{Net: n, SetDHCP: n.setDHCP}.Apply(context.Background(), parse(t, text))

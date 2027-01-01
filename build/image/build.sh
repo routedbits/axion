@@ -39,7 +39,7 @@ install_packages "$WORK/kernel" "kernel-$KERNEL" | grep ^linux- >>"$OUT/$NAME.pa
 # Only programs and libraries are taken over. No package manager, no scripts.
 for d in bin sbin lib usr/bin usr/sbin usr/lib; do
 	mkdir -p "$ROOT/$d"
-	[ ! -d "$PKG/$d" ] || (cd "$PKG/$d" && tar cf - --exclude=./apk --exclude=./birdc --exclude=./birdcl .) | tar xf - -C "$ROOT/$d"
+	[ ! -d "$PKG/$d" ] || (cd "$PKG/$d" && tar cf - -X "$SRC/unused" .) | tar xf - -C "$ROOT/$d"
 done
 # With our patches, see build/bird.
 install -m 755 cache/bin/bird "$ROOT/usr/sbin/bird"

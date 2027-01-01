@@ -25,8 +25,10 @@ import (
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/dhcprelay"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
+	dnsfeature "github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -82,6 +84,7 @@ type parts struct {
 	gateways    *gateway.Tracker
 	dhcp        *dhcprelay.Agent
 	lldp        *lldp.Agent
+	dns         *dns.Manager
 	vrrp        *vrrp.Agent
 	sflow       *sflow.Agent
 	names       *names.Cache
@@ -206,7 +209,7 @@ func (p *parts) buildMachine(exit func()) {
 		Exit:     exit,
 		Watchdog: "/dev/watchdog",
 		Parts:    p.tasks,
-		Groups:   "/sys/fs/cgroup",
+		Groups:   groupsDir,
 		File:     filepath.Join(runDir, "ended"),
 		Busy:     func() bool { return p.engine.Busy() },
 		Wanted:   p.logs.Used,
@@ -259,7 +262,19 @@ func (p *parts) buildMachine(exit func()) {
 			Thaw:     p.machine.Thaw,
 		},
 	}
+	p.dns = &dns.Manager{
+		Dir:          dnsDir,
+		Contents:     filepath.Join(configDir, "dns"),
+		Temp:         runDir,
+		Groups:       groupsDir,
+		Log:          p.logOf("dns"),
+		Parts:        p.tasks,
+		Processes:    p.machine,
+		Net:          netif.Kernel{},
+		ClockProblem: p.clock.Doubt,
+	}
 	if p.container {
+		p.dns.Groups = ""
 		p.watch.Watchdog, p.watch.NoRestart = "", platform.ErrContainer
 		p.watch.Groups = "" // whoever runs the container limits its memory
 		p.clock.Unavailable = "a container has the clock of its host"
@@ -291,6 +306,7 @@ func (p *parts) sources() collector.Sources {
 		Maintenance:  p.maintenance,
 		DHCPRelay:    p.dhcp,
 		LLDP:         p.lldp,
+		DNS:          p.dns,
 		VRRP:         p.vrrp,
 		SFlow:        p.sflow,
 		Logs:         p.logs,
@@ -317,6 +333,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Maintenance:    p.maintenance,
 		DHCPRelay:      p.dhcp,
 		LLDP:           p.lldp,
+		DNS:            p.dns,
 		VRRP:           p.vrrp,
 		SFlow:          p.sflow,
 		Guest:          p.guest,
@@ -354,6 +371,10 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 	if p.container {
 		sys.SetNameServers = outbound.SetServers // its /etc/resolv.conf is not ours
 	}
+	var unbound error
+	if p.container {
+		unbound = platform.ErrNoBinding
+	}
 	return features.All(features.Backends{
 		Net:         netif.Kernel{},
 		Shared:      p.container,
@@ -370,6 +391,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Guest:       p.guest.Configure,
 		DHCPRelay:   p.dhcp.Configure,
 		LLDP:        p.lldp.Configure,
+		DNS:         dnsfeature.Feature{Configure: p.dns.Configure, Fits: p.dns.Fits, Unbound: unbound},
 		VRRP:        p.vrrp.Configure,
 		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
 	}, p.firewall, p.nat)
