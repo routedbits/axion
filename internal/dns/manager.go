@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -51,6 +52,8 @@ type Manager struct {
 	Net       Net
 	// ClockProblem returns why signatures could have a wrong time, or "".
 	ClockProblem func() string
+	// Saved, if set, is called after the contents of a zone have changed.
+	Saved func()
 
 	editing sync.Mutex // one change of contents at a time
 
@@ -235,6 +238,12 @@ func (m *Manager) configured(z Stored) bool {
 func (m *Manager) Put(ctx context.Context, z Stored, user, text string) (v Version, changed bool, err error) {
 	m.editing.Lock()
 	defer m.editing.Unlock()
+	return m.put(ctx, z, user, text, nil)
+}
+
+// put is Put with what was edited since the contents were sent as a whole. The caller holds
+// the lock for changes.
+func (m *Manager) put(ctx context.Context, z Stored, user, text string, edited []string) (v Version, changed bool, err error) {
 	h := sum([]byte(text))
 	m.mu.Lock()
 	delete(m.current, z) // the file may be damaged since it was read
@@ -246,7 +255,7 @@ func (m *Manager) Put(ctx context.Context, z Stored, user, text string) (v Versi
 	}
 	s := m.want[i]
 	m.mu.Unlock()
-	if old := m.version(z); old != nil && old.SHA256 == h {
+	if old := m.version(z); old != nil && old.SHA256 == h && slices.Equal(old.Edited, edited) {
 		if r != nil {
 			r.again(z.Zone)
 		}
@@ -258,27 +267,30 @@ func (m *Manager) Put(ctx context.Context, z Stored, user, text string) (v Versi
 	if err := m.fits(s, z.Zone, text); err != nil {
 		return v, false, ContentError{What: err.Error()}
 	}
-	v = Version{Time: time.Now().UTC().Truncate(time.Second), User: user, SHA256: h, Size: len(text)}
+	v = Version{Time: time.Now().UTC().Truncate(time.Second), User: user, SHA256: h, Size: len(text), Edited: edited}
 	if err := m.store().add(z, v, text); err != nil {
 		return v, false, err
 	}
-	m.Log.Info("zone has new contents", "server", z.Server, "zone", z.Zone, "user", user, "sha256", h)
+	m.Log.Info("zone has new contents", "server", z.Server, "zone", z.Zone, "user", user, "sha256", h, "edited", strings.Join(edited, ", "))
 	m.mu.Lock()
 	delete(m.current, z)
 	m.mu.Unlock()
 	if r != nil {
 		poke(r.wake)
 	}
+	m.saved()
 	return v, true, nil
 }
 
 // Rollback makes an earlier version the newest one.
 func (m *Manager) Rollback(ctx context.Context, z Stored, n int, user string) (Version, bool, error) {
-	_, text, err := m.store().read(z, n)
+	m.editing.Lock()
+	defer m.editing.Unlock()
+	v, text, err := m.store().read(z, n)
 	if err != nil {
 		return Version{}, false, err
 	}
-	return m.Put(ctx, z, user, text)
+	return m.put(ctx, z, user, text, v.Edited)
 }
 
 // Text returns the contents of a zone as they were sent: 0 is the newest version.
@@ -306,7 +318,39 @@ func (m *Manager) Forget(z Stored) error {
 	m.mu.Lock()
 	delete(m.current, z)
 	m.mu.Unlock()
-	return m.store().remove(z)
+	if err := m.store().remove(z); err != nil {
+		return err
+	}
+	m.saved()
+	return nil
+}
+
+func (m *Manager) saved() {
+	if m.Saved != nil {
+		m.Saved()
+	}
+}
+
+// Contents are those of a zone without their text.
+type Contents struct {
+	Stored
+	Version
+}
+
+// All returns the newest contents of all zones, also of those that are not configured. If
+// they are damaged, there is only the name of the zone.
+func (m *Manager) All() (out []Contents, err error) {
+	if _, err := os.ReadDir(m.Contents); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, z := range m.store().all() {
+		c := Contents{Stored: z}
+		if v := m.version(z); v != nil && !m.damaged(z) {
+			c.Version = *v
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 // Status returns the state of all servers.

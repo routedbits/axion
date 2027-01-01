@@ -135,7 +135,7 @@ func statusOf(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, dns.ErrInUse):
 		return http.StatusConflict
-	case errors.Is(err, dns.ErrUnknown), errors.Is(err, dns.ErrNothing):
+	case errors.Is(err, dns.ErrUnknown), errors.Is(err, dns.ErrNothing), errors.Is(err, dns.ErrNoRecords):
 		return http.StatusNotFound
 	case errors.Is(err, engine.ErrInvalid), errors.As(err, &content):
 		return http.StatusUnprocessableEntity

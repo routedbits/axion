@@ -54,6 +54,7 @@ func TestCollect(t *testing.T) {
 		`axion_dns_up{server="ns2"} 0`,
 		`axion_dns_announced{server="ns1"} 1`,
 		`axion_dns_zone_loaded{server="ns1",zone="example.net"} 1`,
+		`axion_dns_zone_edited_records{server="ns1",zone="example.org"} 2`,
 		`axion_dns_zone_contents_info{server="ns1",zone="example.net",sha256="` + strings.Repeat("0123abcd", 8) + `"} 1`,
 		`axion_dns_signatures_expiry_seconds{server="ns1",zone="example.net"} 1.7998416e+09`,
 		`axion_sflow_samples_total{interface="eth0"} 81234`, `axion_sflow_lost_samples_total 12`, `axion_sflow_failed_datagrams_total{collector="billing"} 7`,

@@ -20,6 +20,7 @@ type DNS interface {
 	History(z dns.Stored) ([]dns.Version, error)
 	Put(ctx context.Context, z dns.Stored, user, text string) (v dns.Version, changed bool, err error)
 	Rollback(ctx context.Context, z dns.Stored, version int, user string) (v dns.Version, changed bool, err error)
+	Edit(ctx context.Context, z dns.Stored, user string, c dns.Change, r dns.Records, v dns.Values) (out dns.Version, changed bool, err error)
 	Forget(z dns.Stored) error
 }
 
@@ -33,6 +34,13 @@ type ZoneChange struct {
 type ZoneRollbackRequest struct {
 	// Version counts backwards: 1 is the one before the present one.
 	Version int `json:"version"`
+}
+
+// RecordsRequest asks for a change of all records with one name and type.
+type RecordsRequest struct {
+	Change dns.Change `json:"change"` // set, add or delete
+	dns.Records
+	dns.Values
 }
 
 // zone reads which one a request is about. Names become parts of files.
@@ -98,5 +106,12 @@ func (s *Server) dnsRoutes(mux *http.ServeMux) {
 			return nil, badRequest(errors.New("version must be 1 or more"))
 		}
 		return changed(s.DNS.Rollback(r.Context(), z, q.Version, identity(r).User))
+	})
+	route("POST", "/records", auth.SuperUser, func(w http.ResponseWriter, r *http.Request, z dns.Stored) (any, error) {
+		q, err := body[RecordsRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		return changed(s.DNS.Edit(r.Context(), z, identity(r).User, q.Change, q.Records, q.Values))
 	})
 }

@@ -84,6 +84,8 @@ func (s *Shell) dnsServer(x dns.ServerStatus) {
 			if c := z.Contents; c != nil {
 				state, changed, sum = "not loaded", duration(time.Since(c.Time))+" ago", c.SHA256[:min(shortSum, len(c.SHA256))]
 				switch {
+				case z.Loaded && len(c.Edited) > 0:
+					state = "edited"
 				case z.Loaded:
 					state = "loaded"
 				case z.Problem != "":
@@ -101,6 +103,9 @@ func (s *Shell) dnsServer(x dns.ServerStatus) {
 	for _, z := range x.Zones {
 		if z.Problem != "" {
 			s.paragraph("  " + z.Name + ": " + z.Problem)
+		}
+		if c := z.Contents; c != nil && len(c.Edited) > 0 {
+			s.paragraph("  " + z.Name + ": changed here since it was sent: " + strings.Join(c.Edited, ", "))
 		}
 	}
 }
@@ -179,9 +184,9 @@ func showZoneHistory(s *Shell, ctx context.Context, args []string) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Version", "Time", freeText(0, "User"), optional(1, "Bytes"), "SHA-256")
+			row("Version", "Time", freeText(0, "User"), optional(1, "Bytes"), optional(2, "Edited"), "SHA-256")
 			for i, v := range l {
-				row(i, v.Time.Local().Format(time.DateTime), cmp.Or(v.User, "-"), v.Size, v.SHA256[:min(shortSum, len(v.SHA256))])
+				row(i, v.Time.Local().Format(time.DateTime), cmp.Or(v.User, "-"), v.Size, len(v.Edited), v.SHA256[:min(shortSum, len(v.SHA256))])
 			}
 		})
 	})
@@ -225,6 +230,59 @@ func rollbackZone(s *Shell, ctx context.Context, args []string) error {
 	}
 	z, err := client.Post[api.ZoneChange](ctx, s.Client, zonePath(args[0], args[1])+"/rollback", api.ZoneRollbackRequest{Version: n})
 	return s.zoneChanged(z, err)
+}
+
+// changeRecords sends one record. Everything behind its type is the value, like in a zone.
+func changeRecords(c dns.Change) func(*Shell, context.Context, []string) error {
+	return func(s *Shell, ctx context.Context, args []string) error {
+		usage := "usage: request dns record " + string(c) + " <server> <zone> <name> <type>"
+		if c == dns.DeleteRecords && len(args) != 4 {
+			return errors.New(usage)
+		}
+		if c != dns.DeleteRecords && len(args) < 5 {
+			return errors.New(usage + " [ttl <seconds>] <value>")
+		}
+		q := api.RecordsRequest{Change: c, Records: dns.Records{Name: args[2], Type: args[3]}}
+		if value := args[4:]; len(value) > 0 {
+			if len(value) > 2 && value[0] == "ttl" {
+				n, err := strconv.ParseUint(value[1], 10, 32)
+				if err != nil {
+					return fmt.Errorf("%s is not a number of seconds", value[1])
+				}
+				ttl := uint32(n)
+				q.TTL, value = &ttl, value[2:]
+			}
+			q.Values.Values = []string{zoneText(args[3], value)}
+		}
+		z, err := client.Post[api.ZoneChange](ctx, s.Client, zonePath(args[0], args[1])+"/records", q)
+		return s.zoneChanged(z, err)
+	}
+}
+
+// zoneText puts quotes around words again, which the command line has removed.
+func zoneText(kind string, words []string) string {
+	var out []string
+	for _, w := range words {
+		if strings.EqualFold(kind, "TXT") || w == "" || strings.ContainsAny(w, " \t;()\"") {
+			w = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(w) + `"`
+		}
+		out = append(out, w)
+	}
+	return strings.Join(out, " ")
+}
+
+func completeRecord(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
+	switch len(args) {
+	case 0, 1:
+		return completeZone(false)(s, ctx, args)
+	case 2:
+		return []config.Candidate{{Word: "<name>", Help: "Name in the zone, @ for the zone itself"}}
+	case 3:
+		for _, t := range []string{"A", "AAAA", "CAA", "CNAME", "MX", "NS", "PTR", "SRV", "TXT"} {
+			out = append(out, config.Candidate{Word: t, Help: "Type of the record"})
+		}
+	}
+	return out
 }
 
 func deleteZone(s *Shell, ctx context.Context, args []string) error {

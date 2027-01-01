@@ -498,6 +498,8 @@ type DNS struct{ M *Machine }
 
 var zoneVersion = dns.Version{Time: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC), User: "automation", SHA256: strings.Repeat("0123abcd", 8), Size: 1234}
 
+var editedVersion = dns.Version{Time: zoneVersion.Time, User: "jo", SHA256: strings.Repeat("89abcdef", 8), Size: 1240, Edited: []string{"mail.example.net. MX", "www.example.net. A"}}
+
 // Status implements api.DNS.
 func (DNS) Status() dns.Status {
 	return dns.Status{Servers: []dns.ServerStatus{
@@ -505,7 +507,8 @@ func (DNS) Status() dns.Status {
 			{Name: "example.net", Contents: &zoneVersion, Loaded: true, Signed: true, SignaturesUntil: time.Date(2027, 1, 13, 12, 0, 0, 0, time.UTC), Keys: []dns.KeyStatus{
 				{Name: "k2026", Role: dns.CSK, Algorithm: "ecdsap256sha256", Tag: 30499, Signs: true, DS: "example.net. IN DS 30499 13 2 " + strings.Repeat("0123ABCD", 8)},
 				{Name: "k2027", Role: dns.ZSK, Algorithm: "ecdsap256sha256", Tag: 1234}}},
-			{Name: "0/25.2.0.192.in-addr.arpa", Contents: &zoneVersion, Problem: "the server does not answer"}}},
+			{Name: "0/25.2.0.192.in-addr.arpa", Contents: &zoneVersion, Problem: "the server does not answer"},
+			{Name: "example.org", Contents: &editedVersion, Loaded: true}}},
 		{Name: "ns2", Instance: "red", State: dns.Waiting, Problem: "no zone has contents", Since: time.Now(), Addresses: []netip.Addr{netip.MustParseAddr("2001:db8:1234:5678:9abc:def0:1234:5678")}, ServiceAddresses: []netip.Addr{}, Zones: []dns.ZoneStatus{
 			{Name: "d.c.b.a.8.7.6.5.4.3.2.1.8.b.d.0.1.0.0.2.ip6.arpa"}}}},
 		Unused: []dns.Stored{{Server: "old", Zone: "example.org"}}}
@@ -525,7 +528,7 @@ func (DNS) Text(z dns.Stored, version int) (string, error) {
 
 // History implements api.DNS.
 func (DNS) History(dns.Stored) ([]dns.Version, error) {
-	return []dns.Version{zoneVersion, zoneVersion}, nil
+	return []dns.Version{editedVersion, zoneVersion}, nil
 }
 
 // Put implements api.DNS.
@@ -539,6 +542,15 @@ func (d DNS) Put(_ context.Context, z dns.Stored, user, text string) (dns.Versio
 // Rollback implements api.DNS.
 func (d DNS) Rollback(_ context.Context, z dns.Stored, version int, _ string) (dns.Version, bool, error) {
 	return d.put(z, fmt.Sprintf("rollback %d", version))
+}
+
+// Edit implements api.DNS.
+func (d DNS) Edit(_ context.Context, z dns.Stored, _ string, c dns.Change, r dns.Records, v dns.Values) (dns.Version, bool, error) {
+	ttl := ""
+	if v.TTL != nil {
+		ttl = fmt.Sprint(*v.TTL, " ")
+	}
+	return d.put(z, fmt.Sprintf("%s %s %s %s%q", c, r.Name, r.Type, ttl, v.Values))
 }
 
 // Forget implements api.DNS.

@@ -250,6 +250,7 @@ func (s Sources) dns(_ context.Context, m *metrics.Set) error {
 			if z.Contents != nil {
 				m.Add("axion_dns_zone_contents_info", metrics.Gauge, "Checksum of the contents of the zone, as they were sent", 1, append(slices.Clone(labels), "sha256", z.Contents.SHA256)...)
 				m.Add("axion_dns_zone_changed_seconds", metrics.Gauge, "Unix time at which the contents of the zone were sent", float64(z.Contents.Time.Unix()), labels...)
+				m.Add("axion_dns_zone_edited_records", metrics.Gauge, "How many names and types of records were changed on this router since the whole zone was sent", float64(len(z.Contents.Edited)), labels...)
 			}
 			if !z.SignaturesUntil.IsZero() {
 				m.Add("axion_dns_signatures_expiry_seconds", metrics.Gauge, "Unix time at which the first signature of the zone expires", float64(z.SignaturesUntil.Unix()), labels...)

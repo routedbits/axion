@@ -22,12 +22,13 @@ import (
 
 // Errors that callers may want to tell apart.
 var (
-	ErrUnknown  = errors.New("no such zone is configured on this server")
-	ErrNothing  = errors.New("there are no contents of this zone")
-	ErrInUse    = errors.New("the zone is configured, so its contents are in use")
-	errNoSpace  = errors.New("there is no room for the contents, even without the history of all zones. Contents of zones that are not configured can be deleted")
-	errDamaged  = errors.New("the file is damaged")
-	versionFile = "*.zone.gz"
+	ErrUnknown     = errors.New("no such zone is configured on this server")
+	ErrNothing     = errors.New("there are no contents of this zone")
+	ErrInUse       = errors.New("the zone is configured, so its contents are in use")
+	errNoSpace     = errors.New("there is no room for the contents, even without the history of all zones. Contents of zones that are not configured can be deleted")
+	errOnlyEarlier = errors.New("the newest contents are damaged on the disk, so single records cannot be changed")
+	errDamaged     = errors.New("the file is damaged")
+	versionFile    = "*.zone.gz"
 )
 
 // Version is one state of the contents of a zone.
@@ -38,6 +39,9 @@ type Version struct {
 	// routers that got the same.
 	SHA256 string `json:"sha256"`
 	Size   int    `json:"size"`
+	// Edited are names and types of records that were changed on this router since somebody
+	// has sent the contents as a whole.
+	Edited []string `json:"edited,omitempty"`
 }
 
 // Stored says for which zone there are contents.
@@ -45,6 +49,9 @@ type Stored struct {
 	Server string `json:"server"`
 	Zone   string `json:"zone"`
 }
+
+// maxHead is more than the first line of a file ever has.
+const maxHead = 1 << 20
 
 // store keeps the contents of zones on the disk. Each version has a file, so that a
 // write can never damage an earlier one.
@@ -87,8 +94,8 @@ func readVersion(file string, text *string) (v Version, err error) {
 	if err != nil {
 		return v, err
 	}
-	r := bufio.NewReaderSize(z, 1<<10)
-	head, err := r.ReadSlice('\n')
+	r := bufio.NewReaderSize(io.LimitReader(z, maxHead+MaxZone+1), 1<<10)
+	head, err := r.ReadBytes('\n')
 	if err != nil {
 		return v, err
 	}
@@ -100,7 +107,7 @@ func readVersion(file string, text *string) (v Version, err error) {
 	if text != nil {
 		to = io.MultiWriter(h, &b)
 	}
-	if _, err := io.Copy(to, io.LimitReader(r, MaxZone+1)); err != nil {
+	if _, err := io.Copy(to, r); err != nil {
 		return v, err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != v.SHA256 {
@@ -125,6 +132,16 @@ func (s store) versions(z Stored) (out []Version, files []string) {
 		}
 	}
 	return out, files
+}
+
+// newest tells whether a zone has files, and whether the newest of them can be read.
+func (s store) newest(z Stored) (files, good bool) {
+	all := s.files(z)
+	if len(all) == 0 {
+		return false, false
+	}
+	_, err := readVersion(all[0], nil)
+	return true, err == nil
 }
 
 // read returns a version: 0 is the newest, 1 the one before.

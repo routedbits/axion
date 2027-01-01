@@ -92,6 +92,9 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request api-token` | Generate an API token | yes |
 | `request dns load` | Replace the contents of a zone, from the terminal |  |
 | `request dns rollback` | Return to earlier contents of a zone, the previous ones without a version |  |
+| `request dns record set` | Replace all records with this name and type by one |  |
+| `request dns record add` | Add a record to those with this name and type |  |
+| `request dns record delete` | Delete all records with this name and type |  |
 | `request dns delete` | Forget the contents of a zone that is not configured |  |
 | `request system backup push` | Push to a git repository now |  |
 | `request system certificate renew` | Obtain a certificate now |  |
