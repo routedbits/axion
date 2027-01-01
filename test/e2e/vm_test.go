@@ -203,7 +203,10 @@ func remote(t *testing.T, port string) *client.Client {
 		if m := regexp.MustCompile("fingerprint ([0-9a-f]{64})").FindStringSubmatch(err.Error()); m != nil {
 			c := client.Remote(addr, m[1])
 			c.SetToken(token)
-			if _, err := client.Get[api.Session](context.Background(), c, "/v1/session", nil); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_, err := client.Get[api.Session](ctx, c, "/v1/session", nil)
+			cancel()
+			if err == nil {
 				t.Cleanup(func() { showLog(t, c) })
 				return c
 			}

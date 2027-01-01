@@ -101,7 +101,9 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/offloads` | read-only | What network cards do by themselves, their queues and interrupts. `?interface=eth0` for one |
 | `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
+| `GET /v1/sflow` | read-only | Samples of the traffic that were taken, sent and lost |
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
+| `GET /v1/vrrp` | read-only | Addresses that this router shares with others (VRRP) |
 | `GET /v1/dhcp` | read-only | Leases |
 | `GET /v1/wireguard` | read-only | Tunnels |
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |

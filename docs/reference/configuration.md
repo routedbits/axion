@@ -37,11 +37,13 @@ Packet filters.
 | `filter <name> term <name> from protocol [ tcp \| udp \| icmp \| icmpv6 \| gre \| esp \| ah \| sctp ]` | IP protocol |
 | `filter <name> term <name> from source-port [ <port[-port]> ]` | TCP or UDP source port |
 | `filter <name> term <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
+| `filter <name> term <name> from dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Mark of its importance, see the manual of QoS |
 | `filter <name> term <name> from state [ new \| established \| related \| invalid ]` | Connection state |
 | `filter <name> term <name> from limit <1..10000000>` | Match at most this many packets per second |
 | `filter <name> term <name> then` | Actions |
 | `filter <name> term <name> then next-term` | Decide nothing, only count |
 | `filter <name> term <name> then log` | Log matching packets |
+| `filter <name> term <name> then dscp af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va` | Mark the packet with its importance, cs0 removes a mark |
 | `filter <name> term <name> then accept` | Let the packet pass |
 | `filter <name> term <name> then discard` | Drop the packet silently |
 | `filter <name> term <name> then reject` | Drop the packet and tell the sender |
@@ -403,6 +405,19 @@ Routing protocols.
 | `lldp interface <all|ethN> receive-only` | Hear others, but tell them nothing |
 | `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name of the port and a hardware address. Default: host-name |
 | `lldp management-address [ <address> ]` | Address of this router to tell, IPv4 or IPv6. Default: none |
+| `vrrp` | Share the address of a gateway with other routers, of which one has it (VRRP version 3). The routing instance is that of the interface |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN>` | ethN or a unit of it, where the hosts are |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255>` | Number that all routers with the same address use |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> virtual-address [ <address> ]` | Shared address. With IPv6, one of them has to be link-local, such as fe80::1 |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> priority <1..254>` | The router with the highest one has the address. Default: 100 |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> advertise-interval <100..40000>` | Milliseconds between two messages, in steps of 10. Others take over after about three of them. Default: 1000 |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> no-preempt` | Do not take the address from a router with a lower priority that works |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> preempt-delay <1..3600>` | Seconds to wait before that, for example until the routes are there. Default: 0 |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> track` | Lower the priority while something is missing |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> track interface <ethN[.UNIT]|dumN|wgN>` | An interface without a link |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> track interface <ethN[.UNIT]|dumN|wgN> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> track route <prefix/length>` | A route to exactly this prefix, such as 0.0.0.0/0, in the routing instance of the interface |
+| `vrrp interface <ethN[.UNIT]|dumN|wgN> group <1..255> track route <prefix/length> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
 
 ## routing-instances
 
@@ -691,3 +706,14 @@ Logs and metrics.
 | `metrics scrape listen-address [ <address> ]` | Local addresses (default: all) |
 | `metrics scrape port <1..65535>` | TCP port (default: 9100) |
 | `metrics scrape certificate <name>` | Encrypt with this certificate |
+| `sflow` | Who uses the bandwidth: samples of the traffic for collectors, with sFlow version 5. They are not encrypted |
+| `sflow collector <name>` | Receives the samples |
+| `sflow collector <name> address <address>` **!** | IPv4 or IPv6 address of the collector |
+| `sflow collector <name> port <1..65535>` | UDP port (default: 6343) |
+| `sflow collector <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
+| `sflow interface <ethN[.UNIT]|dumN|wgN>` | Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances |
+| `sflow interface <ethN[.UNIT]|dumN|wgN> direction incoming \| outgoing \| both` | Which packets: those that arrive, those that leave, or both (default) |
+| `sflow interface <ethN[.UNIT]|dumN|wgN> sample-rate <10..1000000>` | One of how many packets. Default: that of sflow |
+| `sflow sample-rate <10..1000000>` | One of how many packets (default: 1000) |
+| `sflow counter-interval <5..3600>` | Seconds between the counters of the interfaces (default: 30) |
+| `sflow agent-address <address>` | Address by which collectors know this router (default: that of the first connection to a collector) |
