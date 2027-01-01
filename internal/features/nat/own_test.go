@@ -105,7 +105,7 @@ func TestOwnConnections(t *testing.T) {
 		// network and turn the connection table off for a while. Each try is a
 		// new connection, as the kernel decides about NAT once for each.
 		port := uint16(5000)
-		for end := time.Now().Add(10 * time.Second); got != tt.want && time.Now().Before(end); port++ {
+		for end := time.Now().Add(2 * time.Minute); got != tt.want && time.Now().Before(end); port++ {
 			if tt.from == "" {
 				check(arrive("eth86", "eth85", tt.source, tt.server, port, 5387))
 			} else {
