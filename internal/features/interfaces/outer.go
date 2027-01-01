@@ -126,11 +126,18 @@ func configured(root *config.Node, instance string, a netip.Addr) bool {
 		if vrf.Of(root, i.Name) != instance {
 			continue
 		}
-		for _, f := range i.Entries("family") {
-			for _, e := range f.Entries("address") {
-				if netip.MustParsePrefix(e.Key).Addr() == a {
-					return true
-				}
+		if hasAddress(i, a) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAddress(i Interface, a netip.Addr) bool {
+	for _, f := range i.Entries("family") {
+		for _, e := range f.Entries("address") {
+			if netip.MustParsePrefix(e.Key).Addr() == a {
+				return true
 			}
 		}
 	}

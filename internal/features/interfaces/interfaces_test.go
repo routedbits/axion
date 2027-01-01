@@ -81,6 +81,10 @@ func (f *fakeNet) CreateCarrier(n, k string, c netif.Carrier) error {
 	f.links = append(f.links, netif.Link{Name: n, Kind: k, MTU: 1400, Tunnel: &c})
 	return f.do("tunnel to "+c.Remote.String(), n, func(*netif.Link) {})
 }
+func (f *fakeNet) CreateL2TP(n string, session netif.L2TPSession) error {
+	f.links = append(f.links, netif.Link{Name: n, Kind: netif.L2TP, MTU: 1400, MAC: "02:00:00:00:00:99", L2TP: &session})
+	return f.do(fmt.Sprintf("session %d from %s", session.SessionID, session.Local), n, func(*netif.Link) {})
+}
 func (f *fakeNet) CreateInstance(n string) error { return f.Create("vrf-"+n, netif.VRF) }
 func (f *fakeNet) SetInstance(n, instance string) error {
 	return f.do("instance", n, func(l *netif.Link) { l.Instance = instance })
@@ -121,7 +125,11 @@ func (f *fakeNet) SetMTU(n string, m int) error {
 	return f.do("mtu", n, func(l *netif.Link) { l.MTU = m })
 }
 func (f *fakeNet) SetUp(n string, up bool) error {
-	return f.do("up", n, func(l *netif.Link) { l.Up = up })
+	return f.do("up", n, func(l *netif.Link) {
+		if l.Up = up; !up { // the kernel removes them
+			l.Addresses = slices.DeleteFunc(l.Addresses, func(p netip.Prefix) bool { return p.Addr().Is6() })
+		}
+	})
 }
 func (f *fakeNet) SetShaping(n string, rate uint64) error {
 	return f.do("shape", n, func(l *netif.Link) {
@@ -197,7 +205,7 @@ const full = `interfaces {
 // TestLinkLocal: the address of the kernel stays, and others only while they are configured.
 func TestLinkLocal(t *testing.T) {
 	for text, want := range map[string][]netip.Prefix{
-		"": prefixes("fe80::5eff:fe00:5301/64"),
+		"interfaces { eth0; }": prefixes("fe80::5eff:fe00:5301/64"),
 		"interfaces { eth0 { family inet6 { address fe80::2/64; } } }": prefixes("fe80::5eff:fe00:5301/64", "fe80::2/64"),
 		"interfaces { eth0 { family inet6 { address fe80::1/64; } } }": prefixes("fe80::5eff:fe00:5301/64", "fe80::1/64"),
 	} {
@@ -616,7 +624,7 @@ func TestValidate(t *testing.T) {
 		"vlans":          {vlans, nil},
 		"no tag":         {"interfaces { eth0 { unit 5; } }", []string{"eth0: unit 5 needs either vlan-id or vlan-tags"}},
 		"both kinds":     {"interfaces { eth0 { unit 5 { vlan-id 5; vlan-tags { outer 5; } } } }", []string{"unit 5 needs either"}},
-		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN and bondN interfaces can have units"}},
+		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN, bondN and l2tpN interfaces can have units"}},
 		"same tag":       {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"same tags":      {"interfaces { eth0 { unit 1 { vlan-tags { outer 5; inner 6; } } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"one and two":    {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"the only tag of unit 1 is also the outer one of unit 2"}},
@@ -909,4 +917,143 @@ routing-instances { red { interface eth0; } } `
 	step(tunnel("gre1", "remote-address 198.51.100.1; key 5;"), 1472, "delete gre1", "tunnel to 198.51.100.1 gre1", "mtu gre1", "up gre1")
 	step(tunnel("gre1", "remote-address 2001:db8:1::1; local-interface dum0;"), 1456, "delete gre1", "tunnel to 2001:db8:1::1 gre1", "mtu gre1", "up gre1")
 	step("", 0, "delete gre1")
+}
+
+func TestL2TP(t *testing.T) {
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	const base = `interfaces { eth0 { family inet { address 192.0.2.1/24; } } dum0 { family inet { address 10.0.0.1/32; } family inet6 { address 2001:db8::1/128; } }
+  wg0 { family inet { address 10.0.0.2/32; } wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; } } }
+routing-instances { red { interface eth0; } } `
+	config := func(text string) *config.Node {
+		return testutil.Config(t, append(Feature{}.Schema(), node), "interfaces { "+text+" } "+base)
+	}
+	// session describes l2tpN with the IDs N and N+100 in tunnel 1, if nothing else is said.
+	session := func(n int, settings, more string) string {
+		if !strings.Contains(settings, "tunnel-id") {
+			settings += " tunnel-id 1; remote-tunnel-id 2;"
+		}
+		if !strings.Contains(settings, "encapsulation") {
+			settings += " encapsulation udp;"
+		}
+		return fmt.Sprintf("l2tp%d { l2tp { session-id %d; remote-session-id %d; %s } %s } ", n, n, n+100, settings, more)
+	}
+	const to = "remote-address 198.51.100.1; local-interface dum0; "
+	for name, tt := range map[string]struct{ in, want string }{
+		"udp":                  {session(1, to+"local-port 5000; remote-port 5001;", "family inet6;"), ""},
+		"ip over v6":           {session(1, "remote-address 2001:db8:1::1; local-interface dum0; encapsulation ip;", ""), ""},
+		"instance":             {session(1, "remote-address 198.51.100.1; local-address 192.0.2.1; routing-instance red;", ""), ""},
+		"like a card":          {session(1, to, "mac-address 02:00:00:00:00:01; shaping-rate 1m; family inet { dhcp; } unit 5 { vlan-id 5; family inet6 { autoconf; } }"), ""},
+		"shared tunnel":        {session(1, to, "") + session(2, to, ""), ""},
+		"two ends":             {session(1, to, "") + session(2, "remote-address 198.51.100.2; local-interface dum0; tunnel-id 3; remote-tunnel-id 2;", ""), ""},
+		"cookies":              {session(1, to+"cookie 0011aaFF; remote-cookie 0011223344556677;", ""), ""},
+		"without source":       {session(1, "remote-address 198.51.100.1;", ""), "needs a local-address"},
+		"itself":               {session(1, "remote-address 10.0.0.1; local-interface dum0;", ""), "belongs to this router"},
+		"ports over ip":        {session(1, to+"encapsulation ip; local-port 5;", ""), "only possible with encapsulation udp"},
+		"port of WireGuard":    {session(1, to+"local-port 51820;", ""), "already used by wg0"},
+		"port of BFD":          {session(1, to+"local-port 3784;", ""), "needed for DHCP or BFD"},
+		"address of another":   {session(1, "remote-address 198.51.100.1; local-address 10.9.9.9;", "") + session(2, to, "family inet { address 10.9.9.9/32; }"), "belongs to l2tp2"},
+		"same session":         {session(1, to, "") + strings.Replace(session(2, to+"tunnel-id 3; remote-tunnel-id 4; local-port 5;", ""), "session-id 2;", "session-id 1;", 1), "session-id 1 is already used by l2tp1"},
+		"same remote session":  {session(1, to, "") + strings.Replace(session(2, to, ""), "remote-session-id 102;", "remote-session-id 101;", 1), "remote-session-id 101 is already used"},
+		"other end, same ID":   {session(1, to, "") + session(2, "remote-address 198.51.100.2; local-interface dum0;", ""), "tunnel-id is that of l2tp1"},
+		"same ends, other ID":  {session(1, to, "") + session(2, to+"tunnel-id 3; remote-tunnel-id 4;", ""), "needs the same tunnel-id"},
+		"IP, same ends":        {session(1, to+"encapsulation ip;", "") + session(2, to+"encapsulation ip; tunnel-id 3; remote-tunnel-id 4;", ""), ""},
+		"speed":                {session(1, to, "speed 1g;"), "speed is only possible on ethN"},
+		"no section":           {"l2tp1;", "l2tp section is missing"},
+		"section of a card":    {"eth0 { l2tp { " + to + "encapsulation ip; tunnel-id 1; remote-tunnel-id 1; session-id 1; remote-session-id 1; } }", "only l2tpN"},
+		"unit with another ID": {session(1, to, "unit 5 { vlan-id 5; } unit 6 { vlan-id 5; }"), "the same VLAN tags"},
+	} {
+		errs := Feature{}.Validate(config(tt.in))
+		if tt.want == "" && len(errs) > 0 || tt.want != "" && (len(errs) == 0 || !strings.Contains(errors.Join(errs...).Error(), tt.want)) {
+			t.Errorf("%s: %v", name, errs)
+		}
+	}
+	mtu := func(name, text string) int {
+		l := List(config(text))
+		return mtuOf(l[slices.IndexFunc(l, func(i Interface) bool { return i.Name == name })])
+	}
+	for settings, want := range map[string]int{
+		to + "encapsulation ip;": 1462,
+		to:                       1450,
+		to + "cookie 00112233; remote-cookie 0011223344556677; l2-specific-sublayer;": 1438,
+		"remote-address 2001:db8:1::1; local-interface dum0; encapsulation ip;":       1442,
+		"remote-address 2001:db8:1::1; local-interface dum0; encapsulation udp;":      1430,
+	} {
+		if got := mtu("l2tp1", session(1, settings, "")); got != want {
+			t.Errorf("%s: mtu %d, want %d", settings, got, want)
+		}
+	}
+
+	for unit, want := range map[string]int{"vlan-id 5;": 1446, "vlan-tags { outer 5; inner 6; }": 1442, "vlan-id 5; mtu 1400;": 1400} {
+		if got := mtu("l2tp1.5", session(1, to, "unit 5 { "+unit+" }")); got != want {
+			t.Errorf("unit with %s: mtu %d, want %d", unit, got, want)
+		}
+	}
+
+	n := newKernel()
+	step := func(text string, want ...string) {
+		t.Helper()
+		n.log = nil
+		if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(context.Background(), config(text)); err != nil {
+			t.Fatal(err)
+		}
+		got := slices.DeleteFunc(slices.Clone(n.log), func(s string) bool { return !strings.Contains(s, " l2tp") })
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", text, got, want)
+		}
+	}
+	const made, unit = "session 1 from 10.0.0.1 l2tp1", "unit 5 { vlan-id 5; }"
+	step(session(1, to, unit), made, "mac l2tp1", "mtu l2tp1", "up l2tp1", "create 802.1q l2tp1.5", "mtu l2tp1.5", "up l2tp1.5")
+	// All addresses come first, as one of them may be the source of the tunnel.
+	if a, b := slices.Index(n.log, "add wg0"), slices.Index(n.log, made); a < 0 || a > b {
+		t.Errorf("no source address yet: %q", n.log)
+	}
+	step(session(1, to, unit))
+	step(session(1, to, unit)+session(2, to, ""), "session 2 from 10.0.0.1 l2tp2", "mac l2tp2", "mtu l2tp2", "up l2tp2")
+	step(session(1, to, unit)+session(2, to+"cookie 00112233;", ""), "delete l2tp2", "session 2 from 10.0.0.1 l2tp2", "mac l2tp2", "mtu l2tp2", "up l2tp2")
+	step(session(1, to, "")+session(2, to+"cookie 00112233;", ""), "delete l2tp1.5")
+	step("", "delete l2tp1", "delete l2tp2")
+}
+
+// TestDisabledKeepsAddresses: the kernel drops IPv6 addresses when an interface goes down,
+// but tunnels may need them as their source.
+func TestDisabledKeepsAddresses(t *testing.T) {
+	n := newKernel()
+	f := Feature{Net: n, SetDHCP: n.setDHCP}
+	for _, disable := range []string{"", "disable;"} {
+		if err := f.Apply(context.Background(), testutil.Config(t, Feature{}.Schema(), "interfaces { dum0 { "+disable+" family inet6 { address 2001:db8::1/128; } } }")); err != nil {
+			t.Fatal(err)
+		}
+		if l := find(n.links, "dum0"); !slices.Contains(l.Addresses, netip.MustParsePrefix("2001:db8::1/128")) {
+			t.Errorf("%q: %v", disable, l.Addresses)
+		}
+	}
+}
+
+// TestNewSessionAsksAgain: DHCP clients do not notice that their interface was replaced.
+func TestNewSessionAsksAgain(t *testing.T) {
+	n := newKernel()
+	f := Feature{Net: n, SetDHCP: n.setDHCP, StopDHCP: func(match func(string) bool) error {
+		for _, name := range []string{"eth0", "l2tp1", "l2tp1.5", "l2tp11"} {
+			if match(name) {
+				n.log = append(n.log, "stop "+name)
+			}
+		}
+		return nil
+	}}
+	const text = `interfaces { dum0 { family inet { address 10.0.0.1/32; } } l2tp1 { family inet { dhcp; } unit 5 { vlan-id 5; family inet { dhcp; } }
+  l2tp { encapsulation ip; remote-address 198.51.100.1; local-interface dum0; tunnel-id 1; remote-tunnel-id 2; session-id 1; remote-session-id 2; %s } } }`
+	for _, step := range []struct {
+		more string
+		want []string
+	}{{"", nil}, {"", nil}, {"cookie 00112233;", []string{"stop l2tp1", "stop l2tp1.5", "delete l2tp1"}}} {
+		n.log = nil
+		if err := f.Apply(context.Background(), testutil.Config(t, Feature{}.Schema(), fmt.Sprintf(text, step.more))); err != nil {
+			t.Fatal(err)
+		}
+		got := slices.DeleteFunc(slices.Clone(n.log), func(s string) bool { return !strings.HasPrefix(s, "stop ") && !strings.HasPrefix(s, "delete l2tp") })
+		if !slices.Equal(got, step.want) {
+			t.Errorf("%q: %q, want %q", step.more, got, step.want)
+		}
+	}
 }

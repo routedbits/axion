@@ -137,7 +137,17 @@ sleep 60`
 	if err := r.Set([]dhcp.Client{c}); err != nil || len(r.args) != 0 {
 		t.Error("the client was disturbed")
 	}
-	if err := r.Set(nil); err != nil || len(r.dropped) != 1 || len(r.Leases()) != 0 {
+	if err := r.Stop(func(name string) bool { return name == "eth1" }); err != nil || len(r.Leases()) != 1 {
+		t.Error("the client of another interface was stopped")
+	}
+	if err := r.Stop(func(name string) bool { return name == "eth0" }); err != nil || len(r.dropped) != 1 || len(r.Leases()) != 0 {
+		t.Errorf("not stopped: %v, %v", r.dropped, err)
+	}
+	if err := r.Set([]dhcp.Client{c}); err != nil {
+		t.Fatal(err)
+	}
+	r.wait("another lease", func() bool { return len(r.Leases()) == 1 })
+	if err := r.Set(nil); err != nil || len(r.dropped) != 2 || len(r.Leases()) != 0 {
 		t.Errorf("not dropped: %v, %v", r.dropped, err)
 	}
 }

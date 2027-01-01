@@ -143,7 +143,14 @@ func (Kernel) Links() ([]Link, error) {
 		if a.Flags&net.FlagLoopback != 0 || kind == "" {
 			continue
 		}
+		var session *L2TPSession
+		if kind == L2TP {
+			if session = l2tpOf(a.Name); session == nil {
+				continue // of somebody else who shares the network with a container
+			}
+		}
 		link := Link{
+			L2TP: session,
 			Name: a.Name, Index: a.Index, Kind: kind, Tunnel: tunnel, Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
 			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
@@ -215,13 +222,16 @@ func LinkLocal(mac string) netip.Prefix {
 
 // order puts VLANs behind the card or bundle that they belong to.
 func order(l Link) int {
+	if l.Kind == VLAN && l2tpNames.MatchString(strings.Split(l.Name, ".")[0]) {
+		return order(Link{Kind: L2TP})
+	}
 	if l.Kind == VLAN {
 		if l.VLAN != nil && strings.HasPrefix(l.VLAN.Parent, Bundle) {
 			return order(Link{Kind: Bundle})
 		}
 		return order(Link{Kind: Ethernet})
 	}
-	return slices.Index([]string{Ethernet, Bundle, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
+	return slices.Index([]string{Ethernet, Bundle, L2TP, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
 }
 
 // compareNames compares numbers in names by their value: eth0, eth0.5,
@@ -237,6 +247,9 @@ func kindOf(l netlink.Link) string {
 	case Dummy, WireGuard, VRF, VLAN, Bundle:
 		return l.Type()
 	case "device", "veth", "macvlan": // the latter in containers
+		if l2tpNames.MatchString(l.Attrs().Name) {
+			return L2TP
+		}
 		return Ethernet
 	}
 	return "" // such as the fallback tunnels that some modules create
@@ -371,7 +384,14 @@ func (Kernel) SetInstance(name, instance string) error {
 }
 
 // Delete implements Backend.
-func (Kernel) Delete(name string) error { return withLink(name, netlink.LinkDel) }
+func (Kernel) Delete(name string) error {
+	if l2tpNames.MatchString(name) {
+		l2tp.changing.Lock()
+		defer l2tp.changing.Unlock()
+		return endL2TP(name)
+	}
+	return withLink(name, netlink.LinkDel)
+}
 
 // SetMTU implements Backend.
 func (Kernel) SetMTU(name string, mtu int) error {

@@ -96,6 +96,9 @@ func (*Machine) Links() ([]netif.Link, error) {
 			Rates: &netif.Rates{Seconds: 30, RxBits: 1.5e9, TxBits: 12345, RxPackets: 250000, TxPackets: 12},
 		},
 		{Name: "eth0.200", Kind: netif.VLAN, MTU: 1500, Addresses: []netip.Prefix{}, VLAN: &netif.VLANTag{Parent: "eth0", ID: 100, Protocol: netif.Dot1Q, Outer: &netif.OuterTag{ID: 200, Protocol: netif.Dot1AD}}},
+		{Name: "l2tp1", Kind: netif.L2TP, MTU: 1438, Addresses: []netip.Prefix{}, L2TP: &netif.L2TPSession{
+			L2TPTunnel: netif.L2TPTunnel{Encapsulation: netif.OverUDP, Local: netip.MustParseAddr("192.0.2.1"), Remote: netip.MustParseAddr("198.51.100.1"), LocalPort: 1701, RemotePort: 1702, Instance: "red", ID: 10, RemoteID: 20},
+			SessionID:  100, RemoteSessionID: 200, Cookie: "00112233", RemoteCookie: "44556677"}},
 		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
 		{
 			Name: "bond0", Kind: netif.Bundle, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{},

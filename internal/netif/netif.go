@@ -38,9 +38,10 @@ type Link struct {
 	// others are from the kernel.
 	Assigned []netip.Prefix `json:"-"`
 	// Instance is the routing instance, empty for the default one.
-	Instance string   `json:"instance,omitempty"`
-	VLAN     *VLANTag `json:"vlan,omitempty"`
-	Tunnel   *Carrier `json:"tunnel,omitempty"` // GRE and IPIP
+	Instance string       `json:"instance,omitempty"`
+	VLAN     *VLANTag     `json:"vlan,omitempty"`
+	Tunnel   *Carrier     `json:"tunnel,omitempty"` // GRE and IPIP
+	L2TP     *L2TPSession `json:"l2tp,omitempty"`
 	// Bundled is set for bundles, and Member for the cards in one.
 	Bundled *BundleState `json:"bundled,omitempty"`
 	Member  *Member      `json:"member,omitempty"`
@@ -212,6 +213,9 @@ type Backend interface {
 	CreateVLAN(name string, tag VLANTag) error
 	// CreateCarrier creates a GRE or IPIP tunnel; its instance must exist.
 	CreateCarrier(name, kind string, c Carrier) error
+	// CreateL2TP creates an interface for a session of L2TPv3. It exists as long as this
+	// process.
+	CreateL2TP(name string, s L2TPSession) error
 	Delete(name string) error
 	// CreateBundle creates an interface for several cards, which have to Join.
 	CreateBundle(name string, b Bundling) error

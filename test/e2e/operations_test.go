@@ -48,6 +48,11 @@ interfaces {
   gre1 { family inet { address 198.18.60.%[1]d/24; } tunnel { remote-address 192.0.2.%[2]d; routing-instance red; } }
   gre2 { family inet { address 198.18.61.%[1]d/24; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
   ipip1 { family inet6 { address 2001:db8:62::%[1]d/64; } tunnel { remote-address 192.0.2.%[2]d; routing-instance red; } }
+  l2tp1 { family inet { address 198.18.64.%[1]d/24; } l2tp { encapsulation ip; remote-address 192.0.2.%[2]d; local-interface eth1; routing-instance red;
+    tunnel-id %[1]d; remote-tunnel-id %[2]d; session-id 10%[1]d; remote-session-id 10%[2]d; cookie 0000000%[1]d; remote-cookie 0000000%[2]d; } }
+  l2tp2 { l2tp { encapsulation ip; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; tunnel-id 1%[1]d; remote-tunnel-id 1%[2]d; session-id 11%[1]d; remote-session-id 11%[2]d; }
+    unit 5 { vlan-id 5; family inet { address 198.18.65.%[1]d/24; } } }
+  l2tp3 { family inet { address 198.18.66.%[1]d/24; } l2tp { encapsulation udp; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; tunnel-id 2%[1]d; remote-tunnel-id 2%[2]d; session-id 12%[1]d; remote-session-id 12%[2]d; } }
   ipip2 { family inet6 { address 2001:db8:63::%[1]d/64; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
 }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
@@ -167,6 +172,9 @@ func TestOperations(t *testing.T) {
 		"ping 198.18.61.2 count 2":              "2 received",
 		"ping 2001:db8:62::2 count 2":           "2 received",
 		"ping 2001:db8:63::2 count 2":           "2 received",
+		"ping 198.18.64.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.65.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.66.2 count 3":              "received, 0.0% loss",
 		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
