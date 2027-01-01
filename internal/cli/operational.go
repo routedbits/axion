@@ -43,7 +43,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 					return s.completePath(ctx, nil, args)
 				}},
-			{name: "bmp", help: "Connections to BMP collectors", run: noArgs(showBMP), data: true},
+			{name: "bmp", help: "Connections to BMP collectors", run: noArgs(showBMP), data: true, sub: []*command{
+				{name: "station", help: "Connection to one collector, or to all of them: addresses, amount of data, errors", run: showStation, data: true, complete: completeStation},
+			}},
 			{name: "rpki", help: "Connections to RPKI caches", run: noArgs(showRPKI), data: true, sub: []*command{
 				{name: "prefixes", help: "Which AS may announce which prefixes, or only what counts for one address or prefix", run: showOrigins, data: true, options: originOptions, complete: originOptions.completer(completeOrigin)},
 				{name: "server", help: "Connection to one cache, or to all of them: timers, protocol, amount of data", run: showCache, data: true, complete: completeCache},
@@ -125,6 +127,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 		{name: "clear", help: "Reset something", sub: []*command{
 			{name: "bgp", help: "BGP sessions", sub: []*command{
 				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, ready: atLeast(1), options: clearOptions, complete: clearOptions.after(completeNeighbor)},
+			}},
+			{name: "bmp", help: "Connections to BMP collectors", sub: []*command{
+				{name: "station", help: "Connect to a collector anew and send it all routes again", run: clearStation, ready: atLeast(1), complete: completeStation},
 			}},
 			{name: "rpki", help: "Connections to RPKI caches", sub: []*command{
 				{name: "server", help: "Connect to a cache anew and load its data again", run: clearCache, ready: atLeast(1), complete: completeCache},

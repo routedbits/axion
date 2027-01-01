@@ -110,7 +110,7 @@ func TestCheckedGateways(t *testing.T) {
 	const first6, second6, backup6 = "unicast 2001:db8:77:1::2 on eth90", "unicast 2001:db8:77:2::2 on eth91", "unicast dev eth91"
 	both6 := first6 + " weight 1 2001:db8:77:2::2 on eth91 weight 1"
 	active(t, d, first4, both6)
-	f := Feature{Daemon: onlyBIRD{d}, SetStations: func([]relay.Station) {}, Gateways: gateways}
+	f := Feature{Daemon: onlyBIRD{d}, SetStations: func([]relay.Target) {}, Gateways: gateways}
 	gateways.Changed = func(ctx context.Context) error { return f.Apply(ctx, c) }
 	if err := f.Apply(t.Context(), c); err != nil {
 		t.Fatal(err)

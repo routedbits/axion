@@ -145,7 +145,7 @@ asks for it with bad intentions.
 | `internal/dns` | Runs Knot for each DNS server: checks and keeps the contents of zones, asks the servers, and puts service addresses in place while they answer |
 | `internal/vrrp` | Shares addresses with other routers |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
-| `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |
+| `internal/relay` | Connects BIRD to BMP stations, also in routing instances, which BIRD 3.4 cannot do itself, and knows the state of these connections |
 | `internal/vrf` | Instances as Linux VRF devices; the sockets of the router itself are bound to one |
 
 Swap is on compressed memory (zram), never on disk. See [Memory](memory.md).

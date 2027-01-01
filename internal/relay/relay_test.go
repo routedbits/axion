@@ -70,14 +70,14 @@ func TestRelay(t *testing.T) {
 	// Without the station, BIRD must not believe that there is a connection.
 	dead := s
 	dead.Address = netip.MustParseAddrPort("10.97.0.1:1")
-	r.Configure([]Station{dead})
+	r.Configure([]Target{{Station: dead}})
 	time.Sleep(300 * time.Millisecond)
 	if c, err := net.Dial("tcp", netip.AddrPortFrom(dead.Listen(), Port).String()); err == nil {
 		_ = c.Close()
 		t.Error("accepts connections without a station")
 	}
 
-	r.Configure([]Station{s})
+	r.Configure([]Target{{Station: s}})
 	bird := eventually()
 	station, err := l.Accept()
 	must(err)
@@ -90,7 +90,7 @@ func TestRelay(t *testing.T) {
 	if _, err := io.ReadFull(station, b); err != nil || string(b) != "hello" {
 		t.Errorf("%q, %v", b, err)
 	}
-	r.Configure([]Station{s}) // nothing changes
+	r.Configure([]Target{{Station: s}}) // nothing changes
 	if _, err = bird.Write([]byte("again")); err != nil {
 		t.Error(err)
 	}

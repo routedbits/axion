@@ -470,7 +470,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	log := slog.New(slog.DiscardHandler)
 	dir := t.TempDir()
 	e, err := engine.New(engine.DirStore{Dir: filepath.Join(dir, "commits"), Keep: 50}, log,
-		routing.Feature{Daemon: m, SetStations: func([]relay.Station) {}},
+		routing.Feature{Daemon: m, SetStations: func([]relay.Target) {}},
 		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: func(string) []string { return nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -481,7 +481,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
 		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
@@ -587,6 +587,31 @@ func (VRRP) Status() []vrrp.Status {
 			Since: now.Add(-time.Minute), Reason: "fe80::5054:ff:fe12:3456 has a higher priority", Changes: 3, Missing: []string{"interface eth0", "route 2001:db8::/32"}},
 		{Interface: "eth2.100", Group: 1, Family: "inet", Addresses: []netip.Addr{netip.MustParseAddr("198.51.100.1")}, State: vrrp.Down, Priority: 100, Configured: 100, Since: now.Add(-time.Minute), Reason: "the interface is down"},
 	}
+}
+
+// BMP implements api.BMP, with a station in each state that matters.
+type BMP struct{}
+
+// Status implements api.BMP.
+func (BMP) Status() []relay.Status {
+	now := time.Now()
+	last, next, broken := now.Add(-3*time.Second), now.Add(20*time.Second+500*time.Millisecond), now.Add(-time.Minute)
+	return []relay.Status{
+		{Name: "collector", Host: "bmp.example.net", Address: "192.0.2.60", Port: 11019, Instance: "mgmt", Monitor: []string{"pre-policy", "post-policy"}, BufferLimit: 64 << 20,
+			State: relay.Connected, Since: now.Add(-time.Hour), Local: "192.0.2.10:40112", Remote: "192.0.2.60:11019", Sent: 1234567, LastSent: &last, Queued: 2000,
+			Connections: 2, LastError: "closed by the station", LastErrorAt: &broken},
+		{Name: "lost", Host: "2001:db8:1234:5678::60", Address: "2001:db8:1234:5678::60", Port: 1790, LocalAddress: "2001:db8::1", Monitor: []string{"post-policy"}, BufferLimit: 1 << 30,
+			State: relay.Waiting, Since: now.Add(-time.Minute), Failed: 4, NextAttempt: &next, LastError: "connection refused", LastErrorAt: &broken},
+		{Name: "unknown", Host: "nowhere.example.net", Port: 11019, Monitor: []string{"post-policy"}, BufferLimit: 1 << 30, State: relay.Unresolved, Since: now.Add(-time.Hour)},
+	}
+}
+
+// Clear implements api.BMP.
+func (BMP) Clear(station string) error {
+	if station != "collector" {
+		return relay.ErrUnknown
+	}
+	return nil
 }
 
 // SFlow implements api.SFlow, with a collector that works and one that does not.

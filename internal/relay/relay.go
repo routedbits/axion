@@ -1,6 +1,7 @@
-// Package relay connects BIRD to BMP stations in routing instances. BIRD
-// (3.4) accepts the vrf option for BMP but does not use it, so it connects to
-// a loopback address, and the relay goes on from the right instance.
+// Package relay connects BIRD to BMP stations. BIRD (3.4) accepts the vrf
+// option for BMP but does not use it, so it connects to a loopback address, and
+// the relay goes on from the right instance. Stations in the default instance
+// take the same way, so that the relay knows about all connections.
 //
 // The loopback address only accepts a connection while there is one to the
 // station, so what BIRD says about the connection is true.
@@ -10,14 +11,20 @@
 package relay
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"hash/fnv"
 	"io"
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/supervise"
@@ -35,7 +42,15 @@ const (
 	patience = 2 * time.Minute
 )
 
-// Station is one destination.
+// Target is a station with what does not matter for the connection to it.
+type Target struct {
+	Station
+	Host        string // as configured, a name or an address
+	Monitor     []string
+	BufferLimit int // MiB
+}
+
+// Station is one destination. Its address is missing as long as its name is unknown.
 type Station struct {
 	Name     string
 	Instance string
@@ -63,102 +78,219 @@ type Relay struct {
 	Parts    *supervise.Supervisor
 
 	mu      sync.Mutex
-	running map[Station]func() // stops it and waits
+	running map[Station]*link
 }
 
 // Configure replaces the stations. Connections to those that stay are kept.
-func (r *Relay) Configure(stations []Station) {
+func (r *Relay) Configure(targets []Target) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	wanted := map[Station]bool{}
-	for _, s := range stations {
-		wanted[s] = true
+	wanted := map[Station]Target{}
+	for _, t := range targets {
+		wanted[t.Station] = t
 	}
-	for s, stop := range r.running {
-		if !wanted[s] {
-			stop()
+	for s, l := range r.running {
+		if _, ok := wanted[s]; !ok {
+			l.stop()
 			delete(r.running, s)
 		}
 	}
-	for s := range wanted {
-		if r.running[s] != nil {
+	for s, t := range wanted {
+		if l := r.running[s]; l != nil {
+			l.set(func() { l.target = t })
 			continue
 		}
 		if r.running == nil {
-			r.running = map[Station]func(){}
+			r.running = map[Station]*link{}
 		}
-		r.running[s] = r.Parts.Go(context.Background(), supervise.Part{
+		l := &link{target: t, state: Unresolved, since: time.Now()}
+		r.running[s] = l
+		l.stop = r.Parts.Go(context.Background(), supervise.Part{
 			Name:       "bmp:" + s.Name,
 			Help:       "Connection to a BMP station",
 			Interrupts: "the station gets all routes again",
-			Run:        supervise.Loop(func(ctx context.Context) { r.run(ctx, s) }),
+			Run:        supervise.Loop(func(ctx context.Context) { r.run(ctx, s, l) }),
 		}).Stop
 	}
 }
 
-func (r *Relay) run(ctx context.Context, s Station) {
+// Reasons why a connection ends, in the words of users.
+var (
+	errStation = errors.New("closed by the station")
+	errRouter  = errors.New("closed by this router")
+	// Either more than buffer-limit was waiting, or BIRD has started again. It does not tell.
+	errSlow     = errors.New("closed by this router while data was waiting for the station")
+	errCleared  = errors.New("closed by a user")
+	errSessions = errors.New("find the instance of a neighbor") // asks BIRD
+	errNoBIRD   = errors.New("the routing daemon did not report anything")
+	errMiddle   = errors.New("the routing daemon ended in the middle of a message")
+	errLoopback = errors.New("this router cannot pass the reports on, see the log")
+	errAddress  = errors.New("local-address is not an address of this router")
+)
+
+// ErrUnknown is returned for names that no station has.
+var ErrUnknown = errors.New("there is no BMP station with this name")
+
+// ErrUnresolved is returned for stations that nobody can connect to yet.
+var ErrUnresolved = errors.New("the name of this BMP station is not known in DNS yet")
+
+// Clear closes the connection to a station and connects again at once.
+func (r *Relay) Clear(name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for s, l := range r.running {
+		if s.Name == name {
+			if !s.Address.IsValid() {
+				return ErrUnresolved
+			}
+			l.set(func() {
+				if l.again != nil {
+					l.again(errCleared)
+				}
+			})
+			return nil
+		}
+	}
+	return ErrUnknown
+}
+
+func (r *Relay) run(ctx context.Context, s Station, l *link) {
+	if !s.Address.IsValid() {
+		<-ctx.Done() // its name becoming known makes another station of it
+		return
+	}
 	log := r.Log.With("part", "bmp:"+s.Name, "instance", s.Instance)
 	wait, failing := retryMin, false
 	for ctx.Err() == nil {
+		round, again := context.WithCancelCause(ctx)
+		l.set(func() { l.again = again })
 		begin := time.Now()
-		err := r.connect(ctx, s, log, func() {
+		err := r.connect(round, s, l, log, func() {
 			log.Info("connected to the BMP station")
 			failing = false
 		})
 		if ctx.Err() != nil {
+			again(nil)
 			return
 		}
-		if err != nil && !failing {
+		cleared := errors.Is(context.Cause(round), errCleared)
+		if !cleared && !failing {
 			log.Warn("no connection to the BMP station", "error", err)
 			failing = true
 		}
-		if time.Since(begin) > retryMax {
+		if cleared || time.Since(begin) > retryMax {
 			wait = retryMin
 		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(wait):
+		if cleared {
+			l.ended(err, time.Now())
+		} else {
+			l.ended(err, time.Now().Add(wait))
+			select {
+			case <-round.Done(): // also by Clear
+			case <-time.After(wait):
+			}
+			if wait = min(2*wait, retryMax); errors.Is(context.Cause(round), errCleared) {
+				wait = retryMin
+			}
 		}
-		wait = min(2*wait, retryMax)
+		again(nil)
 	}
 }
 
-// connect handles one connection until it ends.
-func (r *Relay) connect(ctx context.Context, s Station, log *slog.Logger, connected func()) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+// connect handles one connection until it ends, and tells why it did.
+func (r *Relay) connect(ctx context.Context, s Station, l *link, log *slog.Logger, connected func()) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	l.set(func() { l.conn = nil }) // after a crash
+	l.change(Connecting)
 	d := outbound.DialerIn(vrf.Device(s.Instance))
 	if s.Local.IsValid() {
 		d.LocalAddr = net.TCPAddrFromAddrPort(netip.AddrPortFrom(s.Local, 0))
 	}
-	station, err := d.DialContext(ctx, "tcp", s.Address.String())
+	c, err := d.DialContext(ctx, "tcp", s.Address.String())
 	if err != nil {
-		return err
+		if s.Local.IsValid() && errors.Is(err, unix.EADDRNOTAVAIL) {
+			err = errAddress
+		}
+		return cmp.Or(context.Cause(ctx), plain(err))
 	}
+	station := c.(*net.TCPConn)
 	defer func() { _ = station.Close() }()
 	connected()
+	l.set(func() { l.conn, l.failed = station, 0; l.connections++ })
+	l.change(Starting)
 	// Stations send nothing, so this returns when they are gone.
-	supervise.Go("bmp", func() { defer cancel(); _, _ = io.Copy(io.Discard, station) })
+	supervise.Go("bmp", func() {
+		_, err := io.Copy(io.Discard, station)
+		cancel(cmp.Or(plain(err), errStation))
+	})
 
-	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", netip.AddrPortFrom(s.Listen(), Port).String())
+	loopback, err := (&net.ListenConfig{}).Listen(ctx, "tcp", netip.AddrPortFrom(s.Listen(), Port).String())
 	if err != nil {
-		return err
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
+		log.Error("cannot listen for the routing daemon", "error", err)
+		return errLoopback
 	}
-	stop := context.AfterFunc(ctx, func() { _ = l.Close(); _ = station.Close() })
-	defer stop()
-	_ = l.(*net.TCPListener).SetDeadline(time.Now().Add(patience))
-	bird, err := l.Accept()
-	_ = l.Close()
+	defer func() { _ = loopback.Close() }()
+	closed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = loopback.Close()
+		if err := context.Cause(ctx); errors.Is(err, errCleared) || errors.Is(err, errSlow) {
+			_ = station.SetLinger(0) // the kernel would keep what waits, for each of these connections
+		}
+		_ = station.Close()
+		close(closed)
+	})
+	defer func() {
+		if !stop() {
+			<-closed // the next round needs the address
+		}
+	}()
+	_ = loopback.(*net.TCPListener).SetDeadline(time.Now().Add(patience))
+	bird, err := loopback.Accept()
 	if err != nil {
-		return err
+		return cmp.Or(context.Cause(ctx), errNoBIRD)
 	}
 	defer func() { _ = bird.Close() }()
 	stopBird := context.AfterFunc(ctx, func() { _ = bird.Close() })
 	defer stopBird()
+	l.change(Connected)
+	// BIRD has one connection at a time. That it comes again is the only sign that it gave up
+	// this one while the station takes nothing: what it has sent before is still in the way.
+	// Another program of this router could end the connection like this, but none does.
+	_ = loopback.(*net.TCPListener).SetDeadline(time.Time{})
+	supervise.Go("bmp", func() {
+		if next, err := loopback.Accept(); err == nil {
+			_ = next.Close()
+			if _, queued, _ := transfer(station); queued > 0 {
+				cancel(errSlow)
+			}
+			cancel(errRouter) // without effect after another reason
+		}
+	})
 	if s.Labels == "" {
 		_, err = io.Copy(station, bird)
-		return err
+	} else {
+		labels := &labeler{rd: s.Labels.parse(), sessions: r.Sessions, log: log, known: map[Key]*label{}}
+		err = labels.copy(ctx, station, bird)
 	}
-	labels := &labeler{rd: s.Labels.parse(), sessions: r.Sessions, log: log, known: map[Key]*label{}}
-	return labels.copy(ctx, station, bird)
+	return cmp.Or(context.Cause(ctx), plain(err), errRouter)
+}
+
+// Status tells about all stations, ordered by name.
+func (r *Relay) Status() []Status {
+	r.mu.Lock()
+	links := make([]*link, 0, len(r.running))
+	for _, l := range r.running {
+		links = append(links, l)
+	}
+	r.mu.Unlock()
+	out := make([]Status, 0, len(links))
+	for _, l := range links {
+		out = append(out, l.status())
+	}
+	slices.SortFunc(out, func(a, b Status) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }

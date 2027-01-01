@@ -366,7 +366,13 @@ func TestOperations(t *testing.T) {
 		case <-time.After(patience):
 			t.Error("the station does not hear about the session in instance red")
 		}
-		ssh.eventually(t, "show bmp", "Established")
+		ssh.eventually(t, "show bmp", "connected")
+		ssh.eventually(t, "show bmp station outside", "to 10.0.2.2:"+port)
+		if out, err := ssh.run(nil, "clear bmp station outside"); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+		ssh.eventually(t, "show bmp station outside", "closed by a user")
+		ssh.eventually(t, "show bmp", "connected")
 	})
 
 	// The file server is outside of the virtual machine, reached from the

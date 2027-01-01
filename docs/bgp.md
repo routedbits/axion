@@ -505,7 +505,25 @@ routing-options {
   connection: a station hears about the BGP sessions of **all** instances, wherever it is.
 * `route-distinguisher` tells stations [which instance](vrf.md#bmp) a session is in.
 * `address` can be a DNS name, [as with RPKI](#rpki).
-* `show bmp` shows the connection.
+* `show bmp` lists the stations and the state of their connections:
+
+| State | Meaning |
+|---|---|
+| `unresolved` | The name of the station is not known in DNS yet |
+| `connecting` | An attempt is going on |
+| `waiting` | There is no connection. The next attempt follows after 5 seconds, and later after up to a minute |
+| `starting` | The station has answered, reports begin within a few seconds |
+| `connected` | The station gets reports |
+
+* `show bmp station collector1` tells more: both ends of the connection, what was sent, what
+  waits for a slow station, how many attempts have failed, when the next one follows, and why
+  the last connection ended.
+* `closed by this router` appears if more data than `buffer-limit` was waiting for the station, or
+  if BIRD was started again.
+* `clear bmp station collector1` closes the connection and connects again at once. The station
+  then gets all routes again. Others keep their connections.
+* If the management daemon starts again, such as with `request system service restart axion`,
+  all stations are connected anew and get all routes again. BGP is not affected.
 
 ## Displays
 

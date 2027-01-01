@@ -223,7 +223,7 @@ func (l *labeler) find(ctx context.Context, k Key) (*label, error) {
 		defer cancel()
 		var err error
 		if l.seen, err = l.sessions(ctx); err != nil {
-			return nil, fmt.Errorf("find the instance of a neighbor: %w", err)
+			return nil, fmt.Errorf("%w: %w", errSessions, err)
 		}
 		l.at = time.Now()
 	}

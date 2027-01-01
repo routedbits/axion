@@ -26,6 +26,7 @@ import (
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sflow"
 	"github.com/routedbits/axion/internal/vrrp"
 )
@@ -100,6 +101,11 @@ type ClearLockoutRequest struct {
 // ClearCacheRequest restarts the connection to an RPKI server.
 type ClearCacheRequest struct {
 	Server string `json:"server"`
+}
+
+// ClearStationRequest restarts the connection to a BMP station.
+type ClearStationRequest struct {
+	Station string `json:"station"`
 }
 
 // ClearRequest restarts a BGP session.
@@ -336,6 +342,12 @@ type DHCPRelay interface{ Status() []dhcprelay.Status }
 
 // LLDP hears the other ends of cables.
 type LLDP interface{ Neighbors() []lldp.Neighbor }
+
+// BMP connects to the stations that hear about BGP sessions.
+type BMP interface {
+	Status() []relay.Status
+	Clear(station string) error
+}
 
 // VRRP shares addresses with other routers.
 type VRRP interface{ Status() []vrrp.Status }

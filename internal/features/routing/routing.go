@@ -29,9 +29,8 @@ type Daemon interface {
 // Feature implements engine.Feature.
 type Feature struct {
 	Daemon Daemon
-	// SetStations tells which BMP stations need the relay, such as those in routing instances, where
-	// BIRD cannot reach them on its own.
-	SetStations func([]relay.Station)
+	// SetStations tells the relay about all BMP stations. BIRD connects to them through it.
+	SetStations func([]relay.Target)
 	// Held, if set, tells whether BGP and RPKI must stay down for want of memory.
 	Held func() bool
 	// Names, if set, knows the addresses of servers with a name.
@@ -229,7 +228,7 @@ func (Feature) Schema() []*schema.Node {
 			vrf.Selector(),
 			leaf("local-address", "Address of this router to use", schema.Address),
 			leafList("monitor", "Routes to report: as received, which needs memory for a copy, or after the import policies (default: post-policy)", schema.Enum(prePolicy, postPolicy)),
-			leaf("buffer-limit", "MiB to keep for a slow collector before the connection is closed (default: 1024)", schema.Uint(1, 4096))))
+			leaf("buffer-limit", fmt.Sprintf("MiB to keep for a slow collector before the connection is closed (default: %d)", bufferLimit), schema.Uint(1, 4096))))
 	return []*schema.Node{
 		options(rpki, bmp),
 		policy,
