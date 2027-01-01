@@ -40,11 +40,8 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
 * **A bug report** has the output of `show system version`, the part of the configuration
   that matters, and what you expected. `show configuration` shows passwords and
   keys to super-users: remove them.
-* **Problems with security** do not belong in an issue, a pull request or a discussion.
-  [Report them privately on GitHub](https://github.com/routedbits/axion/security/advisories/new):
-  tab *Security*, *Report a vulnerability*. Only the maintainers see the report, and answer
-  there. Say which version it is, what somebody could do and how to reproduce it, without
-  real passwords and keys. If GitHub does not offer this, write to a maintainer directly.
+* **Problems with security** do not belong in an issue, a pull request or a discussion. Report
+  them privately, see [SECURITY.md](SECURITY.md).
 
 ## Try it in a virtual machine
 
