@@ -639,7 +639,7 @@ type Route struct {
 	NextHops    []string `json:"next_hops"`
 	From        string   `json:"from,omitempty"`
 	Age         string   `json:"since"`
-	ASPath      string   `json:"as_path,omitempty"`
+	ASPath      string   `json:"as_path,omitempty"` // ends in Cut if it is too long
 	Origin      string   `json:"origin,omitempty"`
 	LocalPref   string   `json:"local_preference,omitempty"`
 	MED         string   `json:"metric,omitempty"`
@@ -848,13 +848,25 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 
 // read runs a command that lists few routes.
 func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
-	routes, prefix, set := []*Route{}, "", "" // set is the name of the last attribute
+	routes, prefix := []*Route{}, ""
+	var attribute []string // the lines of the last one
+	flush := func() {
+		if len(attribute) > 0 && len(routes) > 0 {
+			routes[len(routes)-1].detail(strings.Join(attribute, " "))
+		}
+		attribute = attribute[:0]
+	}
 	err := d.command(ctx, cmd, func(l line) bool {
-		if l.text == overflow {
-			if len(routes) > 0 && set == "bgp_origin" { // the path is next
+		switch {
+		case l.text == overflow:
+			// Which one is not known, except for the path, which is always behind the origin.
+			path := len(attribute) == 1 && strings.HasPrefix(attribute[0], "bgp_origin:")
+			flush()
+			if len(routes) > 0 && path {
 				routes[len(routes)-1].ASPath = Cut
 			}
-		} else if !strings.HasPrefix(l.text, "\t") {
+		case !strings.HasPrefix(l.text, "\t"):
+			flush()
 			m := pathLine.FindStringSubmatch(l.text)
 			if m == nil {
 				return true // table header, end of reply
@@ -866,21 +878,23 @@ func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
 			routes = append(routes, &Route{
 				Prefix: prefix, Type: m[2], Age: m[4], From: m[5], Active: m[6] != "", Preference: pref, NextHops: []string{},
 			})
-		} else if len(routes) > 0 {
-			text, more := strings.CutPrefix(l.text, "\t\t")
-			if more { // the rest of a long list
-				text = set + ": " + text
+		default:
+			if !strings.HasPrefix(l.text, "\t\t") { // else it is the rest of a long list
+				flush()
 			}
-			set, _, _ = strings.Cut(strings.TrimSpace(text), ":")
-			routes[len(routes)-1].detail(strings.TrimSpace(text))
+			attribute = append(attribute, strings.TrimSpace(l.text))
 		}
 		return true
 	})
+	flush()
 	return routes, found(err)
 }
 
 // Cut is the end of an attribute that is too long for BIRD to write, or all there is of it.
 const Cut = "..."
+
+// communities turns "(65001,1,2)" of BIRD into 65001:1:2.
+var communities = strings.NewReplacer(", ", ":", ",", ":", "(", "", ")", "")
 
 func (r *Route) detail(text string) {
 	if hop, ok := strings.CutPrefix(text, "via "); ok {
@@ -893,7 +907,6 @@ func (r *Route) detail(text string) {
 	}
 	key, val, _ := strings.Cut(text, ":")
 	val = strings.TrimSpace(val)
-	communities := strings.NewReplacer(", ", ":", ",", ":", "(", "", ")", "")
 	switch key {
 	case "source":
 		r.Protocol = val
@@ -908,7 +921,7 @@ func (r *Route) detail(text string) {
 	case "bgp_community", "bgp_large_community":
 		r.Communities = strings.TrimSpace(r.Communities + " " + communities.Replace(val))
 	case "bgp_ext_community":
-		r.ExtendedCommunities = strings.TrimSpace(r.ExtendedCommunities + " " + communities.Replace(val))
+		r.ExtendedCommunities = communities.Replace(val)
 	case "bgp_next_hop":
 		r.BGPNextHop = val
 	case "hostentry":

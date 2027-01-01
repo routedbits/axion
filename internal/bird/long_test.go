@@ -31,7 +31,7 @@ filter out {
   if net = 10.4.0.0/16 then { `+communities+` }
   accept;
 }
-protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17921 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export filter out; }; }`)
+protocol bgp b { local 127.0.0.2 port 17922 as 65002; neighbor 127.0.0.1 port 17921 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export filter out; }; }`)
 	for range 150 {
 		if p, err := d.Routes(t.Context(), RouteQuery{Count: true}); err == nil && p.Total == 4 {
 			break
