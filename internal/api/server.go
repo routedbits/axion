@@ -62,6 +62,7 @@ type Server struct {
 	Gateways    Gateways
 	LLDP        LLDP
 	DNS         DNS
+	VRRP        VRRP
 	SFlow       SFlow
 	Guest       Guest
 	DHCP        DHCP
