@@ -155,7 +155,7 @@ func TestModuleMemory(t *testing.T) {
 		"SFP without diagnostics":   {layout8472, sfpWith(0), 52, 16},
 		"SFP of 256 bytes":          {layout8079, sfpWith(0)[:256], 52, 16},
 		"QSFP":                      {layout8636, qsfpWith(0), 120, 44},
-		"QSFP, copper":              {layout8636, qsfpWith(0x0a), 80, 44},
+		"QSFP, copper":              {layout8636, qsfpWith(0x0a), 80, 16},
 	} {
 		read := 0
 		got, err := moduleMemory(tc.layout, uint32(len(tc.memory)), nil, func(offset uint32, into []byte) error {

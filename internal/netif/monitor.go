@@ -2,6 +2,7 @@ package netif
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -21,11 +22,13 @@ type Monitor struct {
 	now        func() time.Time // replaced in tests, like the next
 	readModule func(name string, known *module) (*module, error)
 	plugged    chan struct{} // the link of a card has changed
+	asked      chan struct{} // for modules, and some cages are empty
 
-	mu      sync.Mutex
-	samples []sample // oldest first
-	changed map[string]time.Time
-	modules modules
+	mu          sync.Mutex
+	samples     []sample // oldest first
+	changed     map[string]time.Time
+	cages       map[string]cage // by interface
+	modulesRead bool            // all of them at least once
 }
 
 type sample struct {
@@ -35,7 +38,7 @@ type sample struct {
 
 // NewMonitor returns a Monitor. Run must be called to collect samples.
 func NewMonitor(b Backend) *Monitor {
-	return &Monitor{Backend: b, now: time.Now, readModule: readModule, plugged: make(chan struct{}, 1), changed: map[string]time.Time{}}
+	return &Monitor{Backend: b, now: time.Now, readModule: readModule, plugged: make(chan struct{}, 1), asked: make(chan struct{}, 1), cages: map[string]cage{}, changed: map[string]time.Time{}}
 }
 
 // Run takes samples until the context ends.
@@ -65,16 +68,17 @@ func (m *Monitor) sample() {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var last map[string]Link
+	if n := len(m.samples); n > 0 {
+		last = m.samples[n-1].links
+	}
+	if !maps.EqualFunc(last, s.links, samePlug) {
+		signal(m.plugged)
+	}
 	if n := len(m.samples); n > 0 {
 		for name, l := range s.links {
 			if old, ok := m.samples[n-1].links[name]; ok && old.CarrierChanges != l.CarrierChanges {
 				m.changed[name] = s.at
-			}
-			if old, ok := m.samples[n-1].links[name]; l.Hardware != nil && (!ok || old.CarrierChanges != l.CarrierChanges || old.MAC != l.MAC) {
-				select {
-				case m.plugged <- struct{}{}:
-				default: // it will look at all of them
-				}
 			}
 		}
 	}
@@ -87,6 +91,11 @@ func (m *Monitor) sample() {
 	if len(m.samples) > sampleWindow {
 		m.samples = append([]sample(nil), m.samples[1:]...)
 	}
+}
+
+// samePlug tells whether nobody can have changed the module of a card.
+func samePlug(a, b Link) bool {
+	return a.Hardware == nil && b.Hardware == nil || a.MAC == b.MAC && a.CarrierChanges == b.CarrierChanges
 }
 
 // Links implements Backend.

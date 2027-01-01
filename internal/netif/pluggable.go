@@ -175,7 +175,7 @@ func moduleMemory(layout, size uint32, old []byte, read func(offset uint32, into
 		}
 		if bytes.Equal(m[serial[0]:serial[1]], old[serial[0]:serial[1]]) {
 			copy(m, old)
-			if !qsfp && m[92]&sfpDiagnostics == 0 {
+			if !qsfp && m[92]&sfpDiagnostics == 0 || qsfp && m[147]>>4 >= 0x0a {
 				return m, nil
 			}
 			return m, get(readings...)

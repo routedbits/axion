@@ -19,6 +19,8 @@ type cages struct {
 	serials map[string]string
 	slow    time.Duration
 	reads   []string
+	full    int // of them
+	zeros   int // readings that lack the limits
 }
 
 func (c *cages) Links() ([]Link, error) {
@@ -27,18 +29,28 @@ func (c *cages) Links() ([]Link, error) {
 	return slices.Clone(c.links), c.err
 }
 
-func (c *cages) read(name string, _ *module) (*module, error) {
+func (c *cages) read(name string, known *module) (*module, error) {
 	time.Sleep(c.slow)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.reads = append(c.reads, name)
+	if known == nil {
+		c.full++
+	}
 	switch s, ok := c.serials[name]; {
 	case !ok:
 		return nil, unix.EOPNOTSUPP
 	case s == "":
 		return nil, unix.EIO
 	default:
-		return &module{Pluggable: Pluggable{Serial: s}}, nil
+		limits := Limits{1, 2, 3, 4}
+		if known != nil {
+			limits = *known.Temperature.Limits
+		} else if c.zeros > 0 {
+			c.zeros--
+			limits = Limits{}
+		}
+		return &module{Pluggable: Pluggable{Serial: s, Temperature: &Reading{Value: 2.5, Limits: &limits}}}, nil
 	}
 }
 
@@ -80,6 +92,18 @@ func with(t *testing.T, c *cages, f func(m *Monitor, seen func() string, reads f
 
 func card(name string) Link { return Link{Name: name, MAC: name, Hardware: &Hardware{}} }
 
+func (c *cages) set(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f()
+}
+
+func (c *cages) whole() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.full
+}
+
 func TestModules(t *testing.T) {
 	c := &cages{fakeBackend: fakeBackend{links: []Link{card("eth0"), card("eth1"), card("eth2"), card("eth10"), {Name: "dum0"}}},
 		serials: map[string]string{"eth0": "A", "eth1": "", "eth10": "C"}, slow: 2 * time.Second}
@@ -88,44 +112,75 @@ func TestModules(t *testing.T) {
 		if _, err := m.Pluggables(""); !errors.Is(err, errModulesUnread) {
 			t.Errorf("before the first reading: %v", err)
 		}
-		time.Sleep(20 * time.Second)
+		time.Sleep(50 * time.Second)
 		if got := seen(); got != "eth0=A eth10=C " {
 			t.Errorf("first reading: %s", got)
 		}
 		if l, err := m.Pluggables("eth10"); err != nil || len(l) != 1 {
 			t.Errorf("one: %+v, %v", l, err)
 		}
-		if n := reads(); n != 4 {
+		if n := reads(); n != 7 { // three times more for the empty cage
 			t.Errorf("%d reads at first", n)
 		}
-		time.Sleep(10 * moduleInterval)
-		if n := reads(); n < 27 || n > 33 { // three cages
-			t.Errorf("%d reads in ten minutes", n)
+		c.set(func() { c.full = 0 })
+		time.Sleep(20 * moduleInterval)
+		if n, full := reads(), c.whole(); n < 38 || n > 44 || full > 2 {
+			t.Errorf("%d reads in 20 minutes, %d of everything", n, full)
 		}
 
-		// Pulled, inserted and swapped, without a change of the link.
-		c.mu.Lock()
-		c.serials = map[string]string{"eth0": "", "eth1": "B", "eth10": "D"}
-		c.mu.Unlock()
+		// Pulled and swapped, without a change of the link.
+		c.set(func() { c.serials = map[string]string{"eth0": "", "eth10": "D"} })
 		time.Sleep(moduleInterval + 10*time.Second)
-		if got := seen(); got != "eth1=B eth10=D " {
+		if got := seen(); got != "eth10=D " {
 			t.Errorf("after an interval: %s", got)
 		}
+		// Inserted where nothing was, and where the driver said that there is no cage.
+		time.Sleep(2 * moduleInterval)
+		c.set(func() { c.serials["eth0"], c.serials["eth2"] = "E", "F" })
+		_ = seen()
+		time.Sleep(10 * time.Second)
+		if got := seen(); got != "eth0=E eth2=F eth10=D " {
+			t.Errorf("after somebody asked: %s", got)
+		}
 
-		// A link that changes all the time only has its own card read more often.
+		// A link that changes all the time does not keep the card busy.
 		reads()
+		c.set(func() { c.full = 0 })
 		for range 60 {
-			c.mu.Lock()
-			c.links[0].CarrierChanges++
-			c.serials["eth0"] = "E"
-			c.mu.Unlock()
+			c.set(func() { c.links[0].CarrierChanges++ })
 			time.Sleep(5 * time.Second)
 		}
-		if got := seen(); got != "eth0=E eth1=B eth10=D " {
-			t.Errorf("after changes of the link: %s", got)
+		c.set(func() { c.serials["eth0"] = "G" })
+		if n, full := reads(), c.whole(); n < 18 || n > 24 || full < 8 {
+			t.Errorf("%d reads while a link changes, %d of everything", n, full)
 		}
-		if n := reads(); n < 60 || n > 80 {
-			t.Errorf("%d reads while a link changes", n)
+		time.Sleep(changeInterval + 5*time.Second)
+		if got := seen(); got != "eth0=G eth2=F eth10=D " {
+			t.Errorf("after the last change: %s", got)
+		}
+
+		c.set(func() { c.links = c.links[1:] })
+		time.Sleep(20 * time.Second)
+		if got := seen(); got != "eth2=F eth10=D " {
+			t.Errorf("without the card: %s", got)
+		}
+	})
+}
+
+// TestBadReading: what is missing at first comes with the next one, and a failure is not
+// the end.
+func TestBadReading(t *testing.T) {
+	c := &cages{fakeBackend: fakeBackend{links: []Link{card("eth0"), card("eth1")}}, serials: map[string]string{"eth0": "A", "eth1": ""}, zeros: 1}
+	with(t, c, func(m *Monitor, seen func() string, _ func() int) {
+		time.Sleep(6 * time.Second)
+		c.set(func() { c.serials["eth1"] = "B" })
+		time.Sleep(6 * time.Second)
+		if got := seen(); got != "eth0=A eth1=B " {
+			t.Errorf("after a failure: %s", got)
+		}
+		time.Sleep(moduleInterval)
+		if l, err := m.Pluggables("eth0"); err != nil || l[0].Temperature.State() != "ok" {
+			t.Errorf("%+v, %v", l, err)
 		}
 	})
 }
@@ -135,21 +190,16 @@ func TestNoModules(t *testing.T) {
 	c := &cages{fakeBackend: fakeBackend{links: []Link{card("eth0")}}, serials: map[string]string{}}
 	with(t, c, func(_ *Monitor, seen func() string, reads func() int) {
 		time.Sleep(time.Hour)
-		if n, got := reads(), seen(); n != 1 || got != "" {
-			t.Errorf("%d reads in an hour: %s", n, got)
+		if n := reads(); n != 1 {
+			t.Errorf("%d reads in an hour", n)
 		}
-		c.mu.Lock()
-		c.links = append(c.links, card("eth1"))
-		c.serials["eth1"] = "A"
-		c.mu.Unlock()
+		c.set(func() {
+			c.links = append(c.links, card("eth1"))
+			c.serials["eth1"] = "A"
+		})
 		time.Sleep(6 * time.Second)
 		if got := seen(); got != "eth1=A " {
 			t.Errorf("a new card: %s", got)
-		}
-		reads()
-		time.Sleep(10 * moduleInterval)
-		if n := reads(); n < 9 || n > 11 {
-			t.Errorf("%d reads in ten minutes", n)
 		}
 	})
 }
