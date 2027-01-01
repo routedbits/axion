@@ -32,13 +32,19 @@ type rig struct {
 
 func socket(t *testing.T) (*client.Client, *apitest.Machine) {
 	t.Helper()
+	return socketFor(t, func(h http.Handler) http.Handler { return h })
+}
+
+// socketFor is for tests that have to see the requests.
+func socketFor(t *testing.T, around func(http.Handler) http.Handler) (*client.Client, *apitest.Machine) {
+	t.Helper()
 	s, m := apitest.New(t)
 	path := filepath.Join(t.TempDir(), "sock")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: api.Local(s.Handler()), ReadHeaderTimeout: time.Second}
+	srv := &http.Server{Handler: around(api.Local(s.Handler())), ReadHeaderTimeout: time.Second}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return client.Unix(path), m

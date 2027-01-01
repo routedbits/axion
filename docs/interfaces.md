@@ -386,6 +386,48 @@ marked as important go first. BGP packets are marked this way.
 Received traffic cannot be shaped: it has already used the line. See
 [Firewall](firewall.md) for what protects the router itself.
 
+## LLDP
+
+Which switch and port does this cable go to? LLDP tells, if both sides use it:
+
+```axion
+protocols {
+    lldp {
+        interface all;
+        interface eth1 {
+            receive-only;
+        }
+    }
+}
+```
+
+```
+axion> show lldp neighbors
+Interface  Port                      System     Description   Valid for
+eth0       TenGigabitEthernet1/0/24  switch1    edge1 uplink  1m40s
+```
+
+`show lldp neighbors detail` also has the description and addresses of the system.
+
+**It is off by default**, because it tells whoever is on the cable what this router is.
+On ports of exchanges, providers and customers, leave it off, or use `receive-only`, which
+sends nothing.
+
+* The other side learns the name of the port, a hardware address that is the same on all
+  ports, and the host name.
+  `send` replaces the host name: with `port-description`, the description of the interface,
+  with `software-version`, with several of them, or with `none`.
+* `management-address` adds addresses under which this router can be managed.
+* `interface all` means all network cards, also those that are added later. What an
+  interface says itself takes precedence, such as `disable`.
+* It belongs to the cable: there is none for VLANs, tunnels and routing instances.
+* What others say is not verified, and is believed for an hour at most. Up to 8 neighbors
+  for each interface are kept. The metric `axion_lldp_neighbors` counts them.
+* Some network cards, such as those of Intel with the drivers `i40e` and `ice`, answer LLDP
+  themselves. Then neither side sees this router until that is turned off in the card.
+* Hypervisors and bridges do not pass it on. A virtual machine sees the switch only with a
+  card of its own (PCI passthrough).
+
 ## State
 
 ```
@@ -396,6 +438,7 @@ show interfaces eth0             errors, drops, driver, slot, speed
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
+show lldp neighbors              the other ends of cables
 monitor interfaces [eth0]        live bandwidth
 ```
 

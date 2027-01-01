@@ -188,6 +188,9 @@ func TestLogins(t *testing.T) {
 	if _, err := a.Token(second); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := a.Look(first); err != nil { // does not count as use
+		t.Fatal(err)
+	}
 	want := []Login{
 		{User: "jo", Class: "super-user", Origin: Origin{Service: Console}, Since: opened.Add(-time.Minute), LastUsed: opened.Add(-time.Minute), Own: true},
 		{User: "jo", Class: "super-user", Origin: Origin{Service: API, From: "192.0.2.9"}, Since: opened, LastUsed: now},

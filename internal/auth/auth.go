@@ -285,6 +285,9 @@ func (a *Authenticator) queue(remote string) (done func()) {
 	}
 }
 
+// TokenPrefix is what the names of API tokens begin with as users.
+const TokenPrefix = "token:"
+
 // Credential is what somebody has logged in with. A login ends when the
 // configuration does not have it any more.
 type Credential struct {
@@ -372,11 +375,19 @@ func (a *Authenticator) Logout(token string) {
 func (a *Authenticator) Token(token string) (Identity, error) {
 	hash := HashToken(token)
 	a.mu.Lock()
-	s, ok := a.sessions[hash]
-	if ok {
+	if s, ok := a.sessions[hash]; ok {
 		s.used = a.Now()
 		a.sessions[hash] = s
 	}
+	a.mu.Unlock()
+	return a.Look(token)
+}
+
+// Look is Token for requests that nobody made on purpose. They do not count as use.
+func (a *Authenticator) Look(token string) (Identity, error) {
+	hash := HashToken(token)
+	a.mu.Lock()
+	s, ok := a.sessions[hash]
 	a.mu.Unlock()
 	if ok && a.Now().Before(s.expires) {
 		if a.Valid(s.user, s.credential) {
@@ -386,7 +397,7 @@ func (a *Authenticator) Token(token string) (Identity, error) {
 	}
 	for _, t := range a.Config().Get("system", "services", "api").Entries("token") {
 		if subtle.ConstantTimeCompare([]byte(t.Str("hash")), []byte(hash)) == 1 {
-			return Identity{"token:" + t.Key, parseClass(t.Str("class"))}, nil
+			return Identity{TokenPrefix + t.Key, parseClass(t.Str("class"))}, nil
 		}
 	}
 	return Identity{}, ErrDenied
