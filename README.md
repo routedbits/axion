@@ -134,3 +134,13 @@ This needs only Docker and make. Continue with
 `make test` runs unit and integration tests with the real BIRD, nftables and
 kernel; `make e2e` boots the images in virtual machines. [CONTRIBUTING.md](CONTRIBUTING.md)
 says how to take part, [AGENTS.md](AGENTS.md) has the conventions, for people and agents alike.
+
+## License
+
+axion is free software under the [GNU General Public License](LICENSE), version 3 or, at your
+option, any later version. It comes without any warranty. Whoever passes on axion, changed or
+not, has to offer its source under the same license.
+
+The images also contain software of others under licenses of their own, such as Linux, BIRD and
+nftables: `show system packages` lists them. Our changes to BIRD in `build/bird` have the
+license of BIRD, GPL version 2 or later.
