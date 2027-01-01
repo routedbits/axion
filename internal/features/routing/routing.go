@@ -216,6 +216,7 @@ func (Feature) Schema() []*schema.Node {
 		options(rpki, bmp),
 		policy,
 		protocols(),
+		advertisementNodes(),
 		{Name: "routing-instances", Help: "Separate routing tables (VRF)", Kind: schema.List, Type: vrf.NameType, Grouped: true, Children: []*schema.Node{
 			leaf("description", "Free text", schema.Text),
 			leafList("interface", "Interfaces that belong to this instance", interfaces.NameType),
@@ -295,6 +296,7 @@ func (Feature) Validate(c *config.Node) []error {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	validatePolicies(c, fail)
+	validateAdvertisements(c, fail)
 	for _, s := range c.Get("routing-options", "rpki").Entries("server") {
 		for _, name := range []string{"refresh-time", "retry-time"} {
 			// The defaults are only the first value until the server tells its own.

@@ -31,6 +31,7 @@ type Routing interface {
 	Routes(ctx context.Context, q bird.RouteQuery) (bird.Page, error)
 	Summary(ctx context.Context) (bird.Summary, error)
 	Connections(ctx context.Context) ([]*bird.Connection, error)
+	Advertisements(ctx context.Context) ([]bird.Advertisement, error)
 	Origins(ctx context.Context, q bird.OriginQuery) ([]*bird.Origin, bool, error)
 	Clear(ctx context.Context, instance, neighbor string, soft bool) error
 	ClearCache(ctx context.Context, server string) error
