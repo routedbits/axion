@@ -221,7 +221,8 @@ type memory struct {
 }
 
 type memPart struct {
-	written func() // called after each write
+	written func(n int) // called after each write
+	synced  func()      // called after each sync
 	data    []byte
 	syncErr error
 }
@@ -232,12 +233,17 @@ func (p *memPart) ReadAt(b []byte, off int64) (int, error) {
 func (p *memPart) WriteAt(b []byte, off int64) (int, error) {
 	n := copy(p.data[off:], b)
 	if p.written != nil {
-		p.written()
+		p.written(n)
 	}
 	return n, nil
 }
-func (p *memPart) Close() error         { return nil }
-func (p *memPart) Sync() error          { return p.syncErr }
+func (p *memPart) Close() error { return nil }
+func (p *memPart) Sync() error {
+	if p.synced != nil {
+		p.synced()
+	}
+	return p.syncErr
+}
 func (p *memPart) Size() (int64, error) { return int64(len(p.data)), nil }
 
 func (m *memory) Load() (Env, error) {
@@ -359,7 +365,7 @@ func TestUnverifiedImageIsNeverReadable(t *testing.T) {
 	copy(p.data, bundle(t, "1", 5000))
 	good := bundle(t, "2", 9000)
 	readable := 0
-	p.written = func() {
+	p.written = func(int) {
 		if !bytes.Equal(p.data[:headLen], make([]byte, headLen)) {
 			readable++
 			if !bytes.Equal(p.data[:len(good)], good) {
@@ -380,6 +386,36 @@ func TestUnverifiedImageIsNeverReadable(t *testing.T) {
 	p.written = nil
 	if _, err := s.Upgrade(bytes.NewReader(bundle(t, "3", 9000)[:7000]), false); err == nil || m.env[envVersion+"b"] != "" {
 		t.Errorf("err = %v, the boot menu still shows %q", err, m.env[envVersion+"b"])
+	}
+}
+
+// Small machines do not have the memory for a whole image.
+func TestImageDoesNotWaitInMemory(t *testing.T) {
+	m := newMachine(t)
+	p := m.parts["axion-b"]
+	p.data = make([]byte, 32<<20)
+	waiting, most := 0, 0
+	p.synced = func() { waiting = 0 }
+	p.written = func(n int) { waiting += n; most = max(most, waiting) }
+	if _, err := m.boot().Upgrade(bytes.NewReader(bundle(t, "2", 20<<20)), false); err != nil {
+		t.Fatal(err)
+	}
+	if most > 5<<20 {
+		t.Errorf("%d MB waited for the disk", most>>20)
+	}
+	// The kernel reports such an error only once.
+	m = newMachine(t)
+	p = m.parts["axion-b"]
+	p.data = make([]byte, 32<<20)
+	syncs := 0
+	p.synced = func() {
+		p.syncErr = nil
+		if syncs++; syncs == 2 {
+			p.syncErr = errors.New("I/O error")
+		}
+	}
+	if _, err := m.boot().Upgrade(bytes.NewReader(bundle(t, "3", 20<<20)), false); err == nil || !strings.Contains(err.Error(), "I/O error") {
+		t.Errorf("err = %v", err)
 	}
 }
 

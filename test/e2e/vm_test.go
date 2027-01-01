@@ -49,7 +49,7 @@ func boot(t *testing.T, args ...string) *vm {
 	if !slices.Contains(args, "-serial") {
 		args = append([]string{"-serial", "stdio"}, args...)
 	}
-	args = append([]string{"-m", "128", "-display", "none", "-monitor", "none", "-no-reboot"}, args...)
+	args = append([]string{"-m", "256", "-display", "none", "-monitor", "none", "-no-reboot"}, args...)
 	if _, err := os.Stat("/dev/kvm"); err == nil {
 		args = append(args, "-enable-kvm", "-cpu", "host")
 	} else {

@@ -20,7 +20,7 @@ to the newest build:
 The first build creates a signing key in `keys/`. Keep a copy in a safe place:
 routers only accept upgrades signed with it.
 
-A VM needs a 64-bit x86 CPU and 128 MB of memory, plus what the routes take:
+A VM needs a 64-bit x86 CPU and 256 MB of memory, plus what the routes take:
 see [Memory](memory.md). BIOS and UEFI both work. The same images are made for real
 servers with common network cards.
 

@@ -160,8 +160,7 @@ func TestDNS(t *testing.T) {
 	const port, mainPort, redPort = "18476", "18477", "18478"
 	forwarded := nic(port)
 	forwarded[1] += ",hostfwd=udp:127.0.0.1:" + mainPort + "-10.0.2.15:53"
-	// With 128 MB, the machine would mostly wait for memory.
-	machine := args([]string{"-m", "256"}, drive(installed(t)), forwarded, []string{"-nic", "user,model=virtio-net-pci,net=10.0.3.0/24,hostfwd=udp:127.0.0.1:" + redPort + "-10.0.3.15:53"}, cable("02"), cable("03"))
+	machine := args(drive(installed(t)), forwarded, []string{"-nic", "user,model=virtio-net-pci,net=10.0.3.0/24,hostfwd=udp:127.0.0.1:" + redPort + "-10.0.3.15:53"}, cable("02"), cable("03"))
 	v := boot(t, machine...)
 	v.configure(management("dns1") + dnsServers)
 	c := remote(t, port)
