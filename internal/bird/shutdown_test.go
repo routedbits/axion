@@ -93,8 +93,13 @@ protocol bgp b { local 127.0.0.2 port 17904 as 65002; neighbor 127.0.0.1 port 17
 			time.Sleep(200 * time.Millisecond)
 		}
 		l, err := d.Sessions(t.Context())
-		if err != nil || slices.ContainsFunc(l, func(s *Session) bool { return s.LastError != "" }) {
-			t.Fatalf("start %d: %+v, %v", i, l[0], err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range l {
+			if s.LastError != "" {
+				t.Fatalf("start %d: %+v", i, s)
+			}
 		}
 	}
 }
