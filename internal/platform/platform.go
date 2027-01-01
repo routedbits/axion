@@ -62,6 +62,9 @@ type System interface {
 	Reboot() error
 	PowerOff() error
 	SetHostname(name string) error
+	// SetSerialSpeed sets the speed of the serial console in baud, now and for the next
+	// starts. Zero is the default.
+	SetSerialSpeed(baud int) error
 	// Freeze stops writing to the disk until Thaw, or for guest.FreezeLimit.
 	// They return the number of file systems.
 	Freeze() (int, error)
@@ -77,6 +80,8 @@ type Root struct {
 	Config  string // configuration partition
 	Work    string // for temporary mounts; nobody else may write there
 	SlotSet *image.Slots
+	// Recovery means that the machine was started without its configuration.
+	Recovery bool
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
 

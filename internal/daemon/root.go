@@ -128,6 +128,7 @@ func slot(container bool) string {
 func rootSystem(stop func()) (*platform.Root, error) {
 	r := &platform.Root{
 		Sys: "/sys", Dev: "/dev", Work: rootDir, Assets: filepath.Join(assetsDir, "boot"), Bundle: liveBundle, Config: configDir, Stop: stop,
+		Recovery: platform.Cmdline("/proc", "axion.recovery") != "",
 	}
 	r.SlotSet = &image.Slots{Running: slot(stop != nil), Open: r.OpenSlot, Env: platform.Env{Machine: r}}
 	if stop != nil {

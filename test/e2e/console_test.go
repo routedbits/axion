@@ -20,7 +20,7 @@ func TestNoSerialPort(t *testing.T) {
 	disk := drive(installed(t))
 	v := boot(t, args(disk, nic(port))...)
 	v.configure(management("serial1"))
-	v.run("exit")
+	v.run("set system console serial speed 9600", "commit", "exit")
 	v.send("exit\r") // a login that ends is offered again
 	v.console()
 	reboot(t, v, remote(t, port))
@@ -42,6 +42,10 @@ func TestNoSerialPort(t *testing.T) {
 	time.Sleep(20 * time.Second)
 	if n := started("ttyS0"); n > 1 {
 		t.Errorf("%d logins on a serial port that does not exist", n)
+	}
+	l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", url.Values{"match": {"console=ttyS0,9600"}})
+	if err != nil || len(l) == 0 {
+		t.Errorf("the boot menu does not use the configured speed: %v", err)
 	}
 	q := dialQMP(t, sock)
 	q.do("send-key", map[string]any{"keys": []any{map[string]any{"type": "qcode", "data": "ret"}}})

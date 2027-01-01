@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"sync"
 )
 
@@ -12,7 +13,14 @@ const (
 	envDefault = "axion_default"  // slot to boot
 	envTry     = "axion_try"      // slot to boot once instead
 	envVersion = "axion_version_" // and the slot: what the boot menu shows
+	envSerial  = "axion_serial"   // speed of the serial console, or nothing for the default
 )
+
+// DefaultBaud is the speed of the serial console, see build/image/grub-disk.cfg.
+const DefaultBaud = 115200
+
+// Bauds are the speeds that the boot loader and every serial port have.
+var Bauds = []int{9600, 19200, 38400, 57600, 115200}
 
 // EnvStore gives access to the GRUB environment on disk.
 type EnvStore interface {
@@ -41,7 +49,47 @@ type Slots struct {
 	Env     EnvStore
 	Open    func(label string, write bool) (Partition, error)
 
-	mu sync.Mutex
+	mu sync.Mutex // one operation at a time; an upgrade takes minutes
+
+	envMu  sync.Mutex // while the environment changes
+	serial *string    // what it has, if known
+}
+
+// change changes variables in the GRUB environment, and leaves the others as they are now.
+func (s *Slots) change(vars Env) error {
+	s.envMu.Lock()
+	defer s.envMu.Unlock()
+	return s.changeLocked(vars)
+}
+
+func (s *Slots) changeLocked(vars Env) error {
+	env, err := s.Env.Load()
+	if err != nil {
+		return err
+	}
+	old := maps.Clone(env)
+	if maps.Copy(env, vars); maps.Equal(env, old) {
+		return nil
+	}
+	return s.Env.Save(env)
+}
+
+// SetSerial sets the speed of the serial console for the next starts, of both slots.
+// Nothing is the default.
+func (s *Slots) SetSerial(speed string) error {
+	if s.Running == "" {
+		return nil // the ISO cannot remember it
+	}
+	s.envMu.Lock()
+	defer s.envMu.Unlock()
+	if s.serial != nil && *s.serial == speed {
+		return nil // every commit comes here
+	}
+	if err := s.changeLocked(Env{envSerial: speed}); err != nil {
+		return err
+	}
+	s.serial = &speed
+	return nil
 }
 
 // Slot is the state of a slot.
@@ -118,19 +166,19 @@ func (s *Slots) Upgrade(bundle io.Reader, stage bool) (*Manifest, error) {
 	if env[envDefault] != s.Running {
 		return nil, errors.New("the running system is not confirmed yet, the other slot is still needed")
 	}
-	env[envTry], env[envVersion+s.other()] = "", "" // about to be damaged
-	if err := s.Env.Save(env); err != nil {
+	// About to be damaged.
+	if err := s.change(Env{envTry: "", envVersion + s.other(): ""}); err != nil {
 		return nil, err
 	}
 	m, err := s.write(s.other(), bundle)
 	if err != nil {
 		return nil, err
 	}
-	env[envVersion+s.other()] = m.Version
+	done := Env{envVersion + s.other(): m.Version}
 	if !stage {
-		env[envTry] = s.other()
+		done[envTry] = s.other()
 	}
-	return m, s.Env.Save(env)
+	return m, s.change(done)
 }
 
 func (s *Slots) write(slot string, bundle io.Reader) (*Manifest, error) {
@@ -211,8 +259,7 @@ func (s *Slots) try(slot string) error {
 	if env[envTry] == slot {
 		return nil
 	}
-	env[envTry] = slot
-	return s.Env.Save(env)
+	return s.change(Env{envTry: slot})
 }
 
 // Rollback boots the other slot at the next start.
@@ -278,6 +325,5 @@ func (s *Slots) Confirm() error {
 	if err != nil || env[envDefault] == s.Running {
 		return err
 	}
-	env[envDefault] = s.Running
-	return s.Env.Save(env)
+	return s.change(Env{envDefault: s.Running})
 }
