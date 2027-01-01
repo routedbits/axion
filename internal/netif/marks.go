@@ -17,7 +17,7 @@ import (
 // must not leave through the default instance.
 func (Kernel) RouteMarks(instances map[uint32]string, prune bool) error {
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
-		rules, err := netlink.RuleList(family)
+		rules, err := whole(func() ([]netlink.Rule, error) { return netlink.RuleList(family) })
 		if family == netlink.FAMILY_V6 && errors.Is(err, unix.EAFNOSUPPORT) {
 			continue // a kernel without IPv6
 		}

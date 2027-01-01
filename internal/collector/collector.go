@@ -408,6 +408,10 @@ func (s Sources) firewall(ctx context.Context, m *metrics.Set) error {
 		for _, t := range f.Terms {
 			m.Add("axion_firewall_packets_total", metrics.Counter, "Packets that matched a term", float64(t.Packets), "filter", f.Name, "term", t.Name)
 			m.Add("axion_firewall_bytes_total", metrics.Counter, "Bytes that matched a term", float64(t.Bytes), "filter", f.Name, "term", t.Name)
+			if t.MaximumRate > 0 {
+				m.Add("axion_firewall_excess_packets_total", metrics.Counter, "Packets dropped because their term has reached its maximum rate", float64(t.ExcessPackets), "filter", f.Name, "term", t.Name)
+				m.Add("axion_firewall_excess_bytes_total", metrics.Counter, "Bytes dropped because their term has reached its maximum rate", float64(t.ExcessBytes), "filter", f.Name, "term", t.Name)
+			}
 		}
 	}
 	return err

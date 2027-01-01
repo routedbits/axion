@@ -27,9 +27,20 @@ const sysfs = "/sys"
 // Kernel is the Backend for the running system.
 type Kernel struct{}
 
+// whole asks the kernel for a list again if something has changed meanwhile, as entries may be
+// missing then.
+func whole[T any](list func() ([]T, error)) (out []T, err error) {
+	for pause := time.Millisecond; ; pause *= 2 {
+		if out, err = list(); !errors.Is(err, netlink.ErrDumpInterrupted) || pause > 200*time.Millisecond {
+			return out, err
+		}
+		time.Sleep(pause)
+	}
+}
+
 // Links implements Backend. Only kinds that can be configured are listed.
 func (Kernel) Links() ([]Link, error) {
-	links, err := netlink.LinkList()
+	links, err := whole(netlink.LinkList)
 	if err != nil {
 		return nil, fmt.Errorf("list interfaces: %w", err)
 	}
@@ -78,7 +89,7 @@ func (Kernel) Links() ([]Link, error) {
 			}
 			link.Hardware = h
 		}
-		addrs, err := netlink.AddrList(l, netlink.FAMILY_ALL)
+		addrs, err := whole(func() ([]netlink.Addr, error) { return netlink.AddrList(l, netlink.FAMILY_ALL) })
 		if err != nil {
 			return nil, fmt.Errorf("list addresses of %s: %w", a.Name, err)
 		}
@@ -221,7 +232,7 @@ func (k Kernel) CreateInstance(name string) error {
 // and hide the same addresses in an instance.
 func localLast() error {
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
-		rules, err := netlink.RuleList(family)
+		rules, err := whole(func() ([]netlink.Rule, error) { return netlink.RuleList(family) })
 		if err != nil {
 			return err
 		}
