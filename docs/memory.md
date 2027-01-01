@@ -35,7 +35,7 @@ somewhat, and real VMs load much faster.
 | BMP before the policy | Keeps what neighbors sent besides what became of it |
 | Each neighbor with a full table | 250 MB |
 | An import policy with `rpki` | Up to 30 MB for a full table, and routes that it rejects stay in memory |
-| Each [DNS server](dns.md) | About 7 MB with small zones, and never more than its `memory-limit` |
+| Each [DNS server](dns.md) | About 7 MB with small zones, and never more than its `memory-limit`, also not compressed |
 | `rpki server` | About 540 MB for the 1,050,000 prefixes of a public server in December 2026. A second server with the same data adds about a sixth |
 
 ## How it is saved

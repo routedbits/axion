@@ -1,5 +1,12 @@
 root:x:0:
 bird:x:100:
 axion:x:101:
-knot:x:102:
+knot1:x:110:
+knot2:x:111:
+knot3:x:112:
+knot4:x:113:
+knot5:x:114:
+knot6:x:115:
+knot7:x:116:
+knot8:x:117:
 nobody:x:65534:

@@ -20,7 +20,8 @@ import (
 
 // Processes starts and stops Knot, which has its own user and limits.
 type Processes interface {
-	// StartDNS starts the server with this name, in place of one that runs.
+	// PrepareDNS makes an empty directory for a server, in place of one with the same name.
+	PrepareDNS(name string) error
 	StartDNS(name, instance string, memory int) error
 	StopDNS(name string) error
 	RunningDNS() ([]string, error)
@@ -42,7 +43,6 @@ type Manager struct {
 	Dir string // for the files of the servers, in memory: there are keys among them
 	// Contents is where the contents of zones are kept.
 	Contents  string
-	GID       int    // group that Knot runs with
 	Groups    string // cgroups, "" if there are none
 	Log       *slog.Logger
 	Parts     *supervise.Supervisor
@@ -58,6 +58,7 @@ type Manager struct {
 	want    []Server
 	runners map[string]*runner
 	current map[Stored]*Version // nil: there are no contents
+	hurt    map[Stored]bool     // the newest file cannot be read
 	changed chan struct{}
 }
 
@@ -100,14 +101,19 @@ func (m *Manager) Run(ctx context.Context) error {
 	for _, r := range old {
 		r.handle.Stop()
 	}
+	var again <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-changed:
+		case <-again:
 		}
+		again = nil
 		if err := m.reconcile(ctx); err != nil {
-			return err
+			// The servers that are wanted run nevertheless.
+			m.Log.Error("cannot remove what earlier DNS servers have left", "error", err)
+			again = time.After(maxPause)
 		}
 	}
 }
@@ -129,9 +135,7 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		}
 	}
 	// Also what an earlier daemon has left.
-	if err := m.clean(wanted); err != nil {
-		return err
-	}
+	err := m.clean(wanted)
 	for _, s := range want {
 		m.mu.Lock()
 		r := m.runners[s.Name]
@@ -146,7 +150,7 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		r.mu.Unlock()
 		poke(r.wake)
 	}
-	return nil
+	return err
 }
 
 func (m *Manager) copyRunners() map[string]*runner {
@@ -182,11 +186,8 @@ func (m *Manager) clean(wanted map[string]bool) error {
 	dirs, _ := os.ReadDir(m.Dir)
 	for _, d := range dirs {
 		if d.IsDir() && !wanted[d.Name()] {
-			errs = append(errs, os.RemoveAll(filepath.Join(m.Dir, d.Name())))
+			errs = append(errs, m.Processes.StopDNS(d.Name()))
 		}
-	}
-	if len(wanted) == 0 { // otherwise a runner may be about to use it
-		_ = os.Remove(m.Dir)
 	}
 	return errors.Join(errs...)
 }
@@ -201,22 +202,31 @@ func (m *Manager) version(z Stored) *Version {
 		return v
 	}
 	var v *Version
-	if l, _ := m.store().versions(z); len(l) > 0 {
+	l, good := m.store().versions(z)
+	if len(l) > 0 {
 		v = &l[0]
 	}
 	if m.current == nil {
-		m.current = map[Stored]*Version{}
+		m.current, m.hurt = map[Stored]*Version{}, map[Stored]bool{}
 	}
+	files := m.store().files(z)
+	m.hurt[z] = len(files) > 0 && (len(good) == 0 || good[0] != files[0])
 	m.current[z] = v
 	return v
+}
+
+// damaged tells whether the newest file of a zone cannot be read.
+func (m *Manager) damaged(z Stored) bool {
+	m.version(z)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.hurt[z]
 }
 
 func (m *Manager) configured(z Stored) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.ContainsFunc(m.want, func(s Server) bool {
-		return s.Name == z.Server && slices.ContainsFunc(s.Zones, func(o Zone) bool { return o.Name == z.Zone })
-	})
+	return slices.ContainsFunc(m.want, func(s Server) bool { return s.Name == z.Server && s.has(z.Zone) })
 }
 
 // Put replaces the contents of a zone if they are valid. changed is false if they have
@@ -224,15 +234,28 @@ func (m *Manager) configured(z Stored) bool {
 func (m *Manager) Put(ctx context.Context, z Stored, user, text string) (v Version, changed bool, err error) {
 	m.editing.Lock()
 	defer m.editing.Unlock()
-	if !m.configured(z) {
+	h := sum([]byte(text))
+	m.mu.Lock()
+	delete(m.current, z) // the file may be damaged since it was read
+	r := m.runners[z.Server]
+	i := slices.IndexFunc(m.want, func(s Server) bool { return s.Name == z.Server && s.has(z.Zone) })
+	if i < 0 {
+		m.mu.Unlock()
 		return v, false, ErrUnknown
 	}
-	h := sum([]byte(text))
+	s := m.want[i]
+	m.mu.Unlock()
 	if old := m.version(z); old != nil && old.SHA256 == h {
+		if r != nil {
+			r.again(z.Zone)
+		}
 		return *old, false, nil
 	}
 	if err := Check(ctx, z.Zone, text); err != nil {
 		return v, false, err
+	}
+	if err := m.fits(s, z.Zone, text); err != nil {
+		return v, false, ContentError{What: err.Error()}
 	}
 	v = Version{Time: time.Now().UTC().Truncate(time.Second), User: user, SHA256: h, Size: len(text)}
 	if err := m.store().add(z, v, text); err != nil {
@@ -241,7 +264,6 @@ func (m *Manager) Put(ctx context.Context, z Stored, user, text string) (v Versi
 	m.Log.Info("zone has new contents", "server", z.Server, "zone", z.Zone, "user", user, "sha256", h)
 	m.mu.Lock()
 	delete(m.current, z)
-	r := m.runners[z.Server]
 	m.mu.Unlock()
 	if r != nil {
 		poke(r.wake)
@@ -286,11 +308,6 @@ func (m *Manager) Forget(z Stored) error {
 	return m.store().remove(z)
 }
 
-// makeDir creates the directory for all servers, which Knot only has to pass.
-func (m *Manager) makeDir() error {
-	return errors.Join(os.MkdirAll(m.Dir, 0o711), os.Chmod(m.Dir, 0o711)) //nolint:gosec // see above
-}
-
 // Status returns the state of all servers.
 func (m *Manager) Status() Status {
 	m.mu.Lock()
@@ -314,7 +331,13 @@ func (m *Manager) Status() Status {
 		for _, z := range s.Zones {
 			have := zones[z.Name]
 			o := ZoneStatus{Name: z.Name, Contents: m.version(Stored{s.Name, z.Name}), Signed: len(z.Keys) > 0, Problem: have.problem}
-			o.Loaded = st.State == Answering && o.Contents != nil && have.loaded == o.Contents.SHA256
+			o.Loaded = st.State == Answering && o.Contents != nil && have.misses == 0 && have.loaded == o.Contents.SHA256
+			if o.Problem == "" && m.damaged(Stored{s.Name, z.Name}) {
+				o.Problem = "the newest contents are damaged on the disk, so these are earlier ones"
+				if o.Contents == nil {
+					o.Problem = "the contents are damaged on the disk"
+				}
+			}
 			if o.Loaded && o.Signed {
 				o.SignaturesUntil = have.until
 			}
@@ -333,6 +356,10 @@ func (m *Manager) Status() Status {
 		}
 	}
 	return out
+}
+
+func (s Server) has(zone string) bool {
+	return slices.ContainsFunc(s.Zones, func(z Zone) bool { return z.Name == zone })
 }
 
 func (s Server) signed() bool {

@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/logs"
@@ -35,7 +36,8 @@ const (
 const (
 	account     = "axion" // what the daemon runs as
 	birdAccount = "bird"
-	// knotAccount is for DNS servers. Nothing belongs to it but what they write.
+	// knotAccount is the first part of the names of users for DNS servers. Each has one of
+	// its own, as they must not reach each other. Only what they write belongs to them.
 	knotAccount = "knot"
 	stopTime    = 5 * time.Second
 
@@ -79,16 +81,19 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 	if err != nil {
 		return err
 	}
-	knot, err := credential(knotAccount)
+	knots, err := knotCredentials()
 	if err != nil {
 		return err
 	}
-	id.Groups = []uint32{bird.Gid, knot.Gid}
+	id.Groups = []uint32{bird.Gid}
+	for _, k := range knots {
+		id.Groups = append(id.Groups, k.Gid)
+	}
 	system, err := rootSystem(stop)
 	if err != nil {
 		return err
 	}
-	system.Knot, system.Servers = knot, dnsDir
+	system.Knots, system.Owner, system.Servers = knots, id, dnsDir
 	if !container {
 		// If this process has ended while the disk was frozen.
 		if _, err := system.Thaw(); err != nil {
@@ -147,6 +152,18 @@ func rootSystem(stop func()) (*platform.Root, error) {
 	var err error
 	r.SlotSet.Keys, err = image.ReadKeys(filepath.Join(assetsDir, "release.pub"))
 	return r, err
+}
+
+func knotCredentials() ([]syscall.Credential, error) {
+	var out []syscall.Credential
+	for i := range dns.MaxServers {
+		c, err := credential(knotAccount + strconv.Itoa(i+1))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *c)
+	}
+	return out, nil
 }
 
 func credential(name string) (*syscall.Credential, error) {

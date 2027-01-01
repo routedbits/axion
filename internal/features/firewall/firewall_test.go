@@ -244,7 +244,7 @@ func TestDNSServers(t *testing.T) {
 	for _, want := range []string{
 		"meta l4proto { tcp, udp } ip daddr { 192.0.2.53/32, 198.51.100.1/32 } th dport 53 limit rate 9/second burst 9 packets accept",
 		"ip6 daddr { 2001:db8::53/128 } th dport 53 counter name c_control-plane/dns drop",
-		"hook prerouting priority raw; policy accept;\n\t\tip daddr { 192.0.2.53/32, 198.51.100.1/32 } udp dport 53 notrack",
+		"hook prerouting priority raw; policy accept;\n\t\tip daddr { 192.0.2.53/32, 198.51.100.1/32 } udp dport 53 fib daddr . iif type local notrack",
 		"hook output priority raw; policy accept;\n\t\tip saddr { 192.0.2.53/32, 198.51.100.1/32 } udp sport 53 notrack",
 	} {
 		if !strings.Contains(got, want) {

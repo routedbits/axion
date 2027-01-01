@@ -1,6 +1,8 @@
 package dns
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"strings"
@@ -51,7 +53,7 @@ func FuzzZone(f *testing.F) {
 	f.Add(head)
 	f.Add("a TXT ( \"x\" ; y\n b ) \\\" \\046\n$ORIGIN x.\n")
 	f.Fuzz(func(t *testing.T, text string) {
-		if check("example.net", text) != nil {
+		if _, err := check("example.net", text); err != nil {
 			return
 		}
 		for l := range strings.Lines(text) {
@@ -120,6 +122,38 @@ func TestCheckKeys(t *testing.T) {
 		if got := ""; err == nil && tt.want != "" || err != nil && (tt.want == "" || !strings.Contains(err.Error(), tt.want)) {
 			t.Errorf("%v%s instead of %q", err, got, tt.want)
 		}
+	}
+}
+
+// TestFullStore: history makes room for what is new, but nothing else does.
+func TestFullStore(t *testing.T) {
+	defer func(old int64) { maxStored = old }(maxStored)
+	maxStored = 5000
+	s := store{t.TempDir()}
+	add := func(zone string, size int) error {
+		b := make([]byte, size/2)
+		_, _ = rand.Read(b)
+		text := hex.EncodeToString(b) // needs about half of it on the disk
+		return s.add(Stored{"ns1", zone}, Version{SHA256: sum([]byte(text))}, text)
+	}
+	for i := range 20 {
+		if err := add([]string{"a", "b"}[i%2], 1600); err != nil {
+			t.Fatalf("version %d: %v", i, err)
+		}
+	}
+	if n := s.size(); n > maxStored {
+		t.Errorf("%d bytes", n)
+	}
+	for _, z := range []string{"a", "b"} {
+		if _, _, err := s.read(Stored{"ns1", z}, 0); err != nil {
+			t.Errorf("%s: %v", z, err)
+		}
+	}
+	if err := add("c", 7500); !errors.Is(err, errNoSpace) {
+		t.Error(err)
+	}
+	if l, _ := s.versions(Stored{"ns1", "a"}); len(l) == 0 {
+		t.Error("contents in use made room")
 	}
 }
 

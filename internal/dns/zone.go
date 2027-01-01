@@ -30,22 +30,23 @@ const maxReported = 10 // errors at once
 // check reads the contents of a zone like Knot does, and refuses what Knot would accept
 // or ignore, but should not be there: other files, and names outside of the zone.
 // Everything else is left to kzonecheck.
-func check(zone, text string) error {
+func check(zone, text string) (size, error) {
 	if len(text) > MaxZone {
-		return ContentError{What: fmt.Sprintf("the zone is larger than %d bytes", MaxZone)}
+		return size{}, ContentError{What: fmt.Sprintf("the zone is larger than %d bytes", MaxZone)}
 	}
 	s := scanner{text: text, line: 1}
 	apex, err := labels(zone+".", nil)
 	if err != nil {
-		return ContentError{What: err.Error()}
+		return size{}, ContentError{What: err.Error()}
 	}
-	origin, records := apex, 0
+	origin, c := apex, newCounter()
+	var owner []string
 	for !s.end() {
 		blank := s.text[s.at] == ' ' || s.text[s.at] == '\t'
 		line := s.line
 		words, err := s.entry()
 		if err != nil {
-			return err
+			return size{}, err
 		}
 		if len(words) == 0 {
 			continue
@@ -55,33 +56,35 @@ func check(zone, text string) error {
 			case w == "$TTL" && !blank:
 			case w == "$ORIGIN" && !blank && len(words) == 2:
 				if origin, err = labels(words[1], origin); err != nil {
-					return ContentError{line, err.Error()}
+					return size{}, ContentError{line, err.Error()}
 				}
 			case w == "$INCLUDE":
-				return ContentError{line, "$INCLUDE is not possible, a zone is one text"}
+				return size{}, ContentError{line, "$INCLUDE is not possible, a zone is one text"}
 			default:
-				return ContentError{line, words[0] + " is not possible here"}
+				return size{}, ContentError{line, words[0] + " is not possible here"}
 			}
 			continue
 		}
 		if !blank {
-			owner, err := labels(words[0], origin)
-			if err != nil {
-				return ContentError{line, err.Error()}
+			if owner, err = labels(words[0], origin); err != nil {
+				return size{}, ContentError{line, err.Error()}
 			}
 			if !inside(owner, apex) {
-				return ContentError{line, fmt.Sprintf("%s is not in the zone %s", words[0], zone)}
+				return size{}, ContentError{line, fmt.Sprintf("%s is not in the zone %s", words[0], zone)}
 			}
 			words = words[1:]
-		} else if records == 0 {
-			return ContentError{line, "the first record has no name"}
+		} else if owner == nil {
+			return size{}, ContentError{line, "the first record has no name"}
 		}
-		if t := recordType(words); signing[t] {
-			return ContentError{line, t + " is not possible here, the router makes these records itself"}
+		t := recordType(words)
+		if signing[t] {
+			return size{}, ContentError{line, t + " is not possible here, the router makes these records itself"}
 		}
-		records++
+		if err := c.add(owner, apex, origin, t, words); err != nil {
+			return size{}, ContentError{line, err.Error()}
+		}
 	}
-	return nil
+	return c.size, nil
 }
 
 var signing = map[string]bool{"RRSIG": true, "NSEC": true, "NSEC3": true, "NSEC3PARAM": true, "DNSKEY": true}
@@ -262,7 +265,7 @@ func forKnot(text string) []byte { return []byte(strings.ReplaceAll(text, "\r\n"
 
 // Check tells what is wrong with the contents of a zone.
 func Check(ctx context.Context, zone, text string) error {
-	if err := check(zone, text); err != nil {
+	if _, err := check(zone, text); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp("", "zone-*")
@@ -276,7 +279,7 @@ func Check(ctx context.Context, zone, text string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "kzonecheck", "-v", "-j", "1", "-o", zone, f.Name()).CombinedOutput()
+	out, err := output(exec.CommandContext(ctx, "kzonecheck", "-v", "-j", "1", "-o", zone, f.Name()))
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -295,7 +298,7 @@ func Check(ctx context.Context, zone, text string) error {
 		}
 	}
 	if len(errs) == 0 {
-		errs = append(errs, ContentError{What: "the zone is not valid: " + strings.TrimSpace(string(out))})
+		errs = append(errs, ContentError{What: "the zone is not valid: " + clean(string(out))})
 	}
 	return errors.Join(errs...)
 }

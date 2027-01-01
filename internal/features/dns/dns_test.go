@@ -68,4 +68,13 @@ func TestCheck(t *testing.T) {
 	if err := (Feature{}).Check(t.Context(), c); err != nil {
 		t.Error(err)
 	}
+	small := errors.New("needs more memory")
+	if err := (Feature{Fits: func(l []dns.Server) error {
+		if len(l) != 2 {
+			t.Errorf("%+v", l)
+		}
+		return small
+	}}).Check(t.Context(), c); !errors.Is(err, small) {
+		t.Error(err)
+	}
 }

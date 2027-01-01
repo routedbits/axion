@@ -77,9 +77,12 @@ type System interface {
 	// They return the number of file systems.
 	Freeze() (int, error)
 	Thaw() (int, error)
-	// StartDNS starts a DNS server with a limit for its memory in MiB, in place of one
-	// with the same name that runs already.
+	// PrepareDNS makes an empty directory for a DNS server that is to be started, and ends
+	// one with the same name.
+	PrepareDNS(name string) error
+	// StartDNS starts a DNS server that was prepared, with a limit for its memory in MiB.
 	StartDNS(name, instance string, memory int) error
+	// StopDNS also removes the directory of the server.
 	StopDNS(name string) error
 	RunningDNS() ([]string, error)
 }
@@ -96,15 +99,17 @@ type Root struct {
 	// RecoveryBaud is the speed of the serial console in recovery mode, which has no
 	// configuration.
 	RecoveryBaud int
-	// Knot is who DNS servers run as. It owns nothing but what they write themselves.
-	Knot    *syscall.Credential
-	Servers string // directory with one of each DNS server
-	Groups  string // where cgroups are mounted, "" in a container
+	// Knots are the users of DNS servers, one for each that can run at the same time.
+	Knots   []syscall.Credential
+	Owner   *syscall.Credential // who writes the files for DNS servers
+	Servers string              // directory with one of each DNS server, in one where only root can write
+	Groups  string              // where cgroups are mounted, "" in a container
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
 
 	knots   sync.Mutex
 	started map[string]*knot
+	slots   map[string]int // which of Knots a DNS server has
 
 	mounting   sync.Mutex // Work has one place for it
 	freezing   sync.Mutex

@@ -42,7 +42,7 @@ const (
 	configDir  = "/config"
 	assetsDir  = "/usr/share/axion"
 	birdDir    = "/run/bird"
-	dnsDir     = runDir + "/dns" // keys are in it, so it must be in memory
+	dnsDir     = "/run/axion-dns" // belongs to root, unlike runDir; in memory on machines
 	groupsDir  = "/sys/fs/cgroup"
 	resolvConf = "/run/resolv/resolv.conf"
 	liveBundle = "/run/live/axion.img"

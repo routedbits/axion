@@ -13,16 +13,21 @@ import (
 const (
 	// MaxZone is the size of the contents of one zone in bytes.
 	MaxZone = 1 << 20
+	// maxNames and maxSet are far more than small zones have. The memory that a server may
+	// use is a limit as well.
+	maxNames = 100_000
+	maxSet   = 1000 // records with the same name and type
 	// MaxServers on one router. Each of them is a process.
 	MaxServers = 8
-	// maxStored is for all zones with their history, which share a small disk with the
-	// configuration.
-	maxStored = 16 << 20
 	// keep is the number of versions of a zone, with the one in use.
 	keep = 5
 	// maxName leaves room for what else is in the name of a file.
 	maxName = 200
 )
+
+// maxStored is for all zones with their history, which share a small disk with the
+// configuration. Tests change it.
+var maxStored int64 = 16 << 20
 
 // Server is a DNS server with its own process, zones and addresses.
 type Server struct {

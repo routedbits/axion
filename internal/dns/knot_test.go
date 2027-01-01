@@ -16,11 +16,11 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -52,16 +52,20 @@ type router struct {
 	end  func()
 }
 
+var lastUser atomic.Uint32
+
 // newRouter returns one with real servers, interfaces and files.
 func newRouter(t *testing.T) *router {
 	t.Helper()
 	testutil.RequireNamespace(t)
-	u, err := user.Lookup("knot")
-	if err != nil {
+	if _, err := exec.LookPath("knotd"); err != nil {
 		t.Skip("needs Knot")
 	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
+	var users []syscall.Credential
+	for range 2 {
+		n := 60000 + lastUser.Add(1) // routers have nothing in common
+		users = append(users, syscall.Credential{Uid: n, Gid: n})
+	}
 	// Knot looks up the name of the machine when it starts.
 	if name, _ := os.Hostname(); name != "" {
 		b, _ := os.ReadFile("/etc/hosts")
@@ -80,8 +84,8 @@ func newRouter(t *testing.T) *router {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	r := &router{t: t, root: &platform.Root{Servers: filepath.Join(dir, "run"), Stop: func() {}, Knot: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}}
-	r.Manager = &dns.Manager{Dir: r.root.Servers, Contents: filepath.Join(dir, "contents"), GID: gid, Processes: r.root, Net: netif.Kernel{},
+	r := &router{t: t, root: &platform.Root{Servers: filepath.Join(dir, "run"), Stop: func() {}, Knots: users, Owner: &syscall.Credential{}}}
+	r.Manager = &dns.Manager{Dir: r.root.Servers, Contents: filepath.Join(dir, "contents"), Processes: r.root, Net: netif.Kernel{},
 		Log: slog.New(slog.NewTextHandler(t.Output(), nil)), ClockProblem: func() string { return "" }}
 	r.start()
 	t.Cleanup(func() {
@@ -162,9 +166,12 @@ func send(address string, q []byte) ([]byte, error) {
 	return b[:n], err
 }
 
-func (r *router) process() int {
+func (r *router) process() int { return r.processOf("") }
+
+// processOf finds the one of a server, or of any.
+func (r *router) processOf(server string) int {
 	for _, dir := range globs("/proc/[0-9]*/cmdline") {
-		if b, _ := os.ReadFile(dir); bytes.Contains(b, []byte(r.Dir)) {
+		if b, _ := os.ReadFile(dir); bytes.Contains(b, []byte(filepath.Join(r.Dir, server))) {
 			n, _ := strconv.Atoi(strings.Split(dir, "/")[2])
 			return n
 		}
@@ -241,7 +248,7 @@ func TestServer(t *testing.T) {
 
 	// Another daemon takes over what is there.
 	r.end()
-	next := &dns.Manager{Dir: r.Dir, Contents: r.Contents, GID: r.GID, Processes: r.root, Net: r.Net, Log: r.Log, ClockProblem: func() string { return "the clock is wrong" }}
+	next := &dns.Manager{Dir: r.Dir, Contents: r.Contents, Processes: r.root, Net: r.Net, Log: r.Log, ClockProblem: func() string { return "the clock is wrong" }}
 	r.Manager = next
 	next.Configure([]dns.Server{server("one", service, z, reverse)})
 	r.start()

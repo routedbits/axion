@@ -168,6 +168,14 @@ func questions(root *config.Node, address, port string) (out []string) {
 	return out
 }
 
+// local adds to conditions that the packet is for this router.
+func local(matches []string) (out []string) {
+	for _, m := range matches {
+		out = append(out, m+" fib daddr . iif type local")
+	}
+	return out
+}
+
 // renderForwarding writes what concerns traffic that passes through.
 func renderForwarding(chains *strings.Builder, root *config.Node) {
 	fw := root.Get("firewall")
@@ -192,12 +200,14 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	}
 	// Questions to a DNS server come from everywhere, and each would be a connection of its
 	// own. They are never an answer to something, so it does not matter if a filter for
-	// them asks for that. One for what the router sends may look for the answers.
+	// them asks for that. One for what the router sends may look for the answers. Others
+	// may have the same address: in another instance, or, if the server here does not
+	// answer, on another router.
 	if q := questions(root, "daddr", "udp dport"); len(q) > 0 && !usesState("input", "established", "related") && !usesState("output") {
 		for _, c := range []struct {
 			name, hook string
 			match      []string
-		}{{"questions", "prerouting", q}, {"answers", "output", questions(root, "saddr", "udp sport")}} {
+		}{{"questions", "prerouting", local(q)}, {"answers", "output", questions(root, "saddr", "udp sport")}} {
 			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %s priority raw; policy accept;\n", c.name, c.hook)
 			for _, match := range c.match {
 				fmt.Fprintf(chains, "\t\t%s notrack\n", match)

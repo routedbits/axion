@@ -55,7 +55,11 @@ curl -sk -H "Authorization: Bearer $TOKEN" --data-binary @example.net.zone \
   and the old contents stay.
 * The same contents again change nothing, so a program can send them as often as it wants.
 * `$INCLUDE` and `$GENERATE` are not possible, and neither are names outside of the zone.
-* A zone has up to 1 MB of text, and all zones with their history up to 16 MB, compressed.
+* A zone has up to 1 MB of text, 100,000 names, and 1000 records with the same name and
+  type. What its server would need more memory for than its `memory-limit` is refused, see
+  [Large zones](#large-zones).
+* All zones with their history have up to 16 MB, compressed. If that is full, the oldest
+  history goes first.
 * Contents survive restarts and upgrades of the router. They are not part of the
   configuration, so they are neither in its history nor in its [backups](management.md).
 
@@ -83,6 +87,12 @@ axion> show dns history ns1 example.net
 axion> show dns contents ns1 example.net version 1
 axion> request dns rollback ns1 example.net
 ```
+
+A file that is damaged on the disk does not count: the router uses the version before, and
+`show dns` says so. Sending the contents again repairs that.
+
+Contents belong to the name of the server. If you rename it, it has none until you send
+them again, and its address is not announced meanwhile.
 
 A zone that you remove from the configuration does not answer any more, but its contents
 stay until `request dns delete`.
@@ -148,11 +158,15 @@ another router that announces the address inside of your network.
 * A router that starts without contents announces nothing. All zones of the server need
   contents first. If you add a zone to a server that is announced already, it stays
   announced: until its contents arrive, questions about the new zone are refused.
-* The server is asked every second. If it does not run, or fails to answer three times,
-  the address is removed and the server started again. The address comes back after the
-  server has answered for 10 seconds.
-* A change of the configuration of a server starts it again, which takes less than a second.
-  New contents do not.
+* Every second, the router looks whether the server has all zones, with signatures that are
+  valid now. If it has ended, or a zone is wrong three times in a row, the address is removed
+  and the server started again. The address comes back after it has worked for 10 seconds.
+* The router asks Knot itself for that, and not with a question over the network. So the
+  address stays while strangers take all TCP connections or send more questions than the
+  server can answer: on the next router, they would do the same.
+* A change of the configuration of a server starts it again. That takes less than a second
+  with small zones. If it takes longer than three, the address is removed meanwhile. New
+  contents do not start it again.
 * The address is on an interface `dns-` with the name of the server. Do not configure it
   under `interfaces` as well.
 
@@ -200,7 +214,7 @@ To make a key on another machine:
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
 ```
 
-**To replace a key**, commit each step on all routers, and wait as long as the TTL of the
+**To replace a key** with one of the same algorithm, commit each step on all routers, and wait as long as the TTL of the
 records in between, at least that of the DNSKEY and DS records:
 
 1. Add the new key with `publish-only`.
@@ -208,14 +222,18 @@ records in between, at least that of the DNSKEY and DS records:
 3. Add `publish-only` to the old key.
 4. Delete the old key.
 
+The router does not support a gradual change to another algorithm. Without signatures in
+between it works: remove the DS record, wait, change the key, wait, and add the new DS record.
+
 With `nsec3`, nobody can list the names of the zone as easily. For reverse zones this makes
 no difference, as their names are known.
 
 ### The clock
 
 Signatures have a beginning and an end. If [NTP servers](management.md) are configured, a
-server with signed zones does not start before one of them has set the clock. So
-the NTP servers must not depend on these zones. Without NTP servers, the clock of the
+server with signed zones does not start before one of them has set the clock, or you have
+with `request system clock set`. Servers that do not answer do not count. So the NTP servers must not
+depend on these zones. Without NTP servers, the clock of the
 machine counts.
 
 ## Several servers
@@ -260,17 +278,36 @@ only work in the default instance.
 
 ## Protection
 
-* A server does not run as root, cannot read the configuration, and has
-  a limit for its memory: `memory-limit`, 64 MB by default. It needs about 7 MB with small
-  zones. If it needs more than its limit, it is restarted, and nothing else suffers.
+* A server does not run as root and cannot read the configuration. Each has a user of its
+  own, so it cannot read the keys and zones of another one.
+* It has a limit for its memory: `memory-limit`, 64 MB by default. It needs about 7 MB with
+  small zones. If it needs more than its limit, it is restarted, and nothing else suffers.
+  Containers have no such limit, but that of the whole container.
 * One address gets up to `response-rate` answers per second over UDP, 50 by default. Beyond
   that, the answers only say that it should use TCP, which resolvers do. So the server is of
   no use for attacks on others.
+* A server has up to 100 TCP connections, and ends those that do nothing for 5 seconds. Somebody who takes them all keeps others from asking
+  over TCP. Questions over UDP are still answered.
 * The [control plane protection](firewall.md) lets 5000 packets per second pass to all
   DNS servers together. Change it with `firewall control-plane dns-rate`.
 * If you have an `input` filter that discards what it does not know, allow port 53 with UDP
   and TCP, in both address families.
 * The server does not tell what software it is, and on which router it runs.
+
+## Large zones
+
+Signatures need most of the memory and time. While a zone gets new contents, its server has
+the old ones, too. With the default limit of 64 MB, one zone may have about
+
+| Zone | Names |
+|---|---|
+| Not signed | 50,000 |
+| ECDSA or Ed25519 | 20,000 |
+| The same with `nsec3` | 11,000 |
+
+More needs a higher `memory-limit`. Signing takes about a second for 10,000 names with
+ECDSA P-256 on a fast processor, and 25 times as long with RSA. It happens after each start
+and each change. Until then, a server that has started does not answer for this zone.
 
 ## Watch it
 
@@ -285,6 +322,6 @@ only work in the default instance.
 | `axion_dns_signatures_expiry_seconds` | When the first signature expires |
 
 To find routers with other contents than the rest:
-`count by (zone) (count by (zone, sha256) (axion_dns_zone_contents_info)) > 1`.
+`count by (server, zone) (count by (server, zone, sha256) (axion_dns_zone_contents_info)) > 1`.
 
 Messages are in `show log match dns`, and those of the server itself in `show log match knot`.

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -31,8 +33,86 @@ const (
 // bound to one.
 var ErrNoBinding = errors.New("a container cannot run a DNS server in a routing instance")
 
-// StartDNS implements System. Whoever calls it only chooses among the servers of this
-// router: the program, its user, its rights and the place of its configuration are fixed.
+// PrepareDNS implements System. It ends a server with this name and makes an empty
+// directory for the next one. That belongs to the caller, and nobody else may enter it yet.
+// Its group is that of the server, and so is that of everything that is created in it.
+func (m *Root) PrepareDNS(name string) error {
+	if _, err := dns.ServerName(name); err != nil {
+		return err
+	}
+	m.knots.Lock()
+	defer m.knots.Unlock()
+	if err := m.stopDNS(name); err != nil {
+		return err
+	}
+	slot, err := m.freeSlot()
+	if err != nil {
+		return err
+	}
+	user := m.Knots[slot]
+	dir := filepath.Join(m.Servers, name)
+	err = errors.Join(
+		// The caller lists it, and servers only pass.
+		os.MkdirAll(m.Servers, 0o751), os.Chown(m.Servers, 0, int(m.Owner.Gid)), os.Chmod(m.Servers, 0o751), //nolint:gosec // see above
+		os.Mkdir(dir, 0o700), os.Chown(dir, int(m.Owner.Uid), int(user.Gid)), os.Chmod(dir, 0o700|fs.ModeSetgid))
+	if err != nil {
+		return errors.Join(err, m.removeDNS(name))
+	}
+	if m.slots == nil {
+		m.slots = map[string]int{}
+	}
+	m.slots[name] = slot
+	return nil
+}
+
+// freeSlot returns a user that no server has.
+func (m *Root) freeSlot() (int, error) {
+	used := map[int]bool{}
+	for _, name := range append(m.runningDNS(), slices.Collect(maps.Keys(m.slots))...) {
+		used[m.slotOf(name)] = true
+	}
+	for i, k := range m.Knots {
+		if k.Uid == 0 || k.Gid == 0 {
+			return 0, errors.New("DNS servers must not run as root")
+		}
+		if !used[i] {
+			return i, nil
+		}
+	}
+	return 0, fmt.Errorf("there are %d DNS servers already", len(used))
+}
+
+// slotOf returns which user a server has, or -1. One from before this process was started
+// is known by its processes.
+func (m *Root) slotOf(name string) int {
+	if i, ok := m.slots[name]; ok {
+		return i
+	}
+	if m.Groups != "" {
+		b, _ := os.ReadFile(filepath.Join(m.knotGroup(name), "cgroup.procs"))
+		for _, pid := range strings.Fields(string(b)) {
+			if uid, ok := owner("/proc/" + pid); ok {
+				return slices.IndexFunc(m.Knots, func(k syscall.Credential) bool { return k.Uid == uid })
+			}
+		}
+	}
+	return -1
+}
+
+func owner(file string) (uint32, bool) {
+	i, err := os.Stat(file)
+	if err != nil {
+		return 0, false
+	}
+	s, ok := i.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return s.Uid, true
+}
+
+// StartDNS implements System. Whoever calls it only chooses among the servers that were
+// prepared: the program, its user, its rights and the place of its configuration are fixed.
 func (m *Root) StartDNS(name, instance string, memory int) error {
 	if _, err := dns.ServerName(name); err != nil {
 		return err
@@ -47,18 +127,14 @@ func (m *Root) StartDNS(name, instance string, memory int) error {
 	}
 	m.knots.Lock()
 	defer m.knots.Unlock()
-	if err := m.stopDNS(name); err != nil {
-		return err
+	slot, ok := m.slots[name]
+	if !ok || slices.Contains(m.runningDNS(), name) {
+		return fmt.Errorf("the DNS server %s is not prepared", name)
 	}
-	if len(m.runningDNS()) >= dns.MaxServers {
-		return fmt.Errorf("there are %d DNS servers already", dns.MaxServers)
-	}
-	if m.Knot == nil || m.Knot.Uid == 0 || m.Knot.Gid == 0 {
-		return errors.New("there is no user for DNS servers")
-	}
+	user := m.Knots[slot]
 	cmd := exec.Command("/usr/sbin/knotd", "-c", filepath.Join(m.Servers, name, "knot.conf"))
 	cmd.Dir, cmd.Env = "/", []string{}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: m.Knot, AmbientCaps: []uintptr{unix.CAP_NET_BIND_SERVICE}, Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &user, AmbientCaps: []uintptr{unix.CAP_NET_BIND_SERVICE}, Setpgid: true}
 	start := cmd.Start
 	if m.Groups == "" {
 		if instance != "" {
@@ -136,8 +212,19 @@ func (m *Root) StopDNS(name string) error {
 	return m.stopDNS(name)
 }
 
-// stopDNS kills it: there is nothing that it would have to save.
+// stopDNS kills it, with everything that it may have started: there is nothing that it
+// would have to save. Then it removes its directory, which has keys in it. The daemon could
+// not do that if somebody has taken over the server and made directories there.
 func (m *Root) stopDNS(name string) error {
+	if m.Groups == "" {
+		if slot, ok := m.slots[name]; ok {
+			if err := killAll(m.Knots[slot]); err != nil {
+				return fmt.Errorf("stop the DNS server %s: %w", name, err)
+			}
+		}
+	} else if err := m.killGroup(name); err != nil {
+		return err
+	}
 	if k := m.started[name]; k != nil {
 		_ = k.process.Kill() // fails if it has ended
 		select {
@@ -147,10 +234,62 @@ func (m *Root) stopDNS(name string) error {
 			return fmt.Errorf("the DNS server %s does not end", name)
 		}
 	}
-	if m.Groups == "" {
+	if err := m.removeDNS(name); err != nil {
+		return err
+	}
+	delete(m.slots, name)
+	return nil
+}
+
+// removeDNS removes the directory of a server. Only root can write to the one above, so
+// nobody can lead it somewhere else.
+func (m *Root) removeDNS(name string) error {
+	r, err := os.OpenRoot(m.Servers)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	// It may be from before this process was started.
+	if err != nil {
+		return err
+	}
+	err = errors.Join(r.RemoveAll(name), r.Close())
+	_ = os.Remove(m.Servers) // if it was the last one
+	return err
+}
+
+// killAll kills all processes of a user at once, so that none can start another one
+// meanwhile.
+func killAll(user syscall.Credential) error {
+	for deadline := time.Now().Add(knotStopTime); ; time.Sleep(10 * time.Millisecond) {
+		c := exec.Command("/bin/kill", "-9", "-1") // not itself
+		c.Env, c.SysProcAttr = []string{}, &syscall.SysProcAttr{Credential: &user}
+		_ = c.Run() // fails if there is none
+		if c.ProcessState == nil {
+			return errors.New("cannot run kill")
+		}
+		if !hasProcesses(user.Uid) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("some of its processes do not end")
+		}
+	}
+}
+
+func hasProcesses(uid uint32) bool {
+	l, _ := filepath.Glob("/proc/[0-9]*") // the pattern is valid
+	return slices.ContainsFunc(l, func(dir string) bool {
+		if u, ok := owner(dir); !ok || u != uid {
+			return false
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "stat"))
+		_, state, _ := strings.Cut(string(b), ") ")
+		return err == nil && !strings.HasPrefix(state, "Z") // that one only waits for its parent
+	})
+}
+
+// killGroup kills a server with its cgroup, which may be from before this process was
+// started.
+func (m *Root) killGroup(name string) error {
 	dir := m.knotGroup(name)
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -158,8 +297,7 @@ func (m *Root) stopDNS(name string) error {
 	if err := os.WriteFile(filepath.Join(dir, "cgroup.kill"), []byte("1"), 0o644); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(knotStopTime)
-	for {
+	for deadline := time.Now().Add(knotStopTime); ; time.Sleep(10 * time.Millisecond) {
 		err := os.Remove(dir)
 		if err == nil || errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -167,7 +305,6 @@ func (m *Root) stopDNS(name string) error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("the DNS server %s does not end: %w", name, err)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -207,6 +344,15 @@ func (m *Root) dnsGroup(name, instance string, memory int) (*os.File, error) {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "memory.max"), fmt.Appendf(nil, "%dM", memory), 0o644); err != nil {
+		return nil, err
+	}
+	// Compressed memory is memory, too. The file is missing if there is no swap.
+	swap, err := os.OpenFile(filepath.Join(dir, "memory.swap.max"), os.O_WRONLY, 0)
+	if err == nil {
+		_, err = swap.WriteString("0")
+		err = errors.Join(err, swap.Close())
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	f, err := os.Open(dir)

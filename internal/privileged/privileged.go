@@ -69,6 +69,7 @@ func Handler(s platform.System) http.Handler {
 	handle("serial", func(r request) (any, error) { return nil, s.SetSerialSpeed(r.Baud) })
 	handle("freeze", func(request) (any, error) { return s.Freeze() })
 	handle("thaw", func(request) (any, error) { return s.Thaw() })
+	handle("dns-prepare", func(r request) (any, error) { return nil, s.PrepareDNS(r.Name) })
 	handle("dns-start", func(r request) (any, error) { return nil, s.StartDNS(r.Name, r.Instance, r.Memory) })
 	handle("dns-stop", func(r request) (any, error) { return nil, s.StopDNS(r.Name) })
 	handle("dns-running", func(request) (any, error) { return s.RunningDNS() })
@@ -208,6 +209,9 @@ func (c *Client) Freeze() (int, error) { return call[int](c, "freeze", request{}
 
 // Thaw implements platform.System.
 func (c *Client) Thaw() (int, error) { return call[int](c, "thaw", request{}) }
+
+// PrepareDNS implements platform.System.
+func (c *Client) PrepareDNS(name string) error { return c.do("dns-prepare", request{Name: name}) }
 
 // StartDNS implements platform.System.
 func (c *Client) StartDNS(name, instance string, memory int) error {

@@ -16,19 +16,27 @@ import (
 )
 
 const (
-	pulse     = time.Second // between questions
-	maxMisses = 3           // in a row, until a server counts as broken
-	startTime = 15 * time.Second
-	minPause  = time.Second // until the next start after a failure
-	maxPause  = time.Minute
-	// proof is how long a server has to answer after a failure before its addresses
-	// come back, so that routes do not flap.
+	pulse    = time.Second // between two looks at a server
+	hurry    = 50 * time.Millisecond
+	minPause = time.Second // until the next attempt after a failure
+	maxPause = time.Minute
+	// maxMisses is how often in a row a zone may be wrong until the server counts as broken.
+	maxMisses = 3
+	// maxSilent is the same for no answer at all. Nobody outside can cause that for long,
+	// but a machine with too much work can for a while. It gets no better if this router
+	// gives up, and the next one has to do the same work.
+	maxSilent = 10
+	// grace is how long the addresses stay in place while a server starts again.
+	grace = 3 * time.Second
+	// proof is how long a server has to work after a failure before its addresses come
+	// back, so that routes do not flap.
 	proof = 10 * time.Second
 	// verify is how many pulses pass until the interface is looked at again.
 	verify = 10
 )
 
-// runner looks after one server.
+// runner looks after one server. Nothing in it waits for Knot for longer than a second, so
+// it always notices when the configuration changes or the server ends.
 type runner struct {
 	m      *Manager
 	name   string
@@ -42,38 +50,64 @@ type runner struct {
 
 	// Only for run.
 	running bool
-	conf    string // that it was started with
-	misses  int
+	up      bool // all zones have been loaded since the start
+	conf    string
+	began   time.Time // the start
+	silent  int
 	pause   time.Duration
 	next    time.Time // start
-	good    time.Time // since when it answers
+	good    time.Time // since when it works
 	proof   time.Duration
 	turn    int
+	loading *loading
 	placed  bool // the service addresses
 	// placedAs is the configuration when that was last done.
 	placedAs string
 }
 
 type zoneState struct {
-	sent    string // checksum of what Knot was told to load
-	loaded  string // of what it has
+	sent    string        // checksum of what it was started with
+	limit   time.Duration // for loading that
+	loaded  string        // checksum of what it has
 	until   time.Time
 	problem string
+	misses  int
+	// After contents that it did not take.
+	pause time.Duration
+	next  time.Time
+}
+
+// loading is a zone that gets new contents meanwhile.
+type loading struct {
+	zone, sum string
+	cancel    context.CancelFunc
+	done      chan error
 }
 
 func (r *runner) dir() string { return filepath.Join(r.m.Dir, r.name) }
 
+func (r *runner) socket() string { return filepath.Join(r.dir(), knotSocket) }
+
 // run works until ctx ends. The server goes on.
 func (r *runner) run(ctx context.Context) {
 	r.adopt()
-	t := time.NewTicker(pulse)
-	defer t.Stop()
+	defer r.stopLoading()
 	for ctx.Err() == nil {
 		r.step(ctx)
+		wait := pulse
+		if r.running && !r.up && time.Since(r.began) < 5*time.Second {
+			wait = hurry // most servers are ready soon
+		}
+		var loaded chan error
+		if r.loading != nil {
+			loaded = r.loading.done
+		}
 		select {
 		case <-ctx.Done():
 		case <-r.wake:
-		case <-t.C:
+		case err := <-loaded:
+			r.finishLoading(err)
+		case <-time.After(wait):
 		}
 	}
 }
@@ -84,9 +118,15 @@ func (r *runner) adopt() {
 	r.zones = map[string]zoneState{} // everything is loaded again
 	r.mu.Unlock()
 	l, _ := r.m.Processes.RunningDNS()
-	b, err := os.ReadFile(filepath.Join(r.dir(), confFile))
+	file := filepath.Join(r.dir(), confFile)
+	b, err := os.ReadFile(file)
 	r.running, r.conf = err == nil && slices.Contains(l, r.name), string(b)
-	r.misses, r.good = 0, time.Now()
+	r.up, r.silent, r.good = r.running, 0, time.Now()
+	if i, err := os.Stat(file); err == nil && r.running {
+		r.mu.Lock()
+		r.status.State, r.status.Since = Answering, i.ModTime() // when it was started
+		r.mu.Unlock()
+	}
 	link, err := r.m.link(Device(r.name))
 	r.placed = err == nil && link != nil
 }
@@ -112,6 +152,12 @@ func (r *runner) zone(name string) zoneState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.zones[name]
+}
+
+// again makes the runner try contents at once that the server did not take.
+func (r *runner) again(zone string) {
+	r.setZone(zone, func(z *zoneState) { z.pause, z.next = 0, time.Time{} })
+	poke(r.wake)
 }
 
 // step does what is necessary now.
@@ -149,13 +195,18 @@ func (r *runner) step(ctx context.Context) {
 			}
 			return
 		}
-	} else {
-		r.reload(ctx, s)
 	}
-	r.probe(s)
-	if r.running {
+	err = r.probe(ctx, s)
+	switch {
+	case ctx.Err() != nil:
+	case err != nil:
+		r.fail(s, err)
+	case r.up:
 		r.set(Answering, "")
+		r.load(ctx, s)
 		r.announce(s, len(s.Zones) == all)
+	case r.placed && time.Since(r.began) > grace:
+		r.withdraw()
 	}
 }
 
@@ -173,15 +224,20 @@ func (r *runner) render(s Server) (string, error) {
 	return conf + fmt.Sprintf("# instance %q %d, memory %d\n", s.Instance, index, s.Memory), err
 }
 
+// start starts the process. It loads and signs the zones on its own.
 func (r *runner) start(ctx context.Context, s Server, conf string) error {
+	r.stopLoading()
 	r.set(Starting, "")
-	if err := errors.Join(r.m.Processes.StopDNS(s.Name), r.m.makeDir()); err != nil {
+	if err := r.m.Processes.PrepareDNS(s.Name); err != nil {
 		return err
 	}
-	sent := map[string]string{}
-	err := prepare(ctx, r.dir(), r.m.GID, conf, s, func(zone string) ([]byte, error) {
+	zones := map[string]zoneState{}
+	// They share the processor.
+	var limit time.Duration
+	err := prepare(ctx, r.dir(), conf, s, func(zone string) ([]byte, error) {
 		v, text, err := r.m.store().read(Stored{s.Name, zone}, 0)
-		sent[zone] = v.SHA256
+		limit += patience(s, zone, text)
+		zones[zone] = zoneState{sent: v.SHA256}
 		return forKnot(text), err
 	})
 	if err != nil {
@@ -190,90 +246,148 @@ func (r *runner) start(ctx context.Context, s Server, conf string) error {
 	if err := r.m.Processes.StartDNS(s.Name, s.Instance, s.Memory); err != nil {
 		return err
 	}
-	r.running, r.conf, r.misses = true, conf, 0
-	r.mu.Lock()
-	r.zones = map[string]zoneState{}
-	r.mu.Unlock()
-	// It is ready as soon as it answers for all zones.
-	deadline := time.Now().Add(startTime)
-	for _, z := range s.Zones {
-		for {
-			until, err := ask(filepath.Join(r.dir(), askSocket), z.Name, len(z.Keys) > 0)
-			if err == nil {
-				r.setZone(z.Name, func(o *zoneState) { *o = zoneState{sent: sent[z.Name], loaded: sent[z.Name], until: until} })
-				break
-			}
-			if time.Now().After(deadline) {
-				return fmt.Errorf("zone %s: %w", z.Name, err)
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(50 * time.Millisecond):
-			}
-		}
+	for name, z := range zones {
+		z.limit = limit
+		zones[name] = z
 	}
-	r.good = time.Now()
-	r.m.Log.Info("DNS server has started", "server", s.Name, "zones", len(s.Zones))
+	r.running, r.up, r.conf, r.silent, r.began = true, false, conf, 0, time.Now()
+	r.mu.Lock()
+	r.zones = zones
+	r.mu.Unlock()
 	return nil
 }
 
-// reload gives Knot the contents that are new.
-func (r *runner) reload(ctx context.Context, s Server) {
+// patience returns how long loading contents may take on a slow machine.
+func patience(s Server, zone, text string) time.Duration {
+	i := slices.IndexFunc(s.Zones, func(z Zone) bool { return z.Name == zone })
+	n, err := check(zone, text)
+	if i < 0 || err != nil {
+		return loadTime
+	}
+	_, t := s.Zones[i].cost(n)
+	return t
+}
+
+// probe looks at all zones. An error means that the server has to be started again.
+func (r *runner) probe(ctx context.Context, s Server) error {
+	missing := false
 	for _, z := range s.Zones {
-		key := Stored{s.Name, z.Name}
-		if v := r.m.version(key); v == nil || v.SHA256 == r.zone(z.Name).sent {
+		until, err := look(ctx, r.socket(), z.Name, len(z.Keys) > 0)
+		if errors.Is(err, errGone) || errors.Is(err, errSilent) {
+			return r.noAnswer(s, err)
+		}
+		r.silent = 0
+		have := r.zone(z.Name)
+		if err == nil {
+			r.setZone(z.Name, func(o *zoneState) {
+				o.until, o.misses = until, 0
+				if !r.up {
+					o.loaded = o.sent
+				}
+			})
 			continue
 		}
-		v, text, err := r.m.store().read(key, 0)
-		if err == nil {
-			err = reload(ctx, r.dir(), r.m.GID, z.Name, forKnot(text))
+		if !r.up && have.loaded == "" {
+			if missing = true; time.Since(r.began) > have.limit {
+				return fmt.Errorf("zone %s: not loaded after %v: %w", z.Name, have.limit.Round(time.Second), err)
+			}
+			continue
 		}
-		if ctx.Err() != nil {
+		if have.misses++; have.misses >= maxMisses {
+			return fmt.Errorf("zone %s: %w", z.Name, err)
+		}
+		r.setZone(z.Name, func(o *zoneState) { o.misses = have.misses })
+	}
+	if !r.up && !missing {
+		r.up, r.good = true, time.Now()
+		r.m.Log.Info("DNS server has started", "server", s.Name, "zones", len(s.Zones))
+	}
+	if r.up && time.Since(r.good) > maxPause {
+		r.pause, r.proof = 0, 0
+	}
+	return nil
+}
+
+// noAnswer decides whether a server still has a chance that does not answer us.
+func (r *runner) noAnswer(s Server, err error) error {
+	if l, e := r.m.Processes.RunningDNS(); e == nil && !slices.Contains(l, s.Name) {
+		if r.m.outOfMemory(s.Name) {
+			return fmt.Errorf("it needed more memory than %d MB", s.Memory)
+		}
+		return errors.New("it has ended by itself")
+	}
+	if !r.up {
+		if time.Since(r.began) > loadTime {
+			return err
+		}
+		return nil
+	}
+	if r.silent++; r.silent >= maxSilent {
+		return err
+	}
+	return nil
+}
+
+// load gives Knot the contents that are new, one zone at a time: that needs memory for both.
+func (r *runner) load(ctx context.Context, s Server) {
+	if r.loading != nil {
+		return
+	}
+	for _, z := range s.Zones {
+		have, v := r.zone(z.Name), r.m.version(Stored{s.Name, z.Name})
+		if v == nil || v.SHA256 == have.loaded || time.Now().Before(have.next) {
+			continue
+		}
+		v2, text, err := r.m.store().read(Stored{s.Name, z.Name}, 0)
+		if err == nil {
+			err = write(r.dir(), z.Name, forKnot(text))
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		r.loading = &loading{z.Name, v2.SHA256, cancel, make(chan error, 1)}
+		if err != nil {
+			r.finishLoading(err)
 			return
 		}
-		var until time.Time
-		if err == nil {
-			until, err = ask(filepath.Join(r.dir(), askSocket), z.Name, len(z.Keys) > 0)
-		}
-		r.setZone(z.Name, func(o *zoneState) {
-			if o.sent = v.SHA256; err != nil {
-				o.problem = err.Error()
-				return
-			}
-			*o = zoneState{sent: v.SHA256, loaded: v.SHA256, until: until}
+		done, limit := r.loading.done, patience(s, z.Name, text)
+		supervise.Go("dns", func() {
+			err := errors.New("internal error, see the log") // if this panics
+			defer func() { done <- err }()
+			err = load(ctx, r.socket(), z.Name, limit)
 		})
-		if err != nil {
-			r.m.Log.Error("zone keeps its old contents", "server", s.Name, "zone", z.Name, "error", err)
-		}
+		return
 	}
 }
 
-// probe asks for one zone after the other.
-func (r *runner) probe(s Server) {
-	z := s.Zones[r.turn%len(s.Zones)]
-	r.turn++
-	until, err := ask(filepath.Join(r.dir(), askSocket), z.Name, len(z.Keys) > 0)
-	if err == nil {
-		r.misses = 0
-		r.setZone(z.Name, func(o *zoneState) { o.until = until })
-		if time.Since(r.good) > maxPause {
-			r.pause, r.proof = 0, 0
+func (r *runner) finishLoading(err error) {
+	l := r.loading
+	l.cancel()
+	r.loading = nil
+	r.setZone(l.zone, func(z *zoneState) {
+		if err == nil {
+			z.loaded, z.problem, z.pause = l.sum, "", 0
+			return
 		}
-		return
+		z.problem = err.Error()
+		z.pause = min(max(2*z.pause, minPause), maxPause)
+		z.next = time.Now().Add(z.pause)
+	})
+	if err != nil {
+		r.m.Log.Error("zone keeps its old contents", "server", r.name, "zone", l.zone, "error", err, "next_attempt", r.zone(l.zone).pause)
 	}
-	if r.misses++; r.misses >= maxMisses || errors.Is(err, errGone) {
-		if r.m.outOfMemory(s.Name) {
-			err = fmt.Errorf("it needed more memory than %d MB", s.Memory)
-		}
-		r.fail(s, fmt.Errorf("zone %s: %w", z.Name, err))
+}
+
+// stopLoading gives up, and waits for that.
+func (r *runner) stopLoading() {
+	if r.loading != nil {
+		r.loading.cancel()
+		<-r.loading.done
+		r.loading = nil
 	}
 }
 
 // fail stops a server that does not work, and says when to try again.
 func (r *runner) fail(s Server, err error) {
 	r.halt()
-	_ = os.RemoveAll(r.dir()) // there are keys in it
 	r.pause = min(max(2*r.pause, minPause), maxPause)
 	r.next, r.proof = time.Now().Add(r.pause), proof
 	r.set(Failed, err.Error())
@@ -283,26 +397,35 @@ func (r *runner) fail(s Server, err error) {
 	r.m.Log.Error("DNS server does not work", "server", s.Name, "error", err, "next_attempt", r.pause)
 }
 
-// halt removes the addresses, and then the server.
-func (r *runner) halt() {
-	if r.placed {
-		if err := r.m.withdraw(r.name); err != nil {
-			r.m.Log.Error("cannot remove the addresses of a DNS server", "server", r.name, "error", err)
-			return // again with the next pulse
-		}
-		r.placed = false
-		r.setAnnounced(false)
-		r.m.Log.Warn("DNS server is no longer announced", "server", r.name)
+// withdraw removes the addresses.
+func (r *runner) withdraw() bool {
+	if !r.placed {
+		return true
 	}
-	if r.conf == "" {
+	if err := r.m.withdraw(r.name); err != nil {
+		r.m.Log.Error("cannot remove the addresses of a DNS server", "server", r.name, "error", err)
+		return false
+	}
+	r.placed = false
+	r.setAnnounced(false)
+	r.m.Log.Warn("DNS server is no longer announced", "server", r.name)
+	return true
+}
+
+// halt removes the addresses, and then the server with its directory.
+func (r *runner) halt() {
+	r.stopLoading()
+	if !r.withdraw() {
+		return // again with the next pulse
+	}
+	if _, err := os.Lstat(r.dir()); r.conf == "" && err != nil {
 		return
 	}
 	if err := r.m.Processes.StopDNS(r.name); err != nil {
 		r.m.Log.Error("cannot stop a DNS server", "server", r.name, "error", err)
 		return
 	}
-	r.running, r.conf = false, ""
-	_ = os.RemoveAll(r.dir())
+	r.running, r.up, r.conf = false, false, ""
 }
 
 func (r *runner) setAnnounced(v bool) {
@@ -315,14 +438,7 @@ func (r *runner) setAnnounced(v bool) {
 // zones for that. One that is announced does not stop because a zone was added.
 func (r *runner) announce(s Server, complete bool) {
 	if len(s.Service) == 0 {
-		if r.placed {
-			if err := r.m.withdraw(s.Name); err != nil {
-				r.set(Answering, err.Error())
-				return
-			}
-			r.placed = false
-			r.setAnnounced(false)
-		}
+		r.withdraw()
 		return
 	}
 	switch {
@@ -337,7 +453,7 @@ func (r *runner) announce(s Server, complete bool) {
 	r.mu.Lock()
 	done := r.status.Announced
 	r.mu.Unlock()
-	if done && r.turn%verify != 0 && r.placedAs == r.conf {
+	if r.turn++; done && r.turn%verify != 0 && r.placedAs == r.conf {
 		return
 	}
 	if err := r.m.place(s); err != nil {

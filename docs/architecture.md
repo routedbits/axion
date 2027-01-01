@@ -109,7 +109,7 @@ to the parts whose failure must end the daemon says so in a comment that begins 
 | `axion daemon` | root | Starts the next one, and offers it a short list of operations |
 | `axion unprivileged` | `axion` | API, SSH, command line, everything else. Network administration, raw sockets, low ports, signals, clock, kernel messages |
 | `bird` | `bird` | Its own few network rights |
-| `knotd`, one for each DNS server | `knot` | Low ports |
+| `knotd`, one for each DNS server | `knot1` to `knot8` | Low ports |
 | console | `axion` | None; it is a client of the API |
 
 The operations of root are in `internal/privileged`: write a system image, select a
@@ -149,19 +149,27 @@ Swap is on compressed memory (zram), never on disk. See [Memory](memory.md).
 
 ### DNS servers
 
-Root starts `knotd` with a fixed path, user and rights; the daemon only says which server.
+Root starts `knotd` with a fixed path and rights; the daemon only says which server. Each
+has a user of its own, that no other process has. Root also makes and removes the directory
+of a server: what somebody leaves there who has taken over a server would be in the way of
+the daemon, which has no rights to it. A server can write to its databases, but not to the
+files that the daemon works with.
+
 The process has a cgroup of its own, for its memory and for its routing instance: a small
 BPF program binds all its sockets to the VRF device, because Knot has no option for that.
 The cgroup also tells which servers run, so they go on while the daemon starts again.
 
 The keys from the configuration are imported into the key database of Knot with times long
 ago. Knot is told to manage nothing by itself, so all routers sign with the same keys. This
-database is in memory and made anew for each start. What must survive, the contents of
-zones, is in `/config/dns`, compressed, with a file per version.
+database is made anew for each start, in `/run`, which is in memory on machines. What must
+survive, the contents of zones, is in `/config/dns`, compressed, with a file per version.
 
-The daemon asks each server over a Unix socket, as neither routes nor the firewall should
-matter for the question whether it works. If it does, its addresses appear on an interface
-of their own, and BIRD learns them from the kernel like any other.
+Whether a server works must not depend on what strangers can use up, or they could make one
+router after the other withdraw the address. They can take all connections and all answers,
+so the daemon does not ask a question: it reads the signatures of each zone over the control
+socket of Knot, which has threads of its own. What this does not notice is a thread for
+questions that hangs while the rest goes on. If the server works, its addresses appear on an
+interface of their own, and BIRD learns them from the kernel like any other.
 
 ## Variants
 

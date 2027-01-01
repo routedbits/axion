@@ -4,8 +4,10 @@ package e2e
 
 import (
 	"errors"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,11 +118,13 @@ func TestDNS(t *testing.T) {
 		return out
 	}
 	before := knots()
+	users := map[string]bool{}
 	for _, p := range before {
 		t.Logf("knotd runs as %s with %d KB", p.User, p.Memory>>10)
-		if p.User != "knot" {
-			t.Errorf("%+v", p)
-		}
+		users[p.User] = strings.HasPrefix(p.User, "knot")
+	}
+	if len(users) != 2 || slices.Contains(slices.Collect(maps.Values(users)), false) {
+		t.Errorf("users %v", users)
 	}
 	// The servers do not notice when the daemon starts again.
 	_ = c.Do(ctx, http.MethodPost, "/v1/services/axion/restart", nil, nil, nil)

@@ -245,10 +245,7 @@ func (p *parts) buildMachine(exit func()) {
 		Parts:        p.tasks,
 		Processes:    p.machine,
 		Net:          netif.Kernel{},
-		ClockProblem: p.clockProblem,
-	}
-	if knot, err := credential(knotAccount); err == nil {
-		p.dns.GID = int(knot.Gid)
+		ClockProblem: p.clock.Doubt,
 	}
 	if p.container {
 		p.dns.Groups = ""
@@ -257,16 +254,6 @@ func (p *parts) buildMachine(exit func()) {
 		p.clock.Unavailable = "a container has the clock of its host"
 		p.guest.Unavailable = "a container is not a virtual machine"
 	}
-}
-
-// clockProblem returns why the time could be wrong, which matters for signatures. Without
-// NTP servers, and in a container, nobody knows better than the clock of the machine.
-func (p *parts) clockProblem() string {
-	s := p.clock.Status()
-	if s.Synchronized || !s.LastSync.IsZero() || s.Problem != "" {
-		return ""
-	}
-	return "the clock has not been set by an NTP server yet"
 }
 
 // sources are what metrics are made of.
@@ -360,7 +347,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
 		Guest:     p.guest.Configure,
 		LLDP:      p.lldp.Configure,
-		DNS:       dnsfeature.Feature{Configure: p.dns.Configure, Unbound: unbound},
+		DNS:       dnsfeature.Feature{Configure: p.dns.Configure, Fits: p.dns.Fits, Unbound: unbound},
 	}, p.firewall, p.nat)
 }
 

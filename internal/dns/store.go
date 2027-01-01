@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/routedbits/axion/internal/engine"
@@ -24,7 +25,7 @@ var (
 	ErrUnknown  = errors.New("no such zone is configured on this server")
 	ErrNothing  = errors.New("there are no contents of this zone")
 	ErrInUse    = errors.New("the zone is configured, so its contents are in use")
-	errNoSpace  = fmt.Errorf("all zones together, with their history, need more than %d MB", maxStored>>20)
+	errNoSpace  = errors.New("there is no room for the contents, even without the history of all zones. Contents of zones that are not configured can be deleted")
 	errDamaged  = errors.New("the file is damaged")
 	versionFile = "*.zone.gz"
 )
@@ -70,7 +71,7 @@ func (s store) all() (out []Stored) {
 	return out
 }
 
-// readVersion reads a file, without its contents if text is nil.
+// readVersion reads a file and checks all of it. Without text, its contents are not kept.
 func readVersion(file string, text *string) (v Version, err error) {
 	defer func() {
 		if err != nil {
@@ -91,17 +92,23 @@ func readVersion(file string, text *string) (v Version, err error) {
 	if err != nil {
 		return v, err
 	}
-	if err := json.Unmarshal(head, &v); err != nil || text == nil {
+	if err := json.Unmarshal(head, &v); err != nil {
 		return v, err
 	}
-	b, err := io.ReadAll(io.LimitReader(r, MaxZone+1))
-	if err != nil {
+	h, b := sha256.New(), strings.Builder{}
+	to := io.Writer(h)
+	if text != nil {
+		to = io.MultiWriter(h, &b)
+	}
+	if _, err := io.Copy(to, io.LimitReader(r, MaxZone+1)); err != nil {
 		return v, err
 	}
-	if sum(b) != v.SHA256 {
+	if hex.EncodeToString(h.Sum(nil)) != v.SHA256 {
 		return v, errDamaged
 	}
-	*text = string(b)
+	if text != nil {
+		*text = b.String()
+	}
 	return v, nil
 }
 
@@ -110,7 +117,7 @@ func sum(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// versions lists them, the newest first. Files that cannot be read are left out.
+// versions lists them, the newest first. Damaged files are left out.
 func (s store) versions(z Stored) (out []Version, files []string) {
 	for _, f := range s.files(z) {
 		if v, err := readVersion(f, nil); err == nil {
@@ -142,6 +149,43 @@ func (s store) size() (total int64) {
 	return total
 }
 
+// makeRoom forgets the oldest history of any zone until so many bytes fit. Contents in use
+// stay.
+func (s store) makeRoom(bytes int64) error {
+	type file struct {
+		name string
+		info fs.FileInfo
+	}
+	var history []file
+	for _, z := range s.all() {
+		_, good := s.versions(z)
+		for _, f := range s.files(z) {
+			if i, err := os.Stat(f); err == nil && (len(good) == 0 || f != good[0]) {
+				history = append(history, file{f, i})
+			}
+		}
+	}
+	slices.SortFunc(history, func(a, b file) int { return a.info.ModTime().Compare(b.info.ModTime()) })
+	free := maxStored - s.size()
+	need := bytes - free
+	for _, f := range history {
+		need -= f.info.Size()
+	}
+	if need > 0 {
+		return errNoSpace // and nothing is lost for that
+	}
+	for _, f := range history {
+		if free >= bytes {
+			break
+		}
+		if err := os.Remove(f.name); err != nil {
+			return err
+		}
+		free += f.info.Size()
+	}
+	return nil
+}
+
 // add saves contents as the newest version and forgets the oldest ones.
 func (s store) add(z Stored, v Version, text string) error {
 	var b bytes.Buffer
@@ -154,10 +198,12 @@ func (s store) add(z Stored, v Version, text string) error {
 	if err := errors.Join(err, w.Close()); err != nil {
 		return err
 	}
-	old := s.files(z)
 	if s.size()+int64(b.Len()) > maxStored {
-		return errNoSpace
+		if err := s.makeRoom(int64(b.Len())); err != nil {
+			return err
+		}
 	}
+	old := s.files(z)
 	next := 1
 	if len(old) > 0 {
 		if _, err := fmt.Sscanf(filepath.Base(old[0]), "%d", &next); err != nil {

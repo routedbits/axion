@@ -18,6 +18,8 @@ import (
 // Feature implements engine.Feature.
 type Feature struct {
 	Configure func([]dns.Server)
+	// Fits tells whether servers have enough memory for what they answer with.
+	Fits func([]dns.Server) error
 	// Unbound, if set, is why servers cannot be in a routing instance here.
 	Unbound error
 }
@@ -150,6 +152,9 @@ func (f Feature) Check(_ context.Context, c *config.Node) error {
 		if s.Instance != "" && f.Unbound != nil {
 			errs = append(errs, fmt.Errorf("dns server %s: %w", s.Name, f.Unbound))
 		}
+	}
+	if f.Fits != nil {
+		errs = append(errs, f.Fits(Servers(c)))
 	}
 	return errors.Join(errs...)
 }
