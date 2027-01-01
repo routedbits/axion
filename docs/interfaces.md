@@ -224,6 +224,67 @@ firewall {
   connections through the tunnel, which avoids hanging connections.
 * `show wireguard` shows the last handshake of each peer.
 
+### Which way the encrypted packets go
+
+A tunnel has two sides: the interface with the traffic inside, and the encrypted
+packets between the routers. `interface wg0` in a [routing instance](vrf.md) is
+about the inside. The settings for the encrypted packets are part of the tunnel:
+
+```axion
+interfaces {
+    eth1 {
+        family inet {
+            address 192.0.2.2/24;
+        }
+    }
+    dum0 {
+        family inet {
+            address 198.51.100.1/32;
+        }
+    }
+    wg0 {
+        family inet {
+            address 10.99.0.1/30;
+        }
+        wireguard {
+            private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=;
+            listen-port 51820;
+            routing-instance uplink;
+            local-interface dum0;
+            peer edge2 {
+                public-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI=;
+                endpoint 203.0.113.20:51820;
+                allowed-ips [ 0.0.0.0/0 ::/0 ];
+            }
+        }
+    }
+}
+routing-instances {
+    uplink {
+        interface [ eth1 dum0 ];
+    }
+    customers {
+        interface wg0;
+    }
+}
+```
+
+| | |
+|---|---|
+| `routing-instance` | Where the encrypted packets are sent and accepted, the default instance if it is missing. Needs a `listen-port` |
+| `local-address` | Their source address, at most one for IPv4 and one for IPv6. It must be on an interface of that instance |
+| `local-interface` | Takes the first configured address of each family from this interface instead. Addresses from DHCP do not count |
+
+* Without a source address, that of the interface with the route to the peer is used.
+  In the default instance, a peer that has sent to another address of the router gets
+  its answers from there. In other instances it does not: if peers connect to a
+  loopback address, set it as the source.
+* With one, all packets have it, answers included. Peers behind a firewall or
+  NAT must use this address as their `endpoint`.
+* The source does not decide which way the packets go, the routes of the
+  instance do.
+* Each tunnel needs a `listen-port` of its own, also in different instances.
+
 ## Shaping
 
 `shaping-rate 500m` limits what an interface sends. Use it slightly below what

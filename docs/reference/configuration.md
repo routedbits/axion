@@ -126,6 +126,9 @@ Network interfaces.
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> endpoint <address:port>` | Where to reach the peer |
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
+| `interfaces <ethN|dumN|wgN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
+| `interfaces <ethN|dumN|wgN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
+| `interfaces <ethN|dumN|wgN> wireguard local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source addresses from this interface, such as dum0 |
 
 ## routing-options
 

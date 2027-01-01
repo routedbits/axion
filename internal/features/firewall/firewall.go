@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -151,6 +152,7 @@ func render(c *config.Node) (string, []Filter) {
 	var filters []Filter
 	fw := c.Get("firewall")
 	var chains strings.Builder
+	renderOuterDevices(&chains, c)
 	if terms := renderSourceCheck(&b, &chains, c); len(terms) > 0 {
 		filters = append(filters, Filter{Name: SourceCheck, Terms: terms})
 	}
@@ -158,6 +160,7 @@ func render(c *config.Node) (string, []Filter) {
 		filters = append(filters, Filter{Name: ControlPlane, Terms: terms})
 	}
 	renderForwarding(&chains, c)
+	renderTunnels(&chains, c)
 	for _, f := range fw.Entries("filter") {
 		var terms []Term
 		fmt.Fprintf(&chains, "\tchain f_%s {\n", f.Key)
@@ -196,6 +199,19 @@ func render(c *config.Node) (string, []Filter) {
 		fmt.Fprintf(&b, "\t\tjump f_%s\n\t}\n", name)
 	}
 	return b.String(), filters
+}
+
+// renderOuterDevices drops packets that have only the outer one of two tags. They arrive on a
+// device that is in no configuration, so no rule for an interface matches them. This comes
+// before fragments are put together (-400), or one of them could slip into a packet of the unit.
+func renderOuterDevices(chains *strings.Builder, root *config.Node) {
+	var names []string
+	for _, n := range interfaces.OuterDevices(root) {
+		names = append(names, strconv.Quote(n))
+	}
+	if len(names) > 0 {
+		fmt.Fprintf(chains, "\tchain outer_devices {\n\t\ttype filter hook prerouting priority -450; policy accept;\n\t\tiifname %s drop\n\t}\n", nft.Set(names))
+	}
 }
 
 // action is what a term decides, NextTerm if nothing.
