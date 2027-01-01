@@ -242,8 +242,18 @@ func TestOperations(t *testing.T) {
 		short, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		_ = c.Commit(short, api.CommitRequest{ConfirmMinutes: 3}) // the answer cannot arrive
-		c = remote(t, "18571")
-		check(t, c.Do(ctx, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil))
+		// The router may still be moving eth0. Connections from before never get an answer.
+		var err error
+		for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+			c = remote(t, "18571")
+			confirm, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err = c.Do(confirm, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil)
+			cancel()
+			if err == nil {
+				break
+			}
+		}
+		check(t, err)
 		ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established")
 	})
 
