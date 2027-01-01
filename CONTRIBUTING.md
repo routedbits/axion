@@ -22,6 +22,8 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
 
 * **`main` always works.** Changes come as pull requests, and are merged when all checks pass and
   somebody else has had a look.
+* **Your changes get the license of axion**, GPL version 3 or later. Submit only what you may
+  give away under it.
 * **One subject per pull request.** The title follows the rules for commit messages, because
   the release notes are made of titles. Say what a user notices, and how you tested it.
 * **Ask first** in an issue if a change is large, breaks existing configurations or adds a
