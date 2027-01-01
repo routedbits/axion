@@ -83,6 +83,7 @@ func Command(ctx context.Context, c *client.Client, rw Terminal, line string, op
 	}
 	err := s.Run(ctx, line)
 	if k.idled() {
+		s.release(ctx)
 		return errors.Join(errIdle, c.LogoutIdle(context.WithoutCancel(ctx)))
 	}
 	return err
@@ -187,6 +188,7 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 			if errors.Is(err, io.EOF) {
 				err = nil
 			}
+			s.release(ctx) // needs the login
 			if errors.Is(err, errIdle) {
 				return errors.Join(err, c.LogoutIdle(ctx))
 			}
@@ -195,6 +197,7 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 			err = run(line)
 		}
 		if gone || errors.Is(err, ErrExit) {
+			s.release(ctx)
 			return c.Logout(ctx)
 		}
 		if err != nil {

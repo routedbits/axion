@@ -3,7 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +19,11 @@ const shortMinute = 400 * time.Millisecond
 func idler(t *testing.T, minutes string) (term *console, admin *Shell, user *client.Client) {
 	t.Helper()
 	c, _ := socket(t)
+	return idlerOf(t, c, minutes)
+}
+
+func idlerOf(t *testing.T, c *client.Client, minutes string) (term *console, admin *Shell, user *client.Client) {
+	t.Helper()
 	admin = &Shell{Client: c, Out: &strings.Builder{}, Confirm: func(string) bool { return true }}
 	do(t, admin, "configure", "set system login user jo class super-user", `set system login user jo authentication plain-text-password "correct horse"`, "commit")
 	own := *c
@@ -139,5 +147,35 @@ func TestIdleCommand(t *testing.T) {
 	term, _, user := idler(t, "3")
 	if err := Command(context.Background(), user, term, "show system | match a", nil); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestIdleUnlocks: nobody may release a lock after the logout, so it comes first.
+// Otherwise the lock stays until the router notices the end of the connection.
+func TestIdleUnlocks(t *testing.T) {
+	var mu sync.Mutex
+	var ends []string
+	c, _ := socketFor(t, func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "DELETE" || r.URL.Path == "/v1/logout" {
+				mu.Lock()
+				ends = append(ends, r.Method+" "+r.URL.Path)
+				mu.Unlock()
+			}
+			h.ServeHTTP(w, r)
+		})
+	})
+	term, _, user := idlerOf(t, c, "3")
+	done := make(chan error, 1)
+	go func() { done <- interact(context.Background(), user, term, nil, shortMinute) }()
+	term.waitFor(t, "@")
+	term.press(t, "configure exclusive\r")
+	if err := within(t, done); !errors.Is(err, errIdle) {
+		t.Errorf("%v, want %v", err, errIdle)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"DELETE /v1/config/lock", "POST /v1/logout"}; !slices.Equal(ends, want) {
+		t.Errorf("%q, want %q", ends, want)
 	}
 }
