@@ -129,7 +129,6 @@ func (f *fakeNet) SetOffloads(n string, o netif.Offloads) error {
 	return f.do("offload", n, func(*netif.Link) { f.offloads = map[string]netif.Offloads{n: o} })
 }
 func (*fakeNet) Offloading(string) ([]netif.Offloading, error) { return nil, nil }
-func (*fakeNet) Pluggables(string) ([]netif.Pluggable, error)  { return nil, nil }
 
 func prefixes(s ...string) (out []netip.Prefix) {
 	for _, p := range s {

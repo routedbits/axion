@@ -21,6 +21,30 @@ type Type interface {
 // Enumerated types can list their values for completion.
 type Enumerated interface{ Values() []string }
 
+// Pointer is a type whose values name something elsewhere in the configuration, in a way
+// that Node.Ref cannot express. It does not have to exist.
+type Pointer interface {
+	Type
+	// Target returns the path of what a value names, or nil.
+	Target(value string) []string
+	// Retarget returns the value for another path of the same kind.
+	Retarget(value string, path []string) string
+}
+
+type pointer struct {
+	Type
+	target   func(string) []string
+	retarget func(string, []string) string
+}
+
+func (p pointer) Target(v string) []string                { return p.target(v) }
+func (p pointer) Retarget(v string, path []string) string { return p.retarget(v, path) }
+
+// Pointing makes a Pointer.
+func Pointing(t Type, target func(value string) []string, retarget func(value string, path []string) string) Type {
+	return pointer{t, target, retarget}
+}
+
 type funcType struct {
 	hint  string
 	parse func(string) (string, error)

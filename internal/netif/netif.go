@@ -212,7 +212,6 @@ type Backend interface {
 	SetTunnel(name string, t Tunnel) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
-	Pluggables(name string) ([]Pluggable, error)
 	// SetOffloads changes what a network card does by itself. Whatever is not
 	// set returns to what it was before the first change.
 	SetOffloads(name string, o Offloads) error
