@@ -26,7 +26,10 @@ servers with common network cards, and start from SATA, NVMe and eMMC.
 
 ## Boot and install
 
-Boot the ISO. The console, on screen and the first
+Boot the ISO. For a real machine, write it to a USB stick, which erases the stick: with
+balenaEtcher, `dd if=axion.iso of=/dev/sdX bs=4M conv=fsync`, or Rufus in *DD Image mode*. Its
+*ISO Image mode* is for machines with UEFI only. In the setup of the machine, switch Secure
+Boot off. The console, on screen and the first
 [serial port](management.md#serial-console) with 115200 baud, starts without a login as
 long as no user exists.
 
