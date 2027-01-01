@@ -8,7 +8,7 @@ import (
 
 // Frame returns a UDP packet as it is on a cable, for tests that send what no socket would.
 func Frame(to net.HardwareAddr, source, destination netip.AddrPort, payload []byte) []byte {
-	kind, size := uint16(0x86dd), uint16(8+len(payload)) //nolint:gosec // tests send little
+	kind, size := uint16(0x86dd), uint16(8+len(payload))
 	var ip []byte
 	if source.Addr().Is4() {
 		kind = 0x0800
@@ -47,5 +47,5 @@ func checksum(b []byte) uint16 {
 	for sum > 0xffff {
 		sum = sum>>16 + sum&0xffff
 	}
-	return ^uint16(sum) //nolint:gosec // it fits, see above
+	return ^uint16(sum)
 }

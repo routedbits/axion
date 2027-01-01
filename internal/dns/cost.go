@@ -207,7 +207,7 @@ var nameless = map[string]bool{"A": true, "AAAA": true, "TXT": true, "DS": true,
 func wire(labels []string) string {
 	var b strings.Builder
 	for _, l := range labels {
-		b.WriteByte(byte(len(l))) //nolint:gosec // up to 63
+		b.WriteByte(byte(len(l)))
 		b.WriteString(l)
 	}
 	b.WriteByte(0)

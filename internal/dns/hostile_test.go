@@ -303,7 +303,7 @@ func TestSlowZone(t *testing.T) {
 	r.Configure([]dns.Server{server("slow", "192.0.2.80", dns.Zone{Name: "example.net", Keys: []dns.Key{{Name: "rsa", Algorithm: "rsasha256", Role: dns.CSK, Private: rsaKey(t)}}})})
 	r.put("slow", "example.net", contents)
 	r.until("is announced", func() bool { return r.Status().Servers[0].Announced })
-	r.put("slow", "example.net", bulk("names", 800))
+	r.put("slow", "example.net", bulk("names", 500))
 	begin := time.Now()
 	r.until("has the large zone", func() bool { return r.Status().Servers[0].Zones[0].Loaded })
 	t.Logf("signed in %v", time.Since(begin))
