@@ -18,9 +18,10 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	_ = unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
-	for {
+	for os.Getenv("AXION_HOSTILE") == "stop" {
 		_ = syscall.Kill(-1, syscall.SIGSTOP)
 	}
+	time.Sleep(time.Hour)
 }
 
 func hostileRoot(t *testing.T) *Root {
@@ -33,6 +34,23 @@ func hostileRoot(t *testing.T) *Root {
 }
 
 func TestHostileProcess(t *testing.T) {
+	t.Run("stops others", func(t *testing.T) { stopHostile(t, "stop", 1) })
+	t.Run("uses up all processes", func(t *testing.T) {
+		var limit syscall.Rlimit
+		if err := syscall.Getrlimit(unix.RLIMIT_NPROC, &limit); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = syscall.Setrlimit(unix.RLIMIT_NPROC, &limit) }()
+		// Like the limit of a container: no other program can be started as this user.
+		if err := syscall.Setrlimit(unix.RLIMIT_NPROC, &syscall.Rlimit{Cur: 1, Max: limit.Max}); err != nil {
+			t.Fatal(err)
+		}
+		stopHostile(t, "wait", 2)
+	})
+}
+
+// stopHostile stops a server whose user runs hostile processes.
+func stopHostile(t *testing.T, what string, processes int) {
 	m := hostileRoot(t)
 	if err := m.PrepareDNS("a"); err != nil {
 		t.Fatal(err)
@@ -46,14 +64,17 @@ func TestHostileProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.Remove(program) }()
-	c := exec.Command(program)
-	c.Env = []string{"AXION_HOSTILE=1"}
-	c.SysProcAttr = &syscall.SysProcAttr{Credential: &m.Knots[0]}
-	if err := c.Start(); err != nil {
-		t.Fatal(err)
+	ended := make(chan *exec.Cmd, processes)
+	for range processes {
+		c := exec.Command(program)
+		c.Env = []string{"AXION_HOSTILE=" + what}
+		c.SysProcAttr = &syscall.SysProcAttr{Credential: &m.Knots[0]}
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Process.Kill() })
+		go func() { _ = c.Wait(); ended <- c }()
 	}
-	ended := make(chan struct{})
-	go func() { _ = c.Wait(); close(ended) }()
 	time.Sleep(200 * time.Millisecond)
 	stopped := make(chan error, 1)
 	go func() { stopped <- m.StopDNS("a") }()
@@ -65,11 +86,12 @@ func TestHostileProcess(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Error("it prevents that it is stopped")
 	}
-	select {
-	case <-ended:
-	case <-time.After(time.Second):
-		t.Error("it goes on")
-		_ = c.Process.Kill()
+	for range processes {
+		select {
+		case <-ended:
+		case <-time.After(time.Second):
+			t.Fatal("it goes on")
+		}
 	}
 }
 

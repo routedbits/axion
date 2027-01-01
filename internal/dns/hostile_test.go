@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -105,6 +106,9 @@ func TestServersAreStrangersToEachOther(t *testing.T) {
 		if as("cat", filepath.Join(r.Dir, "a", f)).Run() == nil {
 			t.Errorf("b can read %s of a", f)
 		}
+	}
+	if l, err := os.ReadFile(fmt.Sprintf("/proc/%d/limits", b)); err != nil || !regexp.MustCompile(`(?m)^Max processes +128 +128 `).Match(l) {
+		t.Errorf("b can use up all processes: %v\n%s", err, l)
 	}
 	if as("kill", fmt.Sprint(a)).Run() == nil {
 		t.Error("b can end a")

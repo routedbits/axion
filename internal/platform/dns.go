@@ -32,6 +32,8 @@ const (
 	maxKnotMemory = 4096 // MiB
 	knotStopTime  = 5 * time.Second
 	killTime      = 200 * time.Millisecond
+	// Knot has less than ten threads, and each of them counts.
+	maxKnotProcesses = 128
 )
 
 // ErrNoBinding is returned for DNS servers in routing instances where a process cannot be
@@ -143,7 +145,9 @@ func (m *Root) StartDNS(name, instance string, memory int) error {
 		return fmt.Errorf("the DNS server %s is not prepared", name)
 	}
 	user := m.Knots[slot]
-	cmd := exec.Command("/usr/sbin/knotd", "-c", filepath.Join(m.Servers, name, "knot.conf"))
+	// The shell sets the limit, as a container does not let root do so for other users. Each
+	// server has a user of its own, so that none can use up the processes of all others.
+	cmd := exec.Command("/bin/sh", "-c", `ulimit -u "$1" && exec /usr/sbin/knotd -c "$2"`, "sh", strconv.Itoa(maxKnotProcesses), filepath.Join(m.Servers, name, "knot.conf"))
 	cmd.Dir, cmd.Env = "/", []string{}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &user, AmbientCaps: []uintptr{unix.CAP_NET_BIND_SERVICE}, Setpgid: true}
 	start := cmd.Start
@@ -358,24 +362,17 @@ func killAll(user syscall.Credential) error {
 	for deadline := time.Now().Add(knotStopTime); ; time.Sleep(10 * time.Millisecond) {
 		// All at once, so that none can start another one in between. But this program has
 		// their user, so they can stop it, even before it has begun.
-		done := make(chan error, 1)
+		done := make(chan struct{})
 		// essential: it only waits, and ends with the program
 		go func() {
+			defer close(done)
 			c := exec.Command("/bin/kill", "-9", "-1") // not itself
 			c.Env, c.SysProcAttr = []string{}, &syscall.SysProcAttr{Credential: &user}
-			err := c.Run()
-			var exit *exec.ExitError
-			if errors.As(err, &exit) {
-				err = nil // there is none
-			}
-			done <- err
+			_ = c.Run() // it fails if there is none, and if they have used up all processes
 		}()
 		for waiting := true; waiting; {
 			select {
-			case err := <-done:
-				if err != nil {
-					return err
-				}
+			case <-done:
 				waiting = false
 			case <-time.After(killTime):
 				killEach(user.Uid) // and with them the program that hangs

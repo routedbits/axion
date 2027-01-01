@@ -192,6 +192,9 @@ func (s *scanner) word() (string, error) {
 	return s.text[start:s.at], nil
 }
 
+// maxNameSize is the size of a name in a message, with a length for each label and the end.
+const maxNameSize = 255
+
 // labels returns the parts of a name in lower case, without escapes.
 func labels(name string, origin []string) ([]string, error) {
 	if name == "@" {
@@ -236,10 +239,17 @@ func labels(name string, origin []string) ([]string, error) {
 		}
 		label = append(label, c)
 	}
-	if absolute {
-		return out, nil
+	if !absolute {
+		out = append(append(out, string(label)), origin...)
 	}
-	return append(append(out, string(label)), origin...), nil
+	size := 1
+	for _, l := range out {
+		size += 1 + len(l)
+	}
+	if size > maxNameSize { // else a relative origin could grow with every line
+		return nil, fmt.Errorf("a name has more than %d bytes", maxNameSize)
+	}
+	return out, nil
 }
 
 // inside tells whether a name is that of the zone or below it.
