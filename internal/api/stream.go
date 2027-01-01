@@ -304,7 +304,7 @@ func (s *Server) describe(ctx context.Context, a netip.Addr, instance string) Ho
 	// Both are nice to have. BIRD comes first, because a DNS server that does
 	// not answer uses up the time.
 	if page, err := s.Routing.Routes(ctx, bird.RouteQuery{For: a.WithZone("").String(), Instance: instance, Limit: 1}); err == nil && len(page.Routes) > 0 {
-		if path := strings.Fields(page.Routes[0].ASPath); len(path) > 0 {
+		if path := strings.Fields(page.Routes[0].ASPath); len(path) > 0 && !strings.HasSuffix(path[len(path)-1], bird.Cut) {
 			h.AS = path[len(path)-1]
 		}
 	}
