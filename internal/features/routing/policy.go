@@ -2,6 +2,7 @@ package routing
 
 import (
 	"fmt"
+	"hash/fnv"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -267,7 +268,7 @@ type compiler struct {
 	root   *config.Node
 	out    writer
 	byBody map[string]string // function names
-	count  map[string]int    // functions per policy, and for maintenance
+	count  map[string]int    // functions per policy, without those for maintenance
 	stack  []string          // policies being compiled
 	work   []maintenance.Work
 	table  bool   // the routes are from a table, where maintenance may have changed them
@@ -385,9 +386,15 @@ func (c *compiler) compile(use string, caller map[string]string, fail failFunc) 
 	if name, ok := c.byBody[key]; ok {
 		return name
 	}
-	symbol := symbol(prefix, u.policy)
-	c.count[symbol]++
-	name := fmt.Sprintf("%s_%d", symbol, c.count[symbol])
+	c.count[u.policy]++
+	name := fmt.Sprintf("%s_%d", symbol(prefix, u.policy), c.count[u.policy])
+	if c.last != "" {
+		// A number would depend on what else is in maintenance.
+		c.count[u.policy]--
+		h := fnv.New64a()
+		_, _ = h.Write([]byte(body))
+		name = fmt.Sprintf("%s_%016x", symbol(prefix, u.policy), h.Sum64())
+	}
 	c.byBody[key] = name
 	c.out.line("function %s()\n{\n%s}", name, body)
 	return name

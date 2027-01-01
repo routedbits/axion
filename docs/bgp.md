@@ -394,6 +394,11 @@ protocols {
 counts. Its policies get the routes that the normal ones accept. A route that they neither
 accept nor reject is used with what they changed. With `reject`, it is withdrawn.
 
+If an `import` policy for maintenance sets a local preference and the `export` policy of an
+internal group sets another one, the other routers of the AS see the latter. A policy for
+maintenance that matches `rpki` needs memory for a copy of what the neighbor sent, also
+while there is no maintenance.
+
 The first term of `IMPORT` is the other side of it: when a neighbor wants its traffic
 moved away, its routes are only used if there are no others. This is not done without a
 policy, because it lets the neighbor decide where your traffic goes.

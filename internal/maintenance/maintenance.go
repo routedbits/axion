@@ -293,7 +293,19 @@ func (m *Manager) set(ctx context.Context, work []Work) error {
 	return err
 }
 
+// wall returns the same moment on the clock of today, which may have been set since.
+func (m *Manager) wall(t time.Time) time.Time {
+	if t.IsZero() {
+		return t
+	}
+	now := m.time()
+	return now.Add(t.Sub(now))
+}
+
 func (m *Manager) store(work []Work) error {
+	for i := range work {
+		work[i].Until = m.wall(work[i].Until)
+	}
 	b, err := json.Marshal(work)
 	if err == nil {
 		err = engine.WriteFileAtomic(m.File, b, 0o600)
@@ -323,6 +335,14 @@ func (m *Manager) Run(ctx context.Context) {
 
 func (m *Manager) expire(ctx context.Context) {
 	defer supervise.Busy(ctx)()
+	if slices.ContainsFunc(m.Work(), func(w Work) bool { return m.wall(w.Until).Round(0).Sub(w.Until.Round(0)).Abs() > time.Minute }) {
+		// The clock was set. What is stored has to be right after a reboot.
+		m.change.Lock()
+		if err := m.store(m.Work()); err != nil {
+			m.Log.Warn("the end of the maintenance will be wrong after a reboot", "error", err)
+		}
+		m.change.Unlock()
+	}
 	over := func(w Work) bool { return !w.Until.IsZero() && !m.time().Before(w.Until) }
 	for _, w := range m.Work() {
 		if !over(w) {
@@ -351,7 +371,7 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 		return nil, err
 	}
 	for _, w := range work {
-		w.Until = w.Until.Truncate(time.Second)
+		w.Until = m.wall(w.Until).Truncate(time.Second)
 		st := Status{Work: w, Sessions: []Session{}}
 		for _, s := range l {
 			if !s.Of(w.Instance, w.Neighbor) || strings.Contains(s.Neighbor, "/") { // a range is no session

@@ -147,6 +147,8 @@ func (c *compiler) drain(s session, dir, own string) string {
 			return c.stillDrained(avoid)
 		}
 		return ""
+	case own != "" && s.internal():
+		return c.stillDrained(avoid) + own // it may still choose another one
 	case own != "":
 		return own
 	case !s.internal():

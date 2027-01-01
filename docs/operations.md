@@ -353,7 +353,7 @@ Good to know:
   during the maintenance, its session starts again at the end.
 * If you are logged in over the router's own BGP routes, `shutdown` may cut you off. With
   `minutes`, the router comes back by itself. After a reboot with a wrong clock, that takes at
-  most as long again.
+  most as long again. A clock that is ahead ends it early.
 
 ## Upgrade
 

@@ -28,8 +28,8 @@ interfaces { eth0 { family inet6; } }
 protocols { bgp {
   group up { type external; peer-as 64500; import IN; export OUT; neighbor 192.0.2.2; neighbor 192.0.2.3 { maintenance { export PREPEND; } } listen-range 198.51.100.0/24; neighbor fe80::1%eth0; }
   group none { type external; peer-as 64501; neighbor 192.0.2.4; }
-  group core { type internal; neighbor 192.0.2.5; neighbor 192.0.2.6 { next-hop-self; } neighbor 192.0.2.7 { export TRANSIT; } }
-  group peers { type external; peer-as 64503; import IN; export CUSTOMERS; neighbor 192.0.2.8; neighbor 192.0.2.9 { import IN(pref=200); maintenance { import VALID; } } listen-range fe80::/64; }
+  group core { type internal; neighbor 192.0.2.5; neighbor 192.0.2.6 { next-hop-self; } neighbor 192.0.2.7 { export TRANSIT; } neighbor 192.0.2.10 { export TRANSIT; maintenance { export PREPEND; } } }
+  group peers { type external; peer-as 64503; import IN(pref=150); export CUSTOMERS; neighbor 192.0.2.8; neighbor 192.0.2.9 { import IN(pref=200); maintenance { import VALID; } } listen-range fe80::/64; }
 } }
 routing-options { rpki { server a { address 192.0.2.99; } } forwarding-table { export TRANSIT; } }
 routing-instances { red { import-from default { policy TRANSIT; } protocols { bgp { maintenance { import PREPEND; } group x { type external; peer-as 64502; import IN; neighbor 192.0.2.2; } } } } }`
@@ -61,6 +61,13 @@ func TestDrain(t *testing.T) {
 		if got, want := strings.Count(conf, "import table on;"), strings.Count(quiet, "import table on;"); got != want || want != 1 {
 			t.Errorf("%d import tables, %d without maintenance", got, want)
 		}
+	}
+	// Nor does one in maintenance notice when another one is as well.
+	second := maintenance.Work{Target: maintenance.Target{Neighbor: "192.0.2.8"}}
+	alone := render(c, false, unknown, answering, []maintenance.Work{second})
+	both := render(c, false, unknown, answering, []maintenance.Work{second, {Target: maintenance.Target{Neighbor: "192.0.2.2"}}})
+	if a, b := protocol(alone, "bgp_192_0_2_8"), protocol(both, "bgp_192_0_2_8"); a != b || !strings.Contains(a, "drain_IN_") {
+		t.Errorf("with another one in maintenance:\n%s\nalone:\n%s", b, a)
 	}
 	for _, tt := range []struct {
 		name    string
@@ -121,6 +128,8 @@ func TestDrainSemantics(t *testing.T) {
 		"AS, in service":                  {nil, []step{in, {"", "192.0.2.7", "export"}}, "350|7:7|"},
 		"AS, the router":                  {router, []step{in, {"", "192.0.2.7", "export"}}, "0|7:7 65535:0|"}, // static here, see below
 		"AS, only transit in maintenance": {transit, []step{in, {"", "192.0.2.7", "export"}}, "0|7:7|"},
+		"AS, own policy":                  {transit, []step{in, {"", "192.0.2.10", "export"}}, "0|7:7|"},
+		"AS, own policy, the router":      {router, []step{in, {"", "192.0.2.10", "export"}}, "0|7:7 64500:70|65000 65000 65000"},
 		"another instance":                {router, []step{in, {"red", "", "from"}}, "0|7:7|"},
 		"another instance, in service":    {nil, []step{in, {"red", "", "from"}}, "350|7:7|"},
 		"another instance, and the AS":    {router, []step{in, {"red", "", "from"}, {"", "192.0.2.8", "export"}}, "0|7:7 65535:0|"}, // it has 350 there
