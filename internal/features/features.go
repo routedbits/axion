@@ -2,6 +2,8 @@
 package features
 
 import (
+	"net/netip"
+
 	"github.com/routedbits/axion/internal/backup"
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/engine"
@@ -16,10 +18,12 @@ import (
 	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
+	vrrpfeature "github.com/routedbits/axion/internal/features/vrrp"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // Backends connect the features to the machine.
@@ -47,6 +51,8 @@ type Backends struct {
 	LLDP func(lldp.Options)
 	// DNS runs servers for zones.
 	DNS dnsfeature.Feature
+	// VRRP shares addresses with other routers.
+	VRRP func([]vrrp.Group)
 	// SFlow samples the traffic.
 	SFlow *sflowfeature.Feature
 }
@@ -64,13 +70,24 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		fw,
 		translation,
 		ifs,
-		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},
 		guestfeature.Feature{Configure: b.Guest},
 		lldpfeature.Feature{Configure: b.LLDP},
 		b.DNS,
+		vrrpfeature.Feature{Configure: b.VRRP},
 		b.SFlow,
 	}
+}
+
+// linkLocals are the addresses that the kernel makes from the MAC addresses of interfaces.
+func linkLocals(n netif.Backend) map[string]netip.Addr {
+	links, _ := n.Links() // without them, BIRD chooses
+	out := make(map[string]netip.Addr, len(links))
+	for _, l := range links {
+		out[l.Name] = netif.LinkLocal(l.MAC).Addr()
+	}
+	return out
 }

@@ -142,6 +142,7 @@ asks for it with bad intentions.
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
 | `internal/dns` | Runs Knot for each DNS server: checks and keeps the contents of zones, asks the servers, and puts service addresses in place while they answer |
+| `internal/vrrp` | Shares addresses with other routers |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |
 | `internal/vrf` | Instances as Linux VRF devices; the sockets of the router itself are bound to one |

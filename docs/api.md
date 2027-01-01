@@ -108,6 +108,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `DELETE /v1/dns/zones/{server}/{zone}` | super-user | Forget the contents. 409 while the zone is configured |
 | `GET /v1/dns/zones/{server}/{zone}/history` | read-only | Versions, the newest first |
 | `POST /v1/dns/zones/{server}/{zone}/rollback` | super-user | `{"version": 1}` returns to the contents before |
+| `GET /v1/vrrp` | read-only | Addresses that this router shares with others (VRRP) |
 | `GET /v1/dhcp` | read-only | Leases |
 | `GET /v1/wireguard` | read-only | Tunnels |
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
