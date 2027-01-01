@@ -89,6 +89,41 @@ interfaces {
 
 It works in [routing instances](vrf.md) too.
 
+## Addresses for hosts
+
+With router advertisements, hosts on an IPv6 network find their address and router by
+themselves:
+
+```axion
+interfaces {
+    eth1 {
+        family inet6 {
+            address 2001:db8:1::1/64;
+        }
+    }
+}
+protocols {
+    router-advertisement {
+        interface eth1 {
+            name-server 2001:db8:1::53;
+            search-domain example.net;
+        }
+    }
+}
+```
+
+* All IPv6 prefixes of the interface are told. `prefix` selects some, and sets lifetimes.
+* Hosts only choose an address in a `/64`. `no-autonomous` tells another prefix without
+  that.
+* `default-lifetime 0` tells the prefix, but not that this is a default router. With
+  several routers, `preference` says which one hosts should use.
+* `managed` and `other-config` send hosts to a DHCPv6 server, which this router is not.
+* When it is removed from the configuration, hosts are told that this router is none any
+  more.
+* It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
+  the statement is always here.
+* There is nothing like it for IPv4.
+
 ## VLANs
 
 Packets with a VLAN tag belong to a `unit` of the card. `vlan-id` is for one tag,

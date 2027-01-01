@@ -368,6 +368,21 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `router-advertisement` | Tell hosts on connected networks their IPv6 prefix and router. IPv4 has nothing like it. The routing instance is that of the interface |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN>` | ethN or a unit of it |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length>` | Tell only these of the prefixes that the interface has an address in. Default: all of them |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> no-autonomous` | Hosts do not choose an address in it by themselves |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> no-on-link` | Hosts reach the others in it through this router |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Seconds that an address in it is valid. Default: 86400 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> name-server [ <address> ]` | IPv6 address of a name server |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> search-domain [ <domain> ]` | Domain that hosts add to short names |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> managed` | Hosts get addresses with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> other-config` | Hosts get other settings with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> mtu <1280..9216>` | MTU that hosts use on this network |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
 
 ## routing-instances
 
