@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
@@ -288,6 +289,9 @@ type Memory interface {
 
 // Gateways watches the gateways of static routes.
 type Gateways interface{ Status() []gateway.Status }
+
+// DHCPRelay serves hosts that ask for an address.
+type DHCPRelay interface{ Status() []dhcprelay.Status }
 
 // Clock follows NTP servers.
 type Clock interface {

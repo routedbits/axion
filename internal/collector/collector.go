@@ -28,6 +28,7 @@ type Sources struct {
 	Clock        api.Clock
 	CPU          api.CPU
 	Gateways     api.Gateways
+	DHCPRelay    api.DHCPRelay
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -63,7 +64,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -192,6 +193,18 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	}
 	for _, k := range order {
 		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+	}
+	return nil
+}
+
+func (s Sources) dhcpRelay(_ context.Context, m *metrics.Set) error {
+	for _, r := range s.DHCPRelay.Status() {
+		for _, n := range []struct {
+			kind  string
+			count uint64
+		}{{"request", r.Requests}, {"reply", r.Replies}, {"dropped", r.Dropped}} {
+			m.Add("axion_dhcp_relay_messages_total", metrics.Counter, "Messages between hosts and DHCP servers", float64(n.count), "interface", r.Interface, "family", r.Family, "kind", n.kind)
+		}
 	}
 	return nil
 }

@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
+	"slices"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -28,6 +30,7 @@ const ControlPlane = "control-plane"
 const (
 	icmpRate       = 200
 	neighborRate   = 1000 // neighbor discovery
+	dhcpRate       = 200  // of hosts that want an address
 	managementRate = 20   // new connections per source
 	otherRate      = 2000
 )
@@ -103,6 +106,25 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 		}
 	}
 	drop("tcp dport 179", "bgp-unknown-neighbor", 0)
+	var hosts []string
+	for v6, ports := range map[bool]string{false: " udp sport 68 udp dport 67", true: " udp sport 546 udp dport 547"} {
+		for _, name := range dhcprelay.Interfaces(root, v6) { // a flood on one leaves the others alone
+			for _, match := range incoming(root, []string{name}) {
+				hosts = append(hosts, match+ports)
+			}
+		}
+	}
+	slices.Sort(hosts)
+	for _, match := range hosts {
+		rule("%s limit rate %d/second burst %d packets accept", match, dhcpRate, dhcpRate)
+	}
+	for i, match := range hosts {
+		if i == 0 {
+			drop(match, "dhcp-relay", dhcpRate)
+		} else {
+			rule("%s counter name %s drop", match, counterName(ControlPlane, "dhcp-relay"))
+		}
+	}
 	drop(bfd, "bfd-unknown-neighbor", 0)
 	// These only count from the same network, which nobody else can pretend: a
 	// router on the way would have lowered the hop limit. Others must not use

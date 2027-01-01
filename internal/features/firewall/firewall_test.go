@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
@@ -20,7 +21,7 @@ import (
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, slices.Concat((&Feature{}).Schema(),
-		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema()), text)
+		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dhcprelay.Feature{}).Schema()), text)
 }
 
 // one renders a filter with a single term and returns its rules.
@@ -233,6 +234,12 @@ func TestControlPlane(t *testing.T) {
 	}
 	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "iifname != \"vrf-*\" meta nfproto ipv4 tcp dport 179 accept") {
 		t.Errorf("listening everywhere:\n%s", got)
+	}
+	got = Render(parse(t, "interfaces { eth1; eth2; } routing-instances { red { interface eth2; } } protocols { dhcp-relay { interface eth1 { server [ 192.0.2.1 2001:db8::1 ]; } interface eth2 { server 192.0.2.1; } } }"))
+	for _, match := range []string{"iifname { eth1 } udp sport 68 udp dport 67", "iifname { eth1 } udp sport 546 udp dport 547", "meta sdifname { eth2 } udp sport 68 udp dport 67"} {
+		if !strings.Contains(got, match+" limit rate 200/second burst 200 packets accept") || !strings.Contains(got, match+" counter name c_control-plane/dhcp-relay drop") {
+			t.Errorf("missing %q in:\n%s", match, got)
+		}
 	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
 }

@@ -101,6 +101,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` reads only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
 | `GET /v1/dhcp` | read-only | Leases |
+| `GET /v1/dhcp/relay` | read-only | What the DHCP relay has passed on |
 | `GET /v1/wireguard` | read-only | Tunnels |
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |

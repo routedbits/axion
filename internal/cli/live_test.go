@@ -191,6 +191,7 @@ func TestShowState(t *testing.T) {
 		"show rpki prefixes as 0":                                 {"None.", "Stopped until"},
 		"show bmp":                                                {"collector  start"},
 		"show router-advertisement":                               {"eth1       30m0s", "3m25s", "eth1.30    -                   -"},
+		"show dhcp relay":                                         {"eth1       192.0.2.67", "12", "red", "192.0.2.68"},
 		"show dhcp":                                               {"eth0       default   192.0.2.1/24  192.0.2.254  192.0.2.53    192.0.2.254  1h0m"},
 		"show route summary":                                      {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
 		"show system services":                                    {"bird     healthy    bird    7  1h1m", "axion    no answer", "ntp      healthy"},

@@ -1,0 +1,176 @@
+package dhcprelay
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"net/netip"
+	"slices"
+)
+
+var (
+	errInvalid = errors.New("not a valid DHCP message")
+	errForeign = errors.New("not for this relay")
+)
+
+// Parts of a DHCPv4 message, RFC 2131.
+const (
+	offHops     = 3
+	offGateway  = 24
+	offOptions  = 240
+	optPad      = 0
+	optRelay    = 82 // RFC 3046
+	optEnd      = 255
+	subCircuit  = 1
+	subSelect   = 5 // the network to choose an address from, RFC 3527
+	bootRequest = 1
+	bootReply   = 2
+	minBootp    = 300 // old clients want as much
+	maxPacket   = 1472
+)
+
+var cookie = []byte{99, 130, 83, 99}
+
+// options4 returns the options of a message without one of them, and that one.
+func options4(b []byte, without byte) (rest, found []byte, err error) {
+	if len(b) < offOptions || !bytes.Equal(b[offOptions-4:offOptions], cookie) {
+		return nil, nil, errInvalid
+	}
+	for o := b[offOptions:]; ; {
+		switch {
+		case len(o) == 0:
+			return nil, nil, errInvalid // no end
+		case o[0] == optEnd:
+			return rest, found, nil
+		case o[0] == optPad:
+			o = o[1:]
+			continue
+		case len(o) < 2 || len(o) < 2+int(o[1]):
+			return nil, nil, errInvalid
+		}
+		n := 2 + int(o[1])
+		if o[0] == without {
+			found = append(found, o[2:n]...)
+		} else {
+			rest = append(rest, o[:n]...)
+		}
+		o = o[n:]
+	}
+}
+
+func build4(header, options []byte) []byte {
+	b := slices.Concat(header[:offOptions], options, []byte{optEnd})
+	if len(b) < minBootp {
+		b = append(b, make([]byte, minBootp-len(b))...)
+	}
+	return b
+}
+
+// request4 makes what a server gets from the message of a client. gateway is where the
+// server answers to, and network the one that the client is in, if it cannot be told from
+// the gateway.
+func request4(b []byte, circuit string, gateway, network netip.Addr) ([]byte, error) {
+	options, relayed, err := options4(b, optRelay)
+	if err != nil || b[0] != bootRequest {
+		return nil, errInvalid
+	}
+	// Only hosts on the cable. Whoever claims to be a relay already, is not trusted.
+	if relayed != nil || !bytes.Equal(b[offGateway:offGateway+4], make([]byte, 4)) {
+		return nil, errForeign
+	}
+	info := append([]byte{subCircuit, byte(len(circuit))}, circuit...)
+	if network.IsValid() {
+		info = append(append(info, subSelect, 4), network.AsSlice()...)
+	}
+	out := build4(b, slices.Concat(options, []byte{optRelay, byte(len(info))}, info))
+	if len(out) > maxPacket {
+		return nil, errInvalid
+	}
+	out[offHops]++
+	copy(out[offGateway:], gateway.AsSlice())
+	return out, nil
+}
+
+// reply4 makes what a client gets from the answer of a server, and tells which interface
+// the client is at. circuit is empty if the server did not repeat it.
+func reply4(b []byte) (out []byte, circuit string, gateway netip.Addr, err error) {
+	options, info, err := options4(b, optRelay)
+	if err != nil || b[0] != bootReply {
+		return nil, "", gateway, errInvalid
+	}
+	for len(info) >= 2 && len(info) >= 2+int(info[1]) {
+		if info[0] == subCircuit {
+			circuit = string(info[2 : 2+int(info[1])])
+		}
+		info = info[2+int(info[1]):]
+	}
+	gateway, _ = netip.AddrFromSlice(b[offGateway : offGateway+4])
+	return build4(b, options), circuit, gateway, nil
+}
+
+// Parts of a DHCPv6 message, RFC 8415.
+const (
+	relayForward = 12
+	relayReply   = 13
+	offPeer      = 18
+	offRelayed   = 34
+	optMessage   = 9
+	optInterface = 18
+)
+
+// Messages that clients send, and those that they get.
+var (
+	fromClient = []byte{1, 3, 4, 5, 6, 8, 9, 11}
+	toClient   = []byte{2, 7, 10}
+)
+
+// request6 wraps the message of a client for a server.
+func request6(b []byte, circuit string, link, client netip.Addr) ([]byte, error) {
+	if len(b) < 4 || !slices.Contains(fromClient, b[0]) || len(b) > maxPacket-offRelayed-8-len(circuit) {
+		return nil, errInvalid
+	}
+	if !client.IsLinkLocalUnicast() {
+		return nil, errForeign
+	}
+	out := slices.Concat([]byte{relayForward, 0}, link.AsSlice(), client.WithZone("").AsSlice())
+	for _, o := range []struct {
+		code  uint16
+		value []byte
+	}{{optInterface, []byte(circuit)}, {optMessage, b}} {
+		out = binary.BigEndian.AppendUint16(out, o.code)
+		out = binary.BigEndian.AppendUint16(out, uint16(len(o.value)))
+		out = append(out, o.value...)
+	}
+	return out, nil
+}
+
+// reply6 unwraps the answer of a server.
+func reply6(b []byte) (out []byte, circuit string, client netip.Addr, err error) {
+	if len(b) < offRelayed || b[0] != relayReply {
+		return nil, "", client, errInvalid
+	}
+	client, _ = netip.AddrFromSlice(b[offPeer:offRelayed])
+	for o := b[offRelayed:]; len(o) > 0; {
+		if len(o) < 4 {
+			return nil, "", client, errInvalid
+		}
+		code, n := binary.BigEndian.Uint16(o), 4+int(binary.BigEndian.Uint16(o[2:]))
+		if len(o) < n {
+			return nil, "", client, errInvalid
+		}
+		switch code {
+		case optInterface:
+			circuit = string(o[4:n])
+		case optMessage:
+			out = o[4:n]
+		}
+		o = o[n:]
+	}
+	if len(out) < 4 || !slices.Contains(toClient, out[0]) {
+		return nil, "", client, errInvalid
+	}
+	if !client.IsLinkLocalUnicast() {
+		return nil, "", client, errForeign
+	}
+	return out, circuit, client, nil
+}

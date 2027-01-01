@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
 	"github.com/routedbits/axion/internal/features/firewall"
@@ -72,6 +73,7 @@ type parts struct {
 	nat      *nat.Feature
 	cpu      *cpu.Meter
 	gateways *gateway.Tracker
+	dhcp     *dhcprelay.Agent
 	names    *names.Cache
 
 	// Management.
@@ -107,6 +109,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	}
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
+	p.dhcp = &dhcprelay.Agent{Log: p.logOf("dhcp-relay"), Parts: p.tasks}
 	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
 	p.names = names.New(p.logOf("server-names"), outbound.Resolver.LookupNetIP)
 	p.leases = &dhcp.Manager{
@@ -251,6 +254,7 @@ func (p *parts) sources() collector.Sources {
 		Clock:        p.clock,
 		CPU:          p.cpu,
 		Gateways:     p.gateways,
+		DHCPRelay:    p.dhcp,
 		Logs:         p.logs,
 		Certificates: p.certificates,
 		Backups:      p.backups,
@@ -272,6 +276,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Clock:          p.clock,
 		CPU:            p.cpu,
 		Gateways:       p.gateways,
+		DHCPRelay:      p.dhcp,
 		Guest:          p.guest,
 		DHCP:           p.leases,
 		Log:            p.log,
@@ -319,6 +324,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Backup:    p.backups,
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
 		Guest:     p.guest.Configure,
+		DHCPRelay: p.dhcp.Configure,
 	}, p.firewall, p.nat)
 }
 

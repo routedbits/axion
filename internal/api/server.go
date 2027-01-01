@@ -59,6 +59,7 @@ type Server struct {
 	Clock       Clock
 	CPU         CPU
 	Gateways    Gateways
+	DHCPRelay   DHCPRelay
 	Guest       Guest
 	DHCP        DHCP
 	Log         *slog.Logger

@@ -383,6 +383,11 @@ Routing protocols.
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
+| `dhcp-relay` | Pass DHCP messages between hosts and servers on other networks |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN>` | ethN or a unit of it, where the hosts are |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN> server [ <address> ]` | Address of a DHCP server. All of them are asked, those with an IPv6 address for DHCPv6 |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN> routing-instance <instance>` | Routing instance of the servers. Default: that of the interface |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN> local-address [ <address> ]` | Address of this router that servers answer to, one per family. Default: that of the interface |
 
 ## routing-instances
 
