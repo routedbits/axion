@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/logs"
 )
@@ -23,7 +24,10 @@ func TestNoSerialPort(t *testing.T) {
 	v.run("exit")
 	v.send("exit\r") // a login that ends is offered again
 	v.console()
-	reboot(t, v, remote(t, port))
+	r := remote(t, port)
+	check(t, r.Load(ctx, "set", "merge", strings.NewReader("set system console serial speed 9600")))
+	check(t, r.Commit(ctx, api.CommitRequest{}))
+	reboot(t, v, r)
 
 	sock := filepath.Join(t.TempDir(), "qmp")
 	boot(t, args(disk, nic(port), []string{"-serial", "none", "-qmp", "unix:" + sock + ",server=on,wait=off"})...)
@@ -42,6 +46,10 @@ func TestNoSerialPort(t *testing.T) {
 	time.Sleep(20 * time.Second)
 	if n := started("ttyS0"); n > 1 {
 		t.Errorf("%d logins on a serial port that does not exist", n)
+	}
+	l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", url.Values{"match": {"console=ttyS0,9600"}})
+	if err != nil || len(l) == 0 {
+		t.Errorf("the boot menu does not pass on the configured speed: %v", err)
 	}
 	q := dialQMP(t, sock)
 	q.do("send-key", map[string]any{"keys": []any{map[string]any{"type": "qcode", "data": "ret"}}})

@@ -238,11 +238,16 @@ var distinguisher = schema.Func("<as:number|address:number>", func(s string) (st
 })
 
 // instanceRef also accepts the default instance.
-var instanceRef = schema.Func("<instance>", vrf.NameType.Parse)
+var instanceRef = schema.Pointing(vrf.NameType, func(v string) []string {
+	if v == vrf.Default {
+		return nil
+	}
+	return []string{"routing-instances", v}
+}, func(_ string, path []string) string { return path[len(path)-1] })
 
 // neighborType is an address. Link-local ones may have an interface, as they
 // are only unique on a link.
-var neighborType = schema.Func("<address[%interface]>", func(s string) (string, error) {
+var neighborType = schema.Pointing(schema.Func("<address[%interface]>", func(s string) (string, error) {
 	address, name, zoned := strings.Cut(s, "%")
 	address, err := schema.Address.Parse(address)
 	if err != nil || !zoned {
@@ -253,6 +258,14 @@ var neighborType = schema.Func("<address[%interface]>", func(s string) (string, 
 	}
 	name, err = interfaces.NameType.Parse(name)
 	return address + "%" + name, err
+}), func(v string) []string {
+	if _, name, zoned := strings.Cut(v, "%"); zoned {
+		return interfaces.Path(name)
+	}
+	return nil
+}, func(v string, path []string) string {
+	address, name, _ := strings.Cut(v, "%")
+	return address + "%" + interfaces.NameType.(schema.Pointer).Retarget(name, path)
 })
 
 func protocols() *schema.Node {
@@ -559,6 +572,18 @@ func Peers(i vrf.Instance) (out []netip.Prefix) {
 		}
 	}
 	return out
+}
+
+// UsesBFD tells whether a BGP session of the instance has BFD.
+func UsesBFD(i vrf.Instance) bool {
+	for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
+		for _, n := range members(g) {
+			if (session{group: g, neighbor: n}).has("bfd") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // instance is a routing instance within a configuration.

@@ -95,7 +95,10 @@ func (*Machine) Links() ([]netif.Link, error) {
 // Tunnels implements api.Status.
 func (*Machine) Tunnels() ([]netif.TunnelStatus, error) {
 	return []netif.TunnelStatus{{Name: "wg0", PublicKey: "PUB", ListenPort: 51820, Peers: []netif.PeerStatus{
-		{PublicKey: "A", LastHandshake: time.Unix(0, 0).UTC(), RxBytes: 5}, {PublicKey: "B"}}}}, nil
+		{PublicKey: "A", LastHandshake: time.Unix(0, 0).UTC(), RxBytes: 5}, {PublicKey: "B"}}},
+		{Name: "wg1", PublicKey: "PUB1", ListenPort: 51821, Peers: []netif.PeerStatus{}, Instance: "red",
+			Sources: []netif.TunnelSource{{Address: netip.MustParseAddr("192.0.2.1")}, {Address: netip.MustParseAddr("2001:db8::9"), Missing: true}}},
+	}, nil
 }
 
 // Sessions implements api.Routing.
@@ -266,13 +269,13 @@ func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 }
 
 // Pluggables implements api.Status.
-func (*Machine) Pluggables(name string) ([]netif.Pluggable, error) {
+func (*Machine) Pluggables(name string, _ bool) ([]netif.Pluggable, error) {
 	if name != "" && name != "eth0" {
 		return []netif.Pluggable{}, nil
 	}
 	limits := &netif.Limits{LowAlarm: -20, LowWarning: -18, HighWarning: 1, HighAlarm: 3}
 	return []netif.Pluggable{{
-		Interface: "eth0", Type: "SFP", Vendor: "ACME", Part: "LR", Serial: "S1", Wavelength: 1310, Temperature: &netif.Reading{Value: 30}, Voltage: &netif.Reading{Value: 3.3},
+		Interface: "eth0", ReadAt: time.Now().Add(-12 * time.Second), Type: "SFP", Vendor: "ACME", Part: "LR", Serial: "S1", Wavelength: 1310, Temperature: &netif.Reading{Value: 30}, Voltage: &netif.Reading{Value: 3.3},
 		Lanes: []netif.Lane{{Bias: netif.Reading{Value: 35}, TxPower: netif.Reading{Value: -2, Limits: limits}, RxPower: netif.Reading{Value: -19, Limits: limits}}},
 	}}, nil
 }

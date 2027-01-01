@@ -3,6 +3,8 @@ package netif
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -13,8 +15,10 @@ import (
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/routedbits/axion/internal/testutil"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 func requireNamespace(t *testing.T) Kernel {
@@ -67,6 +71,25 @@ func TestKernelDummy(t *testing.T) {
 	must(t, k.Delete("dum0"))
 	if link(t, k, "dum0") != nil {
 		t.Error("still there")
+	}
+}
+
+func TestKernelLinkLocal(t *testing.T) {
+	k := requireNamespace(t)
+	must(t, k.Create("dum7", Dummy))
+	defer func() { must(t, k.Delete("dum7")) }()
+	l := link(t, k, "dum7")
+	same, other := LinkLocal(l.MAC), netip.MustParsePrefix("fe80::1234/64")
+	must(t, k.SetUp("dum7", true))
+	if l = link(t, k, "dum7"); !slices.Equal(l.Addresses, []netip.Prefix{same}) || len(l.Assigned) != 0 {
+		t.Errorf("of the kernel: %v, assigned %v", l.Addresses, l.Assigned)
+	}
+	// Also if somebody configures the one that the kernel would take.
+	must(t, k.AddAddress("dum7", same))
+	must(t, k.AddAddress("dum7", other))
+	must(t, k.AddAddress("dum7", netip.MustParsePrefix("2001:db8::1/64")))
+	if l = link(t, k, "dum7"); len(l.Addresses) != 3 || !slices.Equal(l.Assigned, []netip.Prefix{other}) {
+		t.Errorf("%v, assigned %v", l.Addresses, l.Assigned)
 	}
 }
 
@@ -258,4 +281,84 @@ func TestInstance(t *testing.T) {
 	must(t, k.Delete("vrf-red"))
 	must(t, k.Delete("dum7"))
 	must(t, k.Delete("dum8"))
+}
+
+func TestRouteMarks(t *testing.T) {
+	k := requireNamespace(t)
+	rules := func() (out map[string]int) {
+		out = map[string]int{}
+		for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
+			l, err := netlink.RuleList(family)
+			must(t, err)
+			for _, r := range l {
+				switch r.Priority {
+				case markRule:
+					out[fmt.Sprint(r.Mark, " ", r.Table)]++
+				case markRule + 1:
+					out[fmt.Sprint(r.Mark, " stop")]++
+				}
+			}
+		}
+		return out
+	}
+	const mark = 1<<31 | 7
+	first, second := fmt.Sprint(mark, " ", vrf.Table("one")), fmt.Sprint(mark+1, " ", vrf.Table("two"))
+	stop, stop2 := fmt.Sprint(mark, " stop"), fmt.Sprint(mark+1, " stop")
+	for _, tt := range []struct {
+		marks map[uint32]string
+		prune bool
+		want  map[string]int
+	}{
+		{map[uint32]string{mark: "one"}, false, map[string]int{first: 2, stop: 2}},
+		{map[uint32]string{mark: "one"}, true, map[string]int{first: 2, stop: 2}},
+		{map[uint32]string{mark + 1: "two"}, false, map[string]int{first: 2, stop: 2, second: 2, stop2: 2}},
+		{map[uint32]string{mark + 1: "two"}, true, map[string]int{second: 2, stop2: 2}},
+		{nil, true, map[string]int{}},
+	} {
+		must(t, k.RouteMarks(tt.marks, tt.prune))
+		if got := rules(); !maps.Equal(got, tt.want) {
+			t.Errorf("%v, prune %v: rules %v, want %v", tt.marks, tt.prune, got, tt.want)
+		}
+	}
+
+	// The instance has no table: nothing may leave through the default one.
+	must(t, k.Create("dum9", Dummy))
+	defer func() { must(t, k.Delete("dum9")) }()
+	must(t, k.SetUp("dum9", true))
+	must(t, k.AddAddress("dum9", netip.MustParsePrefix("10.79.0.1/24")))
+	dial := func() error {
+		d := net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {
+			var err error
+			ctl := c.Control(func(fd uintptr) { err = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, 7) })
+			return errors.Join(ctl, err)
+		}}
+		c, err := d.Dial("udp", "10.79.0.2:9")
+		if err == nil {
+			_ = c.Close()
+		}
+		return err
+	}
+	must(t, dial())
+	must(t, k.RouteMarks(map[uint32]string{7: "gone"}, true))
+	if err := dial(); !errors.Is(err, unix.ENETUNREACH) {
+		t.Errorf("a packet for a missing instance: %v", err)
+	}
+	must(t, k.RouteMarks(nil, true))
+	must(t, dial())
+}
+
+func TestTunnelMark(t *testing.T) {
+	key, _, err := GenerateKey()
+	must(t, err)
+	for _, tt := range []struct {
+		have int
+		want uint32
+		set  bool
+	}{{0, 0, false}, {7, 7, false}, {0, 7, true}, {7, 0, true}} {
+		cfg, err := tunnelConfig(Tunnel{PrivateKey: key, Mark: tt.want}, &wgtypes.Device{FirewallMark: tt.have})
+		must(t, err)
+		if (cfg.FirewallMark != nil) != tt.set || tt.set && *cfg.FirewallMark != int(tt.want) {
+			t.Errorf("%+v: got %v", tt, cfg.FirewallMark)
+		}
+	}
 }

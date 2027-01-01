@@ -231,7 +231,7 @@ func (s Sources) backups(_ context.Context, m *metrics.Set) error {
 }
 
 func (s Sources) pluggables(_ context.Context, m *metrics.Set) error {
-	l, err := s.Status.Pluggables("")
+	l, err := s.Status.Pluggables("", false)
 	for _, x := range l {
 		m.Add("axion_pluggable_info", metrics.Gauge, "Module in an interface, always 1", 1, "interface", x.Interface, "type", x.Type, "vendor", x.Vendor, "part", x.Part, "serial", x.Serial)
 		judge := func(name string, r netif.Reading, lane string) {

@@ -26,8 +26,9 @@ servers with common network cards.
 
 ## Boot and install
 
-Boot the ISO. The console, on screen and the first serial port, starts without
-a login as long as no user exists.
+Boot the ISO. The console, on screen and the first
+[serial port](management.md#serial-console) with 115200 baud, starts without a login as
+long as no user exists.
 
 ```
 axion> show system disks

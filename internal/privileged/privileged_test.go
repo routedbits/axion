@@ -3,6 +3,7 @@ package privileged
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -52,6 +53,7 @@ func (s *system) PowerOff() error            { return s.call("poweroff") }
 func (s *system) Freeze() (int, error)       { return 1, s.call("freeze") }
 func (s *system) Thaw() (int, error)         { return 1, s.call("thaw") }
 func (s *system) SetHostname(n string) error { return s.call("hostname " + n) }
+func (s *system) SetSerialSpeed(b int) error { return s.call(fmt.Sprintf("serial %d", b)) }
 
 func newClient(t *testing.T) (*Client, *system) {
 	t.Helper()
@@ -89,12 +91,12 @@ func TestEverythingArrives(t *testing.T) {
 			t.Error(n, err)
 		}
 	}
-	for _, err := range []error{c.Confirm(), c.Reboot(), c.PowerOff(), c.SetHostname("r1")} {
+	for _, err := range []error{c.Confirm(), c.Reboot(), c.PowerOff(), c.SetHostname("r1"), c.SetSerialSpeed(9600)} {
 		if err != nil {
 			t.Error(err)
 		}
 	}
-	if want := []string{"slots", "boot b", "rollback", "install vda", "confirmed", "freeze", "thaw", "confirm", "reboot", "poweroff", "hostname r1"}; !reflect.DeepEqual(s.calls, want) {
+	if want := []string{"slots", "boot b", "rollback", "install vda", "confirmed", "freeze", "thaw", "confirm", "reboot", "poweroff", "hostname r1", "serial 9600"}; !reflect.DeepEqual(s.calls, want) {
 		t.Errorf("calls %q", s.calls)
 	}
 	image := strings.Repeat("image", 1<<20)

@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"os"
@@ -22,6 +23,8 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/schema"
+
+	"golang.org/x/sys/unix"
 )
 
 // Config parses text with the schema of a feature.
@@ -138,4 +141,34 @@ func Certificate(t testing.TB, until time.Time, names ...string) (leaf, intermed
 		return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: b}))
 	}
 	return enc("CERTIFICATE", end.cert.Raw), enc("CERTIFICATE", sub.cert.Raw), enc("CERTIFICATE", ca.cert.Raw), enc("EC PRIVATE KEY", der)
+}
+
+// Terminal returns both ends of a terminal.
+func Terminal(t *testing.T) (master, tty *os.File) {
+	t.Helper()
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Skip("no terminals here:", err)
+	}
+	t.Cleanup(func() { _ = master.Close() })
+	c, err := master.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	err2 := c.Control(func(fd uintptr) {
+		if err = unix.IoctlSetPointerInt(int(fd), unix.TIOCSPTLCK, 0); err == nil {
+			n, err = unix.IoctlGetInt(int(fd), unix.TIOCGPTN)
+		}
+	})
+	if err := errors.Join(err, err2); err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("/dev/pts/%d", n)
+	tty, err = os.OpenFile(name, os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tty.Close() })
+	return master, tty
 }

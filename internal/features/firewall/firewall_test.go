@@ -5,16 +5,25 @@ import (
 	"errors"
 	"fmt"
 	"github.com/routedbits/axion/internal/nft"
+	"net"
+	"net/netip"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
+	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/testutil"
 )
 
@@ -162,7 +171,7 @@ func TestRealNFT(t *testing.T) {
 	}
 	ctx := context.Background()
 	f := New(nft.Exec)
-	for _, text := range []string{"", full, protected, checked, ""} {
+	for _, text := range []string{"", full, protected, checked, tunnels, ""} {
 		c := parse(t, text)
 		if err := f.Check(ctx, c); err != nil {
 			t.Fatalf("%v\n%s", err, Render(c))
@@ -244,6 +253,152 @@ func TestControlPlane(t *testing.T) {
 		}
 	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
+}
+
+const tunnels = `
+interfaces {
+  eth1 { family inet { address 192.0.2.1/24; } } eth2;
+  dum0 { family inet { address 10.9.9.1/32; } family inet6 { address fe80::9/64; address 2001:db8:9::1/128; } }
+  wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; routing-instance red; local-address 192.0.2.1; } }
+  wg1 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51821; local-interface dum0; } }
+  wg3 { disable; wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; } }
+  wg2 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; } } }
+routing-options { router-id 1.1.1.1; autonomous-system 65000; }
+routing-instances { red { interface eth1; }
+  blue { interface eth2; protocols { bgp { group g { type internal; bfd; neighbor 10.0.0.1; } } } } }
+firewall { control-plane { disable; } }`
+
+func TestTunnels(t *testing.T) {
+	c := parse(t, tunnels)
+	o := interfaces.Outers(c)
+	got := Render(c)
+	for _, want := range []string{
+		fmt.Sprintf("meta mark %#x ip saddr set 192.0.2.1\n", o[0].Mark()),
+		fmt.Sprintf("meta mark %#x ip saddr set 10.9.9.1\n", o[1].Mark()),
+		fmt.Sprintf("meta mark %#x ip6 saddr set 2001:db8:9::1\n", o[1].Mark()),
+		"iifname != \"vrf-red\" udp dport 51820 drop", "iifname \"vrf-*\" udp dport 51821 drop",
+		// Forged answers to questions that were asked in the default instance.
+		"iifname \"vrf-*\" meta l4proto udp ct mark 0x1 drop",
+		"oifname != { \"vrf-*\", \"eth1\", \"eth2\" } meta l4proto udp ct mark set 0x1",
+		"notrack", // what passes through stays out of the connection table
+		// The kernel would give these to BFD of the default instance.
+		"iifname \"vrf-red\" udp dport { 3784, 3785, 4784 } drop",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "dport 51820 drop") != 1 {
+		t.Errorf("rules for a tunnel that is disabled:\n%s", got)
+	}
+	if strings.Contains(got, `"vrf-blue" udp dport { 3784`) {
+		t.Errorf("an instance with BFD of its own needs no rule:\n%s", got)
+	}
+	// In a container, the kernel may mix instances without being told to.
+	if got := Render(parse(t, protected)); strings.Contains(got, "tunnel_") || strings.Contains(got, "ct mark") || !strings.Contains(got, "iifname \"vrf-*\" udp dport 51820 drop") {
+		t.Errorf("no tunnel has an instance:\n%s", got)
+	}
+}
+
+// TestQuestionsInInstance: the router asks something over UDP in an instance,
+// such as the time, while a tunnel uses one. Both ends of a cable are here, each
+// in an instance of its own.
+func TestQuestionsInInstance(t *testing.T) {
+	testutil.RequireNamespace(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := netif.Kernel{}
+	if err := k.CreateInstance("ask"); errors.Is(err, unix.EOPNOTSUPP) {
+		t.Skip("this kernel has no VRF module loaded")
+	} else {
+		check(err)
+	}
+	defer func() { check(k.Delete("vrf-ask")) }()
+	check(k.CreateInstance("answer"))
+	defer func() { check(k.Delete("vrf-answer")) }()
+	a := netlink.NewLinkAttrs()
+	a.Name = "eth81"
+	check(netlink.LinkAdd(&netlink.Veth{LinkAttrs: a, PeerName: "eth82"}))
+	defer func() { check(k.Delete("eth81")) }()
+	for _, x := range [][3]string{{"eth81", "ask", "10.81.0.1/24"}, {"eth82", "answer", "10.81.0.2/24"}} {
+		check(k.SetInstance(x[0], x[1]))
+		check(k.SetUp(x[0], true))
+		check(k.AddAddress(x[0], netip.MustParsePrefix(x[2])))
+	}
+	f := New(nft.Exec)
+	ctx := context.Background()
+	check(f.Apply(ctx, parse(t, `interfaces { eth81; eth82; wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; routing-instance ask; } } }
+routing-instances { ask { interface eth81; } answer { interface eth82; } }`)))
+	defer func() { check(f.Apply(ctx, parse(t, ""))) }()
+
+	within := func(device string) func(string, string, syscall.RawConn) error {
+		return func(_, _ string, c syscall.RawConn) error {
+			var err error
+			return errors.Join(c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), device) }), err)
+		}
+	}
+	l := net.ListenConfig{Control: within("vrf-answer")}
+	server, err := l.ListenPacket(ctx, "udp", "10.81.0.2:5300")
+	check(err)
+	defer func() { _ = server.Close() }()
+	go func() {
+		b := make([]byte, 10)
+		for {
+			n, from, err := server.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			_, _ = server.WriteTo(b[:n], from)
+		}
+	}()
+	// The default instance has the same addresses on another interface. What
+	// arrives in "ask" is no answer to its questions, not even if it is there
+	// before them.
+	check(k.Create("dum81", netif.Dummy))
+	defer func() { check(k.Delete("dum81")) }()
+	check(k.SetUp("dum81", true))
+	check(k.AddAddress("dum81", netip.MustParsePrefix("10.81.0.1/24")))
+	if b, _ := os.ReadFile("/proc/sys/net/ipv4/udp_l3mdev_accept"); string(b) != "1\n" {
+		t.Error("the container needs net.ipv4.udp_l3mdev_accept=1, see the Makefile")
+	}
+	for i, early := range []bool{false, true} {
+		own := &net.UDPAddr{IP: net.IPv4(10, 81, 0, 1), Port: 5400 + i}
+		question, err := net.DialUDP("udp", own, &net.UDPAddr{IP: net.IPv4(10, 81, 0, 2), Port: 5300})
+		check(err)
+		forge := func() {
+			_, err := server.WriteTo([]byte("forged"), own)
+			check(err)
+			time.Sleep(50 * time.Millisecond)
+		}
+		if early {
+			forge()
+			check(question.SetReadDeadline(time.Now().Add(time.Millisecond)))
+			_, _ = question.Read(make([]byte, 10)) // nothing was asked yet
+		}
+		_, err = question.Write([]byte("name?"))
+		check(err)
+		forge()
+		check(question.SetReadDeadline(time.Now().Add(100 * time.Millisecond)))
+		if n, err := question.Read(make([]byte, 10)); err == nil {
+			t.Errorf("early %v: an answer of %d bytes from another instance", early, n)
+		}
+		check(question.Close())
+	}
+
+	d := net.Dialer{Control: within("vrf-ask")}
+	c, err := d.Dial("udp", "10.81.0.2:5300")
+	check(err)
+	defer func() { _ = c.Close() }()
+	_, err = c.Write([]byte("time?"))
+	check(err)
+	check(c.SetReadDeadline(time.Now().Add(3 * time.Second)))
+	if _, err := c.Read(make([]byte, 10)); err != nil {
+		t.Errorf("no answer: %v", err)
+	}
 }
 
 const checked = `interfaces { eth1; eth2 { unit 100 { vlan-id 100; } } }

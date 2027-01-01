@@ -140,6 +140,12 @@ var numberRange = schema.Func("<number[-number]>", func(s string) (string, error
 	return s, nil
 })
 
+// fixed is for names that are used as $name, and as name=value in calls.
+func fixed(n *schema.Node) *schema.Node {
+	n.Fixed = true
+	return n
+}
+
 func policyNodes() []*schema.Node {
 	pRef := func(n *schema.Node, path ...string) *schema.Node {
 		n.Type = param{n.Type}
@@ -179,13 +185,13 @@ func policyNodes() []*schema.Node {
 			leafList("members", "Standard (as:value), large (as:value:value) or extended communities (rt:as:value, ro:as:value), * at the end matches any value", schema.Func("<[type:]as:value[:value]>", bird.ParseCommunity))),
 		list("as-path", "Named set of AS path patterns", schema.Name,
 			leafList("path", `Pattern such as "65001 * 65002"`, schema.Func("<pattern>", parsePath))),
-		list("variable", "Variable that all policies can use as $name", varName,
-			&schema.Node{Name: "value", Help: "Value", Kind: schema.Leaf, Type: varValue, Required: true}),
+		fixed(list("variable", "Variable that all policies can use as $name", varName,
+			&schema.Node{Name: "value", Help: "Value", Kind: schema.Leaf, Type: varValue, Required: true})),
 		list("policy-statement", "Ordered list of terms", schema.Name,
 			leaf("description", "Free text", schema.Text),
-			list("parameter", "Variable set by the user of the policy", varName,
+			fixed(list("parameter", "Variable set by the user of the policy", varName,
 				leaf("description", "Free text", schema.Text),
-				leaf("default", "Value if none is given", varValue)),
+				leaf("default", "Value if none is given", varValue))),
 			list("term", "Rule", schema.Name,
 				box("from", "Conditions, all of which must match", match()...),
 				box("except", "Conditions, none of which may match", match()...),

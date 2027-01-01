@@ -200,7 +200,7 @@ func TestShowState(t *testing.T) {
 		"request system service restart ntp":                      {""},
 		"show interfaces eth0.200":                                {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
 		"show interfaces eth0 plug":                               {"eth0: SFP ACME LR"},
-		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
+		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm\n  Read 12s ago\n", "Received power     -19 dBm  warning", "Laser bias"},
 		"show interfaces dum0 pluggables":                         {"No pluggable module"},
 		"show firewall":                                           {"Tracked connections: 12 of 1000"},
 		"show nat":                                                {"source     LAN            42", "Tracked connections: 12 of 1000"},

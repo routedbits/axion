@@ -88,7 +88,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/config/history` | read-only | Commits |
 | `GET /v1/config/complete` | read-only | What may follow `path` |
 | `GET /v1/config/schema` | read-only | Explains the statement `path=...`, from the top or by its name |
-| `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after` |
+| `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after`, and `rename` and `copy` with the new path in `to`. After `rename`, `references` has the statements that changed as well |
 | `PUT /v1/config/candidate` | super-user | A whole configuration, `mode`, `format` |
 | `POST /v1/config/candidate/fetch` | super-user | The same from a `url`, with `sha256`, `mode` and `format`. The router downloads it |
 | `POST /v1/config/check` | super-user | Check the candidate |
@@ -98,7 +98,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/config/commit` | super-user | `comment`, `confirm_minutes`, `revision` |
 | `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
 | `GET /v1/interfaces` | read-only | State, counters, rates |
-| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` reads only that one |
+| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
 | `GET /v1/dhcp` | read-only | Leases |
 | `GET /v1/dhcp/relay` | read-only | What the DHCP relay has passed on |

@@ -119,6 +119,9 @@ Network interfaces.
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> endpoint <address:port>` | Where to reach the peer |
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
+| `interfaces <ethN|dumN|wgN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
+| `interfaces <ethN|dumN|wgN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
+| `interfaces <ethN|dumN|wgN> wireguard local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source addresses from this interface, such as dum0 |
 
 ## routing-options
 
@@ -577,6 +580,9 @@ Host settings.
 | `ntp routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `name-server [ <address> ]` | DNS resolvers |
 | `management-instance <instance>` | Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance) |
+| `console` | Local console |
+| `console serial` | First serial port (not in containers) |
+| `console serial speed 9600 \| 19200 \| 38400 \| 57600 \| 115200` | Baud, for the boot menu, messages of the kernel and the login (default: 115200) |
 | `login` | User accounts and messages |
 | `login lockout` | Refuse logins from addresses with too many failed ones, for SSH and the API |
 | `login lockout attempts <1..1000>` | Failed logins until then (default: 6) |

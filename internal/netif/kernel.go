@@ -87,6 +87,10 @@ func (Kernel) Links() ([]Link, error) {
 			if dynamic(ad) {
 				link.Dynamic = append(link.Dynamic, toPrefix(*ad.IPNet))
 			}
+			// AddAddress turns duplicate detection off, the kernel does not.
+			if p := toPrefix(*ad.IPNet); p.Addr().Is6() && p.Addr().IsLinkLocalUnicast() && ad.Flags&unix.IFA_F_NODAD != 0 && p != LinkLocal(link.MAC) {
+				link.Assigned = append(link.Assigned, p)
+			}
 		}
 		out = append(out, link)
 	}
@@ -94,6 +98,16 @@ func (Kernel) Links() ([]Link, error) {
 		return cmp.Or(cmp.Compare(order(a), order(b)), compareNames(a.Name, b.Name))
 	})
 	return out, nil
+}
+
+// LinkLocal is the address that the kernel makes from a MAC address. It is not valid for
+// interfaces without one.
+func LinkLocal(mac string) netip.Prefix {
+	m, err := net.ParseMAC(mac)
+	if err != nil || len(m) != 6 {
+		return netip.Prefix{}
+	}
+	return netip.PrefixFrom(netip.AddrFrom16([16]byte{0: 0xfe, 1: 0x80, 8: m[0] ^ 2, 9: m[1], 10: m[2], 11: 0xff, 12: 0xfe, 13: m[3], 14: m[4], 15: m[5]}), 64)
 }
 
 // order puts VLANs behind the card that they belong to.
@@ -173,6 +187,7 @@ func withLink(name string, f func(netlink.Link) error) error {
 const (
 	// Both are lower than any route that may be configured.
 	lastResort     = 4278198272
+	markRule       = 900 // and the next one, before the rule of the instances, which has 1000
 	localRule      = 32765
 	defaultRuleOld = 0
 )
@@ -310,8 +325,10 @@ func (Kernel) DelAddress(name string, a netip.Prefix) error {
 	return withLink(name, func(l netlink.Link) error {
 		n := toIPNet(a)
 		err := netlink.AddrDel(l, &netlink.Addr{IPNet: &n})
-		if errors.Is(err, unix.EADDRNOTAVAIL) {
-			return nil // went away together with its primary address
+		// It went away together with its primary address, or with IPv6, which the kernel
+		// turns off if the MTU is too small.
+		if errors.Is(err, unix.EADDRNOTAVAIL) || errors.Is(err, unix.ENXIO) && a.Addr().Is6() {
+			return nil
 		}
 		return err
 	})
@@ -328,19 +345,24 @@ func (Kernel) SetTunnel(name string, t Tunnel) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := tunnelConfig(t, dev.Peers)
+	cfg, err := tunnelConfig(t, dev)
 	if err != nil {
 		return err
 	}
 	return c.ConfigureDevice(name, cfg)
 }
 
-func tunnelConfig(t Tunnel, current []wgtypes.Peer) (wgtypes.Config, error) {
+func tunnelConfig(t Tunnel, current *wgtypes.Device) (wgtypes.Config, error) {
 	key, err := wgtypes.ParseKey(t.PrivateKey)
 	if err != nil {
 		return wgtypes.Config{}, err
 	}
 	cfg := wgtypes.Config{PrivateKey: &key}
+	// Even the same mark makes the kernel forget which of our addresses the
+	// peers use.
+	if mark := int(t.Mark); mark != current.FirewallMark {
+		cfg.FirewallMark = &mark
+	}
 	if t.ListenPort != 0 {
 		cfg.ListenPort = &t.ListenPort
 	}
@@ -369,7 +391,7 @@ func tunnelConfig(t Tunnel, current []wgtypes.Peer) (wgtypes.Config, error) {
 		wanted[pub] = true
 		cfg.Peers = append(cfg.Peers, pc)
 	}
-	for _, p := range current {
+	for _, p := range current.Peers {
 		if !wanted[p.PublicKey] {
 			cfg.Peers = append(cfg.Peers, wgtypes.PeerConfig{PublicKey: p.PublicKey, Remove: true})
 		}
