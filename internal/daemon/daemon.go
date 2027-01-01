@@ -206,6 +206,7 @@ func (p *parts) start(ctx context.Context) {
 	run("gateway-checks", "Pings the gateways of static routes", p.gateways.Run)
 	run("maintenance", "Ends maintenance that has an end", p.maintenance.Run)
 	run("lldp", "Tells the other ends of cables about this router, and hears them", p.lldp.Run)
+	run("sflow", "Sends samples of the traffic to collectors", p.sflow.Run)
 	run("certificates", "Obtains and renews certificates", p.certificates.Run)
 	run("backup", "Copies the configuration to git repositories", p.backups.Run)
 	if p.container {
