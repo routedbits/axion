@@ -4,12 +4,14 @@ package collector
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
@@ -29,6 +31,7 @@ type Sources struct {
 	CPU          api.CPU
 	Gateways     api.Gateways
 	LLDP         api.LLDP
+	DNS          api.DNS
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -64,7 +67,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp}, {"dns", s.dns},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -207,6 +210,27 @@ func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
 	}
 	for _, name := range order {
 		m.Add("axion_lldp_neighbors", metrics.Gauge, "How many others this interface hears with LLDP", float64(count[name]), "interface", name)
+	}
+	return nil
+}
+
+func (s Sources) dns(_ context.Context, m *metrics.Set) error {
+	for _, srv := range s.DNS.Status().Servers {
+		labels := []string{"server", srv.Name}
+		m.Add("axion_dns_up", metrics.Gauge, "Whether the DNS server answers", boolean(srv.State == dns.Answering), labels...)
+		m.Add("axion_dns_announced", metrics.Gauge, "Whether the service addresses of the DNS server are in place", boolean(srv.Announced), labels...)
+		m.Add("axion_dns_failures_total", metrics.Counter, "How often the DNS server did not work", float64(srv.Failures), labels...)
+		for _, z := range srv.Zones {
+			labels := []string{"server", srv.Name, "zone", z.Name}
+			m.Add("axion_dns_zone_loaded", metrics.Gauge, "Whether the server answers with the newest contents of the zone", boolean(z.Loaded), labels...)
+			if z.Contents != nil {
+				m.Add("axion_dns_zone_contents_info", metrics.Gauge, "Checksum of the contents of the zone, as they were sent", 1, append(slices.Clone(labels), "sha256", z.Contents.SHA256)...)
+				m.Add("axion_dns_zone_changed_seconds", metrics.Gauge, "Unix time at which the contents of the zone were sent", float64(z.Contents.Time.Unix()), labels...)
+			}
+			if !z.SignaturesUntil.IsZero() {
+				m.Add("axion_dns_signatures_expiry_seconds", metrics.Gauge, "Unix time at which the first signature of the zone expires", float64(z.SignaturesUntil.Unix()), labels...)
+			}
+		}
 	}
 	return nil
 }

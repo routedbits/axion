@@ -42,6 +42,8 @@ const (
 	configDir  = "/config"
 	assetsDir  = "/usr/share/axion"
 	birdDir    = "/run/bird"
+	dnsDir     = runDir + "/dns" // keys are in it, so it must be in memory
+	groupsDir  = "/sys/fs/cgroup"
 	resolvConf = "/run/resolv/resolv.conf"
 	liveBundle = "/run/live/axion.img"
 	syslogFile = runDir + "/log"
@@ -203,6 +205,7 @@ func (p *parts) start(ctx context.Context) {
 	run("cpu", "Measures what the processors do", p.cpu.Run)
 	run("server-names", "Looks up the names of servers in the configuration", p.names.Run)
 	run("gateway-checks", "Pings the gateways of static routes", p.gateways.Run)
+	p.tasks.Go(ctx, supervise.Part{Name: "dns", Help: "Starts and stops DNS servers", Run: p.dns.Run})
 	run("lldp", "Tells the other ends of cables about this router, and hears them", p.lldp.Run)
 	run("certificates", "Obtains and renews certificates", p.certificates.Run)
 	run("backup", "Copies the configuration to git repositories", p.backups.Run)

@@ -14,6 +14,7 @@ filter:
 | Neighbor discovery (IPv6) | 1000 per second, dropped if it comes from another network |
 | Other ICMP | 200 per second |
 | WireGuard | Accepted, it protects itself |
+| Questions to the [DNS servers](dns.md) of this router | 5000 per second |
 | Anything else | 2000 per second |
 
 It adapts as you add neighbors and services. Change the limits under

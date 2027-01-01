@@ -1,0 +1,282 @@
+package cli
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/dns"
+)
+
+const shortSum = 12 // characters of a checksum that are enough to compare by eye
+
+func zonePath(server, zone string) string {
+	return "/v1/dns/zones/" + url.PathEscape(server) + "/" + url.PathEscape(zone)
+}
+
+func showDNS(s *Shell, ctx context.Context) error {
+	st, err := client.Get[dns.Status](ctx, s.Client, "/v1/dns", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(st, func() {
+		if len(st.Servers)+len(st.Unused) == 0 {
+			s.printf("No DNS server is configured.\n")
+		}
+		for i, x := range st.Servers {
+			if i > 0 {
+				s.printf("\n")
+			}
+			s.dnsServer(x)
+		}
+		if len(st.Unused) > 0 {
+			if len(st.Servers) > 0 {
+				s.printf("\n")
+			}
+			s.printf("Contents of zones that are not configured:\n")
+			for _, z := range st.Unused {
+				s.printf("  %s %s\n", z.Server, z.Zone)
+			}
+		}
+	})
+}
+
+func (s *Shell) dnsServer(x dns.ServerStatus) {
+	color := map[string]string{dns.Answering: green, dns.Failed: red}[x.State]
+	if color == "" {
+		color = yellow
+	}
+	s.printf("%s, %s for %s\n", s.paint(bold, x.Name), s.paint(color, x.State), duration(time.Since(x.Since)))
+	join := func(l []netip.Addr) string {
+		var out []string
+		for _, a := range l {
+			out = append(out, a.String())
+		}
+		return strings.Join(out, " ")
+	}
+	announced := ""
+	if len(x.ServiceAddresses) > 0 {
+		announced = map[bool]string{false: "no", true: "yes"}[x.Announced]
+	}
+	failures := ""
+	if x.Failures > 0 {
+		failures = strconv.Itoa(x.Failures)
+	}
+	s.facts([][2]string{{"Instance", x.Instance}, {"Addresses", join(x.Addresses)}, {"Service addresses", join(x.ServiceAddresses)}, {"Announced", announced}, {"Failures", failures}})
+	if x.Problem != "" {
+		s.paragraph("  Problem: " + x.Problem)
+	}
+	s.printf("\n")
+	s.table(func(row func(...any)) {
+		row(freeText(0, "  Zone"), "State", optional(1, "Changed"), optional(2, "Signed until"), "SHA-256")
+		for _, z := range x.Zones {
+			state, changed, sum, signed := "no contents", "-", "-", "-"
+			if c := z.Contents; c != nil {
+				state, changed, sum = "not loaded", duration(time.Since(c.Time))+" ago", c.SHA256[:min(shortSum, len(c.SHA256))]
+				switch {
+				case z.Loaded:
+					state = "loaded"
+				case z.Problem != "":
+					state = "old contents"
+				}
+			}
+			if !z.Signed {
+				signed = "not signed"
+			} else if !z.SignaturesUntil.IsZero() {
+				signed = z.SignaturesUntil.UTC().Format(time.DateOnly)
+			}
+			row("  "+z.Name, state, changed, signed, sum)
+		}
+	})
+	for _, z := range x.Zones {
+		if z.Problem != "" {
+			s.paragraph("  " + z.Name + ": " + z.Problem)
+		}
+	}
+}
+
+func showDNSKeys(s *Shell, ctx context.Context) error {
+	type zone struct {
+		dns.Stored
+		Keys []dns.KeyStatus `json:"keys"`
+	}
+	st, err := client.Get[dns.Status](ctx, s.Client, "/v1/dns", nil)
+	if err != nil {
+		return err
+	}
+	l := []zone{}
+	for _, x := range st.Servers {
+		for _, z := range x.Zones {
+			if z.Signed {
+				l = append(l, zone{dns.Stored{Server: x.Name, Zone: z.Name}, z.Keys})
+			}
+		}
+	}
+	return s.show(l, func() {
+		if len(l) == 0 {
+			s.printf("No zone is signed.\n")
+		}
+		for i, z := range l {
+			if i > 0 {
+				s.printf("\n")
+			}
+			s.paragraph(fmt.Sprintf("%s on %s", s.paint(bold, z.Zone), z.Server))
+			for _, k := range z.Keys {
+				s.paragraph(fmt.Sprintf("  %s: tag %d, %s, %s, %s", k.Name, k.Tag, k.Role, k.Algorithm, map[bool]string{false: "only published", true: "signs"}[k.Signs]))
+				if k.DS != "" {
+					s.paragraph("    " + k.DS)
+				}
+			}
+		}
+	})
+}
+
+var versionOptions = options{{name: "version", value: "<number>", help: "Earlier contents: 1 is the version before the present one"}}
+
+func showZone(s *Shell, ctx context.Context, args []string) error {
+	o, names, err := versionOptions.parse(args, 2)
+	if err != nil {
+		return err
+	}
+	if len(names) != 2 {
+		return errors.New("usage: show dns contents <server> <zone> [version <number>]")
+	}
+	text, err := client.Get[string](ctx, s.Client, zonePath(names[0], names[1]), url.Values{"version": {o["version"]}})
+	if err != nil {
+		return err
+	}
+	return s.show(struct {
+		dns.Stored
+		Contents string `json:"contents"`
+	}{dns.Stored{Server: names[0], Zone: names[1]}, text}, func() {
+		// Somebody may have put more than text into a comment.
+		s.printf("%s", strings.Map(func(r rune) rune {
+			if r < ' ' && r != '\n' && r != '\t' || r >= 0x7f && r < 0xa0 {
+				return -1
+			}
+			return r
+		}, text))
+	})
+}
+
+func showZoneHistory(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: show dns history <server> <zone>")
+	}
+	l, err := client.Get[[]dns.Version](ctx, s.Client, zonePath(args[0], args[1])+"/history", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Version", "Time", freeText(0, "User"), optional(1, "Bytes"), "SHA-256")
+			for i, v := range l {
+				row(i, v.Time.Local().Format(time.DateTime), cmp.Or(v.User, "-"), v.Size, v.SHA256[:min(shortSum, len(v.SHA256))])
+			}
+		})
+	})
+}
+
+func (s *Shell) zoneChanged(z api.ZoneChange, err error) error {
+	if err != nil {
+		return err
+	}
+	if !z.Changed {
+		s.printf("The zone has these contents already.\n")
+		return nil
+	}
+	s.printf("load complete\nSHA-256: %s\n", z.SHA256)
+	return nil
+}
+
+func loadZone(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: request dns load <server> <zone>")
+	}
+	s.printf("[Paste the zone. Type ^D at a new line to end input]\n")
+	in, err := s.ReadBlock()
+	if err != nil {
+		return err
+	}
+	var z api.ZoneChange
+	err = s.Client.Do(ctx, http.MethodPut, zonePath(args[0], args[1]), nil, strings.NewReader(in), &z)
+	return s.zoneChanged(z, err)
+}
+
+func rollbackZone(s *Shell, ctx context.Context, args []string) error {
+	n := 1
+	if len(args) == 3 {
+		var err error
+		if n, err = strconv.Atoi(args[2]); err != nil {
+			return fmt.Errorf("%s is not a number", args[2])
+		}
+	} else if len(args) != 2 {
+		return errors.New("usage: request dns rollback <server> <zone> [<version>]")
+	}
+	z, err := client.Post[api.ZoneChange](ctx, s.Client, zonePath(args[0], args[1])+"/rollback", api.ZoneRollbackRequest{Version: n})
+	return s.zoneChanged(z, err)
+}
+
+func deleteZone(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: request dns delete <server> <zone>")
+	}
+	if !s.Confirm("Delete the contents with all earlier versions?") {
+		return nil
+	}
+	return s.Client.Do(ctx, http.MethodDelete, zonePath(args[0], args[1]), nil, nil, nil)
+}
+
+// completeVersion offers the options behind a server and a zone.
+func completeVersion(s *Shell, ctx context.Context, args []string) []config.Candidate {
+	if len(args) < 2 {
+		return completeZone(false)(s, ctx, args)
+	}
+	return versionOptions.completer(nil)(s, ctx, args[2:])
+}
+
+// completeZone offers servers, and then their zones: those that are configured, or those
+// with contents that nobody needs.
+func completeZone(unused bool) func(*Shell, context.Context, []string) []config.Candidate {
+	return func(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
+		if len(args) > 1 {
+			return nil
+		}
+		st, _ := client.Get[dns.Status](ctx, s.Client, "/v1/dns", nil) // only a convenience
+		var zones []dns.Stored
+		if unused {
+			zones = st.Unused
+		} else {
+			for _, x := range st.Servers {
+				for _, z := range x.Zones {
+					zones = append(zones, dns.Stored{Server: x.Name, Zone: z.Name})
+				}
+			}
+		}
+		seen := map[string]bool{}
+		for _, z := range zones {
+			word, help := z.Server, "DNS server"
+			if len(args) == 1 {
+				if z.Server != args[0] {
+					continue
+				}
+				word, help = z.Zone, "Zone"
+			}
+			if !seen[word] {
+				seen[word] = true
+				out = append(out, config.Candidate{Word: word, Help: help})
+			}
+		}
+		return out
+	}
+}

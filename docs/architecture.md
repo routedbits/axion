@@ -13,6 +13,7 @@ in priority order: correct and recoverable, small (disk and RAM), easy to extend
 | Process supervision | BusyBox init (`respawn`) | systemd/OpenRC: size. BIRD is a sibling of the daemon, so restarting management never drops BGP. |
 | Firewall | nftables, whole ruleset replaced in one atomic transaction | |
 | Interfaces | netlink directly | No `ip` / `wg` binaries needed in the image. |
+| DNS for own zones | Knot DNS from Alpine, a process for each server, only if there is one | NSD: cannot sign. BIND: several times the memory. CoreDNS and our own: every packet of strangers in Go, and signing to maintain. |
 | Boot | GRUB for BIOS and UEFI | syslinux: no usable GPT/A-B story on UEFI. |
 
 ## Image and disk
@@ -108,11 +109,12 @@ to the parts whose failure must end the daemon says so in a comment that begins 
 | `axion daemon` | root | Starts the next one, and offers it a short list of operations |
 | `axion unprivileged` | `axion` | API, SSH, command line, everything else. Network administration, raw sockets, low ports, signals, clock, kernel messages |
 | `bird` | `bird` | Its own few network rights |
+| `knotd`, one for each DNS server | `knot` | Low ports |
 | console | `axion` | None; it is a client of the API |
 
 The operations of root are in `internal/privileged`: write a system image, select a
 slot, install to a disk, restart, set the host name, stop writing to the disk for up to
-ten seconds. Root checks the signature of an
+ten seconds, start and stop a DNS server. Root checks the signature of an
 image itself. So a weakness in what strangers can reach does not lead to root, to
 another kernel, or to a system that is still infected after a restart. No process can
 gain rights with another program (`no_new_privs`).
@@ -138,11 +140,28 @@ asks for it with bad intentions.
 | `internal/supervise` | Runs the parts of the daemon, and starts those again that fail |
 | `internal/gateway` | Pings the gateways of static routes |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
+| `internal/dns` | Runs Knot for each DNS server: checks and keeps the contents of zones, asks the servers, and puts service addresses in place while they answer |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |
 | `internal/vrf` | Instances as Linux VRF devices; the sockets of the router itself are bound to one |
 
 Swap is on compressed memory (zram), never on disk. See [Memory](memory.md).
+
+### DNS servers
+
+Root starts `knotd` with a fixed path, user and rights; the daemon only says which server.
+The process has a cgroup of its own, for its memory and for its routing instance: a small
+BPF program binds all its sockets to the VRF device, because Knot has no option for that.
+The cgroup also tells which servers run, so they go on while the daemon starts again.
+
+The keys from the configuration are imported into the key database of Knot with times long
+ago. Knot is told to manage nothing by itself, so all routers sign with the same keys. This
+database is in memory and made anew for each start. What must survive, the contents of
+zones, is in `/config/dns`, compressed, with a file per version.
+
+The daemon asks each server over a Unix socket, as neither routes nor the firewall should
+matter for the question whether it works. If it does, its addresses appear on an interface
+of their own, and BIRD learns them from the kernel like any other.
 
 ## Variants
 

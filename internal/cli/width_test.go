@@ -123,7 +123,7 @@ func TestWidth(t *testing.T) {
 		}
 		return out.String()
 	}
-	args := map[string]string{"advertised": " neighbor " + longAddress, "received": " neighbor " + longAddress, "filter": " " + longName, "mtr": " " + longAddress}
+	args := map[string]string{"advertised": " neighbor " + longAddress, "received": " neighbor " + longAddress, "filter": " " + longName, "mtr": " " + longAddress, "contents": " ns1 example.net", "history": " ns1 example.net"}
 	lines := []string{"show system services bird", "show interfaces detail", "show bgp neighbor " + longAddress + " detail", "show route detail", "mtr " + longAddress}
 	var visit func(prefix string, cmds []*command)
 	visit = func(prefix string, cmds []*command) {

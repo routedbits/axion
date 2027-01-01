@@ -6,6 +6,7 @@ import (
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/engine"
 	backupfeature "github.com/routedbits/axion/internal/features/backup"
+	dnsfeature "github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	guestfeature "github.com/routedbits/axion/internal/features/guest"
 	"github.com/routedbits/axion/internal/features/interfaces"
@@ -43,6 +44,8 @@ type Backends struct {
 	Guest func(guest.Options)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
+	// DNS runs servers for zones.
+	DNS dnsfeature.Feature
 }
 
 // All returns the features in the order in which they are applied. The
@@ -64,5 +67,6 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		backupfeature.Feature{Configure: b.Backup.Configure},
 		guestfeature.Feature{Configure: b.Guest},
 		lldpfeature.Feature{Configure: b.LLDP},
+		b.DNS,
 	}
 }

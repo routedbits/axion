@@ -28,6 +28,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/collector"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -416,9 +417,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, DNS: DNS{m}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, DNS: DNS{m}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -470,6 +471,60 @@ func (LLDP) Neighbors() []lldp.Neighbor {
 			Since: now.Add(-time.Hour), Expires: now.Add(100 * time.Second)},
 		{Interface: "eth1", Chassis: "02:00:5e:00:53:02", Port: "02:00:5e:00:53:03", Addresses: []netip.Addr{}, Since: now.Add(-time.Minute), Expires: now.Add(time.Minute)},
 	}
+}
+
+// DNS implements api.DNS, with a server that works and one that waits.
+type DNS struct{ M *Machine }
+
+var zoneVersion = dns.Version{Time: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC), User: "automation", SHA256: strings.Repeat("0123abcd", 8), Size: 1234}
+
+// Status implements api.DNS.
+func (DNS) Status() dns.Status {
+	return dns.Status{Servers: []dns.ServerStatus{
+		{Name: "ns1", State: dns.Answering, Since: time.Now().Add(-time.Hour), Announced: true, Addresses: []netip.Addr{}, ServiceAddresses: []netip.Addr{netip.MustParseAddr("192.0.2.53"), netip.MustParseAddr("2001:db8::53")}, Failures: 1, Zones: []dns.ZoneStatus{
+			{Name: "example.net", Contents: &zoneVersion, Loaded: true, Signed: true, SignaturesUntil: time.Date(2027, 1, 13, 12, 0, 0, 0, time.UTC), Keys: []dns.KeyStatus{
+				{Name: "k2026", Role: dns.CSK, Algorithm: "ecdsap256sha256", Tag: 30499, Signs: true, DS: "example.net. IN DS 30499 13 2 " + strings.Repeat("0123ABCD", 8)},
+				{Name: "k2027", Role: dns.ZSK, Algorithm: "ecdsap256sha256", Tag: 1234}}},
+			{Name: "0/25.2.0.192.in-addr.arpa", Contents: &zoneVersion, Problem: "the server does not answer"}}},
+		{Name: "ns2", Instance: "red", State: dns.Waiting, Problem: "no zone has contents", Since: time.Now(), Addresses: []netip.Addr{netip.MustParseAddr("2001:db8:1234:5678:9abc:def0:1234:5678")}, ServiceAddresses: []netip.Addr{}, Zones: []dns.ZoneStatus{
+			{Name: "d.c.b.a.8.7.6.5.4.3.2.1.8.b.d.0.1.0.0.2.ip6.arpa"}}}},
+		Unused: []dns.Stored{{Server: "old", Zone: "example.org"}}}
+}
+
+func (d DNS) put(z dns.Stored, what string) (dns.Version, bool, error) {
+	return zoneVersion, true, d.M.call(fmt.Sprintf("zone %s %s %s", z.Server, z.Zone, what))
+}
+
+// Text implements api.DNS.
+func (DNS) Text(z dns.Stored, version int) (string, error) {
+	if version > 1 {
+		return "", dns.ErrNothing
+	}
+	return fmt.Sprintf("; version %d of %s on %s\n@ 300 SOA ns hostmaster 1 2 3 4 5\n", version, z.Zone, z.Server), nil
+}
+
+// History implements api.DNS.
+func (DNS) History(dns.Stored) ([]dns.Version, error) {
+	return []dns.Version{zoneVersion, zoneVersion}, nil
+}
+
+// Put implements api.DNS.
+func (d DNS) Put(_ context.Context, z dns.Stored, user, text string) (dns.Version, bool, error) {
+	if text == "bad" {
+		return dns.Version{}, false, dns.ContentError{Line: 1, What: "bad contents"}
+	}
+	return d.put(z, fmt.Sprintf("from %s: %s", user, text))
+}
+
+// Rollback implements api.DNS.
+func (d DNS) Rollback(_ context.Context, z dns.Stored, version int, _ string) (dns.Version, bool, error) {
+	return d.put(z, fmt.Sprintf("rollback %d", version))
+}
+
+// Forget implements api.DNS.
+func (d DNS) Forget(z dns.Stored) error {
+	_, _, err := d.put(z, "forget")
+	return err
 }
 
 // Gateways implements api.Gateways, with one that does not answer.

@@ -35,6 +35,8 @@ const (
 const (
 	account     = "axion" // what the daemon runs as
 	birdAccount = "bird"
+	// knotAccount is for DNS servers. Nothing belongs to it but what they write.
+	knotAccount = "knot"
 	stopTime    = 5 * time.Second
 
 	// If the memory runs out and no limit was reached, the kernel ends what uses the
@@ -77,11 +79,16 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 	if err != nil {
 		return err
 	}
-	id.Groups = []uint32{bird.Gid}
+	knot, err := credential(knotAccount)
+	if err != nil {
+		return err
+	}
+	id.Groups = []uint32{bird.Gid, knot.Gid}
 	system, err := rootSystem(stop)
 	if err != nil {
 		return err
 	}
+	system.Knot, system.Servers = knot, dnsDir
 	if !container {
 		// If this process has ended while the disk was frozen.
 		if _, err := system.Thaw(); err != nil {
@@ -136,6 +143,7 @@ func rootSystem(stop func()) (*platform.Root, error) {
 	if stop != nil {
 		return r, nil // containers have no system images to check
 	}
+	r.Groups = groupsDir
 	var err error
 	r.SlotSet.Keys, err = image.ReadKeys(filepath.Join(assetsDir, "release.pub"))
 	return r, err

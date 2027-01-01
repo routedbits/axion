@@ -20,6 +20,7 @@ import (
 	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/system"
@@ -60,6 +61,7 @@ type Server struct {
 	CPU         CPU
 	Gateways    Gateways
 	LLDP        LLDP
+	DNS         DNS
 	Guest       Guest
 	DHCP        DHCP
 	Log         *slog.Logger
@@ -116,6 +118,7 @@ func statusOf(err error) int {
 	var tooLarge *http.MaxBytesError
 	var lockedOut auth.LockedOutError
 	var locked engine.LockedError
+	var content dns.ContentError
 	switch {
 	case errors.As(err, &tooLarge):
 		return http.StatusRequestEntityTooLarge
@@ -129,7 +132,11 @@ func statusOf(err error) int {
 		return http.StatusLocked
 	case errors.Is(err, engine.ErrConflict), errors.Is(err, engine.ErrLockLost), errors.Is(err, engine.ErrPending), errors.Is(err, engine.ErrNoLock), errors.Is(err, engine.ErrChanged):
 		return http.StatusConflict
-	case errors.Is(err, engine.ErrInvalid):
+	case errors.Is(err, dns.ErrInUse):
+		return http.StatusConflict
+	case errors.Is(err, dns.ErrUnknown), errors.Is(err, dns.ErrNothing):
+		return http.StatusNotFound
+	case errors.Is(err, engine.ErrInvalid), errors.As(err, &content):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, health.ErrUnknown), errors.Is(err, engine.ErrNoCommit), errors.Is(err, config.ErrNotFound):
 		return http.StatusNotFound
@@ -196,6 +203,9 @@ var expensive = map[string]bool{
 	"GET /v1/system/software":  true,
 	"GET /v1/config/history":   true,
 	"GET /v1/system/processes": true,
+
+	"GET /v1/dns/zones/{server}/{zone}": true,
+	"PUT /v1/dns/zones/{server}/{zone}": true,
 
 	"POST /v1/config/candidate/fetch": true,
 }

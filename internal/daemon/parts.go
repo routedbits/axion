@@ -23,8 +23,10 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
+	dnsfeature "github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -74,6 +76,7 @@ type parts struct {
 	cpu      *cpu.Meter
 	gateways *gateway.Tracker
 	lldp     *lldp.Agent
+	dns      *dns.Manager
 	names    *names.Cache
 
 	// Management.
@@ -191,7 +194,7 @@ func (p *parts) buildMachine(exit func()) {
 		Exit:     exit,
 		Watchdog: "/dev/watchdog",
 		Parts:    p.tasks,
-		Groups:   "/sys/fs/cgroup",
+		Groups:   groupsDir,
 		File:     filepath.Join(runDir, "ended"),
 		Busy:     func() bool { return p.engine.Busy() },
 		Wanted:   p.logs.Used,
@@ -234,12 +237,36 @@ func (p *parts) buildMachine(exit func()) {
 			Thaw:     p.machine.Thaw,
 		},
 	}
+	p.dns = &dns.Manager{
+		Dir:          dnsDir,
+		Contents:     filepath.Join(configDir, "dns"),
+		Groups:       groupsDir,
+		Log:          p.logOf("dns"),
+		Parts:        p.tasks,
+		Processes:    p.machine,
+		Net:          netif.Kernel{},
+		ClockProblem: p.clockProblem,
+	}
+	if knot, err := credential(knotAccount); err == nil {
+		p.dns.GID = int(knot.Gid)
+	}
 	if p.container {
+		p.dns.Groups = ""
 		p.watch.Watchdog, p.watch.NoRestart = "", platform.ErrContainer
 		p.watch.Groups = "" // whoever runs the container limits its memory
 		p.clock.Unavailable = "a container has the clock of its host"
 		p.guest.Unavailable = "a container is not a virtual machine"
 	}
+}
+
+// clockProblem returns why the time could be wrong, which matters for signatures. Without
+// NTP servers, and in a container, nobody knows better than the clock of the machine.
+func (p *parts) clockProblem() string {
+	s := p.clock.Status()
+	if s.Synchronized || !s.LastSync.IsZero() || s.Problem != "" {
+		return ""
+	}
+	return "the clock has not been set by an NTP server yet"
 }
 
 // sources are what metrics are made of.
@@ -256,6 +283,7 @@ func (p *parts) sources() collector.Sources {
 		CPU:          p.cpu,
 		Gateways:     p.gateways,
 		LLDP:         p.lldp,
+		DNS:          p.dns,
 		Logs:         p.logs,
 		Certificates: p.certificates,
 		Backups:      p.backups,
@@ -278,6 +306,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		CPU:            p.cpu,
 		Gateways:       p.gateways,
 		LLDP:           p.lldp,
+		DNS:            p.dns,
 		Guest:          p.guest,
 		DHCP:           p.leases,
 		Log:            p.log,
@@ -313,6 +342,10 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 	if p.container {
 		sys.SetNameServers = outbound.SetServers // its /etc/resolv.conf is not ours
 	}
+	var unbound error
+	if p.container {
+		unbound = platform.ErrNoBinding
+	}
 	return features.All(features.Backends{
 		Net:       netif.Kernel{},
 		Shared:    p.container,
@@ -327,6 +360,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
 		Guest:     p.guest.Configure,
 		LLDP:      p.lldp.Configure,
+		DNS:       dnsfeature.Feature{Configure: p.dns.Configure, Unbound: unbound},
 	}, p.firewall, p.nat)
 }
 

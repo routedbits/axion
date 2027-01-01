@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
+	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -29,6 +32,7 @@ const (
 	icmpRate       = 200
 	neighborRate   = 1000 // neighbor discovery
 	managementRate = 20   // new connections per source
+	dnsRate        = 5000 // questions to DNS servers, which cost little
 	otherRate      = 2000
 )
 
@@ -40,6 +44,7 @@ func controlPlaneSchema() *schema.Node {
 		{Name: "disable", Help: "Turn the protection off", Kind: schema.Flag},
 		rate("icmp-rate", "ICMP packets per second", icmpRate),
 		rate("management-rate", "New API connections per second and source", managementRate),
+		rate("dns-rate", "Packets per second to the DNS servers of this router", dnsRate),
 		rate("other-rate", "Packets per second that belong to no known service", otherRate),
 	}}
 }
@@ -89,6 +94,16 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 			}
 		}
 	}
+	// Before connections, as those over TCP count, too.
+	for i, match := range questions(root, "daddr", "th dport") {
+		n := cp.Int("dns-rate", dnsRate)
+		if match = "meta l4proto { tcp, udp } " + match; i == 0 {
+			police(match, "dns", n)
+			continue
+		}
+		rule("%s limit rate %d/second burst %d packets accept", match, n, n)
+		rule("%s counter name %s drop", match, counterName(ControlPlane, "dns"))
+	}
 	// Connections of the router's own, such as downloads. Dropped packets
 	// leave no trace in the connection table, so a flood cannot fill it.
 	rule("meta l4proto { tcp, udp } ct state established accept")
@@ -136,6 +151,23 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	return terms
 }
 
+// questions returns conditions, one for each address family, for packets to the DNS
+// servers of this router, or for their answers.
+func questions(root *config.Node, address, port string) (out []string) {
+	var nets []netip.Prefix
+	for _, s := range dns.Servers(root) {
+		for _, a := range slices.Concat(s.Addresses, s.Service) {
+			nets = append(nets, netip.PrefixFrom(a, a.BitLen()))
+		}
+	}
+	for _, v4 := range []bool{true, false} {
+		if l := prefixlist.Family(nets, v4); len(l) > 0 {
+			out = append(out, fmt.Sprintf("%s %s %s %s 53", map[bool]string{true: "ip", false: "ip6"}[v4], address, nft.Prefixes(l), port))
+		}
+	}
+	return out
+}
+
 // renderForwarding writes what concerns traffic that passes through.
 func renderForwarding(chains *strings.Builder, root *config.Node) {
 	fw := root.Get("firewall")
@@ -148,13 +180,30 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	}
 	// The connection table is the first thing to fill up in a flood. Packets
 	// that pass through stay out of it unless a filter looks at their state.
-	usesState := func(hook string) bool {
+	usesState := func(hook string, except ...string) bool {
 		for _, t := range fw.Entry("filter", fw.Str(hook)).Entries("term") {
-			if t.Get("from").Has("state") {
-				return true
+			for _, s := range t.Get("from").Strs("state") {
+				if !slices.Contains(except, s) {
+					return true
+				}
 			}
 		}
 		return false
+	}
+	// Questions to a DNS server come from everywhere, and each would be a connection of its
+	// own. They are never an answer to something, so it does not matter if a filter for
+	// them asks for that. One for what the router sends may look for the answers.
+	if q := questions(root, "daddr", "udp dport"); len(q) > 0 && !usesState("input", "established", "related") && !usesState("output") {
+		for _, c := range []struct {
+			name, hook string
+			match      []string
+		}{{"questions", "prerouting", q}, {"answers", "output", questions(root, "saddr", "udp sport")}} {
+			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %s priority raw; policy accept;\n", c.name, c.hook)
+			for _, match := range c.match {
+				fmt.Fprintf(chains, "\t\t%s notrack\n", match)
+			}
+			chains.WriteString("\t}\n")
+		}
 	}
 	// NAT needs it too, but says for which packets.
 	if (!fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output")) && !usesState("forward") {
