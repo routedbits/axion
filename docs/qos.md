@@ -28,6 +28,8 @@ while a backup takes what is left.
   all hosts inside look like one towards the internet, and only connections share.
 * **BGP and BFD of this router are always in `voice`**, whatever a filter says. If they go
   through a tunnel, see [there](#through-a-wireguard-tunnel).
+* If these classes do not fit, make [your own](#classes-with-rates-of-their-own), with a rate
+  for each.
 * Nothing of this happens without `shaping-rate`. Marks are still set, for the next router.
 
 Set `shaping-rate` a little below what the line can do, such as 95 %. If it is higher, the
@@ -372,9 +374,128 @@ If other traffic uses the same line, `eth0` needs a `shaping-rate`, too. The fil
 is for its queue: the whole tunnel is in `video` there, or else calls, BGP and BFD inside of
 it would wait together with all normal traffic.
 
-## What is not possible yet
+## Classes with rates of their own
 
-* Classes of your own, with a guaranteed rate or a limit for each.
+`class-of-service` replaces the four classes of an interface. Here, a server always gets
+30 Mbit/s of a line with 100, calls go first, and backups never take more than 20:
+
+```axion
+interfaces {
+    eth0 {
+        description "Internet";
+        shaping-rate 95m;
+        family inet {
+            address 192.0.2.2/30;
+        }
+    }
+    eth1 {
+        family inet {
+            address 203.0.113.1/24;
+        }
+    }
+}
+class-of-service {
+    interface eth0 {
+        class voice {
+            dscp ef;
+            guaranteed-rate 5m;
+            maximum-rate 20m;
+            priority high;
+        }
+        class server {
+            dscp af21;
+            guaranteed-rate 30m;
+        }
+        class backup {
+            dscp [ cs1 le ];
+            maximum-rate 20m;
+            priority low;
+        }
+    }
+}
+firewall {
+    forward QOS;
+    filter QOS {
+        default-action accept;
+        term strangers {
+            from interface eth0;
+            then {
+                dscp cs0;
+                next-term;
+            }
+        }
+        term calls {
+            from {
+                protocol udp;
+                destination-port [ 5060 16384-32767 ];
+            }
+            then {
+                dscp ef;
+                accept;
+            }
+        }
+        term server {
+            from source-address 203.0.113.10/32;
+            then {
+                dscp af21;
+                accept;
+            }
+        }
+        term backup {
+            from source-address 203.0.113.20/32;
+            then {
+                dscp cs1;
+                accept;
+            }
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `dscp` | Marks of the packets in this class. They come from a filter, or from whoever sent them |
+| `guaranteed-rate` | What the class gets whenever it needs it. If it is missing, 1 % of the `shaping-rate` |
+| `maximum-rate` | What it never exceeds, even if the line is free. If it is missing, the `shaping-rate` |
+| `priority` | `high`, `normal` or `low`: who gets first what others leave over. `normal` if it is missing |
+
+* **Each class first gets its guaranteed rate.** What is left goes to the classes with the
+  highest priority that want more, up to their maximum. Give a class with `priority high` a
+  `maximum-rate`, or it can take all that is left.
+* Packets with other marks, or none, are in the class `other`. To set its rates, make a class
+  without `dscp`, of any name.
+* **The router has a class of its own**, `control`, for the BGP, BFD, neighbor discovery and
+  ARP that it sends itself. It goes first, gets 5 %, and never more than 25 %. Nobody else gets
+  into it, whatever the mark: forwarded packets with `cs6` or `cs7` are in `other`, or in the
+  class that has these marks.
+* The guaranteed rates together can be up to 85 % of the `shaping-rate`.
+* Within a class, connections share the rate fairly.
+* An interface can have up to 8 classes. A card with classes also sees what its units send,
+  and units can have their own in addition.
+* What the router sends through a WireGuard tunnel is encrypted when it gets to the card, and
+  is in `other` there, unless a class there has its mark.
+* Below 100 Mbit/s, each class takes about 1 MB of memory, above that less.
+* In a container on a host with an older Linux, such as 6.1, what units with two VLAN tags send
+  is in `other` on the card. Make the classes on these units instead.
+* A change of rates or priorities loses no packets. If classes are added, removed or renamed,
+  or the `shaping-rate` crosses 100 Mbit/s, those that wait are lost and the counters start
+  again.
+
+`show interfaces` has the classes with their rates:
+
+```
+admin@edge1> show interfaces eth0
+...
+  Class      Rate          Packets    Bytes      Dropped  Queued
+    control  4.75m-23.75m  8,112      812.4 KiB  0        0 B
+    voice    5m-20m        51,210     10.1 MiB   0        0 B
+    server   30m-95m       1,234,567  1.5 GiB    312      2.9 KiB
+    backup   950k-20m      812,345    1.1 GiB    9,120    41.2 KiB
+    other    950k-95m      456,789    312.5 MiB  0        0 B
+```
+
+`Rate` is from the guaranteed to the maximum rate. `Packets` and `Bytes` are what was sent,
+without those that were dropped.
 
 ## Does it work?
 
@@ -399,7 +520,7 @@ If a class has no effect:
 |---|---|
 | No classes at all | The interface has no `shaping-rate` |
 | Nothing is dropped or queued although the line is full | `shaping-rate` is above what the line can do, or the full line is another one |
-| All packets are in `normal` | No term has matched. Look at `show firewall forward`, and whether an earlier term accepts them |
+| All packets are in `normal`, or in `other` | No term has matched. Look at `show firewall forward`, and whether an earlier term accepts them |
 | Calls are in `voice` and still bad | The other direction is full. It needs a queue, too |
 | Right here, wrong at the next router | Providers often remove marks |
 

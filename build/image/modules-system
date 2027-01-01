@@ -65,6 +65,7 @@ nf_conntrack_netlink
 # Fair queueing and shaping
 sch_fq_codel
 sch_cake
+sch_htb
 # Compressed swap in memory, for large routing tables
 zram
 # Hardware watchdogs, also emulated by hypervisors

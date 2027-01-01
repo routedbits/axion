@@ -174,6 +174,19 @@ Network interfaces.
 | `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan local-address [ <address> ]` | Source address of the packets that carry the network, one per address family |
 | `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source addresses from this interface, such as dum0 |
 
+## class-of-service
+
+Who goes first when an interface has more to send than it may.
+
+| Statement | Meaning |
+|---|---|
+| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface with a shaping-rate that classes share. The limits are for IPv4, IPv6 and all routing instances |
+| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name>` | Traffic with a rate of its own |
+| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Marks of the packets in this class. One class can have none, it is for everything else |
+| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> guaranteed-rate <bits per second, such as 500m or 1g>` | What it gets whenever it needs it, also on a full line |
+| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> maximum-rate <bits per second, such as 500m or 1g>` | What it never exceeds, even if the line is free |
+| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> priority high \| normal \| low` | Who gets first what others leave over. Default: normal |
+
 ## routing-options
 
 Settings shared by all routing protocols.

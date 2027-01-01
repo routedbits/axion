@@ -32,6 +32,7 @@ import (
 	dnsfeature "github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/features/qos"
 	"github.com/routedbits/axion/internal/features/routing"
 	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
 	"github.com/routedbits/axion/internal/features/system"
@@ -394,6 +395,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Guest:       p.guest.Configure,
 		DHCPRelay:   p.dhcp.Configure,
 		LLDP:        p.lldp.Configure,
+		Classes:     qos.New(netif.Kernel{}, nft.Exec, p.links.NameClasses),
 		DNS:         dnsfeature.Feature{Configure: p.dns.Configure, Fits: p.dns.Fits, Unbound: unbound},
 		VRRP:        p.vrrp.Configure,
 		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
