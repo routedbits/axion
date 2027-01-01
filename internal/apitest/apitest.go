@@ -373,7 +373,7 @@ func (*Machine) Filters(context.Context) ([]firewall.Filter, error) {
 	return []firewall.Filter{
 		{Name: firewall.SourceCheck, Terms: []firewall.Term{{Name: "eth1/inet6", Action: "discard", Packets: 3, Bytes: 180}}},
 		{Name: firewall.ControlPlane, Terms: []firewall.Term{{Name: "icmp", Action: "discard", Limit: 200}, {Name: "management", Action: "discard", Limit: 20, PerSource: true, Packets: 5, Bytes: 300}}},
-		{Name: "F", Places: []string{"input", "output"}, Terms: []firewall.Term{{Name: "T", Action: "accept", Log: true, Limit: 7, Packets: 1, Bytes: 60}, {Name: firewall.DefaultTerm, Action: "discard", Packets: 1204331, Bytes: 5 << 30}}},
+		{Name: "F", Places: []string{"input", "output"}, Terms: []firewall.Term{{Name: "T", Action: "accept", Log: true, Limit: 7, Packets: 1, Bytes: 60}, {Name: "CUSTOMER", Action: "accept", Packets: 912_345, Bytes: 1 << 30, MaximumRate: 100e6, ExcessPackets: 4_711, ExcessBytes: 6 << 20}, {Name: firewall.DefaultTerm, Action: "discard", Packets: 1204331, Bytes: 5 << 30}}},
 		{Name: "SPARE", Terms: []firewall.Term{{Name: firewall.DefaultTerm, Action: "accept"}}},
 	}, nil
 }

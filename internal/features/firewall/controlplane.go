@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
+	"slices"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
@@ -165,8 +166,24 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 		}
 		return false
 	}
+	// Only the first fragment of a packet has ports, and the others would pass a limit that
+	// asks for them. The kernel joins them for whatever looks at a state.
+	whole := slices.ContainsFunc([]string{"input", "forward"}, func(hook string) bool {
+		return slices.ContainsFunc(fw.Entry("filter", fw.Str(hook)).Entries("term"), func(t *config.Node) bool {
+			return t.Get("then").Has("maximum-rate") && count(t.Get("from"), "source-port", "destination-port") > 0
+		})
+	})
+	if whole {
+		chains.WriteString("\tchain whole_packets { # nothing has to come here\n\t\tct state new\n\t}\n")
+	}
 	// NAT needs it too, but says for which packets.
-	if (!fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output") || usesInstance(root)) && !usesState("forward") {
+	local := !fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output") || usesInstance(root)
+	if whole && !local && !usesState("forward") && len(nat.Tracked(root)) == 0 { // nothing needs a state
+		// Docker translates addresses on the loopback interface of a container, to answer DNS.
+		for _, hook := range [][2]string{{"prerouting", "iif"}, {"output", "oif"}} {
+			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %[1]s priority raw; policy accept;\n\t\t%s lo accept\n\t\tnotrack\n\t}\n", hook[0], hook[1])
+		}
+	} else if (local || whole) && !usesState("forward") {
 		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
 		// Older kernels do not see that an address in an instance is local
 		// unless they are asked about the interface.
