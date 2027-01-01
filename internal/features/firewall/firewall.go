@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -66,12 +67,14 @@ func (*Feature) Schema() []*schema.Node {
 					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "esp", "ah", "sctp")),
 					leafList("source-port", "TCP or UDP source port", schema.PortRange),
 					leafList("destination-port", "TCP or UDP destination port", schema.PortRange),
+					leafList("dscp", "Mark of its importance, see the manual of QoS", dscp),
 					leafList("state", "Connection state", schema.Enum("new", "established", "related", "invalid")),
 					{Name: "limit", Help: "Match at most this many packets per second", Kind: schema.Leaf, Type: schema.Uint(1, 10000000)},
 				}},
 				{Name: "then", Help: "Actions", Children: []*schema.Node{
 					flag("next-term", "Decide nothing, only count"),
 					flag("log", "Log matching packets"),
+					{Name: "dscp", Help: "Mark the packet with its importance, cs0 removes a mark", Kind: schema.Leaf, Type: dscp},
 					flag("accept", "Let the packet pass"),
 					flag("discard", "Drop the packet silently"),
 					flag("reject", "Drop the packet and tell the sender"),
@@ -95,6 +98,8 @@ func (*Feature) Validate(c *config.Node) []error {
 				fail("has no action")
 			} else if n := count(then, "accept", "discard", "reject", "next-term"); n > 1 {
 				fail("accept, discard, reject and next-term exclude each other")
+			} else if then.Has("dscp") && count(then, "discard", "reject") > 0 {
+				fail("dscp has no effect on packets that are dropped")
 			}
 			if count(from, "source-port", "destination-port") > 0 {
 				protos := from.Strs("protocol")
@@ -104,6 +109,9 @@ func (*Feature) Validate(c *config.Node) []error {
 			}
 			if f.Key == c.Get("firewall").Str("input") && from.Has("out-interface") {
 				fail("out-interface is never known in an input filter")
+			}
+			if fw := c.Get("firewall"); then.Has("dscp") && f.Key == fw.Str("input") && f.Key != fw.Str("forward") && f.Key != fw.Str("output") {
+				fail("dscp has no effect in an input filter, the packets stay here")
 			}
 			if f.Key == c.Get("firewall").Str("output") && from.Has("interface") {
 				fail("interface is never known in an output filter")
@@ -151,6 +159,7 @@ func render(c *config.Node) (string, []Filter) {
 	var filters []Filter
 	fw := c.Get("firewall")
 	var chains strings.Builder
+	renderOuterDevices(&chains, c)
 	if terms := renderSourceCheck(&b, &chains, c); len(terms) > 0 {
 		filters = append(filters, Filter{Name: SourceCheck, Terms: terms})
 	}
@@ -158,11 +167,15 @@ func render(c *config.Node) (string, []Filter) {
 		filters = append(filters, Filter{Name: ControlPlane, Terms: terms})
 	}
 	renderForwarding(&chains, c)
+	renderTunnels(&chains, c)
 	for _, f := range fw.Entries("filter") {
 		var terms []Term
 		fmt.Fprintf(&chains, "\tchain f_%s {\n", f.Key)
 		for _, t := range f.Entries("term") {
 			fmt.Fprintf(&b, "\tcounter %s { }\n", counterName(f.Key, t.Key))
+			if n := t.Get("from").Int("limit", 0); n > 0 {
+				fmt.Fprintf(&b, "\tlimit %s { rate %d/second burst %d packets; }\n", limitName(f.Key, t.Key), n, n)
+			}
 			terms = append(terms, Term{Name: t.Key, Action: action(t.Get("then")), Log: t.Get("then").Has("log"), Limit: t.Get("from").Int("limit", 0)})
 			for _, r := range rules(c, f.Key, t) {
 				fmt.Fprintf(&chains, "\t\t%s\n", r)
@@ -194,8 +207,24 @@ func render(c *config.Node) (string, []Filter) {
 			fmt.Fprintf(&b, "\t\t%s\n\t\ticmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, %s } ip6 hoplimit 255 accept\n", dir, router)
 		}
 		fmt.Fprintf(&b, "\t\tjump f_%s\n\t}\n", name)
+		if h == "output" && marks(fw.Entry("filter", name)) {
+			b.WriteString(routingTraffic)
+		}
 	}
 	return b.String(), filters
+}
+
+// renderOuterDevices drops packets that have only the outer one of two tags. They arrive on a
+// device that is in no configuration, so no rule for an interface matches them. This comes
+// before fragments are put together (-400), or one of them could slip into a packet of the unit.
+func renderOuterDevices(chains *strings.Builder, root *config.Node) {
+	var names []string
+	for _, n := range interfaces.OuterDevices(root) {
+		names = append(names, strconv.Quote(n))
+	}
+	if len(names) > 0 {
+		fmt.Fprintf(chains, "\tchain outer_devices {\n\t\ttype filter hook prerouting priority -450; policy accept;\n\t\tiifname %s drop\n\t}\n", nft.Set(names))
+	}
 }
 
 // action is what a term decides, NextTerm if nothing.
@@ -212,6 +241,8 @@ var verdict = map[string]string{"accept": "accept", "discard": "drop", "reject":
 
 // counterName is that of a term, or of the default action without one.
 func counterName(filter, term string) string { return "c_" + filter + "/" + term }
+
+func limitName(filter, term string) string { return "l_" + filter + "/" + term }
 
 // rules translates a term. It takes one rule per address family if the term
 // matches addresses, and none if it can never match.
@@ -231,13 +262,19 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 		}
 	}
 	match("ct state", "state")
+	if v := from.Strs("dscp"); len(v) > 0 {
+		common = append(common, dscpField+" "+nft.Set(codes(v)))
+	}
 	if n := from.Int("limit", 0); n > 0 {
-		common = append(common, fmt.Sprintf("limit rate %d/second burst %d packets", n, n))
+		common = append(common, "limit name "+limitName(filter, t.Key)) // together for all rules of the term
 	}
 	common = append(common, "counter name "+counterName(filter, t.Key))
 	if then.Has("log") {
 		prefix := filter + "/" + t.Key
 		common = append(common, fmt.Sprintf("log prefix %q", logs.FirewallPrefix+prefix[:min(len(prefix), 100)]+": "))
+	}
+	if v := then.Str("dscp"); v != "" {
+		common = append(common, dscpField+" set "+codes([]string{v})[0])
 	}
 	if v := verdict[action(then)]; v != "" {
 		common = append(common, v)
@@ -284,7 +321,10 @@ func addressRules(root, from *config.Node, tail string) []string {
 	}
 	if count(from, "source-address", "source-prefix-list", "destination-address", "destination-prefix-list") == 0 {
 		if family != "" {
-			tail = familyMatch(family == "inet") + " " + tail
+			return []string{familyMatch(family == "inet") + " " + inFamily(tail, family == "inet")}
+		}
+		if strings.Contains(tail, dscpField) { // both families have it, but in another place
+			return []string{familyMatch(true) + " " + inFamily(tail, true), familyMatch(false) + " " + inFamily(tail, false)}
 		}
 		return []string{tail}
 	}
@@ -308,7 +348,7 @@ func addressRules(root, from *config.Node, tail string) []string {
 			}
 		}
 		if possible {
-			out = append(out, strings.Join(append(rule, tail), " "))
+			out = append(out, strings.Join(append(rule, inFamily(tail, v4)), " "))
 		}
 	}
 	return out

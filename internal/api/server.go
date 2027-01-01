@@ -60,6 +60,7 @@ type Server struct {
 	CPU         CPU
 	Gateways    Gateways
 	LLDP        LLDP
+	SFlow       SFlow
 	Guest       Guest
 	DHCP        DHCP
 	Log         *slog.Logger
@@ -339,7 +340,7 @@ func (s *Server) Handler() http.Handler {
 		return out, err
 	})
 	s.route(mux, "GET /v1/wireguard", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
-		return s.Status.Tunnels()
+		return s.tunnels()
 	})
 	s.route(mux, "POST /v1/wireguard/keypair", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		private, public, err := netif.GenerateKey()

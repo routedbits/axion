@@ -92,15 +92,12 @@ type step struct {
 // unknown is an order that gives no reason.
 const unknown = 1
 
-// cut is the end of a path that was too long for BIRD to write.
-const cut = "..."
-
 func comparePaths(active, other string) int {
 	a, b := pathLength(active), pathLength(other)
 	switch {
-	case strings.HasSuffix(other, cut) && !strings.HasSuffix(active, cut) && a < b:
+	case strings.HasSuffix(other, Cut) && !strings.HasSuffix(active, Cut) && a < b:
 		return -1 // and even more so with the rest
-	case strings.HasSuffix(other, cut), strings.HasSuffix(active, cut):
+	case strings.HasSuffix(other, Cut), strings.HasSuffix(active, Cut):
 		return unknown
 	}
 	return cmp.Compare(a, b)

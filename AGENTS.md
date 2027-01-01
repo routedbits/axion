@@ -39,6 +39,7 @@ before a change that crosses packages.
 | `internal/clock` | NTP client |
 | `internal/cpu` | What the processors do, and which processes use them |
 | `internal/gateway` | Pings the gateways of static routes |
+| `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |

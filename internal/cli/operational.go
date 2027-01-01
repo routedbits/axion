@@ -75,6 +75,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
+			{name: "sflow", help: "Samples of the traffic for collectors", run: noArgs(showSFlow), data: true},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
 				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
@@ -667,6 +668,12 @@ func showWireGuard(s *Shell, ctx context.Context) error {
 	return s.show(l, func() {
 		for _, t := range l {
 			s.printf("%s: port %d, public key %s\n", t.Name, t.ListenPort, t.PublicKey)
+			if t.Instance != "" {
+				s.printf("  Routing instance: %s\n", t.Instance)
+			}
+			for _, a := range t.Sources {
+				s.printf("  Source: %s%s\n", a.Address, map[bool]string{true: ", no interface has this address"}[a.Missing])
+			}
 			for _, p := range t.Peers {
 				seen := "never"
 				if !p.LastHandshake.IsZero() {

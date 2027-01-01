@@ -559,7 +559,7 @@ func (s *Shell) routeDetail(r *bird.Route) {
 		communities = append(communities, c)
 	}
 	path, atomic := r.ASPath, ""
-	if n := len(strings.Fields(path)); n > 0 && !strings.ContainsAny(path, "{(") {
+	if n := len(strings.Fields(path)); n > 0 && !strings.ContainsAny(path, "{(") && !strings.HasSuffix(path, bird.Cut) {
 		path = fmt.Sprintf("%s (length %d)", path, n)
 	} else if path == "" && r.Protocol == "BGP" {
 		path = "empty, from this AS"
