@@ -16,6 +16,7 @@ RUN go run ./cmd/axtool sbom /sbom.json "$VERSION" /axion container
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY build/install-packages.sh build/packages.lock /build/
 RUN --mount=type=bind,source=cache/apk,target=/cache CACHE=/cache /build/install-packages.sh "container" && rm -r /build && \
+	rm /usr/bin/kdig /usr/bin/khost /usr/bin/knsec3hash /usr/bin/knsupdate /usr/bin/kzonesign /usr/sbin/kcatalogprint /usr/sbin/kjournalprint && \
 	addgroup -S axion && adduser -S -D -H -h / -s /sbin/nologin -G axion axion
 # With our patches, see build/bird.
 COPY cache/bin/bird /usr/sbin/bird
