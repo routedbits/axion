@@ -697,9 +697,9 @@ Logs and metrics.
 | `sflow collector <name> address <address>` **!** | IPv4 or IPv6 address of the collector |
 | `sflow collector <name> port <1..65535>` | UDP port (default: 6343) |
 | `sflow collector <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `sflow interface <ethN[.UNIT]|dumN|wgN>` | Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances |
-| `sflow interface <ethN[.UNIT]|dumN|wgN> direction incoming \| outgoing \| both` | Which packets: those that arrive, those that leave, or both (default) |
-| `sflow interface <ethN[.UNIT]|dumN|wgN> sample-rate <10..1000000>` | One of how many packets. Default: that of sflow |
+| `sflow interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN>` | Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances |
+| `sflow interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> direction incoming \| outgoing \| both` | Which packets: those that arrive, those that leave, or both (default) |
+| `sflow interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> sample-rate <10..1000000>` | One of how many packets. Default: that of sflow |
 | `sflow sample-rate <10..1000000>` | One of how many packets (default: 1000) |
 | `sflow counter-interval <5..3600>` | Seconds between the counters of the interfaces (default: 30) |
 | `sflow agent-address <address>` | Address by which collectors know this router (default: that of the first connection to a collector) |
