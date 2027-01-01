@@ -64,7 +64,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		fw,
 		translation,
 		ifs,
-		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, LinkLocal: linkLocal(b.Net)},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},
@@ -74,15 +74,12 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 	}
 }
 
-// linkLocal finds the address that the kernel makes from the MAC address of an interface.
-func linkLocal(n netif.Backend) func(string) netip.Addr {
-	return func(name string) netip.Addr {
-		links, _ := n.Links() // without them, BIRD chooses
-		for _, l := range links {
-			if l.Name == name {
-				return netif.LinkLocal(l.MAC).Addr()
-			}
-		}
-		return netip.Addr{}
+// linkLocals are the addresses that the kernel makes from the MAC addresses of interfaces.
+func linkLocals(n netif.Backend) map[string]netip.Addr {
+	links, _ := n.Links() // without them, BIRD chooses
+	out := make(map[string]netip.Addr, len(links))
+	for _, l := range links {
+		out[l.Name] = netif.LinkLocal(l.MAC).Addr()
 	}
+	return out
 }

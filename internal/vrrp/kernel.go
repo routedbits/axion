@@ -35,6 +35,13 @@ func (Kernel) Links(names []string) (map[string]*Link, error) {
 		indexes[at.Index] = links[name]
 	}
 	addrs, err := netlink.AddrList(nil, netlink.FAMILY_ALL)
+	// Something has changed an address meanwhile, and the list may be incomplete.
+	for range 10 {
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			break
+		}
+		addrs, err = netlink.AddrList(nil, netlink.FAMILY_ALL)
+	}
 	if err != nil {
 		return nil, err
 	}

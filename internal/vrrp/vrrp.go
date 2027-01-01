@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -115,13 +116,20 @@ type Net interface {
 
 const (
 	poll = time.Second
-	// repeat is how often a router tells everybody that it has the address, once with each
-	// advertisement. Single packets may be lost.
+	// repeat is how often a router tells everybody that it has the address. Single packets may
+	// be lost.
 	repeat = 3
 	// refresh is how often addresses are told to stay.
 	refresh = 3 * time.Second
 	// away is how long this router keeps out after it has given up.
 	away = time.Minute
+	// patience is how long the start waits for the first answer about tracked routes. The
+	// addresses from before a restart of the daemon must not expire meanwhile.
+	patience = 3 * time.Second
+	// A router that runs already waits longer, as BIRD is busy after a commit.
+	runningPatience = 10 * time.Second
+	// deaf is how long a router goes on that does not hear others, until its listener is back.
+	deaf = 3 * time.Second
 	// maxLogs is how much each group may log in a minute. Anybody in the network can make
 	// the state change, and other messages must not get lost.
 	maxLogs = 10
@@ -138,10 +146,19 @@ type Agent struct {
 	mu      sync.Mutex
 	groups  []Group
 	routers map[key]*router
-	hears   map[port]int   // the index of the interface where it listens
-	routes  map[route]bool // whether they are there, as far as this is known
-	left    time.Time      // when this router has given up
+	hears   map[port]int // the index of the interface where it listens
+	routes  map[route]*tracked
+	left    time.Time // when this router has given up
+	unread  bool      // the interfaces, the last time
 	changed chan struct{}
+	ask     chan struct{}
+}
+
+// tracked is what is known about a route.
+type tracked struct {
+	since    time.Time // somebody wants to know
+	answered bool
+	there    bool
 }
 
 // route is one that groups track.
@@ -152,7 +169,7 @@ type route struct {
 
 // New returns an agent that does nothing before Run and Configure.
 func New(log *slog.Logger, parts *supervise.Supervisor, n Net) *Agent {
-	return &Agent{Log: log, Parts: parts, Net: n, routers: map[key]*router{}, hears: map[port]int{}, routes: map[route]bool{}, changed: make(chan struct{}, 1)}
+	return &Agent{Log: log, Parts: parts, Net: n, routers: map[key]*router{}, hears: map[port]int{}, routes: map[route]*tracked{}, changed: make(chan struct{}, 1), ask: make(chan struct{}, 1)}
 }
 
 // router is this router in one group.
@@ -164,6 +181,7 @@ type router struct {
 	kept    time.Time // the addresses were told to stay
 	tell    int       // how often to tell everybody
 	told    time.Time
+	deaf    time.Time // since when it does not hear others, if it does not
 	strange time.Time // somebody has shared other addresses
 	minute  time.Time
 	logs    int // since then
@@ -179,13 +197,13 @@ func (a *Agent) Configure(groups []Group) {
 	a.mu.Lock()
 	a.groups = groups
 	a.mu.Unlock()
-	a.again()
+	wake(a.changed)
+	wake(a.ask)
 }
 
-// again makes the agent look at everything now.
-func (a *Agent) again() {
+func wake(c chan struct{}) {
 	select {
-	case a.changed <- struct{}{}:
+	case c <- struct{}{}:
 	default: // it is about to
 	}
 }
@@ -276,7 +294,7 @@ func (a *Agent) serve(ctx context.Context) {
 		a.refresh(time.Now())
 		a.listen(ctx, listeners, news)
 		a.mu.Lock()
-		n := len(a.routers)
+		n := len(a.groups)
 		a.mu.Unlock()
 		if n == 0 {
 			return
@@ -360,49 +378,57 @@ func (a *Agent) listens(p port, index int) {
 		delete(a.hears, p)
 	}
 	a.mu.Unlock()
-	a.again()
+	wake(a.changed)
 }
 
 // askRoutes looks for the tracked routes until ctx ends. BIRD may take long to answer, which
 // must not keep the router from speaking.
 func (a *Agent) askRoutes(ctx context.Context) {
 	for ctx.Err() == nil {
-		want := map[route]bool{}
+		want := map[route]*tracked{}
 		a.mu.Lock()
 		for _, g := range a.groups {
 			for _, t := range g.Track {
 				if t.Interface == "" {
-					want[route{g.Instance, t.Route}] = true
+					r := route{g.Instance, t.Route}
+					want[r] = a.route(r, time.Now())
 				}
 			}
 		}
-		for r := range a.routes {
-			if !want[r] {
-				delete(a.routes, r)
-			}
-		}
+		maps.DeleteFunc(a.routes, func(r route, _ *tracked) bool { return want[r] == nil })
 		a.mu.Unlock()
-		for r := range want {
-			ok, err := a.HasRoute(ctx, r.instance, r.prefix)
+		wait := poll
+		for r, t := range want {
+			there, err := a.HasRoute(ctx, r.instance, r.prefix)
 			if ctx.Err() != nil {
 				return
 			}
 			a.mu.Lock()
-			old, known := a.routes[r]
-			if err != nil {
-				ok = old // BIRD restarts. What was true before is the best guess
+			news := err == nil && (!t.answered || there != t.there)
+			if err == nil { // else BIRD restarts. What was true before is the best guess
+				t.answered, t.there = true, there
+			} else if !t.answered {
+				wait = poll / 5
 			}
-			a.routes[r] = ok
 			a.mu.Unlock()
-			if !known || ok != old {
-				a.again()
+			if news {
+				wake(a.changed)
 			}
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(poll):
+		case <-a.ask:
+		case <-time.After(wait):
 		}
 	}
+}
+
+// route returns what is known about it.
+func (a *Agent) route(r route, now time.Time) *tracked {
+	if a.routes[r] == nil {
+		a.routes[r] = &tracked{since: now}
+	}
+	return a.routes[r]
 }
 
 // next is when something has to be done.
@@ -414,9 +440,15 @@ func (a *Agent) next() time.Time {
 		if r.running && r.m.next.Before(t) {
 			t = r.m.next
 		}
+		if x := r.told.Add(r.gap()); r.running && r.m.active && r.tell > 0 && x.Before(t) {
+			t = x
+		}
 	}
 	return t
 }
+
+// gap is the time between two claims, however often others make this router repeat them.
+func (r *router) gap() time.Duration { return min(r.Interval, time.Second) * 9 / 10 }
 
 func (a *Agent) tick(now time.Time) {
 	a.mu.Lock()
@@ -500,7 +532,7 @@ func (a *Agent) do(r *router, x action, now time.Time) {
 	if x.Claim {
 		r.tell = repeat
 	}
-	if r.tell > 0 && now.Sub(r.told) >= r.Interval*9/10 {
+	if r.tell > 0 && now.Sub(r.told) >= r.gap() {
 		r.tell--
 		r.told = now
 		for _, v := range r.Addresses {
@@ -554,14 +586,20 @@ func (a *Agent) refresh(now time.Time) {
 		}
 	}
 	slices.Sort(names)
-	links, err := a.Net.Links(slices.Compact(names))
-	if err != nil {
-		a.Log.Warn("cannot read the interfaces", "error", err)
-		return // the next time
+	var links map[string]*Link
+	var err error
+	if len(names) > 0 {
+		links, err = a.Net.Links(slices.Compact(names))
 	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err != nil && !a.unread {
+		a.Log.Warn("cannot read the interfaces", "error", err)
+	}
+	if a.unread = err != nil; a.unread {
+		return // the next time
+	}
 	want := map[key]bool{}
 	for _, g := range groups {
 		want[g.key()] = true
@@ -579,35 +617,41 @@ func (a *Agent) refresh(now time.Time) {
 			a.routers[g.key()] = r
 		}
 		a.adjust(r, g, now)
-		r.missing = nil
-		priority := int(g.Priority)
-		missing, known := a.missing(g, links)
-		if !known && !r.running {
-			continue // a router that starts must not give up addresses because of this
-		}
-		for _, t := range missing {
-			r.missing = append(r.missing, t.String())
-			if priority -= t.Cost; t.Cost == 0 {
-				priority = 1
+		// Before the answer, no router must give up addresses because of this.
+		if missing, known := a.missing(r, links, now); known {
+			r.missing = nil
+			priority := int(g.Priority)
+			for _, t := range missing {
+				r.missing = append(r.missing, t.String())
+				if priority -= t.Cost; t.Cost == 0 {
+					priority = 1
+				}
 			}
+			r.m.setPriority(now, uint8(max(priority, 1)))
+		} else if !r.running {
+			continue
 		}
-		r.m.setPriority(now, uint8(max(priority, 1)))
 		a.watch(r, links[g.Interface], now)
 	}
 }
 
-// missing lists what a group tracks and does not have. At the start, this may not be known.
-func (a *Agent) missing(g Group, links map[string]*Link) (out []Track, known bool) {
+// missing lists what a group tracks and does not have. It is not known before all routes were
+// asked for. Who does not answer for long has none.
+func (a *Agent) missing(r *router, links map[string]*Link, now time.Time) (out []Track, known bool) {
+	limit := patience
+	if r.running {
+		limit = runningPatience
+	}
 	known = true
-	for _, t := range g.Track {
+	for _, t := range r.Track {
 		var there bool
 		if t.Interface != "" {
 			l := links[t.Interface]
 			there = l != nil && l.Running
 		} else {
-			var answered bool
-			there, answered = a.routes[route{g.Instance, t.Route}]
-			known = known && answered
+			x := a.route(route{r.Instance, t.Route}, now)
+			there = x.there
+			known = known && (x.answered || now.Sub(x.since) >= limit)
 		}
 		if !there {
 			out = append(out, t)
@@ -640,8 +684,14 @@ func (a *Agent) watch(r *router, l *Link, now time.Time) {
 		return
 	}
 	var local netip.Addr
+	hears := false
 	if l != nil {
 		local = l.local(r.Addresses)
+		if hears = a.hears[port{r.Interface, r.V6}] == l.Index; hears {
+			r.deaf = time.Time{}
+		} else if r.deaf.IsZero() {
+			r.deaf = now
+		}
 	}
 	if r.running && (l == nil || l.Index != r.link.Index) {
 		r.running = false // together with its addresses
@@ -656,7 +706,7 @@ func (a *Agent) watch(r *router, l *Link, now time.Time) {
 		a.halt(r, "the interface is down")
 		r.link = l
 		return
-	case a.hears[port{r.Interface, r.V6}] != l.Index:
+	case !hears && (!r.running || now.Sub(r.deaf) >= deaf):
 		a.halt(r, "cannot hear the other routers yet")
 		r.link = l
 		return

@@ -30,7 +30,7 @@ protocols { vrrp { interface eth2 { group 7 { virtual-address [ 10.91.50.100 fe8
 		"h": host,
 	}, link{"a:eth1", "c:eth1"}, link{"b:eth1", "c:eth2"}, link{"a:eth2", "b:eth2", "h:eth1"})
 	n.established("c", 4)
-	docker(t, "exec", prefix+"h", "sh", "-c", `ip addr flush dev eth1 scope global; ip addr add 10.91.50.9/24 dev eth1; ip addr add 2001:db8:50::9/64 dev eth1 nodad
+	docker(t, "exec", prefix+"h", "sh", "-c", `set -e; ip addr flush dev eth1 scope global; ip addr add 10.91.50.9/24 dev eth1; ip addr add 2001:db8:50::9/64 dev eth1
 ip route replace default via 10.91.50.100; ip -6 route replace default via fe80::100 dev eth1`)
 	reaches := func(why, active, standby string) {
 		t.Helper()
@@ -56,10 +56,10 @@ ip route replace default via 10.91.50.100; ip -6 route replace default via fe80:
 		t.Errorf("a commit disturbs hosts: %v\n%s", err, out.String())
 	}
 
-	docker(t, "exec", prefix+"a", "ip", "link", "set", "eth1", "down")
+	n.configure("a", "set interfaces eth1 disable")
 	reaches("a has no uplink", "b", "a")
 	n.shows("a", "show vrrp detail", "1 instead of 200", "interface eth1, route 10.92.3.0/24")
-	docker(t, "exec", prefix+"a", "ip", "link", "set", "eth1", "up")
+	n.configure("a", "delete interfaces eth1 disable")
 	reaches("the uplink is back", "a", "b")
 
 	docker(t, "pause", prefix+"a")

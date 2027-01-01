@@ -43,6 +43,9 @@ func (s *segment) host(n byte) *host {
 func (h *host) Links(names []string) (map[string]*Link, error) {
 	h.net.mu.Lock()
 	defer h.net.mu.Unlock()
+	if h.down["links"] {
+		return nil, errors.New("interrupted")
+	}
 	out := map[string]*Link{}
 	for _, name := range names {
 		out[name] = h.link(name)
@@ -126,6 +129,16 @@ var (
 	gateway6 = netip.MustParseAddr("fe80::1")
 )
 
+// changes are those of addresses, on all hosts.
+func (s *segment) changes() (n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, h := range s.hosts {
+		n += h.changes
+	}
+	return n
+}
+
 // holders are the last bytes of the routers that have the address.
 func (s *segment) holders(a netip.Addr) (out []int) {
 	s.mu.Lock()
@@ -151,8 +164,11 @@ func daemon(t *testing.T, h *host, g []Group) (*Agent, func()) {
 	a := New(slog.New(slog.DiscardHandler), &supervise.Supervisor{}, h)
 	a.HasRoute = func(context.Context, string, netip.Prefix) (bool, error) {
 		h.net.mu.Lock()
-		there, slow := !h.down["route"], h.down["bird"]
+		there, slow, restarts := !h.down["route"], h.down["bird"], h.down["birdc"]
 		h.net.mu.Unlock()
+		if restarts {
+			return false, errors.New("connection refused")
+		}
 		if slow {
 			time.Sleep(2 * time.Second)
 			return false, errors.New("timeout")
@@ -195,7 +211,7 @@ func TestAgent(t *testing.T) {
 		}
 
 		// A commit that changes something else, and a restart, move nothing.
-		before := h1.changes + h2.changes
+		before := s.changes()
 		a1.Configure(group(200, uplink...))
 		time.Sleep(time.Minute)
 		stop1()
@@ -203,7 +219,7 @@ func TestAgent(t *testing.T) {
 		a1, stop1 = daemon(t, h1, group(200, uplink...))
 		time.Sleep(time.Minute)
 		want("after a restart", 11)
-		if got := h1.changes + h2.changes; got != before {
+		if got := s.changes(); got != before {
 			t.Errorf("%d changes of addresses", got-before)
 		}
 
@@ -232,15 +248,36 @@ func TestAgent(t *testing.T) {
 		want("the cable is back", 11)
 
 		// BIRD does not answer for a while, on either side.
-		before = h1.changes + h2.changes
+		before = s.changes()
 		for _, h := range s.hosts {
 			set(h, "bird", true)
 			time.Sleep(30 * time.Second)
 			set(h, "bird", false)
 			time.Sleep(time.Second)
 		}
-		if got := h1.changes + h2.changes; got != before {
+		if got := s.changes(); got != before {
 			t.Errorf("%d changes of addresses while BIRD is slow", got-before)
+		}
+
+		// Neither does it after a commit that tracks another route, nor after a restart of the
+		// daemon. The interfaces cannot be read at first either.
+		before = s.changes()
+		set(h1, "birdc", true)
+		a1.Configure(group(200, append(uplink[:2:2], Track{Route: netip.MustParsePrefix("10.0.0.0/8")})...))
+		time.Sleep(8 * time.Second)
+		set(h1, "birdc", false)
+		time.Sleep(5 * time.Second)
+		stop1()
+		time.Sleep(time.Second)
+		set(h1, "birdc", true)
+		set(h1, "links", true)
+		a1, stop1 = daemon(t, h1, group(200, uplink...))
+		time.Sleep(900 * time.Millisecond)
+		set(h1, "birdc", false)
+		set(h1, "links", false)
+		time.Sleep(20 * time.Second)
+		if got := s.changes(); got != before {
+			t.Errorf("%d changes of addresses while BIRD starts", got-before)
 		}
 
 		// Some packets are lost, so the other one takes the address for a moment. Hosts have to
@@ -312,6 +349,41 @@ func TestDeaf(t *testing.T) {
 			t.Errorf("still deaf: %+v", a.Status())
 		}
 		stop()
+	})
+}
+
+// TestNoAnswer: without BIRD, a router takes part, but others go first.
+func TestNoAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		h := s.host(11)
+		h.down["birdc"] = true
+		a, stop := daemon(t, h, group(200, Track{Route: netip.MustParsePrefix("0.0.0.0/0")}))
+		time.Sleep(15 * time.Second)
+		if l := a.Status(); l[0].State != Active || l[0].Priority != 1 || len(l[0].Missing) != 1 {
+			t.Errorf("%+v", l)
+		}
+		stop()
+	})
+}
+
+// TestPartRestarts: if only this part of the daemon starts again, it goes on.
+func TestPartRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		h := s.host(11)
+		a, stop := daemon(t, h, group(200))
+		time.Sleep(10 * time.Second)
+		stop()
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { a.Run(ctx); close(done) }()
+		time.Sleep(10 * time.Second)
+		if l := a.Status(); l[0].State != Active || l[0].Changes != 2 {
+			t.Errorf("%+v", l)
+		}
+		stop()
+		<-done
 	})
 }
 
