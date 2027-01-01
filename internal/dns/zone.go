@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -121,6 +122,17 @@ var signing = map[string]bool{"RRSIG": true, "NSEC": true, "NSEC3": true, "NSEC3
 // numbered are other names for the same types (RFC 3597).
 var numbered = map[string]string{"TYPE46": "RRSIG", "TYPE47": "NSEC", "TYPE48": "DNSKEY", "TYPE50": "NSEC3", "TYPE51": "NSEC3PARAM"}
 
+// typeName returns the usual name of a type. Knot ignores zeros in front of its number.
+func typeName(w string) string {
+	w = strings.ToUpper(w)
+	if n, ok := strings.CutPrefix(w, "TYPE"); ok {
+		if n = strings.TrimLeft(n, "0"); n != "" {
+			w = "TYPE" + n
+		}
+	}
+	return cmp.Or(numbered[w], w)
+}
+
 // recordType finds the type after the TTL and the class, which may have any order.
 func recordType(words []string) string {
 	for _, w := range words {
@@ -128,10 +140,7 @@ func recordType(words []string) string {
 		if w[0] >= '0' && w[0] <= '9' || w == "IN" {
 			continue
 		}
-		if n, ok := numbered[w]; ok {
-			return n
-		}
-		return w
+		return typeName(w)
 	}
 	return ""
 }

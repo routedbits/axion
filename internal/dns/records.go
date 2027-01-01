@@ -66,11 +66,10 @@ func edit(zone, text string, c Change, r Records, v Values) (out, edited string,
 	if !inside(owner, apex) {
 		return "", "", ContentError{What: fmt.Sprintf("%s is not in the zone %s", r.Name, zone)}
 	}
-	kind := strings.ToUpper(r.Type)
+	kind := typeName(r.Type)
 	if !validType.MatchString(kind) || kind == "IN" {
 		return "", "", ContentError{What: fmt.Sprintf("%q is not a type of records", r.Type)}
 	}
-	kind = cmp.Or(numbered[kind], kind)
 	if signing[kind] {
 		return "", "", ContentError{What: kind + " is not possible here, the router makes these records itself"}
 	}

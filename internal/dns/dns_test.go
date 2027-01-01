@@ -33,6 +33,7 @@ func TestCheck(t *testing.T) {
 		{"origin outside", "example.net", head + "$ORIGIN example.org.\nwww A 192.0.2.1\n", "line 6: www is not in the zone example.net"},
 		{"endless origin", "example.net", head + strings.Repeat("$ORIGIN a\n", 200), "line 126: a name has more than 255 bytes"},
 		{"signature", "example.net", head + "www 300 IN TYPE46 \\# 0\n", "line 5: RRSIG is not possible here, the router makes these records itself"},
+		{"key with zeros", "example.net", head + "@ type00048 \\# 6 01010d000102\n", "line 5: DNSKEY is not possible here, the router makes these records itself"},
 		{"quotation", "example.net", head + "www TXT \"a\nb\"\n", "line 5: a quotation mark that is never closed"},
 		{"parenthesis", "example.net", head + "www TXT ( \"a\"\n", "line 6: a parenthesis that is never closed"},
 		{"too large", "example.net", head + strings.Repeat(";\n", MaxZone/2), "the zone is larger than 1048576 bytes"},
