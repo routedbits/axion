@@ -28,6 +28,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show instances` | Routing instances (VRF) | yes |
 | `show interfaces` | Interface state | yes |
 | `show interfaces addresses` | Addresses of all interfaces | yes |
+| `show interfaces offload` | What the network card does by itself, its queues, and the processors behind them | yes |
 | `show interfaces router-advertisement` | Interfaces where hosts are told about this router | yes |
 | `show interfaces pluggables` | Modules in all interfaces: type, light levels, temperature | yes |
 | `show lldp neighbors` | Who is connected where | yes |

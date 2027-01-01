@@ -248,6 +248,14 @@ func (Feature) Schema() []*schema.Node {
 			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN only)", Kind: schema.Leaf, Type: macType},
 			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
 			{Name: "duplex", Help: "Duplex mode for a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
+			{Name: "offload", Help: "What the network card does for the processors, if its defaults do not fit (ethN only)", Children: []*schema.Node{
+				{Name: "no-receive-checksum", Help: "Check the checksums of received packets with the processor", Kind: schema.Flag},
+				{Name: "no-transmit-checksum", Help: "Calculate the checksums of sent packets with the processor", Kind: schema.Flag},
+				{Name: "no-receive-merge", Help: "Do not join received packets of a connection (GRO, LRO)", Kind: schema.Flag},
+				{Name: "no-transmit-segmentation", Help: "Do not split large packets on sending (TSO, GSO)", Kind: schema.Flag},
+				{Name: "queues", Help: "Number of queues, which different processors serve (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(1, 1024)},
+				{Name: "ring-size", Help: "Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(16, 65536)},
+			}},
 			family,
 			{Name: "unit", Help: "Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
 				description,
@@ -320,7 +328,7 @@ func (Feature) Validate(c *config.Node) []error {
 			}
 		}
 		if kindOf(i.Name) != netif.Ethernet {
-			for _, name := range []string{"mac-address", "speed", "duplex"} {
+			for _, name := range []string{"mac-address", "speed", "duplex", "offload"} {
 				if i.Has(name) {
 					fail("%s is only possible on ethN interfaces", name)
 				}
@@ -564,6 +572,11 @@ func (f Feature) setCard(l netif.Link, mac, speed, duplex string) error {
 	return errors.Join(errs...)
 }
 
+func offloads(i Interface) netif.Offloads {
+	n := i.Get("offload")
+	return netif.Offloads{NoRxChecksum: n.Has("no-receive-checksum"), NoTxChecksum: n.Has("no-transmit-checksum"), NoRxMerge: n.Has("no-receive-merge"), NoTxSegmentation: n.Has("no-transmit-segmentation"), Queues: n.Int("queues", 0), RingSize: n.Int("ring-size", 0)}
+}
+
 func (f Feature) shape(l netif.Link, rate string) error {
 	var want, have uint64
 	if rate != "" {
@@ -583,7 +596,7 @@ func (f Feature) shape(l netif.Link, rate string) error {
 }
 
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.Net.SetOffloads(l.Name, netif.Offloads{}), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
 	if l.Instance != "" {
 		errs = append(errs, f.Net.SetInstance(l.Name, ""))
 	}
@@ -637,10 +650,14 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 	if f.Shared != nil && (kind == netif.Ethernet || kind == netif.VLAN) {
 		f.Shared[i.Name] = true
 	}
+	var offloadErr error
 	if kind == netif.Ethernet {
 		if err := f.setCard(*l, i.Str("mac-address"), i.Str("speed"), i.Str("duplex")); err != nil {
 			return err
 		}
+		// The card may be another one than when this was configured. The router
+		// must stay reachable without it.
+		offloadErr = f.Net.SetOffloads(i.Name, offloads(i))
 	}
 	if l.Instance != instance {
 		if err := f.Net.SetInstance(i.Name, instance); err != nil {
@@ -695,7 +712,7 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 			want = append(want, a)
 		}
 	}
-	return f.syncAddresses(*l, want)
+	return errors.Join(offloadErr, f.syncAddresses(*l, want))
 }
 
 // minMTU6 is the least that the kernel needs for IPv6. Below, it drops all its addresses.

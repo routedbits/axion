@@ -199,6 +199,9 @@ func TestShowState(t *testing.T) {
 		"request system service restart ntp":                      {""},
 		"show interfaces eth0.200":                                {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
 		"show interfaces eth0 plug":                               {"eth0: SFP ACME LR"},
+		"show interfaces eth0 offload":                            {"received on, sent off", "TCP on, other not possible", "GRO on, LRO not possible", "2 of 4", "256 of 4,096", "0      1,234,567  8        -", "0          9\n"},
+		"show interfaces offload":                                 {"eth0:"},
+		"show interfaces dum0 offload":                            {"No network card"},
 		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm\n  Read 12s ago\n", "Received power     -19 dBm  warning", "Laser bias"},
 		"show interfaces dum0 pluggables":                         {"No pluggable module"},
 		"show firewall":                                           {"Tracked connections: 12 of 1000"},
@@ -212,7 +215,7 @@ func TestShowState(t *testing.T) {
 		"show system version":                                     {"Axion:    1.0", "BIRD:     3.4.1-r0", "Slot:     a", "SHA-256:  c0ffee"},
 		"show bgp summary":                                        {"Neighbors: 2, 1 established", "destinations", "192.0.2.2  65001  Established", "inet           4       3           2", "192.0.2.3  65002  Active"},
 		"show bgp neighbor":                                       {"192.0.2.2, AS 65001", "192.0.2.3, AS 65002"},
-		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "10.0.0.0/8, not active, static", "2 of 3 routes are shown."},
+		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "RPKI:                  valid", "10.0.0.0/8, not active, static", "Inactive reason:  lower preference", "2 of 3 routes are shown."},
 		"clear bgp neighbor 192.0.2.2 soft":                       {""},
 		"request system service restart bird":                     {""},
 	} {

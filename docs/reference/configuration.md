@@ -96,6 +96,13 @@ Network interfaces.
 | `interfaces <ethN|dumN|wgN|greN|ipipN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN only) |
 | `interfaces <ethN|dumN|wgN|greN|ipipN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
 | `interfaces <ethN|dumN|wgN|greN|ipipN> duplex full \| half` | Duplex mode for a fixed speed |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> offload` | What the network card does for the processors, if its defaults do not fit (ethN only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> offload no-receive-checksum` | Check the checksums of received packets with the processor |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> offload no-transmit-checksum` | Calculate the checksums of sent packets with the processor |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> offload no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> offload no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> offload queues <1..1024>` | Number of queues, which different processors serve (default: that of the driver) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> offload ring-size <16..65536>` | Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver) |
 | `interfaces <ethN|dumN|wgN|greN|ipipN> family inet \| inet6` | Protocol family |
 | `interfaces <ethN|dumN|wgN|greN|ipipN> family inet \| inet6 address <address/length>` | Interface address |
 | `interfaces <ethN|dumN|wgN|greN|ipipN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN and its units only) |

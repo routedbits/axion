@@ -138,8 +138,8 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) (bird.Page, error
 	}
 	return bird.Page{Total: 3, Truncated: true, Routes: []*bird.Route{
 		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP",
-			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true},
-		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 200},
+			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true, RPKI: "valid"},
+		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 50, InactiveReason: bird.ByPreference},
 	}}, nil
 }
 
@@ -271,6 +271,18 @@ func (m *Machine) ClearCache(_ context.Context, server string) error {
 // Neighbors implements api.Status.
 func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 	return []netif.Neighbor{{Address: netip.MustParseAddr("192.0.2.2"), MAC: "02:00:00:00:00:02", Interface: "eth0", State: "reachable"}}, nil
+}
+
+// Offloading implements api.Status.
+func (*Machine) Offloading(name string) ([]netif.Offloading, error) {
+	if name != "" && name != "eth0" {
+		return []netif.Offloading{}, nil
+	}
+	return []netif.Offloading{{
+		Interface: "eth0", Driver: "e1000", Queues: netif.Amount{Have: 2, Max: 4}, RxRing: netif.Amount{Have: 256, Max: 4096},
+		Features: []netif.Feature{{Name: "rx-checksum", On: true}, {Name: "tx-checksum-ipv4"}, {Name: "tx-tcp-segmentation", On: true}, {Name: "rx-gro", On: true}, {Name: "rx-lro", Fixed: true}},
+		Counters: []netif.QueueCounters{{Queue: 0, RxPackets: new(uint64(1234567)), RxDropped: new(uint64(8))}, {Queue: 1, TxPackets: new(uint64(3))}}, Interrupts: []uint64{9, 0},
+	}}, nil
 }
 
 // Pluggables implements api.Status.
