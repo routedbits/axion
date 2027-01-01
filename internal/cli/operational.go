@@ -75,6 +75,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
+			{name: "sflow", help: "Samples of the traffic for collectors", run: noArgs(showSFlow), data: true},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
 				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
@@ -94,6 +95,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
 			}},
 			{name: "users", help: "Who is logged in, and from where", run: noArgs(showUsers), data: true},
+			{name: "vrrp", help: "Addresses that this router shares with others, and who has them", run: noArgs(showVRRP(false)), data: true, sub: []*command{
+				{name: "detail", help: "Also priorities, and why the state has changed", run: noArgs(showVRRP(true)), data: true},
+			}},
 			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard), data: true},
 		}},
 		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{

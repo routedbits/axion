@@ -164,7 +164,9 @@ type queue struct {
 }
 
 func listQueues() ([]queue, error) {
-	msgs, err := shaperRequest(unix.RTM_GETQDISC, unix.NLM_F_DUMP, 0, netlink.HANDLE_ROOT).Execute(unix.NETLINK_ROUTE, unix.RTM_NEWQDISC)
+	msgs, err := whole(func() ([][]byte, error) {
+		return shaperRequest(unix.RTM_GETQDISC, unix.NLM_F_DUMP, 0, netlink.HANDLE_ROOT).Execute(unix.NETLINK_ROUTE, unix.RTM_NEWQDISC)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list queues: %w", err)
 	}
@@ -182,13 +184,9 @@ func listQueues() ([]queue, error) {
 
 // classesOn lists the classes of an interface by their handle.
 func classesOn(index int) (map[uint32]*netlink.HtbClass, error) {
-	l, err := netlink.ClassList(&netlink.GenericLink{LinkAttrs: netlink.LinkAttrs{Index: index}}, 0)
-	for range 10 {
-		if !errors.Is(err, netlink.ErrDumpInterrupted) {
-			break
-		}
-		l, err = netlink.ClassList(&netlink.GenericLink{LinkAttrs: netlink.LinkAttrs{Index: index}}, 0)
-	}
+	l, err := whole(func() ([]netlink.Class, error) {
+		return netlink.ClassList(&netlink.GenericLink{LinkAttrs: netlink.LinkAttrs{Index: index}}, 0)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list classes: %w", err)
 	}
