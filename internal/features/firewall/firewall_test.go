@@ -170,7 +170,7 @@ func TestRealNFT(t *testing.T) {
 	}
 	ctx := context.Background()
 	f := New(nft.Exec)
-	for _, text := range []string{"", full, protected, tunnels, ""} {
+	for _, text := range []string{"", full, protected, checked, tunnels, ""} {
 		c := parse(t, text)
 		if err := f.Check(ctx, c); err != nil {
 			t.Fatalf("%v\n%s", err, Render(c))
@@ -390,4 +390,30 @@ routing-instances { ask { interface eth81; } answer { interface eth82; } }`)))
 	if _, err := c.Read(make([]byte, 10)); err != nil {
 		t.Errorf("no answer: %v", err)
 	}
+}
+
+const checked = `interfaces { eth1; eth2 { unit 100 { vlan-id 100; } } }
+firewall { control-plane { disable; } source-check { interface eth1 { inet strict; inet6 loose; } interface eth2.100 { inet6 strict; } } }`
+
+func TestSourceCheck(t *testing.T) {
+	c := parse(t, checked)
+	testutil.WantErrors(t, (&Feature{}).Validate(c))
+	text, filters := render(c)
+	for _, want := range []string{
+		"hook prerouting priority raw - 10;", "ip6 saddr { ::, fe80::/10 } accept",
+		"chain source_eth1 {\n\t\tmeta nfproto ipv4 fib saddr . iif oif missing counter name c_source-check/eth1/inet drop\n",
+		`meta nfproto ipv6 fib saddr oif missing counter name c_source-check/eth1/inet6 drop`,
+		"chain source_eth2.100 {\n\t\tmeta nfproto ipv6 fib saddr . iif oif missing counter name c_source-check/eth2.100/inet6 drop\n",
+		`iifname vmap { "eth1" : jump source_eth1, "eth2.100" : jump source_eth2.100 }`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if len(filters) != 1 || filters[0].Name != SourceCheck || len(filters[0].Terms) != 3 {
+		t.Errorf("filters: %+v", filters)
+	}
+	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, `interfaces { eth1; }
+firewall { filter source-check; source-check { interface eth1; interface eth1.5 { inet loose; } } }`)),
+		"interface eth1: inet or inet6", "interface eth1.5: there is no such interface", "filter source-check: this name is reserved")
 }
