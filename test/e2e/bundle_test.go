@@ -13,6 +13,7 @@ import (
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/probe"
 )
 
 // TestBundle connects two routers by two cables and cuts one, without either of them losing
@@ -111,10 +112,25 @@ protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
 	if n, after := sessions(); n != 2 || after != before {
 		t.Errorf("the sessions did not survive the commits: %d, %s, %s", n, before, after)
 	}
-	v1.run("show interfaces bond0")
-	v1.shown(`Partner: +52:54:00:00:02:01`)
-	v1.run("ping 198.51.100.2 vrf red count 2", "ping 2001:db8:5::2 vrf red count 2")
-	v1.shown(`(?s)2 packets.* 0% packet loss.*2 packets.* 0% packet loss`)
+	interfaces, err := client.Get[[]api.Interface](ctx, r1, "/v1/interfaces", nil)
+	check(t, err)
+	for _, i := range interfaces {
+		if b := i.Bundled; b != nil && (b.Partner != "52:54:00:00:02:01" || !b.Fast || b.Passive || b.Minimum != 1) {
+			t.Errorf("%s: %+v", i.Name, b)
+		}
+	}
+	for _, target := range []string{"198.51.100.2", "2001:db8:5::2"} {
+		answers := 0
+		check(t, client.Stream(ctx, r1, "POST", "/v1/probe", nil, api.ProbeRequest{Target: target, Instance: "red", Count: 2, IntervalMS: 200}, func(e api.ProbeEvent) error {
+			if e.Result != nil && e.Result.Kind == probe.Reply {
+				answers++
+			}
+			return nil
+		}))
+		if answers != 2 {
+			t.Errorf("%d answers from %s", answers, target)
+		}
+	}
 
 	// The interface of this very connection becomes a part of a bundle, and comes back.
 	check(t, r1.Load(ctx, "set", "merge", strings.NewReader(`delete interfaces eth0
