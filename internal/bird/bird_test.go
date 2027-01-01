@@ -576,7 +576,7 @@ func TestBMP(t *testing.T) {
 	}()
 	d := start(t, fmt.Sprintf(`router id 1.1.1.1; protocol device {}
 protocol bmp bmp_x { description "x"; vrf default; station address ip 127.0.0.1 port %d; monitoring rib in pre_policy; monitoring rib in post_policy; }
-protocol bgp b { local 127.0.0.1 as 65001; neighbor 127.0.0.2 port %d as 65002; multihop; connect delay time 1; ipv4 { import table on; import all; export none; }; ipv6 { import table on; import all; export none; }; }`,
+protocol bgp b { local 127.0.0.1 port 17905 as 65001; neighbor 127.0.0.2 port %d as 65002; multihop; connect delay time 1; ipv4 { import table on; import all; export none; }; ipv6 { import table on; import all; export none; }; }`,
 		collectorPort, neighborPort))
 	complete := func() bool {
 		mu.Lock()

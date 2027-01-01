@@ -131,7 +131,10 @@ func TestTraffic(t *testing.T) {
 		check(netlink.NeighAdd(&netlink.Neigh{LinkIndex: link(name).Attrs().Index, State: netlink.NUD_PERMANENT, IP: net.ParseIP(a[1]), HardwareAddr: net.HardwareAddr{2, 0, 0, 0, 0, 2}}))
 	}
 
-	// Two collectors, and one that nobody can reach.
+	// Two collectors, and one that nobody can reach, even if a test beside has a default route.
+	nowhere := netlink.Route{Dst: &net.IPNet{IP: net.IPv4(203, 0, 113, 1).To4(), Mask: net.CIDRMask(32, 32)}, Type: unix.RTN_UNREACHABLE}
+	check(netlink.RouteAdd(&nowhere))
+	t.Cleanup(func() { _ = netlink.RouteDel(&nowhere) })
 	var mu sync.Mutex
 	var samples []heard
 	datagrams := 0
