@@ -109,10 +109,9 @@ documentation changes, just its own tests run, and the other checks pass at once
 All of this runs on machines of GitHub. Pull requests can contain anything, so never let them
 run on your own.
 
-GitHub enforces checks in private repositories with a paid plan only. With one, or once the
-repository is public, protect `main`: require a pull request with one approval and the checks
-*All passed* and *Title*. Until then it is up to whoever merges. Allow squash merges only, so
-that titles become the commits.
+Settings of the repository on GitHub: protect `main`, so that it requires a pull request and the
+checks *All passed* and *Title*, but no approval. Allow squash merges only, so that titles become
+the commits. Delete branches automatically once they are merged.
 
 ## Release
 
@@ -135,8 +134,8 @@ The notes become part of the images: `help releases` shows them.
 
 The container image gets the version as its tag, and `latest` unless it is a pre-release. If you
 give up a release whose image was pushed already, delete that version under *Packages*. The
-visibility of the image is a setting of its own there: it stays private if the repository becomes
-public.
+visibility of the image is a setting of its own there, and must be public, so that nobody needs a
+login to pull it.
 
 To try the whole process, use a version such as `v1.2.3-rc.1` and select *Set as a pre-release*.
 

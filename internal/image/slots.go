@@ -191,6 +191,26 @@ func (s *Slots) write(slot string, bundle io.Reader) (*Manifest, error) {
 	return m, errors.Join(err, p.Close())
 }
 
+// flushEvery is how much of an image may wait in memory for the disk.
+const flushEvery = 4 << 20
+
+// flusher writes to the disk in between. Otherwise an image fills the memory
+// of a small machine, which then has to read its programs again and again.
+type flusher struct {
+	io.Writer
+	sync    func() error
+	waiting int
+}
+
+func (f *flusher) Write(b []byte) (int, error) {
+	n, err := f.Writer.Write(b)
+	f.waiting += n
+	if err == nil && f.waiting >= flushEvery {
+		f.waiting, err = 0, f.sync()
+	}
+	return n, err
+}
+
 // writeVerified writes a bundle such that nobody can boot it, or read files in
 // it, before it is verified: the boot loader does not check signatures. That
 // also holds if the power fails in between.
@@ -211,7 +231,7 @@ func writeVerified(p Partition, bundle io.Reader, keys Keys) (*Manifest, error) 
 		return nil, err
 	}
 	head = head[:n]
-	if err := copyLimited(io.NewOffsetWriter(p, headLen), bundle, size-headLen); err != nil {
+	if err := copyLimited(&flusher{Writer: io.NewOffsetWriter(p, headLen), sync: p.Sync}, bundle, size-headLen); err != nil {
 		return nil, err
 	}
 	if err := p.Sync(); err != nil {
