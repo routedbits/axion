@@ -157,6 +157,48 @@ func TestLinkLocal(t *testing.T) {
 	}
 }
 
+// TestKernelAddresses changes addresses in ways in which the kernel may lose them.
+func TestKernelAddresses(t *testing.T) {
+	testutil.RequireNamespace(t)
+	k := netif.Kernel{}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(k.Create("dum8", netif.Dummy))
+	defer func() { must(k.Delete("dum8")) }()
+	must(k.SetUp("dum8", true))
+	get := func() netif.Link {
+		t.Helper()
+		links, err := k.Links()
+		must(err)
+		return *find(links, "dum8")
+	}
+	// The same address as that of the kernel would be, which goes away after the card got
+	// another MAC address.
+	old := netif.LinkLocal(get().MAC)
+	must(k.DelAddress("dum8", old))
+	must(k.AddAddress("dum8", old))
+	must(k.SetMAC("dum8", "02:00:5e:00:53:08"))
+	own := netip.MustParsePrefix("fe80::5eff:fe00:5308/64")
+	for _, want := range [][]netip.Prefix{
+		{}, prefixes("fe80::1/64", "2001:db8::1/64", "192.0.2.1/24"), prefixes("fe80::1/128", "2001:db8::1/48", "192.0.2.1/25"), prefixes("fe80::1/64"), {},
+	} {
+		must(Feature{Net: k}.syncAddresses(get(), want))
+		got := get().Addresses
+		for _, a := range append([]netip.Prefix{own}, want...) {
+			if !slices.Contains(got, a) {
+				t.Errorf("want %v, got %v", want, got)
+			}
+		}
+		if len(got) != len(want)+1 {
+			t.Errorf("want %v, got %v", want, got)
+		}
+	}
+}
+
 func newKernel() *fakeNet {
 	return &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{
 		{Name: "eth0", Kind: netif.Ethernet, MTU: 1500, Addresses: prefixes("fe80::1/64", "192.0.2.9/24")},

@@ -649,21 +649,44 @@ func (f Feature) configure(instance string, i Interface) error {
 // syncAddresses adds before it removes, to keep sessions that can survive.
 func (f Feature) syncAddresses(l netif.Link, want []netip.Prefix) error {
 	var errs []error
-	for _, a := range want {
-		if !slices.Contains(l.Addresses, a) {
-			if err := f.Net.AddAddress(l.Name, a); err != nil {
-				errs = append(errs, fmt.Errorf("add address %s: %w", a, err))
-			}
-		}
-	}
-	for _, a := range l.Addresses {
-		// The kernel has its own link-local IPv6 address on each interface.
-		if slices.Contains(want, a) || a.Addr().Is6() && a.Addr().IsLinkLocalUnicast() && !slices.Contains(l.Assigned, a) {
-			continue
-		}
+	remove := func(a netip.Prefix) {
 		if err := f.Net.DelAddress(l.Name, a); err != nil {
 			errs = append(errs, fmt.Errorf("remove address %s: %w", a, err))
 		}
+	}
+	add := func(a netip.Prefix) {
+		if err := f.Net.AddAddress(l.Name, a); err != nil {
+			errs = append(errs, fmt.Errorf("add address %s: %w", a, err))
+		}
+	}
+	have := slices.Clone(l.Addresses)
+	for _, a := range want {
+		if slices.Contains(have, a) {
+			continue
+		}
+		// The kernel has an IPv6 address only once, and keeps the length that it had.
+		if i := slices.IndexFunc(have, func(h netip.Prefix) bool { return a.Addr().Is6() && h.Addr() == a.Addr() }); i >= 0 {
+			remove(have[i])
+			have = slices.Delete(have, i, i+1)
+		}
+		add(a)
+	}
+	linkLocal := func(a netip.Prefix) bool { return a.Addr().Is6() && a.Addr().IsLinkLocalUnicast() }
+	kept, gone := slices.ContainsFunc(want, linkLocal), false
+	for _, a := range have {
+		switch {
+		case slices.Contains(want, a):
+		case linkLocal(a) && !slices.Contains(l.Assigned, a): // the kernel's own
+			kept = true
+		default:
+			remove(a)
+			gone = gone || linkLocal(a)
+		}
+	}
+	// Without one, there is no neighbor discovery. The kernel makes its own only when the
+	// link comes up, and not if there was the same already.
+	if own := netif.LinkLocal(l.MAC); gone && !kept && own.IsValid() {
+		add(own)
 	}
 	return errors.Join(errs...)
 }

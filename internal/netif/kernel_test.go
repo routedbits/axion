@@ -70,15 +70,12 @@ func TestKernelDummy(t *testing.T) {
 	}
 }
 
-// TestKernelVLAN sends packets through a virtual cable, with one tag and two.
 func TestKernelLinkLocal(t *testing.T) {
 	k := requireNamespace(t)
 	must(t, k.Create("dum7", Dummy))
 	defer func() { must(t, k.Delete("dum7")) }()
 	l := link(t, k, "dum7")
-	mac, err := net.ParseMAC(l.MAC)
-	must(t, err)
-	same, other := netip.PrefixFrom(linkLocal(mac), 64), netip.MustParsePrefix("fe80::1234/64")
+	same, other := LinkLocal(l.MAC), netip.MustParsePrefix("fe80::1234/64")
 	must(t, k.SetUp("dum7", true))
 	if l = link(t, k, "dum7"); !slices.Equal(l.Addresses, []netip.Prefix{same}) || len(l.Assigned) != 0 {
 		t.Errorf("of the kernel: %v, assigned %v", l.Addresses, l.Assigned)
@@ -92,6 +89,7 @@ func TestKernelLinkLocal(t *testing.T) {
 	}
 }
 
+// TestKernelVLAN sends packets through a virtual cable, with one tag and two.
 func TestKernelVLAN(t *testing.T) {
 	k := requireNamespace(t)
 	must(t, netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth70"}, PeerName: "eth71"}))
