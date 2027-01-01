@@ -42,6 +42,18 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 		fmt.Fprintf(chains, "\tchain tunnel_source {\n\t\ttype filter hook output priority raw; policy accept;\n%s\t}\n", source.String())
 	}
 
+	// The kernel copies the mark to what carries a packet through a GRE or IPIP tunnel. That
+	// one has a route of its own, maybe in another instance. After NAT, which has marks, too.
+	var carried strings.Builder
+	if slices.ContainsFunc(tunnels, func(o interfaces.Outer) bool { return o.Mark() != 0 }) {
+		for _, t := range interfaces.Carriers(root) {
+			fmt.Fprintf(&carried, "\t\toifname %q meta mark set 0\n", t.Name)
+		}
+	}
+	if carried.Len() > 0 {
+		fmt.Fprintf(chains, "\tchain tunnel_marks {\n\t\ttype filter hook postrouting priority 110; policy accept;\n%s\t}\n", carried.String())
+	}
+
 	// Sockets without an instance receive from all of them if a tunnel needs
 	// it, see netif.Backend.ReceiveFromInstances. In a container this may be so
 	// all the time, so the rules do not wait for such a tunnel.

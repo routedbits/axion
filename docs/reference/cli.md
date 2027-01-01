@@ -105,6 +105,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | Command | Purpose | JSON |
 |---|---|---|
 | `commit` | Activate the changes |  |
+| `copy` | Copy what has a name: copy <path> to <path> |  |
 | `delete` | Remove a statement |  |
 | `edit` | Move to a level of the hierarchy |  |
 | `exit` | Go up a level or leave configuration mode |  |
@@ -115,6 +116,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `load merge` | Add to the candidate, from the terminal or a URL |  |
 | `load replace` | Replace the candidate, from the terminal or a URL |  |
 | `load set` | Run set and delete commands, from the terminal or a URL |  |
+| `rename` | Give another name, also where it is used: rename <path> to <path> |  |
 | `rollback` | Load an earlier configuration (0: the active one) |  |
 | `run` | Run a command of operational mode, such as: run show interfaces |  |
 | `set` | Add or change a statement |  |
