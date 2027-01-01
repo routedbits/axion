@@ -651,6 +651,16 @@ type Route struct {
 	AIGP                string `json:"aigp,omitempty"`
 	// Other are attributes without a field above, as BIRD writes them.
 	Other []string `json:"other,omitempty"`
+
+	// RPKI is the result of origin validation: valid, invalid or unknown. Only known for the
+	// routes to a single destination.
+	RPKI string `json:"rpki,omitempty"`
+	// InactiveReason is one of the constants ByPreference and so on. Only known if all routes to
+	// the prefix were looked at.
+	InactiveReason string `json:"inactive_reason,omitempty"`
+
+	session string // protocol that it is from
+	metric  string // to the next hop, with the accumulated one
 }
 
 // Families of routes, in the words of the configuration.
@@ -710,7 +720,7 @@ const (
 	Received = "received"
 )
 
-var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+))?\]( \*)?.*?\((\d+)`)
+var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+))?\]( \*)?.*?\((\d+)[^)/]*(?:/(\d+))?`)
 
 func queryError(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrQuery}, args...)...)
@@ -829,6 +839,16 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	if which != "" && !q.OrLonger {
+		if err := d.validate(ctx, page.Routes); err != nil {
+			return Page{}, err
+		}
+	}
+	if q.View == "" && !q.Active && q.Neighbor == "" && !q.Filters() {
+		if err := d.explain(ctx, page.Routes); err != nil {
+			return Page{}, err
+		}
+	}
 	if q.View == Received {
 		for _, r := range page.Routes {
 			// The next hop has not been looked up yet.
@@ -855,6 +875,7 @@ func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
 			pref, _ := strconv.Atoi(m[7])
 			routes = append(routes, &Route{
 				Prefix: prefix, Type: m[2], Age: m[4], From: m[5], Active: m[6] != "", Preference: pref, NextHops: []string{},
+				session: m[3], metric: m[8],
 			})
 		} else if len(routes) > 0 {
 			routes[len(routes)-1].detail(strings.TrimSpace(l.text))

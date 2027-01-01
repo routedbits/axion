@@ -449,6 +449,31 @@ show route after 10.0.0.0/8    routes behind a prefix
 monitor bgp                    sessions and update rates, live
 ```
 
+### Why a route is not used
+
+`show route 192.0.2.1 detail` tells for each path that is not active what the active one is better
+at, as `Inactive reason`. Paths are compared in this order, and the first difference decides:
+
+1. Preference: static routes before BGP, for example
+2. There is a route to the next hop
+3. Not stale, which is what `long-lived-graceful-restart-time` keeps of a neighbor that is gone
+4. Higher local preference
+5. Lower accumulated IGP metric (AIGP)
+6. Shorter AS path; a set counts as one AS
+7. Origin: IGP, EGP, incomplete
+8. Lower MED, between paths from the same neighbor AS
+9. From an external neighbor
+10. Lower metric to the next hop
+11. Lower router ID of the neighbor, or originator ID
+12. Shorter cluster list
+13. Lower address of the neighbor
+
+The reason is missing if only some of the routes are asked for, such as those of one neighbor.
+In the API and JSON it is `inactive_reason`.
+
+With RPKI servers, `RPKI` is the state of the path, for an address or a prefix without `orlonger`.
+It is also there for `show route filtered` and the routes of a neighbor.
+
 ### Find routes
 
 | Question | Command |

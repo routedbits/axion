@@ -130,8 +130,8 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) (bird.Page, error
 	}
 	return bird.Page{Total: 3, Truncated: true, Routes: []*bird.Route{
 		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP",
-			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true},
-		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 200},
+			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true, RPKI: "valid"},
+		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 50, InactiveReason: bird.ByPreference},
 	}}, nil
 }
 
