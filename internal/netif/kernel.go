@@ -137,7 +137,7 @@ func (Kernel) Links() ([]Link, error) {
 			continue
 		}
 		link := Link{
-			Name: a.Name, Kind: kind(l), Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
+			Name: a.Name, Index: a.Index, Kind: kind(l), Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
 			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
 		}
