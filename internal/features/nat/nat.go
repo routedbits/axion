@@ -16,7 +16,6 @@ import (
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/schema"
-	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Directions.
@@ -250,44 +249,15 @@ func Render(c *config.Node) string {
 	return counters.String() +
 		"\tchain destination {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n" + chains[Destination].String() + "\t}\n" +
 		// The router knows which address to use for itself. BGP sessions
-		// would fail with another one.
-		"\tchain source {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tfib saddr type local accept\n" + tunnels(c) + chains[Source].String() + "\t}\n"
+		// would fail with another one, and so would tunnels. The address says
+		// less than this: whether it is local depends on the instance.
+		"\tchain own {\n\t\ttype filter hook output priority filter; policy accept;\n\t\tmeta mark set meta mark or " + own + "\n\t}\n" +
+		"\tchain source {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tmeta mark and " + own + " != 0 accept\n" + chains[Source].String() + "\t}\n"
 }
 
-// tunnels leaves the packets that carry tunnels alone. The kernel does not see
-// that an address in a routing instance is local.
-func tunnels(c *config.Node) string {
-	var marks []string
-	for _, o := range interfaces.Outers(c) {
-		if o.Mark() != 0 {
-			marks = append(marks, fmt.Sprintf("%#x", o.Mark()))
-		}
-	}
-	out := ""
-	if len(marks) > 0 {
-		out = "\t\tmeta mark " + nft.Set(marks) + " accept\n"
-	}
-	for _, t := range interfaces.Carriers(c) {
-		family := map[bool]string{true: "ip", false: "ip6"}[t.Remote.Is4()]
-		from := []string{family + " saddr " + t.Local.String()}
-		if !t.Local.IsValid() {
-			// The route decides: either the address of the interface that the
-			// packets leave by, or the one that is configured for all routes.
-			from[0] = "fib saddr . oif type local"
-			for _, i := range vrf.All(c) {
-				for _, a := range i.Node.Get("routing-options", "forwarding-table").Strs("source-address") {
-					if i.Name == t.Instance && netip.MustParseAddr(a).Is4() == t.Remote.Is4() {
-						from = append(from, family+" saddr "+a)
-					}
-				}
-			}
-		}
-		for _, f := range from {
-			out += fmt.Sprintf("\t\tmeta l4proto { gre, 4, 41 } %s %s daddr %s accept\n", f, family, t.Remote)
-		}
-	}
-	return out
-}
+// own is a bit in the mark of what the router itself sends. The marks of tunnels
+// may have it already, which is right: the router sends these packets.
+const own = "0x40000000"
 
 func (r rule) render(v4 bool) string {
 	var out []string

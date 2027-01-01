@@ -44,7 +44,7 @@ func TestMaximumRate(t *testing.T) {
 	f := New(nft.Exec)
 	check(f.Apply(t.Context(), parse(t, `firewall { output OUT; filter OUT { default-action accept;
   term slow { from { protocol udp; destination-port 7; } then { maximum-rate 16m; accept; } } } }`)))
-	t.Cleanup(func() { _ = New(nft.Exec).Apply(t.Context(), parse(t, "")) })
+	t.Cleanup(func() { unload(t) })
 
 	start, sent := time.Now(), 0
 	for time.Since(start) < time.Second {
@@ -129,7 +129,7 @@ func TestRateOfFragments(t *testing.T) {
 		}
 		return append(b, data...)
 	}
-	t.Cleanup(func() { _ = New(nft.Exec).Apply(t.Context(), parse(t, "")) })
+	t.Cleanup(func() { unload(t) })
 	for _, x := range []struct{ hook, to string }{{"forward", "10.9.47.2"}, {"input", "2001:db8:48::1"}, {"input", "10.9.48.1"}} {
 		if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); x.hook == "forward" && (err != nil || string(b) != "1\n") {
 			t.Log("the container does not forward packets")

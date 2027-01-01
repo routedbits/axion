@@ -3,11 +3,13 @@
 package e2e
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -144,6 +146,10 @@ func checkTracking(t *testing.T, c *client.Client) {
 		// Other connections come and go meanwhile, and a slow machine may lose packets.
 		if came < questions/2 || tt.tracked != (more > int64(came)*3/4) || !tt.tracked && more > questions/10 {
 			t.Errorf("%s, %s: tracked should be %v", tt.what, tt.to, tt.tracked)
+			routes, err := client.Get[json.RawMessage](ctx, c, "/v1/routes", url.Values{"instance": {"RED"}})
+			t.Logf("routes of RED: %s, %v", routes, err)
+			neighbors, err := client.Get[json.RawMessage](ctx, c, "/v1/neighbors", nil)
+			t.Logf("neighbors: %s, %v", neighbors, err)
 		}
 		last = more
 	}
@@ -154,7 +160,8 @@ func TestDNS(t *testing.T) {
 	const port, mainPort, redPort = "18476", "18477", "18478"
 	forwarded := nic(port)
 	forwarded[1] += ",hostfwd=udp:127.0.0.1:" + mainPort + "-10.0.2.15:53"
-	machine := args(drive(installed(t)), forwarded, []string{"-nic", "user,model=virtio-net-pci,net=10.0.3.0/24,hostfwd=udp:127.0.0.1:" + redPort + "-10.0.3.15:53"}, cable("02"), cable("03"))
+	// With 128 MB, the machine would mostly wait for memory.
+	machine := args([]string{"-m", "256"}, drive(installed(t)), forwarded, []string{"-nic", "user,model=virtio-net-pci,net=10.0.3.0/24,hostfwd=udp:127.0.0.1:" + redPort + "-10.0.3.15:53"}, cable("02"), cable("03"))
 	v := boot(t, machine...)
 	v.configure(management("dns1") + dnsServers)
 	c := remote(t, port)

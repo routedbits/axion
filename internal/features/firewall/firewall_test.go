@@ -179,6 +179,15 @@ func TestFiltersErrors(t *testing.T) {
 	}
 }
 
+// unload removes all rules. Without a configuration there are still some, and they
+// would stop the NAT of tests that run in the same network.
+func unload(t *testing.T) {
+	t.Helper()
+	if _, err := nft.Exec(context.Background(), "", "delete", "table", "inet", "axion"); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestRealNFT loads the ruleset into the kernel. It needs its own network
 // namespace, see "make test".
 func TestRealNFT(t *testing.T) {
@@ -186,6 +195,7 @@ func TestRealNFT(t *testing.T) {
 	if _, err := exec.LookPath("nft"); err != nil {
 		t.Skip("nft is not installed")
 	}
+	defer unload(t)
 	ctx := context.Background()
 	f := New(nft.Exec)
 	for _, text := range []string{"", full, protected, checked, tunnels, carriers, ""} {
@@ -389,7 +399,7 @@ func TestQuestionsInInstance(t *testing.T) {
 	ctx := context.Background()
 	check(f.Apply(ctx, parse(t, `interfaces { eth81; eth82; wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; routing-instance ask; } } }
 routing-instances { ask { interface eth81; } answer { interface eth82; } }`)))
-	defer func() { check(f.Apply(ctx, parse(t, ""))) }()
+	defer unload(t)
 
 	within := func(device string) func(string, string, syscall.RawConn) error {
 		return func(_, _ string, c syscall.RawConn) error {
@@ -523,7 +533,7 @@ func TestCarrierOfAnotherInstance(t *testing.T) {
 	address("gre12", "away", "10.85.2.2/24")
 
 	f := New(nft.Exec)
-	defer func() { check(f.Apply(context.Background(), parse(t, ""))) }()
+	defer unload(t)
 	check(f.Apply(context.Background(), parse(t, `interfaces { eth81; gre1 { tunnel { remote-address 10.84.0.2; key 1; } } gre2 { tunnel { remote-address 10.84.0.2; key 2; routing-instance carry; } } }
 routing-instances { carry { interface [ eth81 gre2 ]; } }`)))
 	received := func(name string) uint64 {
