@@ -315,6 +315,16 @@ func (broken) SetClasses(string, uint64, []netif.QueueClass) (int, error) {
 }
 
 func TestApplyErrors(t *testing.T) {
+	// Without classes, nobody needs a kernel that can do it.
+	old := func(_ context.Context, rules string, _ ...string) ([]byte, error) {
+		if rules != "" {
+			return nil, errors.New("not supported")
+		}
+		return []byte("table inet axion\n"), nil
+	}
+	if err := New(broken{}, old, func(map[string][]string) {}).Apply(t.Context(), parse(t, "")); err != nil {
+		t.Errorf("without classes: %v", err)
+	}
 	run := func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("syntax error") }
 	err := New(broken{}, run, func(map[string][]string) {}).Apply(t.Context(), parse(t, `interfaces { eth0 { shaping-rate 10m; } eth1 { shaping-rate 1m; } }
 class-of-service { interface eth0 { class a; } interface eth1 { class a; } }`))

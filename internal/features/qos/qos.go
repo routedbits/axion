@@ -285,7 +285,17 @@ func (f *Feature) load(ctx context.Context, rules string) error {
 	if f.active != nil && *f.active == rules {
 		return nil
 	}
-	f.active = nil
+	if f.active = nil; rules == "" {
+		// A kernel may not know the family netdev at all, which matters to nobody without classes.
+		have, err := f.run(ctx, "", "list", "tables")
+		if err != nil {
+			return fmt.Errorf("class-of-service: %w", err)
+		}
+		if !strings.Contains(string(have), " axion_qos\n") {
+			f.active = &rules
+			return nil
+		}
+	}
 	if _, err := f.run(ctx, ruleset(rules), "-f", "-"); err != nil {
 		return fmt.Errorf("class-of-service: %w", err)
 	}
