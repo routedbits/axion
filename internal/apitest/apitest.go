@@ -90,6 +90,8 @@ func (*Machine) Links() ([]netif.Link, error) {
 		{Name: "l2tp1", Kind: netif.L2TP, MTU: 1438, Addresses: []netip.Prefix{}, L2TP: &netif.L2TPSession{
 			L2TPTunnel: netif.L2TPTunnel{Encapsulation: netif.OverUDP, Local: netip.MustParseAddr("192.0.2.1"), Remote: netip.MustParseAddr("198.51.100.1"), LocalPort: 1701, RemotePort: 1702, Instance: "red", ID: 10, RemoteID: 20},
 			SessionID:  100, RemoteSessionID: 200, Cookie: "00112233", RemoteCookie: "44556677"}},
+		{Name: "vxlan10", Kind: netif.VXLAN, MTU: 1450, Addresses: []netip.Prefix{}, VXLAN: &netif.VXLANSegment{VNI: 10010, Local: netip.MustParseAddr("192.0.2.1"), Port: 4789, Instance: "red"},
+			Remotes: []netip.Addr{netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("203.0.113.1")}},
 		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
 	}, nil
 }
@@ -268,6 +270,11 @@ func (m *Machine) ClearCache(_ context.Context, server string) error {
 // Neighbors implements api.Status.
 func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 	return []netif.Neighbor{{Address: netip.MustParseAddr("192.0.2.2"), MAC: "02:00:00:00:00:02", Interface: "eth0", State: "reachable"}}, nil
+}
+
+// MACs implements api.Status.
+func (*Machine) MACs() ([]netif.LearnedMAC, error) {
+	return []netif.LearnedMAC{{MAC: "02:00:00:00:00:03", Interface: "vxlan10", Remote: netip.MustParseAddr("198.51.100.1")}}, nil
 }
 
 // Pluggables implements api.Status.

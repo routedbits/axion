@@ -733,6 +733,21 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	})
 }
 
+func showMACs(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]netif.LearnedMAC](ctx, s.Client, "/v1/mac-addresses", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("MAC address", "Interface", "Remote address")
+			for _, m := range l {
+				row(m.MAC, m.Interface, m.Remote)
+			}
+		})
+	})
+}
+
 func showAdvertisements(s *Shell, ctx context.Context) error {
 	l, err := client.Get[[]bird.Advertisement](ctx, s.Client, "/v1/router-advertisements", nil)
 	if err != nil {

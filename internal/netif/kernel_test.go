@@ -420,14 +420,25 @@ func TestCarriers(t *testing.T) {
 	}
 }
 
+// within makes a socket belong to a device.
+func within(device string) func(string, string, syscall.RawConn) error {
+	return func(_, _ string, c syscall.RawConn) error {
+		var err error
+		return errors.Join(c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), device) }), err)
+	}
+}
+
 // echo sends a UDP packet to a server of its own and waits for the answer.
 func echo(from, at, address string, size int) error {
-	within := func(device string) func(string, string, syscall.RawConn) error {
-		return func(_, _ string, c syscall.RawConn) error {
-			var err error
-			return errors.Join(c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), device) }), err)
-		}
+	server, err := serveEcho(at, address)
+	if err != nil {
+		return err
 	}
+	defer func() { _ = server.Close() }()
+	return ask(from, address, size)
+}
+
+func serveEcho(at, address string) (net.PacketConn, error) {
 	ctx := context.Background()
 	l := net.ListenConfig{Control: within(at)}
 	var server net.PacketConn
@@ -439,9 +450,8 @@ func echo(from, at, address string, size int) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() { _ = server.Close() }()
 	go func() {
 		b := make([]byte, 2000)
 		for {
@@ -452,6 +462,10 @@ func echo(from, at, address string, size int) error {
 			_, _ = server.WriteTo(b[:n], peer)
 		}
 	}()
+	return server, nil
+}
+
+func ask(from, address string, size int) (err error) {
 	for range 30 {
 		d := net.Dialer{Control: within(from)}
 		var c net.Conn

@@ -57,7 +57,16 @@ func (Kernel) Links() ([]Link, error) {
 				continue // of somebody else who shares the network with a container
 			}
 		}
+		var vxlan *VXLANSegment
+		var remotes []netip.Addr
+		if v, ok := l.(*netlink.Vxlan); ok {
+			if !vxlanNames.MatchString(a.Name) {
+				continue // of somebody else who shares the network with a container
+			}
+			vxlan, remotes = segment(v, names)
+		}
 		link := Link{
+			VXLAN: vxlan, Remotes: remotes,
 			L2TP: session,
 			Name: a.Name, Kind: kind, Tunnel: tunnel, Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
@@ -112,13 +121,15 @@ func (Kernel) Links() ([]Link, error) {
 
 // order puts VLANs behind the card that they belong to.
 func order(l Link) int {
-	if l.Kind == VLAN && l2tpNames.MatchString(strings.Split(l.Name, ".")[0]) {
+	if card := strings.Split(l.Name, ".")[0]; l.Kind == VLAN && l2tpNames.MatchString(card) {
 		return order(Link{Kind: L2TP})
+	} else if l.Kind == VLAN && vxlanNames.MatchString(card) {
+		return order(Link{Kind: VXLAN})
 	}
 	if l.Kind == VLAN {
 		return order(Link{Kind: Ethernet})
 	}
-	return slices.Index([]string{Ethernet, L2TP, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
+	return slices.Index([]string{Ethernet, L2TP, VXLAN, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
 }
 
 // compareNames compares numbers in names by their value: eth0, eth0.5,
@@ -131,7 +142,7 @@ func compareNames(a, b string) int {
 
 func kindOf(l netlink.Link) string {
 	switch l.Type() {
-	case Dummy, WireGuard, VRF, VLAN:
+	case Dummy, WireGuard, VRF, VLAN, VXLAN:
 		return l.Type()
 	case "device", "veth", "macvlan": // the latter in containers
 		if l2tpNames.MatchString(l.Attrs().Name) {
@@ -277,6 +288,9 @@ func (Kernel) Delete(name string) error {
 		defer l2tp.changing.Unlock()
 		return endL2TP(name)
 	}
+	vxlanRemotes.Lock()
+	delete(vxlanRemotes.of, name)
+	vxlanRemotes.Unlock()
 	return withLink(name, netlink.LinkDel)
 }
 

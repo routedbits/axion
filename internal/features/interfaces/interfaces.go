@@ -42,13 +42,13 @@ const (
 	number = `(0|[1-9][0-9]{0,3})` // leaves room for a unit
 	// The kernel makes a gre0 of its own.
 	virtual = `dum(0|[1-9][0-9]{0,11})|wg(0|[1-9][0-9]{0,12})|gre[1-9][0-9]{0,11}|ipip[1-9][0-9]{0,10}`
-	framed  = `(eth(0|[1-9][0-9]{0,3})|l2tp[1-9][0-9]{0,3})` // can have units
+	framed  = `(eth(0|[1-9][0-9]{0,3})|l2tp[1-9][0-9]{0,3}|vxlan[1-9][0-9]{0,3})` // can have units
 )
 
 var (
-	entryType = schema.Match("<ethN|l2tpN|dumN|wgN|greN|ipipN>", framed+`|`+virtual)
+	entryType = schema.Match("<ethN|l2tpN|vxlanN|dumN|wgN|greN|ipipN>", framed+`|`+virtual)
 	// NameType accepts the names of interfaces, those of units included.
-	NameType = schema.Match("<ethN[.UNIT]|l2tpN[.UNIT]|dumN|wgN|greN|ipipN>", framed+`(\.`+number+`)?|`+virtual)
+	NameType = schema.Match("<ethN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>", framed+`(\.`+number+`)?|`+virtual)
 )
 
 // outerType is a VLAN ID with an optional TPID in front of it.
@@ -147,11 +147,11 @@ func devices(c *config.Node) (out []Interface) {
 // hasUnits tells whether an interface can have VLANs.
 func hasUnits(name string) bool {
 	k := kindOf(name)
-	return k == netif.Ethernet || k == netif.L2TP
+	return k == netif.Ethernet || framedMTU(Interface{Name: name}) > 0
 }
 
-// HasHosts tells whether an interface is an ethernet network: a card, an L2TP session, or a
-// unit of them.
+// HasHosts tells whether an interface is an ethernet network: a card, an L2TP session, a
+// VXLAN, or a unit of them.
 func HasHosts(name string) bool { return hasUnits(name) || kindOf(name) == netif.VLAN }
 
 // onL2TP is 1 for L2TP sessions and their units.
@@ -221,6 +221,8 @@ func kindOf(name string) string {
 		return netif.VLAN
 	case strings.HasPrefix(name, "l2tp"):
 		return netif.L2TP
+	case strings.HasPrefix(name, "vxlan"):
+		return netif.VXLAN
 	}
 	return netif.Ethernet
 }
@@ -235,8 +237,8 @@ func (Feature) Schema() []*schema.Node {
 		Name: "family", Help: "Protocol family", Kind: schema.List, Type: schema.Enum("inet", "inet6"),
 		Children: []*schema.Node{
 			{Name: "address", Help: "Interface address", Kind: schema.List, Type: schema.InterfaceAddress},
-			{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN, l2tpN and their units only)", Kind: schema.Flag},
-			{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN, l2tpN and their units, inet6 only)", Kind: schema.Flag},
+			{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN, l2tpN, vxlanN and their units only)", Kind: schema.Flag},
+			{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN, l2tpN, vxlanN and their units, inet6 only)", Kind: schema.Flag},
 		},
 	}
 	return []*schema.Node{{
@@ -246,11 +248,11 @@ func (Feature) Schema() []*schema.Node {
 			disable,
 			mtu,
 			shaping,
-			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN and l2tpN only)", Kind: schema.Leaf, Type: macType},
+			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN, l2tpN and vxlanN only)", Kind: schema.Leaf, Type: macType},
 			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
 			{Name: "duplex", Help: "Duplex mode for a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
 			family,
-			{Name: "unit", Help: "Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN and l2tpN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
+			{Name: "unit", Help: "Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN, l2tpN and vxlanN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
 				description,
 				disable,
 				{Name: "vlan-id", Help: "VLAN ID, for one tag", Kind: schema.Leaf, Type: vlanID},
@@ -275,6 +277,7 @@ func (Feature) Schema() []*schema.Node {
 			}, outerSchema("encrypted packets")...)},
 			carrierSchema(),
 			l2tpSchema(),
+			vxlanSchema(),
 		},
 	}}
 }
@@ -312,7 +315,7 @@ func (Feature) Validate(c *config.Node) []error {
 				owner[here] = i.Name
 			}
 			if !HasHosts(i.Name) && (f.Has("dhcp") || f.Has("autoconf")) {
-				fail("dhcp and autoconf are only possible on ethN and l2tpN interfaces and their units")
+				fail("dhcp and autoconf are only possible on ethN, l2tpN and vxlanN interfaces and their units")
 			}
 			if f.Key == "inet" && f.Has("autoconf") {
 				fail("autoconf is only possible for family inet6, use dhcp")
@@ -322,8 +325,8 @@ func (Feature) Validate(c *config.Node) []error {
 			}
 		}
 		if kindOf(i.Name) != netif.Ethernet {
-			if i.Has("mac-address") && kindOf(i.Name) != netif.L2TP {
-				fail("mac-address is only possible on ethN and l2tpN interfaces")
+			if i.Has("mac-address") && framedMTU(i) == 0 {
+				fail("mac-address is only possible on ethN, l2tpN and vxlanN interfaces")
 			}
 			for _, name := range []string{"speed", "duplex"} {
 				if i.Has(name) {
@@ -335,7 +338,7 @@ func (Feature) Validate(c *config.Node) []error {
 			if hasUnits(i.Name) {
 				validateTags(i, fail)
 			} else if len(i.Entries("unit")) > 0 {
-				fail("only ethN and l2tpN interfaces can have units")
+				fail("only ethN, l2tpN and vxlanN interfaces can have units")
 			}
 		} else if have, most := mtuOf(i), mtuOf(Interface{Name: i.card.Key, Node: i.card}); have > most {
 			fail("mtu %d is larger than that of %s, which is %d", have, i.card.Key, most)
@@ -351,6 +354,7 @@ func (Feature) Validate(c *config.Node) []error {
 		}
 		validateCarrier(c, i, fail)
 		validateL2TP(c, i, fail)
+		validateVXLAN(c, i, fail)
 		wg := i.Get("wireguard")
 		if kindOf(i.Name) != netif.WireGuard {
 			if wg != nil {
@@ -427,15 +431,26 @@ const (
 	defaultTunnelMTU = 1420
 )
 
+// framedMTU is the default of tunnels that carry ethernet frames, and 0 for anything else.
+func framedMTU(i Interface) int {
+	switch kindOf(i.Name) {
+	case netif.L2TP:
+		return l2tpMTU(i)
+	case netif.VXLAN:
+		return vxlanMTU(i)
+	}
+	return 0
+}
+
 // mtuOf returns the MTU of an interface. Units have that of their card.
 func mtuOf(i Interface) int {
-	if i.card != nil && kindOf(i.card.Key) == netif.L2TP && !i.card.Has("mtu") {
-		// The frames of the session have a limit, so the tags need room in them.
+	if i.card != nil && kindOf(i.card.Key) != netif.Ethernet && !i.card.Has("mtu") {
+		// The frames in a tunnel have a limit, so the tags need room in them.
 		tags := 4
 		if i.Get("vlan-tags").Has("inner") {
 			tags = 8
 		}
-		mtu := l2tpMTU(Interface{Name: i.card.Key, Node: i.card})
+		mtu := framedMTU(Interface{Name: i.card.Key, Node: i.card})
 		if i.Node == nil { // the device of an outer tag
 			return mtu
 		}
@@ -447,8 +462,8 @@ func mtuOf(i Interface) int {
 		def = defaultTunnelMTU
 	case netif.GRE, netif.IPIP:
 		def = carrierMTU(i)
-	case netif.L2TP:
-		def = l2tpMTU(i)
+	case netif.L2TP, netif.VXLAN:
+		def = framedMTU(i)
 	}
 	return i.Int("mtu", i.card.Int("mtu", def))
 }
@@ -543,10 +558,10 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	return errors.Join(errs...)
 }
 
-// depth is 1 for VLANs with two tags, and negative for L2TP sessions, which take their
-// units along.
+// depth is 1 for VLANs with two tags, and negative for tunnels with frames, which take
+// their units along.
 func depth(l netif.Link) int {
-	if l.Kind == netif.L2TP {
+	if l.Kind == netif.L2TP || l.Kind == netif.VXLAN {
 		return -1
 	}
 	if l.VLAN != nil && strings.Contains(l.VLAN.Parent, ".") {
@@ -636,6 +651,12 @@ func (f Feature) create(c *config.Node, i Interface) error {
 		}
 		return nil
 	}
+	if kindOf(i.Name) == netif.VXLAN {
+		if err := f.Net.CreateVXLAN(i.Name, segmentOf(c, i.Name, i.Get("vxlan")).VXLANSegment); err != nil {
+			return fmt.Errorf("vxlan: %w", err)
+		}
+		return nil
+	}
 	if kindOf(i.Name) == netif.VLAN {
 		return f.Net.CreateVLAN(i.Name, i.tag)
 	}
@@ -668,8 +689,18 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 			return err
 		}
 	}
-	if kind == netif.L2TP {
-		if mac := cmp.Or(i.Str("mac-address"), sessionOf(c, i.Name, i.Get("l2tp")).MAC()); mac != l.MAC {
+	if framedMTU(i) > 0 {
+		own := ""
+		if kind == netif.L2TP {
+			own = sessionOf(c, i.Name, i.Get("l2tp")).MAC()
+		} else {
+			s := segmentOf(c, i.Name, i.Get("vxlan"))
+			own = s.MAC()
+			if err := f.Net.SetRemotes(i.Name, s.Remotes); err != nil {
+				return fmt.Errorf("vxlan: %w", err)
+			}
+		}
+		if mac := cmp.Or(i.Str("mac-address"), own); mac != l.MAC {
 			if err := f.Net.SetMAC(i.Name, mac); err != nil {
 				return fmt.Errorf("mac-address %s: %w", mac, err)
 			}

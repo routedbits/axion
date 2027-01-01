@@ -31,6 +31,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show interfaces router-advertisement` | Interfaces where hosts are told about this router | yes |
 | `show interfaces pluggables` | Modules in all interfaces: type, light levels, temperature | yes |
 | `show log` | Messages of the kernel, BIRD and the system | yes |
+| `show mac-addresses` | Hosts behind the other ends of VXLAN interfaces | yes |
 | `show metrics` | State as Prometheus metrics |  |
 | `show nat` | Rules that translate addresses | yes |
 | `show nat translations` | Active translations, or only those with an address or prefix | yes |

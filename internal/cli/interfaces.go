@@ -195,6 +195,16 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 				row("  Carried in:", "routing instance "+t.Instance)
 			}
 		}
+		if t := i.VXLAN; t != nil {
+			row("  VNI:", fmt.Sprint(t.VNI))
+			row("  Tunnel:", fmt.Sprintf("%s port %d", t.Local, t.Port))
+			for _, r := range i.Remotes {
+				row("  Remote:", r.String())
+			}
+			if t.Instance != "" {
+				row("  Carried in:", "routing instance "+t.Instance)
+			}
+		}
 		mac := i.MAC
 		if h := i.Hardware; h != nil {
 			if h.PermanentMAC != "" && h.PermanentMAC != mac {

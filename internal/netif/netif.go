@@ -31,10 +31,12 @@ type Link struct {
 	// advertisements.
 	Dynamic []netip.Prefix `json:"dynamic_addresses,omitempty"`
 	// Instance is the routing instance, empty for the default one.
-	Instance string       `json:"instance,omitempty"`
-	VLAN     *VLANTag     `json:"vlan,omitempty"`
-	Tunnel   *Carrier     `json:"tunnel,omitempty"` // GRE and IPIP
-	L2TP     *L2TPSession `json:"l2tp,omitempty"`
+	Instance string        `json:"instance,omitempty"`
+	VLAN     *VLANTag      `json:"vlan,omitempty"`
+	Tunnel   *Carrier      `json:"tunnel,omitempty"` // GRE and IPIP
+	L2TP     *L2TPSession  `json:"l2tp,omitempty"`
+	VXLAN    *VXLANSegment `json:"vxlan,omitempty"`
+	Remotes  []netip.Addr  `json:"remotes,omitempty"` // the other ends of VXLAN
 	Counters
 	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
@@ -206,6 +208,9 @@ type Backend interface {
 	// CreateL2TP creates an interface for a session of L2TPv3. It exists as long as this
 	// process.
 	CreateL2TP(name string, s L2TPSession) error
+	// CreateVXLAN creates an interface without remote ends; its instance must exist.
+	CreateVXLAN(name string, s VXLANSegment) error
+	SetRemotes(name string, remotes []netip.Addr) error
 	Delete(name string) error
 	// CreateInstance creates the device of a routing instance.
 	CreateInstance(name string) error
@@ -233,5 +238,6 @@ type Backend interface {
 	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
+	MACs() ([]LearnedMAC, error)
 	Pluggables(name string) ([]Pluggable, error)
 }

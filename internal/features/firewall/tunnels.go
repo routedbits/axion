@@ -46,7 +46,7 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	// it, see netif.Backend.ReceiveFromInstances. In a container this may be so
 	// all the time, so the rules do not wait for such a tunnel.
 	instances := vrf.All(root)[1:]
-	sessions := sessionMatches(root)
+	sessions := frameMatches(root)
 	if len(instances) == 0 && len(sessions) == 0 {
 		return
 	}
@@ -61,17 +61,19 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	if len(carriers) > 0 {
 		rule("meta l4proto { gre, 4, 41 } drop")
 	}
-	// The kernel looks at the session ID only, wherever a packet comes from.
+	// For these, the kernel looks at a number only, wherever a packet comes from.
 	for _, match := range sessions {
 		rule("%s accept", match)
 	}
 	if len(sessions) > 0 {
-		// Without the connection table, IPv6 packets arrive here in parts. Only the first one
-		// has the session ID, and without it the others are of no use.
-		// The protocol could hide behind more headers in them, which nobody needs.
+		// Without the connection table, IPv6 packets arrive here in parts. The protocol could
+		// hide behind more headers in them, which nobody needs.
 		rule("frag nexthdr { 0, 43, 44, 51, 60, 135 } drop")
-		rule("meta l4proto 115 frag frag-off != 0 accept")
-		rule("meta l4proto 115 drop")
+		if len(interfaces.Sessions(root)) > 0 {
+			// Only the first part has the session ID. Without it the others are of no use.
+			rule("meta l4proto 115 frag frag-off != 0 accept")
+			rule("meta l4proto 115 drop")
+		}
 		if ports := sessionPorts(root); len(ports) > 0 {
 			rule("udp dport %s drop", nft.Ports(ports))
 		}
@@ -148,8 +150,23 @@ func carrierMatches(root *config.Node) (out []string) {
 	return out
 }
 
-// sessionMatches matches the packets that belong to L2TP sessions.
-func sessionMatches(root *config.Node) (out []string) {
+// frameMatches matches the packets that belong to L2TP sessions and VXLANs.
+func frameMatches(root *config.Node) (out []string) {
+	for _, s := range interfaces.Segments(root) {
+		if s.Disabled || len(s.Remotes) == 0 {
+			continue
+		}
+		in := fmt.Sprintf("iifname != %q", vrf.Pattern)
+		if s.Instance != "" {
+			in = fmt.Sprintf("iifname %q", vrf.Device(s.Instance))
+		}
+		family := map[bool]string{true: "ip", false: "ip6"}[s.Local.Is4()]
+		remotes := make([]string, len(s.Remotes))
+		for i, r := range s.Remotes {
+			remotes[i] = r.String()
+		}
+		out = append(out, fmt.Sprintf("%s %s saddr %s %s daddr %s udp dport %d @th,96,24 %d", in, family, nft.Set(remotes), family, s.Local, s.Port, s.VNI))
+	}
 	for _, s := range interfaces.Sessions(root) {
 		if s.Disabled {
 			continue
@@ -171,6 +188,11 @@ func sessionMatches(root *config.Node) (out []string) {
 }
 
 func sessionPorts(root *config.Node) (ports []string) {
+	for _, s := range interfaces.Segments(root) {
+		if !s.Disabled {
+			ports = append(ports, strconv.Itoa(int(s.Port)))
+		}
+	}
 	for _, s := range interfaces.Sessions(root) {
 		if s.Encapsulation == netif.OverUDP && !s.Disabled {
 			ports = append(ports, strconv.Itoa(int(s.LocalPort)))

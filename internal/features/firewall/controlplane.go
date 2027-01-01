@@ -126,7 +126,7 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 		// WireGuard protects itself, and whole networks may be behind it.
 		rule("udp dport %s accept", nft.Ports(ports))
 	}
-	carriers, sessions := carrierMatches(root), sessionMatches(root)
+	carriers, sessions := carrierMatches(root), frameMatches(root)
 	for _, match := range slices.Concat(carriers, sessions) {
 		rule("%s accept", match)
 	}

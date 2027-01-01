@@ -16,6 +16,7 @@ filter:
 | WireGuard | Accepted, it protects itself. Dropped if it comes from another routing instance than that of the tunnel |
 | GRE and IPIP | Accepted from the `remote-address` of a tunnel, in its routing instance. If there is a tunnel, dropped from anyone else |
 | L2TPv3 | Accepted from the `remote-address` of a session, with its `session-id` and in its routing instance. If there is a session, dropped from anyone else |
+| VXLAN | Accepted from each `remote-address`, with the `vni` and in the routing instance of the interface. Dropped from anyone else who sends to its port |
 | Anything else | 2000 per second |
 
 It adapts as you add neighbors and services. Change the limits under

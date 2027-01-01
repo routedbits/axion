@@ -180,7 +180,7 @@ func TestRealNFT(t *testing.T) {
 	defer unload(t)
 	ctx := context.Background()
 	f := New(nft.Exec)
-	for _, text := range []string{"", full, protected, checked, tunnels, carriers, sessions, ""} {
+	for _, text := range []string{"", full, protected, checked, tunnels, carriers, sessions, segments, ""} {
 		c := parse(t, text)
 		if err := f.Check(ctx, c); err != nil {
 			t.Fatalf("%v\n%s", err, Render(c))

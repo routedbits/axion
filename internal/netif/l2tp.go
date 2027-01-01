@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"net"
 	"net/netip"
 	"regexp"
@@ -54,11 +53,7 @@ type L2TPSession struct {
 // MAC returns an address that stays the same if the interface is created again. The
 // other end has another one.
 func (s L2TPSession) MAC() string {
-	h := fnv.New64a()
-	_, _ = fmt.Fprint(h, s.Local, s.Remote, s.Instance, s.ID, s.SessionID)
-	mac := net.HardwareAddr(h.Sum(nil)[:6])
-	mac[0] = mac[0]&^1 | 2 // of one card, and made up
-	return mac.String()
+	return madeUpMAC(s.Local, s.Remote, s.Instance, s.ID, s.SessionID)
 }
 
 // Commands and attributes of the kernel, see linux/l2tp.h.

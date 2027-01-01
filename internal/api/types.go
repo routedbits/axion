@@ -277,6 +277,7 @@ type Status interface {
 	Links() ([]netif.Link, error)
 	Tunnels() ([]netif.TunnelStatus, error)
 	Neighbors() ([]netif.Neighbor, error)
+	MACs() ([]netif.LearnedMAC, error)
 	Pluggables(name string) ([]netif.Pluggable, error)
 }
 

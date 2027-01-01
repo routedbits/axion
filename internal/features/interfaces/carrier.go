@@ -84,7 +84,8 @@ func validateCarrier(root *config.Node, i Interface, fail func(string, ...any)) 
 	}
 	validateSource(root, i.Name, n, fail)
 	c := carrierOf(root, i.Name, n)
-	validateEnds(root, n, c.Instance, c.Local, c.Remote, c.Remote.Is6(), fail) // over IPv6, the kernel would send nothing
+	validateRemote(root, c.Instance, c.Local, c.Remote, fail)
+	validateLocal(n, c.Local, c.Remote, c.Remote.Is6(), fail) // over IPv6, the kernel would send nothing
 	if n.Has("key") && kind != netif.GRE {
 		fail("only greN interfaces can have a key")
 	}
@@ -109,14 +110,17 @@ func validateCarrier(root *config.Node, i Interface, fail func(string, ...any)) 
 	}
 }
 
-// validateEnds checks the addresses of a tunnel. Some kinds need a source address.
-func validateEnds(root, n *config.Node, instance string, local, remote netip.Addr, required bool, fail func(string, ...any)) {
+func validateRemote(root *config.Node, instance string, local, remote netip.Addr, fail func(string, ...any)) {
 	if remote.IsUnspecified() || remote.IsMulticast() || remote.IsLoopback() || remote.IsLinkLocalUnicast() {
 		fail("remote-address %s cannot be the other end of a tunnel", remote)
 	}
 	if remote == local || configured(root, instance, remote) {
 		fail("remote-address %s belongs to this router", remote)
 	}
+}
+
+// validateLocal checks the source address of a tunnel. Some kinds need one.
+func validateLocal(n *config.Node, local, remote netip.Addr, required bool, fail func(string, ...any)) {
 	switch {
 	case local.IsValid():
 	case n.Has("local-interface"):
@@ -136,6 +140,9 @@ func validateEnds(root, n *config.Node, instance string, local, remote netip.Add
 func replaced(c *config.Node, l netif.Link, i Interface) bool {
 	if l.L2TP != nil && kindOf(i.Name) == netif.L2TP {
 		return *l.L2TP != sessionOf(c, i.Name, i.Get("l2tp"))
+	}
+	if l.VXLAN != nil && kindOf(i.Name) == netif.VXLAN {
+		return *l.VXLAN != segmentOf(c, i.Name, i.Get("vxlan")).VXLANSegment
 	}
 	if l.Tunnel == nil || !isCarrier(kindOf(i.Name)) {
 		return false
