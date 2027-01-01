@@ -40,6 +40,7 @@ func TestCollect(t *testing.T) {
 		`axion_interface_up{interface="dum0",instance="default"} 0`,
 		`axion_bundle_member_active{interface="eth2",bundle="bond0"} 1`,
 		`axion_bundle_member_active{interface="eth3",bundle="bond0"} 0`,
+		`axion_machine_info{manufacturer="ACME",model="Router 9",firmware="1.2"} 1`,
 		`axion_pluggable_info{interface="eth0",type="SFP",vendor="ACME",part="LR",serial="S1"} 1`,
 		`axion_pluggable_state{interface="eth0",reading="rx_power",lane="1"} 1`,
 		`axion_pluggable_state{interface="eth0",reading="temperature"`,

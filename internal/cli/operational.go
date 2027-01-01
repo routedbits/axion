@@ -101,6 +101,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "memory", help: "Memory, and what was done to protect it", run: noArgs(showMemory), data: true},
 				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
 				{name: "services", help: "Processes and parts of the management daemon, and their health; one of them with its log", run: showServices, data: true, complete: completeService},
+				{name: "hardware", help: "Manufacturer, model, firmware, processor and network cards; serial numbers for operators", run: noArgs(showHardware), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
 				{name: "version", help: "Version of axion and its main parts", run: noArgs(showVersion), data: true},
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
@@ -255,6 +256,9 @@ func showSystem(s *Shell, ctx context.Context) error {
 	return s.show(i, func() {
 		s.table(func(row func(...any)) {
 			row("Host name:", strings.TrimSuffix(i.Hostname+"."+i.Domain, "."))
+			if m := i.Machine.String(); m != "" {
+				row("Machine:", m)
+			}
 			row("Version:", i.Version)
 			row("Kernel:", i.Kernel)
 			row("Running from:", from)

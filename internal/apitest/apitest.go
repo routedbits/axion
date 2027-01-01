@@ -9,6 +9,7 @@ import (
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/packages"
@@ -166,8 +167,24 @@ func (m *Machine) Info() (api.Info, error) {
 	if m.Live {
 		slot = ""
 	}
-	return api.Info{Hostname: "r1", Domain: "example.net", Version: "1.0", Slot: slot, Uptime: 61, MemoryTotal: 128 << 20, MemoryFree: 64 << 20, CPUs: 2, CPUPercent: 42, Load: 0.5,
+	return api.Info{Machine: hardware.Identity{Manufacturer: "ACME", Model: "Router 9", Firmware: "1.2"}, Hostname: "r1", Domain: "example.net", Version: "1.0", Slot: slot, Uptime: 61, MemoryTotal: 128 << 20, MemoryFree: 64 << 20, CPUs: 2, CPUPercent: 42, Load: 0.5,
 		SwapTotal: 100 << 20, SwapFree: 75 << 20, Connections: 12, ConnectionsMax: 1000}, nil
+}
+
+// Hardware implements api.Platform.
+func (m *Machine) Hardware(serials bool) (hardware.Hardware, error) {
+	off := false
+	h := hardware.Hardware{
+		Machine: hardware.Part{Manufacturer: "ACME", Model: "Router 9", Version: "v2"}, Board: hardware.Part{Model: "B1"},
+		Firmware:  hardware.Firmware{Vendor: "coreboot", Version: "1.2", Date: "04/15/2026", Boot: "UEFI", SecureBoot: &off},
+		Processor: hardware.Processor{Model: "ACME CPU", Sockets: 1, Cores: 2, Threads: 4, Microcode: "0x17", AES: true},
+		Memory:    128 << 20,
+		Cards:     []hardware.Card{{Interface: "eth0", Address: "0000:01:00.0", ID: "8086:15f3", Driver: "igc"}},
+	}
+	if serials {
+		h.Add(hardware.Serials{Machine: "S1"})
+	}
+	return h, nil
 }
 
 // Fetch implements api.Platform.

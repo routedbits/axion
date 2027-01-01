@@ -295,6 +295,7 @@ func TestLab(t *testing.T) {
 	}
 	docker(t, "exec", names[0], "ping", "-c1", "-W5", "10.255.0.2")
 	eventually(t, names[0], "show system commit", "startup configuration")
+	eventually(t, names[0], "show system hardware", "of its host")
 	eventually(t, names[0], "show system disks", "Disk")
 	if out, err := exec.Command("docker", "exec", names[0], "axion", "request system install sda").CombinedOutput(); err == nil || !strings.Contains(string(out), "not possible in a container") {
 		t.Errorf("install: %v %s", err, out)

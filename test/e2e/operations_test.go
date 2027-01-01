@@ -133,7 +133,8 @@ func TestOperations(t *testing.T) {
 	}
 	card := nic("18571")
 	card[1] += ",hostfwd=tcp:127.0.0.1:18522-10.0.2.15:22"
-	v1 := boot(t, args(drive(installed(t)), card, link("listen", "01"))...)
+	machine := []string{"-smbios", "type=1,manufacturer=ACME,product=Router 9,serial=S-1234"}
+	v1 := boot(t, args(drive(installed(t)), card, link("listen", "01"), machine)...)
 	time.Sleep(time.Second)
 	v2 := boot(t, args(drive(installed(t)), nic("18572"), link("connect", "02"))...)
 	var private, public [2]string
@@ -184,6 +185,8 @@ func TestOperations(t *testing.T) {
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
 		"show users":                            "10.0.2.2",
+		"show system":                           "ACME Router 9",
+		"show system hardware":                  "S-1234", // only root can read it
 		"show system services":                  "kernel-log",
 		"show system services axion":            "User                  axion",
 		"show route summary":                    "red",

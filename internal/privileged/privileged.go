@@ -16,6 +16,7 @@ import (
 	"strconv"
 
 	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/platform"
 )
@@ -72,6 +73,7 @@ func Handler(s platform.System) http.Handler {
 	handle("dns-prepare", func(r request) (any, error) { return nil, s.PrepareDNS(r.Name) })
 	handle("dns-start", func(r request) (any, error) { return nil, s.StartDNS(r.Name, r.Instance, r.Memory) })
 	handle("dns-stop", func(r request) (any, error) { return nil, s.StopDNS(r.Name) })
+	handle("serials", func(request) (any, error) { return s.Serials() })
 	handle("dns-running", func(request) (any, error) { return s.RunningDNS() })
 	mux.HandleFunc("POST /upgrade", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -223,3 +225,8 @@ func (c *Client) StopDNS(name string) error { return c.do("dns-stop", request{Na
 
 // RunningDNS implements platform.System.
 func (c *Client) RunningDNS() ([]string, error) { return call[[]string](c, "dns-running", request{}) }
+
+// Serials implements platform.System.
+func (c *Client) Serials() (hardware.Serials, error) {
+	return call[hardware.Serials](c, "serials", request{})
+}

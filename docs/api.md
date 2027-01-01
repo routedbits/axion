@@ -136,6 +136,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/services` | read-only | Processes and parts of the management daemon, and their health |
 | `POST /v1/services/{name}/restart` | operator | |
 | `GET /v1/system` | read-only | Version, memory, CPU, fingerprints |
+| `GET /v1/system/hardware` | read-only | Manufacturer, model, firmware, processor and network cards; serial numbers for operators only |
 | `POST /v1/system/reboot` | operator | |
 | `POST /v1/system/poweroff` | operator | |
 | `POST /v1/system/api-token` | super-user | Generate a token |

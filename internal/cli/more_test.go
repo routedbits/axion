@@ -56,7 +56,7 @@ func TestLongOutput(t *testing.T) {
 	enter("q", "root@r1> ")
 	enter("configure\r", "root@r1# ")
 	enter("run show system\r", stop)
-	if s := enter(" ", "root@r1# "); strings.Contains(s, "error") {
+	if s := enter("G", "root@r1# "); strings.Contains(s, "error") {
 		t.Errorf("%q", s)
 	}
 	enter("exit\r", "root@r1> ")

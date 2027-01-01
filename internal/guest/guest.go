@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/netif"
 )
 
@@ -137,7 +138,7 @@ func (a *Agent) Status() Status {
 	s := Status{
 		Offered: Channel(a.Sys, a.Dev) != "", Requests: []Request{},
 		Virtual: slices.Contains(strings.Fields(read(a.Proc, "cpuinfo")), "hypervisor"),
-		Machine: strings.TrimSpace(read(a.Sys, "class/dmi/id/sys_vendor") + " " + read(a.Sys, "class/dmi/id/product_name")),
+		Machine: hardware.Identify(a.Sys).String(),
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
