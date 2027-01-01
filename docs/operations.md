@@ -151,6 +151,7 @@ show system processes           all processes, the busiest first
 | Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |
 | Does the firewall drop it? | `show firewall`, see `control-plane` too |
 | Is the router too slow? | `show system cpu`, see [below](#when-the-router-is-busy) |
+| Does one processor do all the work? | `show interfaces eth0 offload`, `show system cpu` |
 | Is the cable or module bad? | `show interfaces eth0`, `show interfaces eth0 pluggables` |
 
 Look at packets in Wireshark:

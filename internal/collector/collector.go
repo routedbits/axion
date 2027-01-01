@@ -145,6 +145,7 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}{
 			{"bytes", "Transferred bytes", x.RxBytes, x.TxBytes}, {"packets", "Transferred packets", x.RxPackets, x.TxPackets},
 			{"errors", "Damaged packets", x.RxErrors, x.TxErrors}, {"drops", "Dropped packets", x.RxDropped, x.TxDropped},
+			{"overruns", "Packets lost because the network card or its queue was full", x.RxOverrun, x.TxOverrun},
 		} {
 			name := "axion_interface_" + c.name + "_total"
 			m.Add(name, metrics.Counter, c.help, float64(c.rx), append(labels, "direction", "in")...)

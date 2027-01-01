@@ -200,12 +200,51 @@ marked as important go first. BGP packets are marked this way.
 Received traffic cannot be shaped: it has already used the line. See
 [Firewall](firewall.md) for what protects the router itself.
 
+## What the network card does
+
+Cards check and calculate checksums, split and join packets, and spread what
+arrives over several queues, each with a processor of its own. Drivers turn on what
+they can, so there is normally nothing to configure. `show interfaces eth0 offload`
+shows it. All packets of one connection use the same queue.
+
+If a driver or a virtual machine has a bug, or the defaults do not fit:
+
+```axion
+interfaces {
+    eth0 {
+        offload {
+            no-transmit-checksum;
+            no-receive-merge;
+            no-transmit-segmentation;
+            queues 4;
+            ring-size 1024;
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `no-receive-checksum` | The processor checks received packets. Virtual cards often cannot turn this off |
+| `no-transmit-checksum` | The processor calculates the checksums of sent packets. The card then cannot split packets either |
+| `no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
+| `no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
+| `queues` | More than the router has processors are of no use |
+| `ring-size` | Packets that wait in each queue. More of them survive a burst, and need memory. Some drivers round it, others only take powers of two |
+
+* A card that cannot do what is configured fails the commit. If this happens when the router
+  starts, such as with another card, the interface works without it.
+* Without a statement, the card gets back what it had before.
+* Many cards lose the link for a moment when `queues` or `ring-size` change. Other
+  commits do not touch them.
+
 ## State
 
 ```
 show interfaces                  all: rates, errors and drops (in/out), description
 show interfaces addresses        one line for each address
 show interfaces eth0             errors, drops, driver, slot, speed
+show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
