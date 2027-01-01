@@ -292,7 +292,7 @@ func (p *parts) buildMachine(exit func()) {
 func (p *parts) hasRoute(ctx context.Context, instance string, prefix netip.Prefix) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	l, err := p.router.Routes(ctx, bird.RouteQuery{For: prefix.String(), Instance: instance, Active: true, Limit: 1})
+	l, err := p.router.Routes(ctx, bird.RouteQuery{For: prefix.String(), Instance: instance, Active: true, Limit: 1, Brief: true})
 	return len(l.Routes) > 0, err
 }
 

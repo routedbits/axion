@@ -571,16 +571,36 @@ func (s *Shell) routeDetail(r *bird.Route) {
 	s.facts([][2]string{
 		{"Inactive reason", inactive[r.InactiveReason]}, {"Type", r.Type}, {"Next hop", strings.Join(r.NextHops, ", ")}, {"Preference", strconv.Itoa(r.Preference)}, {"Received from", r.From},
 		{"BGP next hop", r.BGPNextHop}, {"Resolved via", r.ResolvedVia}, {"Metric to it", r.IGPMetric},
-		{"AS path", path}, {"RPKI", r.RPKI}, {"Origin", r.Origin}, {"Local preference", r.LocalPref}, {"MED", r.MED},
+		{"AS path", path}, {"RPKI", s.validity(r.RPKI)}, {"Origin", r.Origin}, {"Local preference", r.LocalPref}, {"MED", r.MED},
 		{"Communities", strings.Join(communities, ", ")}, {"Extended communities", strings.Join(strings.Fields(r.ExtendedCommunities), ", ")},
 		{"Originator ID", r.OriginatorID}, {"Cluster list", r.ClusterList}, {"Aggregator", r.Aggregator}, {"Atomic aggregate", atomic},
 		{"Only to customer", r.OnlyToCustomer}, {"Accumulated IGP metric", r.AIGP}, {"Also", strings.Join(r.Other, "; ")},
 	})
 }
 
+const rpkiColumn = 8
+
+// validity colors a state of RPKI.
+func (s *Shell) validity(state string) string {
+	switch state {
+	case "valid":
+		return s.paint(green, state)
+	case "invalid":
+		return s.paint(red, state)
+	}
+	return state
+}
+
 func (s *Shell) routes(l []*bird.Route) {
-	s.table(func(row func(...any)) {
-		row("  Prefix", "Protocol", optional(4, "Pref"), "Next hop", optional(5, "Interface"), optional(6, "Age"), optional(2, "LocPref"), optional(3, "MED"), "AS path")
+	validated := slices.ContainsFunc(l, func(r *bird.Route) bool { return r.RPKI != "" })
+	s.table(func(out func(...any)) {
+		row := func(cells ...any) { // without servers, there is no column for RPKI
+			if !validated && len(cells) > rpkiColumn {
+				cells = slices.Delete(cells, rpkiColumn, rpkiColumn+1)
+			}
+			out(cells...)
+		}
+		row("  Prefix", "Protocol", optional(5, "Pref"), "Next hop", optional(6, "Interface"), optional(7, "Age"), optional(2, "LocPref"), optional(3, "MED"), optional(4, "RPKI"), "AS path")
 		for _, x := range l {
 			prefix := "  " + x.Prefix
 			if x.Active {
@@ -596,7 +616,7 @@ func (s *Shell) routes(l []*bird.Route) {
 					row("", "", "", gateway, device)
 					continue
 				}
-				row(prefix, x.Protocol, x.Preference, gateway, device, age(x.Age), x.LocalPref, x.MED, strings.TrimSpace(x.ASPath+" "+x.Origin))
+				row(prefix, x.Protocol, x.Preference, gateway, device, age(x.Age), x.LocalPref, x.MED, s.validity(x.RPKI), strings.TrimSpace(x.ASPath+" "+x.Origin))
 			}
 		}
 	})
