@@ -28,6 +28,8 @@ func TestBundle(t *testing.T) {
 	time.Sleep(time.Second) // the other end connects to it
 	v2 := boot(t, args(drive(installed(t)), nic("18482"), cable(1, "connect", "2"), cable(2, "connect", "2"))...)
 
+	// LACP needs 3 seconds to notice the cut. What VRRP sends meanwhile may be lost, so with
+	// an interval of a second the gateway could change before.
 	const text = `
 interfaces { bond0 {
   bundle { member [ eth1 eth2 ]; lacp-rate fast; }
@@ -38,7 +40,7 @@ routing-instances { red { interface bond0.5; } }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
 protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
   neighbor 192.0.2.%[2]d { family inet; } neighbor 2001:db8::%[2]d { family inet6; } } }
-  vrrp { interface bond0.5 { group 1 { virtual-address 198.51.100.9; } } } }
+  vrrp { interface bond0.5 { group 1 { virtual-address 198.51.100.9; advertise-interval 2000; } } } }
 `
 	var routers []*client.Client
 	commit := func(c *client.Client, text string) {
