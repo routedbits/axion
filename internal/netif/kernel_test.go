@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -277,4 +279,33 @@ func TestInstance(t *testing.T) {
 	must(t, k.Delete("vrf-red"))
 	must(t, k.Delete("dum7"))
 	must(t, k.Delete("dum8"))
+}
+
+// TestLinksDuringChanges lists interfaces while addresses come and go.
+func TestLinksDuringChanges(t *testing.T) {
+	k := requireNamespace(t)
+	must(t, k.Create("dum77", Dummy))
+	defer func() { _ = k.Delete("dum77") }()
+	for i := range 200 { // the kernel needs several messages for so many
+		must(t, k.AddAddress("dum77", netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 9, 78, byte(i)}), 32)))
+	}
+	a := netip.MustParsePrefix("10.9.77.1/24")
+	var done atomic.Bool
+	var changes sync.WaitGroup
+	changes.Go(func() {
+		for !done.Load() {
+			_ = k.AddAddress("dum77", a)
+			_ = k.DelAddress("dum77", a)
+		}
+	})
+	defer changes.Wait()
+	defer done.Store(true)
+	for range 300 {
+		links, err := k.Links()
+		must(t, err)
+		i := slices.IndexFunc(links, func(l Link) bool { return l.Name == "dum77" })
+		if i < 0 || len(links[i].Addresses) < 200 {
+			t.Fatal("the list is incomplete")
+		}
+	}
 }

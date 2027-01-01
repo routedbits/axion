@@ -51,7 +51,9 @@ func (Kernel) SetShaping(name string, rate uint64) error {
 
 // shapers lists the queues made by SetShaping by the index of the interface.
 func shapers() (map[int]*Shaping, error) {
-	msgs, err := shaperRequest(unix.RTM_GETQDISC, unix.NLM_F_DUMP, 0).Execute(unix.NETLINK_ROUTE, unix.RTM_NEWQDISC)
+	msgs, err := whole(func() ([][]byte, error) {
+		return shaperRequest(unix.RTM_GETQDISC, unix.NLM_F_DUMP, 0).Execute(unix.NETLINK_ROUTE, unix.RTM_NEWQDISC)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list queues: %w", err)
 	}
