@@ -179,7 +179,7 @@ const full = `interfaces {
 // TestLinkLocal: the address of the kernel stays, and others only while they are configured.
 func TestLinkLocal(t *testing.T) {
 	for text, want := range map[string][]netip.Prefix{
-		"": prefixes("fe80::5eff:fe00:5301/64"),
+		"interfaces { eth0; }": prefixes("fe80::5eff:fe00:5301/64"),
 		"interfaces { eth0 { family inet6 { address fe80::2/64; } } }": prefixes("fe80::5eff:fe00:5301/64", "fe80::2/64"),
 		"interfaces { eth0 { family inet6 { address fe80::1/64; } } }": prefixes("fe80::5eff:fe00:5301/64", "fe80::1/64"),
 	} {
