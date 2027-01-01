@@ -119,7 +119,7 @@ axion> request dns record delete ns1 example.net old A
   one that the zone has for all.
 * The checks and the limits are those for a whole zone, and everything else in its text
   stays as it is. `request dns rollback` goes back. However many records you change, the
-  history keeps the last contents that were sent as a whole.
+  history keeps the last contents that were sent as a whole, unless the 16 MB are full.
 * Only this router changes. Do the same on the others that answer for the zone.
 
 Until somebody sends the whole zone again, `show dns` has the state `edited` and what was

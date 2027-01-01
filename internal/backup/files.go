@@ -149,18 +149,23 @@ func (p *pack) addFiles(d *Destination, to *state, own blobs, top []dirEntry, l 
 	return nil
 }
 
-// find tells which configuration of this router a directory has. First come those that wait,
-// as the answer of the server may have got lost, and the oldest one of them, so that none is
-// left out. Then all others, newest first: the router may have forgotten what it did, such
-// as after the URL was changed.
-func (m *Manager) find(d *Destination, own blobs, waiting, history []engine.Commit) *engine.Commit {
+// find tells which configuration of this router a directory has. First comes the last one that
+// arrived, as only other files may have changed. Then come those that wait, as the answer of
+// the server may have got lost, and the oldest one of them, so that none is left out. Then all
+// others, newest first: the router may have forgotten what it did, such as after the URL was
+// changed.
+func (m *Manager) find(d *Destination, own blobs, last uint64, waiting, history []engine.Commit) *engine.Commit {
 	for path := range own {
 		if path != file && !strings.HasPrefix(path, zoneDir) {
 			return nil
 		}
 	}
 	conf, found := own[file]
-	for _, l := range [][]engine.Commit{waiting, history} {
+	var arrived []engine.Commit
+	if i := slices.IndexFunc(history, func(c engine.Commit) bool { return c.Seq == last }); i >= 0 {
+		arrived = history[i : i+1]
+	}
+	for _, l := range [][]engine.Commit{arrived, waiting, history} {
 		for i := range l {
 			if text, err := m.text(d, l[i].Seq); found && err == nil && blobOf(text) == conf {
 				return &l[i]

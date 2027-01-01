@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/routedbits/axion/internal/engine"
 )
 
 // TestLongNames: a few kilobytes from the server must not become gigabytes here.
@@ -228,9 +230,23 @@ func TestZonesIfWanted(t *testing.T) {
 	r.save("jo", "five", "five")
 	r.wait(t, "zones are not its business", all)
 	r.shows(t, "five", "by hand")
+
+	// Two at once, and the second one is like the one that is there.
+	change(t, clone(t, r.dir), "edge1/dns/ns1/example.net", "by hand again")
+	r.mu.Lock()
+	n := uint64(len(r.commits))
+	r.commits = append([]engine.Commit{{Seq: n + 2, Time: time.Unix(1767000100, 0), User: "jo", Comment: "back", Config: "five"},
+		{Seq: n + 1, Time: time.Unix(1767000100, 0), User: "jo", Comment: "a mistake", Config: "bad"}}, r.commits...)
+	r.mu.Unlock()
+	r.Saved()
+	r.wait(t, "a rollback", func(s Status) bool { return all(s) && s.Waiting == 0 })
+	if log := git(t, r.dir, "log", "-2", "--format=%s", "main"); log != "edge1: back\nedge1: a mistake\n" {
+		t.Errorf("log: %s", log)
+	}
+	r.shows(t, "five", "by hand again")
 	r.Configure([]Destination{on})
 	r.wait(t, "by hand", failed(ErrForeign.Error()))
-	r.shows(t, "five", "by hand")
+	r.shows(t, "five", "by hand again")
 	if err := r.Push("x", true); err != nil {
 		t.Fatal(err)
 	}

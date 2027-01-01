@@ -401,7 +401,7 @@ func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, hist
 			own, ours = readTree(trees, top[i].id)
 		}
 		if ours && top[i].id != rawName(from.Tree) {
-			last := m.find(d, own, commits, history)
+			last := m.find(d, own, from.Seq, commits, history)
 			if ours = last != nil; ours {
 				to.Seq, to.Tree, to.Files = last.Seq, hex.EncodeToString(top[i].id[:]), nil
 				commits = to.missing(history)

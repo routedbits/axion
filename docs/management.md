@@ -474,11 +474,13 @@ edge1/dns/ns1/0+25.2.0.192.in-addr.arpa
   pushed and does not have these contents any more, **configurations wait too**, until you
   allow it with `adopt`.
 * Without `include-zones`, the router does not touch the directory `dns` in its own. So if you
-  remove the statement, the last copies stay there; delete them yourself. Only `adopt`
-  replaces them, like everything else in the directory.
+  remove the statement, the last copies stay there; delete them yourself. `adopt`
+  only replaces them if the router does not recognize the rest of the directory.
 
 To restore a router, load its `axion.conf`, set the passwords and keys again and commit. Then
 send each zone with [`request dns load` or the API](dns.md): the files are what these expect.
+Until all zones are there, the backup reports that somebody else has changed the directory. Do
+not use `adopt` before, as it removes the other zones from the branch.
 
 ### Access
 
