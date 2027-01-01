@@ -4,6 +4,7 @@ import (
 	"crypto/sha1" //nolint:gosec // that is how git names objects
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -20,11 +21,19 @@ const (
 	// Directories are read from the server, so there are limits for them.
 	maxDepth   = 4
 	maxEntries = 1 << 17
+	maxNames   = 8 << 20 // bytes of directories and of the paths in them
+	// zoneDir is where files are. Without IncludeZones, whatever is there stays.
+	zoneDir = "dns/"
+	// maxStale is how often to list the files again if one has changed since.
+	maxStale = 3
 )
+
+// errStale means that a file is not what the list of files says.
+var errStale = errors.New("it has other contents than a moment ago, or cannot be read")
 
 // File is data of the router beside the configuration, such as the contents of a zone.
 type File struct {
-	Path string // in the directory of the router, with slashes
+	Path string // in the directory of the router, with slashes: dns/...
 	Name string // for people
 	// SHA256 is of the text, or empty if that cannot be read. Then the backup keeps what
 	// it has.
@@ -48,9 +57,12 @@ func sum(text string) string {
 
 // changes returns which files are not in the backup as they are now, and the paths of
 // those that should not be there any more.
-func (s state) changes(files []File) (changed []File, gone []string) {
+func (s state) changes(l listing) (changed []File, gone []string) {
+	if !l.known {
+		return nil, nil
+	}
 	here := map[string]bool{}
-	for _, f := range files {
+	for _, f := range l.files {
 		here[f.Path] = true
 		if f.SHA256 != "" && s.Files[f.Path] != f.SHA256 {
 			changed = append(changed, f)
@@ -65,17 +77,28 @@ func (s state) changes(files []File) (changed []File, gone []string) {
 	return changed, gone
 }
 
-func (m *Manager) files() ([]File, error) {
-	if m.Files == nil {
-		return nil, nil
+// listing is the files of the router. They are unknown if nobody wants them in the backup, or
+// if they cannot be listed, which is not the same as if there were none.
+type listing struct {
+	known bool
+	files []File
+}
+
+func (m *Manager) list(wanted bool) (listing, error) {
+	if !wanted || m.Files == nil {
+		return listing{}, nil
 	}
-	return m.Files()
+	l, err := m.Files()
+	if err != nil {
+		return listing{}, fmt.Errorf("zones: %w", err)
+	}
+	return listing{true, l}, nil
 }
 
 // addFiles adds one commit with the files that have changed, or with the first of them if
 // they are many. It changes own, which is the directory as it is on the server.
-func (p *pack) addFiles(d *Destination, to *state, own blobs, top []dirEntry, files []File) error {
-	changed, gone := to.changes(files)
+func (p *pack) addFiles(d *Destination, to *state, own blobs, top []dirEntry, l listing) error {
+	changed, gone := to.changes(l)
 	to.Files = maps.Clone(to.Files)
 	if to.Files == nil {
 		to.Files = map[string]string{}
@@ -89,10 +112,13 @@ func (p *pack) addFiles(d *Destination, to *state, own blobs, top []dirEntry, fi
 		}
 		text, err := f.Read(0)
 		if err != nil {
-			return fmt.Errorf("%s: %w", f.Name, err)
+			return fmt.Errorf("%s: %w (%w)", f.Name, errStale, err)
 		}
-		// This is what was read, even if there is something newer by now.
-		own[f.Path], to.Files[f.Path] = rawName(p.add(objBlob, []byte(text))), sum(text)
+		// If the newest contents were damaged meanwhile, these are older ones.
+		if sum(text) != f.SHA256 {
+			return fmt.Errorf("%s: %w", f.Name, errStale)
+		}
+		own[f.Path], to.Files[f.Path] = rawName(p.add(objBlob, []byte(text))), f.SHA256
 		if r.author = clean(f.User); f.Time.After(r.time) {
 			r.time = f.Time
 		}
@@ -123,32 +149,36 @@ func (p *pack) addFiles(d *Destination, to *state, own blobs, top []dirEntry, fi
 	return nil
 }
 
-// find tells which configuration of this router a directory has, and which of its files.
-// First come configurations that wait, as the answer of the server may have got lost, and
-// the oldest one of them, so that none is left out. Then all others, newest first: the
-// router may have forgotten what it did, such as after the URL was changed.
-func (m *Manager) find(d *Destination, own blobs, waiting, history []engine.Commit, files []File) (*engine.Commit, map[string]string) {
-	conf, found := own[file]
-	if !found {
-		return nil, nil
+// find tells which configuration of this router a directory has. First come those that wait,
+// as the answer of the server may have got lost, and the oldest one of them, so that none is
+// left out. Then all others, newest first: the router may have forgotten what it did, such
+// as after the URL was changed.
+func (m *Manager) find(d *Destination, own blobs, waiting, history []engine.Commit) *engine.Commit {
+	for path := range own {
+		if path != file && !strings.HasPrefix(path, zoneDir) {
+			return nil
+		}
 	}
+	conf, found := own[file]
 	for _, l := range [][]engine.Commit{waiting, history} {
 		for i := range l {
-			if text, err := m.text(d, l[i].Seq); err == nil && blobOf(text) == conf {
-				if known, ok := recognize(own, files); ok {
-					return &l[i], known
-				}
-				return nil, nil
+			if text, err := m.text(d, l[i].Seq); found && err == nil && blobOf(text) == conf {
+				return &l[i]
 			}
 		}
 	}
-	return nil, nil
+	return nil
 }
 
-// recognize returns the checksums of the files in a directory if this router has or had
-// all of them.
-func recognize(own blobs, files []File) (map[string]string, bool) {
-	out := map[string]string{}
+// recognize returns the checksums of all files in a directory. Those that are not known
+// already have to be versions that this router has or had, or ok is false.
+func recognize(own blobs, known map[string]string, files []File) (out map[string]string, ok bool) {
+	out = map[string]string{}
+	for path := range own {
+		if s, found := known[path]; found {
+			out[path] = s
+		}
+	}
 	for _, f := range files {
 		id, there := own[f.Path]
 		for n := 0; there && out[f.Path] == ""; n++ {
@@ -191,7 +221,7 @@ func (p *pack) tree(files blobs) string {
 // router makes.
 func readTree(trees map[string][]byte, id [sha1.Size]byte) (out blobs, ok bool) {
 	out = blobs{}
-	left := maxEntries
+	left, room := maxEntries, maxNames
 	var read func(id [sha1.Size]byte, prefix string, depth int) bool
 	read = func(id [sha1.Size]byte, prefix string, depth int) bool {
 		b, found := trees[hex.EncodeToString(id[:])]
@@ -199,7 +229,8 @@ func readTree(trees map[string][]byte, id [sha1.Size]byte) (out blobs, ok bool) 
 			return false
 		}
 		l, err := parseTree(b)
-		if left -= len(l); err != nil || left < 0 {
+		left, room = left-len(l), room-len(b)-len(l)*len(prefix)
+		if err != nil || left < 0 || room < 0 {
 			return false
 		}
 		for _, e := range l {

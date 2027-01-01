@@ -647,7 +647,6 @@ func TestFiles(t *testing.T) {
 			delete(z, path)
 		}
 	}
-	all := func(s Status) bool { return done(s) && s.WaitingFiles == 0 }
 	show := func(path, want string) {
 		t.Helper()
 		if got := git(t, dir, "show", "main:edge1/"+path); got != want {
@@ -660,7 +659,7 @@ func TestFiles(t *testing.T) {
 			t.Errorf("log: %s", got)
 		}
 	}
-	d := Destination{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: "edge1", Hostname: "edge1"}
+	d := Destination{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: "edge1", Hostname: "edge1", IncludeZones: true}
 	r.save("jo", "one", "one")
 	set("dns/ns1/example.net", "first")
 	set("dns/ns1.a/example.net", "other")
@@ -733,8 +732,11 @@ func TestFiles(t *testing.T) {
 // TestDamagedFiles: a backup does not lose what the router cannot read any more.
 func TestDamagedFiles(t *testing.T) {
 	s := state{Files: map[string]string{"damaged": "1", "same": "2", "other": "3", "gone": "4"}}
-	changed, gone := s.changes([]File{{Path: "damaged"}, {Path: "same", SHA256: "2"}, {Path: "other", SHA256: "5"}})
+	changed, gone := s.changes(listing{true, []File{{Path: "damaged"}, {Path: "same", SHA256: "2"}, {Path: "other", SHA256: "5"}}})
 	if len(changed) != 1 || changed[0].Path != "other" || !slices.Equal(gone, []string{"gone"}) {
 		t.Errorf("%v, %v", changed, gone)
+	}
+	if changed, gone = s.changes(listing{}); len(changed)+len(gone) > 0 {
+		t.Errorf("unknown files: %v, %v", changed, gone)
 	}
 }

@@ -61,8 +61,8 @@ curl -sk -H "Authorization: Bearer $TOKEN" --data-binary @example.net.zone \
 * All zones with their history have up to 16 MB, compressed. If that is full, the oldest
   history goes first.
 * Contents survive restarts and upgrades of the router. They are not part of the
-  configuration and its history, but a [backup to git](management.md#backup-to-git) has them
-  next to it.
+  configuration and its history. A [backup to git](management.md#contents-of-zones) has them
+  with `include-zones`.
 
 Every router is independent and gets the contents from you. There are no zone transfers.
 

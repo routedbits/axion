@@ -48,6 +48,7 @@ type Destination struct {
 	Username, Password string   // for https
 	HostKeys           []string // for ssh
 	IncludeSecrets     bool
+	IncludeZones       bool // the files of the router, too
 	Instance           string
 	Hostname           string
 }
@@ -199,13 +200,19 @@ func (m *Manager) Push(name string, adopt bool) error {
 // Status lists the destinations.
 func (m *Manager) Status() []Status {
 	history, _ := m.History() // damaged ones are reported at boot
-	files, filesErr := m.files()
+	m.mu.Lock()
+	wanted := false
+	for _, e := range m.entries {
+		wanted = wanted || e.IncludeZones
+	}
+	m.mu.Unlock()
+	files, _ := m.list(wanted) // a push tells what is wrong
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []Status{}
 	for _, e := range m.entries {
 		s := Status{Name: e.Name, URL: e.URL, Branch: e.Branch, Directory: e.Directory, Commit: e.state.Head, Pushed: e.state.Pushed, Waiting: len(e.state.missing(history)), NextAttempt: e.next}
-		if changed, gone := e.state.changes(files); filesErr == nil {
+		if changed, gone := e.state.changes(files); e.IncludeZones {
 			s.WaitingFiles = len(changed) + len(gone)
 		}
 		if e.err != nil {
@@ -281,22 +288,19 @@ func (m *Manager) attempt(ctx context.Context, e *entry) time.Duration {
 	m.mu.Lock()
 	from, adopt := e.state, e.adopt
 	m.mu.Unlock()
-	files, err := m.files()
+	files, filesErr := m.list(e.IncludeZones)
 	changed, gone := from.changes(files)
-	if len(from.missing(history)) == 0 && (err == nil && len(changed)+len(gone) == 0 || len(history) == 0) {
-		// Permission to replace something is for now, and not for a later commit.
+	if len(from.missing(history)) == 0 && (len(changed)+len(gone) == 0 || len(history) == 0) {
 		m.mu.Lock()
+		defer m.mu.Unlock()
+		// Permission to replace something is for now, and not for a later commit.
 		e.adopt = false
-		m.mu.Unlock()
-		return 0
+		return m.failed(e, filesErr)
 	}
 	part := ctx
 	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
-	to := from
-	if err == nil {
-		to, err = m.push(ctx, &e.Destination, from, history, files, adopt)
-	}
+	to, err := m.push(ctx, &e.Destination, from, history, files, adopt)
 	if err == nil {
 		err = m.save(e.Name, to)
 	}
@@ -306,6 +310,25 @@ func (m *Manager) attempt(ctx context.Context, e *entry) time.Duration {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
+		return m.failed(e, err)
+	}
+	e.state, e.adopt = to, false
+	what := "zones backed up"
+	if to.Seq != from.Seq || from.Head == "" {
+		what = "configuration backed up"
+	}
+	m.Log.Info(what, "backup", e.Name, "commit", to.Head[:12])
+	if to.Pushed = from.Pushed; !reflect.DeepEqual(to, from) {
+		m.poke() // not everything goes at once, and without progress there is nothing to go on with
+	}
+	// The configuration is there, even if the zones are not.
+	return m.failed(e, filesErr)
+}
+
+// failed notes how an attempt has ended and returns when to try again, 0 without an error.
+// The caller holds the lock.
+func (m *Manager) failed(e *entry, err error) time.Duration {
+	if err != nil {
 		if e.err == nil || e.err.Error() != err.Error() {
 			m.Log.Error("cannot back up the configuration", "backup", e.Name, "error", err)
 		}
@@ -314,13 +337,7 @@ func (m *Manager) attempt(ctx context.Context, e *entry) time.Duration {
 		e.next = time.Now().Add(e.pause)
 		return e.pause
 	}
-	e.state, e.err, e.pause, e.next, e.adopt = to, nil, 0, time.Time{}, false
-	what := "files backed up"
-	if to.Seq != from.Seq || from.Head == "" {
-		what = "configuration backed up"
-	}
-	m.Log.Info(what, "backup", e.Name, "commit", to.Head[:12])
-	m.poke() // there may be more, as not everything goes at once
+	e.err, e.pause, e.next = nil, 0, time.Time{}
 	return 0
 }
 
@@ -332,10 +349,18 @@ func (m *Manager) save(name string, s state) error {
 	return errors.Join(os.MkdirAll(m.Dir, 0o700), engine.WriteFileAtomic(m.path(name), b, 0o600))
 }
 
-// push repeats an attempt if another router was faster.
-func (m *Manager) push(ctx context.Context, d *Destination, from state, history []engine.Commit, files []File, adopt bool) (to state, err error) {
+// push repeats an attempt if another router was faster, or if files have changed meanwhile.
+func (m *Manager) push(ctx context.Context, d *Destination, from state, history []engine.Commit, files listing, adopt bool) (to state, err error) {
+	stale := 0
 	for n := range maxRaces {
 		to, err = m.pushOnce(ctx, d, from, history, files, adopt)
+		if errors.Is(err, errStale) && stale < maxStale {
+			stale++
+			if files, err = m.list(d.IncludeZones); err != nil {
+				return from, err
+			}
+			continue
+		}
 		if !errors.Is(err, errMoved) {
 			return to, err
 		}
@@ -349,7 +374,7 @@ func (m *Manager) push(ctx context.Context, d *Destination, from state, history 
 }
 
 // pushOnce adds configurations that wait or, if there are none, files that have changed.
-func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, history []engine.Commit, files []File, adopt bool) (state, error) {
+func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, history []engine.Commit, files listing, adopt bool) (state, error) {
 	s, err := m.open(ctx, d)
 	if err != nil {
 		return from, err
@@ -371,27 +396,25 @@ func (m *Manager) pushOnce(ctx context.Context, d *Destination, from state, hist
 	to.Head, to.Pushed = remote, time.Now().UTC()
 	own, fresh := blobs{}, true
 	if i := slices.IndexFunc(top, func(e dirEntry) bool { return e.name == d.Directory }); i >= 0 {
-		known := false
+		ours := false
 		if top[i].mode == modeDir {
-			own, known = readTree(trees, top[i].id)
+			own, ours = readTree(trees, top[i].id)
 		}
-		fresh = false
-		if !known || top[i].id != rawName(from.Tree) {
-			last, sums := (*engine.Commit)(nil), map[string]string(nil)
-			if known {
-				last, sums = m.find(d, own, commits, history, files)
-			}
-			switch {
-			case last != nil:
-				to.Seq, to.Tree, to.Files = last.Seq, hex.EncodeToString(top[i].id[:]), sums
+		if ours && top[i].id != rawName(from.Tree) {
+			last := m.find(d, own, commits, history)
+			if ours = last != nil; ours {
+				to.Seq, to.Tree, to.Files = last.Seq, hex.EncodeToString(top[i].id[:]), nil
 				commits = to.missing(history)
-			case adopt:
-				fresh = true
-			default:
-				return from, fmt.Errorf("%w: %s in branch %s. Is there another router with the same host name? To replace what is there: request system backup push %s adopt",
-					ErrForeign, d.Directory, d.Branch, d.Name)
 			}
 		}
+		if ours && files.known {
+			to.Files, ours = recognize(own, to.Files, files.files)
+		}
+		if !ours && !adopt {
+			return from, fmt.Errorf("%w: %s in branch %s. Is there another router with the same host name? To replace what is there: request system backup push %s adopt",
+				ErrForeign, d.Directory, d.Branch, d.Name)
+		}
+		fresh = !ours
 	}
 	if fresh {
 		// Files follow with the next push. The server may not have them any more.

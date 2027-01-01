@@ -638,6 +638,7 @@ Host settings.
 | `backup <name> password <text>` | Password or access token for https |
 | `backup <name> host-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys of the server for ssh, in quotes |
 | `backup <name> include-secrets` | Also store passwords and keys; whoever can read the repository can use them |
+| `backup <name> include-zones` | Also store the contents of DNS zones; whoever can read the repository knows all names in them |
 | `backup <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `guest-agent` | Answer the host of this virtual machine, if it offers the channel of the QEMU guest agent. It can never run commands, read files or set passwords |
 | `guest-agent disable` | Do not answer at all |
