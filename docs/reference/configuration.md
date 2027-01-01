@@ -368,6 +368,12 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `lldp` | Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances |
+| `lldp interface <all|ethN>` | Network card, or all of them |
+| `lldp interface <all|ethN> disable` | Neither send nor receive, to except it from all |
+| `lldp interface <all|ethN> receive-only` | Hear others, but tell them nothing |
+| `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name of the port and a hardware address. Default: host-name |
+| `lldp management-address [ <address> ]` | Address of this router to tell, IPv4 or IPv6. Default: none |
 
 ## routing-instances
 
