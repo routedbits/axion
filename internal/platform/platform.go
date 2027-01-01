@@ -11,6 +11,7 @@ import (
 	"github.com/routedbits/axion/internal/packages"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -80,11 +81,17 @@ type Root struct {
 	Config  string // configuration partition
 	Work    string // for temporary mounts; nobody else may write there
 	SlotSet *image.Slots
-	// Recovery means that the machine was started without its configuration.
-	Recovery bool
+	// RecoveryBaud is the speed of the serial console in recovery mode, which has no
+	// configuration.
+	RecoveryBaud int
+	Log          *slog.Logger // optional
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
 
+	serialMu sync.Mutex
+	serial   *int // the speed that was asked for last
+
+	mounting   sync.Mutex // Work has one place for it
 	freezing   sync.Mutex
 	thaw       *time.Timer                         // while frozen
 	freezeFunc func(dir string, frozen bool) error // in tests
@@ -355,6 +362,8 @@ func (d device) Sync() error {
 
 // mounted runs f with a file system mounted.
 func (m *Root) mounted(dev, fstype string, f func(dir string) error) error {
+	m.mounting.Lock()
+	defer m.mounting.Unlock()
 	dir := filepath.Join(m.Work, "mnt")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

@@ -85,6 +85,7 @@ func (s *Slots) SetSerial(speed string) error {
 	if s.serial != nil && *s.serial == speed {
 		return nil // every commit comes here
 	}
+	s.serial = nil // unknown if this fails
 	if err := s.changeLocked(Env{envSerial: speed}); err != nil {
 		return err
 	}

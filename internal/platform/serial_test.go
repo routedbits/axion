@@ -41,9 +41,13 @@ func TestSerialSpeed(t *testing.T) {
 	step(9600, unix.B9600, "9600")
 	step(0, unix.B115200, "")
 	step(19200, unix.B19200, "19200")
-	r.Recovery = true // without the configuration: stay readable
+	// Recovery has no configuration, but must stay readable.
+	r.RecoveryBaud = BootBaud(testProc(t, "quiet console=tty0 console=ttyS0,19200 panic=10"))
 	step(0, unix.B19200, "19200")
-	r.Recovery = false
+	step(9600, unix.B9600, "9600") // commit confirmed, which nobody confirms
+	step(0, unix.B19200, "19200")
+	r.RecoveryBaud = BootBaud(testProc(t, "console=ttyS0,7"))
+	step(0, unix.B115200, "")
 	if err := r.SetSerialSpeed(1234); err == nil {
 		t.Error("no error")
 	}
@@ -57,5 +61,35 @@ func TestSerialSpeed(t *testing.T) {
 	}
 	if err := c.SetSerialSpeed(9600); !errors.Is(err, ErrContainer) {
 		t.Errorf("%v", err)
+	}
+}
+
+func testProc(t *testing.T, cmdline string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte(cmdline+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// brokenEnv is a boot partition that cannot be read.
+type brokenEnv struct{ image.EnvStore }
+
+func (brokenEnv) Load() (image.Env, error) { return nil, errors.New("not a GRUB environment block") }
+
+// TestBrokenBootPartition: it must not keep the router from being configured.
+func TestBrokenBootPartition(t *testing.T) {
+	for _, atStart := range []int{0, 9600} {
+		_, r := machine(t)
+		r.SlotSet.Env = brokenEnv{}
+		for _, x := range []struct {
+			baud  int
+			fails bool
+		}{{atStart, false}, {atStart, false}, {19200, true}, {19200, true}, {atStart, false}, {0, false}} {
+			if err := r.SetSerialSpeed(x.baud); (err != nil) != x.fails {
+				t.Errorf("started with %d: %d: %v", atStart, x.baud, err)
+			}
+		}
 	}
 }

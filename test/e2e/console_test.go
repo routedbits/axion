@@ -45,7 +45,7 @@ func TestNoSerialPort(t *testing.T) {
 	}
 	l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", url.Values{"match": {"console=ttyS0,9600"}})
 	if err != nil || len(l) == 0 {
-		t.Errorf("the boot menu does not use the configured speed: %v", err)
+		t.Errorf("the boot menu does not pass on the configured speed: %v", err)
 	}
 	q := dialQMP(t, sock)
 	q.do("send-key", map[string]any{"keys": []any{map[string]any{"type": "qcode", "data": "ret"}}})

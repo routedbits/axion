@@ -115,14 +115,20 @@ system {
 ```
 
 The possible speeds are 9600, 19200, 38400, 57600 and 115200. The login changes at once,
-the boot menu and the kernel from the next start, in both slots. The ISO always has the
-default.
+the boot menu and the kernel from the next start, in both slots, even if the commit is not
+confirmed yet. The ISO always has the default, and so has the first start after an
+installation from it.
+
+The boot menu is not part of an upgrade. Routers that were installed with 0.1.0-rc.3 or
+earlier have one without this setting: there, only the login changes.
 
 * If you are connected through the port itself, use `commit confirmed`, change the speed of
   your terminal, and confirm. Otherwise the old speed returns. The screen and SSH do not
   depend on it.
 * Recovery keeps the speed of the boot menu.
 * At 9600 baud, a full screen takes two seconds. `monitor` is slow then.
+* If the speed cannot be set at the start, the log says so, and the rest of the
+  configuration works.
 * Messages and logins on other ports are not possible. In a container, there is none.
 
 ## Who is logged in

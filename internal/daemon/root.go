@@ -78,7 +78,7 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 		return err
 	}
 	id.Groups = []uint32{bird.Gid}
-	system, err := rootSystem(stop)
+	system, err := rootSystem(stop, log)
 	if err != nil {
 		return err
 	}
@@ -125,10 +125,13 @@ func slot(container bool) string {
 	return platform.Cmdline("/proc", "axion.slot")
 }
 
-func rootSystem(stop func()) (*platform.Root, error) {
+func rootSystem(stop func(), log *slog.Logger) (*platform.Root, error) {
 	r := &platform.Root{
 		Sys: "/sys", Dev: "/dev", Work: rootDir, Assets: filepath.Join(assetsDir, "boot"), Bundle: liveBundle, Config: configDir, Stop: stop,
-		Recovery: platform.Cmdline("/proc", "axion.recovery") != "",
+		Log: log,
+	}
+	if platform.Cmdline("/proc", "axion.recovery") != "" {
+		r.RecoveryBaud = platform.BootBaud("/proc")
 	}
 	r.SlotSet = &image.Slots{Running: slot(stop != nil), Open: r.OpenSlot, Env: platform.Env{Machine: r}}
 	if stop != nil {
