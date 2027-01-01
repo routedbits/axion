@@ -4,7 +4,7 @@ GO_IMAGE = golang:1.27-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c282
 LINT_IMAGE = golangci/golangci-lint:v2.12-alpine@sha256:91b27804074a0bacea298707f016911e60cf0cdbc6c7bf5ccacb5f0606d18d60
 TOOL = docker run --rm -v $(CURDIR):/src -w /src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMAGE)
 ALPINE = v3.25
-RUN = docker run --rm --cap-add NET_ADMIN -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-test
+RUN = docker run --rm --cap-add NET_ADMIN --sysctl net.ipv4.udp_l3mdev_accept=1 -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-test
 
 .PHONY: bird
 bird: ## compile BIRD with the patches in build/bird, for the images and tests
