@@ -23,7 +23,7 @@ type LearnedMAC struct {
 
 // MACs lists the hosts that the kernel has learned.
 func (k Kernel) MACs() ([]LearnedMAC, error) {
-	links, err := netlink.LinkList()
+	links, err := whole(netlink.LinkList)
 	if err != nil {
 		return nil, fmt.Errorf("list interfaces: %w", err)
 	}
@@ -37,7 +37,7 @@ func (k Kernel) MACs() ([]LearnedMAC, error) {
 	if !ours {
 		return out, nil
 	}
-	list, err := netlink.NeighList(0, unix.AF_BRIDGE)
+	list, err := whole(func() ([]netlink.Neigh, error) { return netlink.NeighList(0, unix.AF_BRIDGE) })
 	if err != nil {
 		return nil, fmt.Errorf("list MAC addresses: %w", err)
 	}

@@ -83,7 +83,7 @@ func (Kernel) SetRemotes(name string, remotes []netip.Addr) error {
 	if err != nil {
 		return err
 	}
-	entries, err := netlink.NeighList(l.Attrs().Index, unix.AF_BRIDGE)
+	entries, err := whole(func() ([]netlink.Neigh, error) { return netlink.NeighList(l.Attrs().Index, unix.AF_BRIDGE) })
 	if err != nil {
 		return fmt.Errorf("list remote ends: %w", err)
 	}

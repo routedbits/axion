@@ -61,7 +61,7 @@ func TestValidate(t *testing.T) {
 	for text, want := range map[string][]string{
 		"protocols { vrrp { interface eth1; } }":                                 {"needs a group"},
 		group("eth1", ""):                                                        {"needs a virtual-address"},
-		group("dum0", "virtual-address 192.0.2.1;"):                              {"only ethN, bondN and"},
+		group("dum0", "virtual-address 192.0.2.1;"):                              {"only ethN, bondN, bridgeN"},
 		group("bond9.5", "virtual-address 192.0.2.1;"):                           {"is not configured"},
 		group("eth9", "virtual-address 192.0.2.1;"):                              {"is not configured"},
 		group("eth3", "virtual-address 192.0.2.9;"):                              {"not one from DHCP", "not in the network"},

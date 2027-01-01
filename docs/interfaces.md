@@ -164,6 +164,8 @@ protocols {
 }
 ```
 
+* It works on `ethN`, `bondN`, `bridgeN`, `l2tpN`, `vxlanN` and their units. With a tunnel or a
+  bridge, hosts at the other ends can ask the servers, too.
 * All servers are asked. Those with an IPv4 address get DHCPv4, the others DHCPv6.
 * The server needs a route back to the address of the interface, and learns from it which
   network the host is in. It is the first one of each family.
