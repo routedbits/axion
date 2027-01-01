@@ -157,9 +157,12 @@ func (a *Agent) Run(ctx context.Context) {
 		a.mu.Unlock()
 		var again <-chan time.Time
 		if o.enabled() {
+			begun := time.Now()
 			err := a.serve(ctx, o)
-			if err == nil {
+			if err == nil || time.Since(begun) > time.Minute { // it has worked
 				last = ""
+			}
+			if err == nil {
 				continue
 			}
 			if err.Error() != last {
