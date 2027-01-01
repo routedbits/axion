@@ -31,5 +31,6 @@ Anything that lets somebody do more than they should, for example:
 * install an image that is not signed with a trusted key
 
 Vulnerabilities in the software of others that we ship, such as BIRD or Linux, belong to those
-projects. Tell us too if axion makes them worse, or does not ship the fix yet. We compare all
-versions with a database of known vulnerabilities every day.
+projects. Tell us too if axion makes them worse, or does not ship the fix yet. A daily check
+compares the packages and Go libraries that we ship with databases of known vulnerabilities; it
+hardly covers the kernel, see [Maintenance](docs/maintenance.md#is-anything-vulnerable).
