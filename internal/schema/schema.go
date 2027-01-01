@@ -33,6 +33,9 @@ type Node struct {
 	Secret bool
 	// Ref names a List elsewhere (by path) that must contain the value.
 	Ref []string
+	// Fixed entries of a List cannot be renamed, because their names are parts of other
+	// values in ways that nobody follows.
+	Fixed bool
 	// RefName extracts the entry's name from a value that is more than a
 	// name. An empty result means that the value cannot be checked yet.
 	RefName func(value string) string
