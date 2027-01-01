@@ -3,6 +3,7 @@ package qos
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -114,7 +115,15 @@ func TestShare(t *testing.T) {
 	// fill sends in all classes for a while, and returns how many bits per second of each have
 	// left.
 	fill := func(dscp ...int) map[string]float64 {
-		before, start := now(), time.Now()
+		before := now()
+		for { // what waits since the last time would take a part of the line
+			time.Sleep(100 * time.Millisecond)
+			last := before
+			if before = now(); maps.EqualFunc(before, last, func(a, b netif.ShapingClass) bool { return a.Bytes == b.Bytes }) {
+				break
+			}
+		}
+		start := time.Now()
 		var all sync.WaitGroup
 		for _, to := range []string{"10.9.68.2", "2001:db8:68::2"} {
 			for _, d := range dscp {
@@ -162,6 +171,7 @@ func TestShare(t *testing.T) {
 		t.Errorf("nothing is left for others: %v", got)
 	}
 	got = fill(0)
+	t.Logf("one class: %v", got)
 	near("nobody else needs the line", got["other"], 10e6)
 
 	// A commit that changes a number loses nothing, one without changes does nothing.
