@@ -160,6 +160,7 @@ func render(c *config.Node) (string, []Filter) {
 		filters = append(filters, Filter{Name: ControlPlane, Terms: terms})
 	}
 	renderForwarding(&chains, c)
+	renderTunnels(&chains, c)
 	for _, f := range fw.Entries("filter") {
 		var terms []Term
 		fmt.Fprintf(&chains, "\tchain f_%s {\n", f.Key)

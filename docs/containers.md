@@ -51,6 +51,9 @@ The images in the registry are not signed. Files of a release have checksums nex
 * The log also goes to `docker logs`.
 * WireGuard and routing instances need the modules `wireguard` and `vrf` of the
   host.
+* A WireGuard tunnel with a `routing-instance` also needs
+  `--sysctl net.ipv4.udp_l3mdev_accept=1`. Leave it out otherwise: tunnels without a
+  `listen-port` then accept packets from all instances.
 * The files in `/config` belong to the user `axion` of the container, except
   `startup.conf`. Only a small process in it runs as root, see
   [Architecture](architecture.md#who-runs-as-root).
