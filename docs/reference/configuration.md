@@ -37,11 +37,13 @@ Packet filters.
 | `filter <name> term <name> from protocol [ tcp \| udp \| icmp \| icmpv6 \| gre \| esp \| ah \| sctp ]` | IP protocol |
 | `filter <name> term <name> from source-port [ <port[-port]> ]` | TCP or UDP source port |
 | `filter <name> term <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
+| `filter <name> term <name> from dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Mark of its importance, see the manual of QoS |
 | `filter <name> term <name> from state [ new \| established \| related \| invalid ]` | Connection state |
 | `filter <name> term <name> from limit <1..10000000>` | Match at most this many packets per second |
 | `filter <name> term <name> then` | Actions |
 | `filter <name> term <name> then next-term` | Decide nothing, only count |
 | `filter <name> term <name> then log` | Log matching packets |
+| `filter <name> term <name> then dscp af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va` | Mark the packet with its importance, cs0 removes a mark |
 | `filter <name> term <name> then accept` | Let the packet pass |
 | `filter <name> term <name> then discard` | Drop the packet silently |
 | `filter <name> term <name> then reject` | Drop the packet and tell the sender |

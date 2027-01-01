@@ -56,9 +56,14 @@ func TestRules(t *testing.T) {
 		"any":               {"from { source-address 0.0.0.0/0; } then accept;", []string{"meta nfproto ipv4 counter name c_F/T accept"}},
 		"empty list":        {"from { source-prefix-list NONE; } then accept;", nil},
 		"families disagree": {"from { source-address 10.0.0.0/8; destination-address 2001:db8::/32; } then accept;", nil},
-		"only counted":      {"from { limit 10; } then next-term;", []string{"limit rate 10/second burst 10 packets counter name c_F/T"}},
+		"marked by somebody": {"from { dscp [ ef cs1 ]; } then accept;",
+			[]string{"meta nfproto ipv4 ip dscp { 46, 8 } counter name c_F/T accept", "meta nfproto ipv6 ip6 dscp { 46, 8 } counter name c_F/T accept"}},
+		"mark one family": {"from family inet6; then dscp ef;", []string{"meta nfproto ipv6 counter name c_F/T ip6 dscp set 46"}},
+		"mark by address": {"from { source-address 10.0.0.0/8; dscp le; } then { dscp cs0; accept; }",
+			[]string{"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } ip dscp { 1 } counter name c_F/T ip dscp set 0 accept"}},
+		"only counted": {"from { limit 10; } then next-term;", []string{"limit name l_F/T counter name c_F/T"}},
 		"non-terminal actions": {"from { limit 10; } then { log; }",
-			[]string{`limit rate 10/second burst 10 packets counter name c_F/T log prefix "axion F/T: "`}},
+			[]string{`limit name l_F/T counter name c_F/T log prefix "axion F/T: "`}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -87,7 +92,7 @@ func TestRenderStructure(t *testing.T) {
 	for _, want := range []string{
 		"type filter hook input priority filter; policy accept;\n\t\tiif lo accept\n\t\ticmpv6 type",
 		"type filter hook forward priority filter; policy accept;\n\t\tjump f_TRANSIT\n",
-		"limit rate 10/second burst 10 packets counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
+		"limit l_PROTECT/ping { rate 10/second burst 10 packets; }", "limit name l_PROTECT/ping counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
 		"chain f_UNUSED {\n\t\tcounter name c_UNUSED/ reject\n\t}",
 		"counter c_TRANSIT/bad-1.x { }",
 	} {
@@ -103,12 +108,12 @@ func TestRenderStructure(t *testing.T) {
 func TestValidate(t *testing.T) {
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, full)))
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, `firewall { input A; output B;
-  filter A { term a; term b { then { accept; reject; } } term c { from { destination-port 22; } then accept; }
+  filter A { term a; term b { then { accept; reject; } } term h { then dscp ef; } term c { from { destination-port 22; } then accept; }
     term d { from { protocol [ tcp icmp ]; source-port 22; } then accept; }
     term e { from { out-interface eth0; } then accept; } }
-  filter B { term f { from { interface eth0; } then accept; } } }`)),
-		"term a: has no action", "term b: accept, discard, reject and next-term exclude", "term c: matching ports needs",
-		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known")
+  filter B { term f { from { interface eth0; } then accept; } term g { then { dscp ef; discard; } } } }`)),
+		"term a: has no action", "term b: accept, discard, reject and next-term exclude", "term h: dscp has no effect in an input filter", "term c: matching ports needs",
+		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known", "term g: dscp has no effect on packets that are dropped")
 }
 
 func TestApplyLoadsOnlyChanges(t *testing.T) {
