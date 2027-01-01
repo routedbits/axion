@@ -56,18 +56,47 @@ func listAddresses(l netlink.Link) ([]netlink.Addr, error) {
 	return perFamily(func(family int) ([]netlink.Addr, error) { return netlink.AddrList(l, family) })
 }
 
-// Addresses lists all addresses of this machine. The function of the standard library does not
-// tell if some are missing.
-func Addresses() ([]netip.Addr, error) {
+// Own tells whether an address is one of this machine, in any routing instance.
+//
+// A list of the addresses is not enough: since the kernel makes it without stopping changes, one
+// that stays can be missing when another one is removed, and nothing tells. So the kernel is also
+// asked for the address itself, which finds those of interfaces that are up.
+func Own(ip netip.Addr) (bool, error) {
 	list, err := listAddresses(nil)
 	if err != nil {
-		return nil, fmt.Errorf("list addresses: %w", err)
+		return false, fmt.Errorf("list addresses: %w", err)
 	}
-	out := make([]netip.Addr, 0, len(list))
-	for _, a := range list {
-		out = append(out, toPrefix(*a.IPNet).Addr())
+	if slices.ContainsFunc(list, func(a netlink.Addr) bool { return toPrefix(*a.IPNet).Addr() == ip }) {
+		return true, nil
 	}
-	return out, nil
+	return routedHere(ip)
+}
+
+// routedHere tells whether packets to an address end in this machine.
+func routedHere(ip netip.Addr) (bool, error) {
+	links, err := whole(netlink.LinkList)
+	if err != nil {
+		return false, fmt.Errorf("list interfaces: %w", err)
+	}
+	instances := []string{""}
+	for _, l := range links {
+		if l.Type() == "vrf" {
+			instances = append(instances, l.Attrs().Name)
+		}
+	}
+	for _, name := range instances {
+		routes, err := netlink.RouteGetWithOptions(ip.AsSlice(), &netlink.RouteGetOptions{VrfName: name})
+		switch {
+		case errors.Is(err, unix.ENETUNREACH), errors.Is(err, unix.EHOSTUNREACH), errors.Is(err, unix.EINVAL), errors.Is(err, unix.EACCES):
+			continue // no route, or one that discards. The own addresses come before all others.
+		case err != nil:
+			return false, fmt.Errorf("look up %s: %w", ip, err)
+		}
+		if slices.ContainsFunc(routes, func(r netlink.Route) bool { return r.Type == unix.RTN_LOCAL }) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Interfaces is net.Interfaces, but never leaves one out.

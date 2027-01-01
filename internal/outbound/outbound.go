@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -109,14 +108,11 @@ func elsewhere(address string) error {
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
 		return ErrInternal
 	}
-	own, err := netif.Addresses()
-	if err != nil {
-		return err
-	}
-	if slices.Contains(own, ip) {
+	own, err := netif.Own(ip)
+	if own {
 		return ErrInternal
 	}
-	return nil
+	return err
 }
 
 // Resolver looks up names.
