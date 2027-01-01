@@ -24,6 +24,7 @@ import (
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/sflow"
 )
 
 // Routing gives access to the state of the routing daemon.
@@ -307,6 +308,9 @@ type DHCPRelay interface{ Status() []dhcprelay.Status }
 
 // LLDP hears the other ends of cables.
 type LLDP interface{ Neighbors() []lldp.Neighbor }
+
+// SFlow samples the traffic.
+type SFlow interface{ Status() sflow.Status }
 
 // Clock follows NTP servers.
 type Clock interface {

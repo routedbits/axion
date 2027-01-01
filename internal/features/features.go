@@ -14,6 +14,7 @@ import (
 	lldpfeature "github.com/routedbits/axion/internal/features/lldp"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/features/routing"
+	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/guest"
@@ -47,6 +48,8 @@ type Backends struct {
 	DHCPRelay func([]dhcprelay.Relay)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
+	// SFlow samples the traffic.
+	SFlow *sflowfeature.Feature
 }
 
 // All returns the features in the order in which they are applied. The
@@ -69,5 +72,6 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		guestfeature.Feature{Configure: b.Guest},
 		relayfeature.Feature{Configure: b.DHCPRelay},
 		lldpfeature.Feature{Configure: b.LLDP},
+		b.SFlow,
 	}
 }

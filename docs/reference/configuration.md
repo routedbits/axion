@@ -37,11 +37,13 @@ Packet filters.
 | `filter <name> term <name> from protocol [ tcp \| udp \| icmp \| icmpv6 \| gre \| esp \| ah \| sctp ]` | IP protocol |
 | `filter <name> term <name> from source-port [ <port[-port]> ]` | TCP or UDP source port |
 | `filter <name> term <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
+| `filter <name> term <name> from dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Mark of its importance, see the manual of QoS |
 | `filter <name> term <name> from state [ new \| established \| related \| invalid ]` | Connection state |
 | `filter <name> term <name> from limit <1..10000000>` | Match at most this many packets per second |
 | `filter <name> term <name> then` | Actions |
 | `filter <name> term <name> then next-term` | Decide nothing, only count |
 | `filter <name> term <name> then log` | Log matching packets |
+| `filter <name> term <name> then dscp af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va` | Mark the packet with its importance, cs0 removes a mark |
 | `filter <name> term <name> then accept` | Let the packet pass |
 | `filter <name> term <name> then discard` | Drop the packet silently |
 | `filter <name> term <name> then reject` | Drop the packet and tell the sender |
@@ -689,3 +691,14 @@ Logs and metrics.
 | `metrics scrape listen-address [ <address> ]` | Local addresses (default: all) |
 | `metrics scrape port <1..65535>` | TCP port (default: 9100) |
 | `metrics scrape certificate <name>` | Encrypt with this certificate |
+| `sflow` | Who uses the bandwidth: samples of the traffic for collectors, with sFlow version 5. They are not encrypted |
+| `sflow collector <name>` | Receives the samples |
+| `sflow collector <name> address <address>` **!** | IPv4 or IPv6 address of the collector |
+| `sflow collector <name> port <1..65535>` | UDP port (default: 6343) |
+| `sflow collector <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
+| `sflow interface <ethN[.UNIT]|dumN|wgN>` | Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances |
+| `sflow interface <ethN[.UNIT]|dumN|wgN> direction incoming \| outgoing \| both` | Which packets: those that arrive, those that leave, or both (default) |
+| `sflow interface <ethN[.UNIT]|dumN|wgN> sample-rate <10..1000000>` | One of how many packets. Default: that of sflow |
+| `sflow sample-rate <10..1000000>` | One of how many packets (default: 1000) |
+| `sflow counter-interval <5..3600>` | Seconds between the counters of the interfaces (default: 30) |
+| `sflow agent-address <address>` | Address by which collectors know this router (default: that of the first connection to a collector) |

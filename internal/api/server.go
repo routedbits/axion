@@ -61,6 +61,7 @@ type Server struct {
 	Gateways    Gateways
 	DHCPRelay   DHCPRelay
 	LLDP        LLDP
+	SFlow       SFlow
 	Guest       Guest
 	DHCP        DHCP
 	Log         *slog.Logger
