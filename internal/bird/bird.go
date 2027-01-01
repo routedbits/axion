@@ -757,8 +757,17 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 	if which == "" || q.OrLonger {
 		page, err = d.pages(ctx, q, protocol, families, options)
 	} else {
-		page.Routes, err = d.read(ctx, "show route "+which+" all"+options+d.source(q, protocol, families[0])+where(filter))
-		err = missing(q, err)
+		ask := func() {
+			page.Routes, err = d.read(ctx, "show route "+which+" all"+options+d.source(q, protocol, families[0])+where(filter))
+			err = missing(q, err)
+		}
+		ask()
+		if addr, e := netip.ParseAddr(q.For); e == nil && err == nil && len(page.Routes) == 0 && (q.View == "" || q.View == Advertised) {
+			var ok bool
+			if which, ok, err = d.behindFiltered(ctx, q, addr); ok && err == nil {
+				ask()
+			}
+		}
 		page.Total = len(page.Routes)
 		if q.Count {
 			page.Routes = []*Route{}
