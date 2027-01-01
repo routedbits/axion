@@ -109,6 +109,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/routes/checks` | read-only | Whether the gateways of static routes answer |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
+| `GET /v1/router-advertisements` | read-only | Interfaces with router advertisements |
 | `POST /v1/rpki/clear` | operator | `server`: connect anew |
 | `GET /v1/rpki/prefixes` | read-only | Which AS may announce what: `for` (address or prefix), `as`, `server`, `limit` (up to 10000) |
 | `GET /v1/firewall/filters` | read-only | All filters, where they are used, and their terms with packets and bytes |

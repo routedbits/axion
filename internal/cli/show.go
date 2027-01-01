@@ -733,6 +733,32 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	})
 }
 
+func showAdvertisements(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]bird.Advertisement](ctx, s.Client, "/v1/router-advertisements", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		if len(l) == 0 {
+			s.printf("None are sent.\n")
+			return
+		}
+		s.table(func(row func(...any)) {
+			row("Interface", "Default router for", "Last sent", "Next in")
+			for _, a := range l {
+				sent, lifetime := "-", "-"
+				if t, err := time.Parse(time.RFC3339, a.Sent); err == nil {
+					sent = duration(time.Since(t)) + " ago"
+				}
+				if a.Lifetime > 0 {
+					lifetime = duration(time.Duration(a.Lifetime) * time.Second)
+				}
+				row(a.Interface, lifetime, sent, duration(time.Duration(a.Next*float64(time.Second))))
+			}
+		})
+	})
+}
+
 func showDHCP(s *Shell, ctx context.Context) error {
 	l, err := client.Get[[]dhcp.Lease](ctx, s.Client, "/v1/dhcp", nil)
 	if err != nil {
