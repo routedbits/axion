@@ -286,6 +286,7 @@ func TestLab(t *testing.T) {
 	eventually(t, names[0], "show route 10.2.3.4 detail", "10.99.0.2 on eth1")
 	// The management interface is not configured and stays as it was.
 	eventually(t, names[0], "show interfaces eth0", "10.98.1.11/24")
+	eventually(t, names[0], "show interfaces pluggables", "No pluggable module") // and not that they were not read yet
 	docker(t, "exec", names[0], "ping", "-c1", "-W5", "10.98.1.12")
 	// The default route of Docker is behind those of the router, also after it
 	// has set another one for the link.

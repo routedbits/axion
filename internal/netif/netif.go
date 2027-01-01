@@ -232,5 +232,4 @@ type Backend interface {
 	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
-	Pluggables(name string) ([]Pluggable, error)
 }

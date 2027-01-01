@@ -173,6 +173,7 @@ func (p *parts) logOf(part string) *slog.Logger { return p.log.With("part", part
 func (p *parts) buildMachine(exit func()) {
 	p.machine = &platform.Machine{
 		System:    privileged.Dial(rootSocket),
+		Log:       p.log,
 		Version:   p.version,
 		Slot:      slot(p.container),
 		Container: p.container,
@@ -297,6 +298,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		API:                 p.remote,
 		SSH:                 p.shell,
 		SetHostname:         p.machine.SetHostname,
+		SetSerialSpeed:      p.machine.SetSerialSpeed,
 		SetDomain:           p.machine.SetDomain,
 		SetDevice:           outbound.SetDevice,
 		SetCertificates:     p.certificates.Configure,
