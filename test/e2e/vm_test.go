@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,7 +46,10 @@ type vm struct {
 
 func boot(t *testing.T, args ...string) *vm {
 	t.Helper()
-	args = append([]string{"-m", "128", "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot"}, args...)
+	if !slices.Contains(args, "-serial") {
+		args = append([]string{"-serial", "stdio"}, args...)
+	}
+	args = append([]string{"-m", "128", "-display", "none", "-monitor", "none", "-no-reboot"}, args...)
 	if _, err := os.Stat("/dev/kvm"); err == nil {
 		args = append(args, "-enable-kvm", "-cpu", "host")
 	} else {
