@@ -404,6 +404,19 @@ Routing protocols.
 | `lldp interface <all|ethN> receive-only` | Hear others, but tell them nothing |
 | `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name of the port and a hardware address. Default: host-name |
 | `lldp management-address [ <address> ]` | Address of this router to tell, IPv4 or IPv6. Default: none |
+| `vrrp` | Share the address of a gateway with other routers, of which one has it (VRRP version 3). The routing instance is that of the interface |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN>` | ethN, bondN or a unit of them, where the hosts are |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255>` | Number that all routers with the same address use |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> virtual-address [ <address> ]` | Shared address. With IPv6, one of them has to be link-local, such as fe80::1 |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> priority <1..254>` | The router with the highest one has the address. Default: 100 |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> advertise-interval <100..40000>` | Milliseconds between two messages, in steps of 10. Others take over after about three of them. Default: 1000 |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> no-preempt` | Do not take the address from a router with a lower priority that works |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> preempt-delay <1..3600>` | Seconds to wait before that, for example until the routes are there. Default: 0 |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> track` | Lower the priority while something is missing |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> track interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN>` | An interface without a link |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> track interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> track route <prefix/length>` | A route to exactly this prefix, such as 0.0.0.0/0, in the routing instance of the interface |
+| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|dumN|wgN> group <1..255> track route <prefix/length> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
 
 ## routing-instances
 

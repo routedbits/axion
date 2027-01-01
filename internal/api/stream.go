@@ -444,6 +444,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		return nil, s.Health.Restart(r.PathValue("name"))
 	})
 	s.route(mux, "GET /v1/lldp/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.LLDP.Neighbors(), nil })
+	s.route(mux, "GET /v1/vrrp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.VRRP.Status(), nil })
 	s.route(mux, "GET /v1/sflow", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.SFlow.Status(), nil })
 	s.route(mux, "GET /v1/routes/checks", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Gateways.Status(), nil })
 	s.route(mux, "GET /v1/routes/summary", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
