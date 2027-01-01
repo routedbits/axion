@@ -74,6 +74,9 @@ func (d Daemon) command(ctx context.Context, cmd string, f func(line) bool) erro
 	return readReply(r, f)
 }
 
+// overflow is what BIRD writes instead of a line that is too long.
+const overflow = "<line overflow>"
+
 func readReply(r *bufio.Reader, f func(line) bool) error {
 	code := 0
 	for {
@@ -95,6 +98,9 @@ func readReply(r *bufio.Reader, f func(line) bool) error {
 			last, s = s[4] == ' ', s[5:]
 		default:
 			return fmt.Errorf("routing daemon: unexpected reply %q", s)
+		}
+		if code == 8000 && !last && s == overflow {
+			code = 0 // only this line is lost, and others follow
 		}
 		if code >= 8000 {
 			return &Error{code, s}
@@ -842,9 +848,13 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 
 // read runs a command that lists few routes.
 func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
-	routes, prefix := []*Route{}, ""
+	routes, prefix, set := []*Route{}, "", "" // set is the name of the last attribute
 	err := d.command(ctx, cmd, func(l line) bool {
-		if !strings.HasPrefix(l.text, "\t") {
+		if l.text == overflow {
+			if len(routes) > 0 && set == "bgp_origin" { // the path is next
+				routes[len(routes)-1].ASPath = Cut
+			}
+		} else if !strings.HasPrefix(l.text, "\t") {
 			m := pathLine.FindStringSubmatch(l.text)
 			if m == nil {
 				return true // table header, end of reply
@@ -857,12 +867,20 @@ func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
 				Prefix: prefix, Type: m[2], Age: m[4], From: m[5], Active: m[6] != "", Preference: pref, NextHops: []string{},
 			})
 		} else if len(routes) > 0 {
-			routes[len(routes)-1].detail(strings.TrimSpace(l.text))
+			text, more := strings.CutPrefix(l.text, "\t\t")
+			if more { // the rest of a long list
+				text = set + ": " + text
+			}
+			set, _, _ = strings.Cut(strings.TrimSpace(text), ":")
+			routes[len(routes)-1].detail(strings.TrimSpace(text))
 		}
 		return true
 	})
 	return routes, found(err)
 }
+
+// Cut is the end of an attribute that is too long for BIRD to write, or all there is of it.
+const Cut = "..."
 
 func (r *Route) detail(text string) {
 	if hop, ok := strings.CutPrefix(text, "via "); ok {
@@ -890,7 +908,7 @@ func (r *Route) detail(text string) {
 	case "bgp_community", "bgp_large_community":
 		r.Communities = strings.TrimSpace(r.Communities + " " + communities.Replace(val))
 	case "bgp_ext_community":
-		r.ExtendedCommunities = communities.Replace(val)
+		r.ExtendedCommunities = strings.TrimSpace(r.ExtendedCommunities + " " + communities.Replace(val))
 	case "bgp_next_hop":
 		r.BGPNextHop = val
 	case "hostentry":
