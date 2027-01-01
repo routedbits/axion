@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -191,6 +192,28 @@ func TestOperations(t *testing.T) {
 			if out, _ := ssh.run(nil, "show nat translations "+address); !strings.Contains(out, "icmp") || !strings.Contains(out, want) {
 				t.Errorf("translations of %s:\n%s", address, out)
 			}
+		}
+	})
+
+	t.Run("sflow", func(t *testing.T) {
+		collector, err := net.ListenPacket("udp", "127.0.0.1:0")
+		check(t, err)
+		defer func() { _ = collector.Close() }()
+		_, port, _ := net.SplitHostPort(collector.LocalAddr().String())
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("telemetry { sflow { agent-address 192.0.2.1; collector host { address 10.0.2.2; port "+port+"; } interface eth1 { sample-rate 1; } } }")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		if out, _ := ssh.run(nil, "ping 192.0.2.2 instance red count 2"); !strings.Contains(out, "2 received") {
+			t.Error(out)
+		}
+		check(t, collector.SetReadDeadline(time.Now().Add(patience)))
+		b := make([]byte, 2000)
+		for samples := false; !samples; { // the first may only have counters
+			n, _, err := collector.ReadFrom(b)
+			if err != nil {
+				out, _ := ssh.run(nil, "show sflow")
+				t.Fatalf("no samples: %v\n%s", err, out)
+			}
+			samples = n > 200 && bytes.HasPrefix(b, []byte{0, 0, 0, 5, 0, 0, 0, 1, 192, 0, 2, 1})
 		}
 	})
 

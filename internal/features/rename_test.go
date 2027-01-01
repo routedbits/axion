@@ -47,6 +47,8 @@ set firewall filter F term web then accept
 set firewall filter F term last then discard
 set protocols lldp interface all
 set protocols lldp interface eth0 disable
+set telemetry sflow collector a address 192.0.2.50
+set telemetry sflow interface eth0.100 sample-rate 10
 `
 
 // TestRenameAndCopy uses the schema of all features, as each may refer to others.
@@ -92,15 +94,15 @@ func TestRenameAndCopy(t *testing.T) {
 		{"copy protocols bgp group DOWN => routing-instances blue protocols bgp group DOWN", "",
 			[]string{"routing-instances blue protocols bgp group DOWN neighbor 192.0.2.7 authentication-key s3cret", "set protocols bgp group DOWN neighbor 192.0.2.7"}, nil},
 		// Names that are only a part of a value, or of another name.
-		{"rename interfaces eth0 => interfaces eth5", "protocols bgp group UP neighbor fe80::2%eth5.100|protocols lldp interface eth5|firewall clamp-mss|firewall filter F term web from interface",
+		{"rename interfaces eth0 => interfaces eth5", "protocols bgp group UP neighbor fe80::2%eth5.100|protocols lldp interface eth5|telemetry sflow interface eth5.100|firewall clamp-mss|firewall filter F term web from interface",
 			[]string{"clamp-mss eth5\n", "clamp-mss eth5.100", "interfaces eth5 unit 100 vlan-id 100"}, []string{"eth0", "eth0.100"}},
-		{"rename interfaces eth5 unit 100 => interfaces eth1 unit 200", "protocols bgp group UP neighbor fe80::2%eth1.200|firewall clamp-mss|firewall filter F term web from interface",
+		{"rename interfaces eth5 unit 100 => interfaces eth1 unit 200", "protocols bgp group UP neighbor fe80::2%eth1.200|telemetry sflow interface eth1.200|firewall clamp-mss|firewall filter F term web from interface",
 			[]string{"clamp-mss eth1.200", "interfaces eth1 unit 200 vlan-id 100"}, []string{"interfaces eth5 unit"}},
 		{"rename routing-instances red => routing-instances green", "system management-instance|routing-instances blue import-from green",
 			[]string{"management-instance green", "blue import-from green policy IMPORT", "routing-instances green interface eth1"}, []string{"red"}},
 		// eth8 is not there, but already mentioned.
 		{"rename interfaces eth5 => interfaces eth8", "firewall clamp-mss|protocols lldp interface eth8", nil, []string{"eth5"}},
-		{"rename interfaces eth1 => interfaces eth7", "protocols bgp group UP neighbor fe80::2%eth7.200|routing-instances green interface|firewall clamp-mss|firewall filter F term web from interface", nil, []string{"eth1"}},
+		{"rename interfaces eth1 => interfaces eth7", "protocols bgp group UP neighbor fe80::2%eth7.200|telemetry sflow interface eth7.200|routing-instances green interface|firewall clamp-mss|firewall filter F term web from interface", nil, []string{"eth1"}},
 	} {
 		got, err := do(x.command)
 		want := strings.FieldsFunc(x.references, func(r rune) bool { return r == '|' })

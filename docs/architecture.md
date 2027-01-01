@@ -137,6 +137,7 @@ asks for it with bad intentions.
 | `internal/cpu` | Load of the processors and processes |
 | `internal/supervise` | Runs the parts of the daemon, and starts those again that fail |
 | `internal/gateway` | Pings the gateways of static routes |
+| `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |
