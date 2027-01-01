@@ -480,6 +480,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		}
 	}
 	wanted, member := devices(c), members(c)
+	f.adopt(links, wanted, member)
 	links = f.leave(links, member, note)
 	// The device of an outer tag takes those of the inner ones along.
 	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })

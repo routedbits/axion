@@ -136,3 +136,27 @@ func TestValidateBundles(t *testing.T) {
 		})
 	}
 }
+
+// TestBundleInContainer: a new process does not know what the last one has made, such as
+// before the end of "commit confirmed".
+func TestBundleInContainer(t *testing.T) {
+	n := &fakeNet{links: []netif.Link{cable("eth1", "02:00:00:00:00:11"), cable("eth2", "02:00:00:00:00:12")}}
+	run := func(text string) {
+		t.Helper()
+		if err := (Feature{Net: n, SetDHCP: n.setDHCP, Shared: map[string]bool{}}).Apply(t.Context(), parse(t, text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const alone = "interfaces { eth1 { family inet { address 192.0.2.1/24; } } }"
+	run("interfaces { bond0 { bundle { member eth1; } family inet { address 192.0.2.1/24; } } }")
+	run(alone)
+	if l := find(n.links, "eth1"); find(n.links, "bond0") != nil || l.Member != nil || len(l.Addresses) != 1 {
+		t.Errorf("the bundle is still there with the same address: %+v", n.links)
+	}
+	// One with other cards belongs to the host.
+	run("interfaces { bond0 { bundle { member [ eth1 eth2 ]; } } }")
+	_ = (Feature{Net: n, SetDHCP: n.setDHCP, Shared: map[string]bool{}}).Apply(t.Context(), parse(t, alone))
+	if find(n.links, "bond0") == nil || find(n.links, "eth2").Member == nil {
+		t.Errorf("took a bundle of somebody else apart: %+v", n.links)
+	}
+}

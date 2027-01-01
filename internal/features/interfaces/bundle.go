@@ -3,6 +3,7 @@ package interfaces
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/netif"
@@ -118,6 +119,26 @@ func checkReferences(c *config.Node, owner map[string]string) (errs []error) {
 	}
 	walk(c, "")
 	return errs
+}
+
+// adopt recognizes bundles that an earlier process has made in a container, by cards that
+// should be on their own now. Otherwise such a bundle would stay, with the address that now
+// belongs to the card. One with other cards is that of somebody else.
+func (f Feature) adopt(links []netif.Link, wanted []Interface, member map[string]string) {
+	if f.Shared == nil {
+		return
+	}
+	others := map[string]bool{}
+	for _, l := range links {
+		if l.Member != nil && (member[l.Name] != "" || !slices.ContainsFunc(wanted, func(i Interface) bool { return i.Name == l.Name })) {
+			others[l.Member.Bundle] = true
+		}
+	}
+	for _, l := range links {
+		if l.Member != nil && !others[l.Member.Bundle] {
+			f.Shared[l.Name], f.Shared[l.Member.Bundle] = true, true
+		}
+	}
 }
 
 // leave takes cards out of bundles that they no longer belong to. They come back like new
