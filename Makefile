@@ -22,6 +22,10 @@ test: test-image ## unit and integration tests, with the real bird, nft and kern
 	$(RUN) go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
 	$(RUN) go tool cover -func=coverage.out | tail -1
 
+.PHONY: docs-test
+docs-test: test-image ## only the tests that read the documentation
+	$(RUN) go test ./test/docs ./internal/api ./internal/cli
+
 .PHONY: coverage
 coverage: ## fail if the last "make test" covered less than 85 %
 	$(RUN) go tool cover -func=coverage.out | awk '/^total:/ { print; exit $$3 + 0 < 85 }'

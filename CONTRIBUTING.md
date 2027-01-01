@@ -26,10 +26,17 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
   give away under it.
 * **One subject per pull request.** The title follows the rules for commit messages, because
   the release notes are made of titles. Say what a user notices, and how you tested it.
+* **Test before you open a pull request**: `make lint test` has to pass on your machine, or
+  `go test ./test/docs` if only documentation changes. The checks on GitHub are there to confirm
+  it, not to find out. Say what you could not run, such as virtual machines.
 * **Ask first** in an issue if a change is large, breaks existing configurations or adds a
   dependency.
 * **One part must not take others down.** Background work runs under `internal/supervise`, and says
   when it is busy, so that a part that hangs is found.
+* **Never copy from other products**: no code, help, documentation, examples or output of
+  commands, neither by hand nor through a coding agent. Similar features are fine, in our own
+  words and code. Open source with a license that fits the GPL version 3 is an exception: say in
+  the pull request what it is and where it comes from, and keep its notices.
 * **A bug report** has the output of `show system version`, the part of the configuration
   that matters, and what you expected. `show configuration` shows passwords and
   keys to super-users: remove them.
@@ -53,6 +60,7 @@ from the ISO.
 
 ## With a coding agent
 
-You are the author: read what you submit, and be able to explain it. Agents find their rules
+You are the author: read what you submit, be able to explain it, and make sure that it is not
+copied from somewhere. Agents find their rules
 in `AGENTS.md`. Plans, design notes, reports and settings of your tools stay out of the
 repository. What later readers need goes into `docs/`, comments and commit messages.
