@@ -1,6 +1,7 @@
 package interfaces
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -67,6 +68,29 @@ func TestVirtualMember(t *testing.T) {
 		if got := find(n.links, "eth0").Hardware.LinkMode; got != want {
 			t.Errorf("%q: %+v, want %+v", options, got, want)
 		}
+	}
+}
+
+// TestMemberOffload: what a card does for the processors belongs to the card, in a bundle too.
+func TestMemberOffload(t *testing.T) {
+	const alone, member = "interfaces { eth0 { offload { queues 2; } } }", "interfaces { bond0 { bundle { member [ eth0 eth1 ]; } } eth0 { description x; %s } }"
+	n := &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{cable("eth0", "02:00:00:00:00:10"), cable("eth1", "02:00:00:00:00:11")}}
+	for _, tt := range []struct {
+		text string
+		want netif.Offloads
+	}{{alone, netif.Offloads{Queues: 2}}, {fmt.Sprintf(member, ""), netif.Offloads{}}, {fmt.Sprintf(member, "offload { queues 4; }"), netif.Offloads{Queues: 4}}, {"", netif.Offloads{}}} {
+		if err := apply(t, n, tt.text); err != nil {
+			t.Fatal(err)
+		}
+		if got := n.offloads["eth0"]; got != tt.want {
+			t.Errorf("%s: %+v", tt.text, got)
+		}
+	}
+	// It is no reason to do without the cable.
+	n.fail = "offload eth0"
+	testutil.WantErrors(t, []error{apply(t, n, fmt.Sprintf(member, "offload { queues 4; }"))}, "member eth0")
+	if find(n.links, "eth0").Member == nil {
+		t.Error("the card is not in the bundle")
 	}
 }
 

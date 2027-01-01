@@ -6,8 +6,8 @@ set -eu
 result=
 while read -r file; do
 	case $file in
-	build/image/* | build/bird/* | build/packages* | build/modules* | build/changes.sh | test/e2e/* | Makefile | .github/workflows/* | go.mod | go.sum) result=all && break ;;
-	*.md | *.svg) result=${result:-docs} ;;
+	build/image/* | build/bird/* | build/packages* | build/modules* | build/changes.sh | build/install-packages.sh | build/e2e/* | test/e2e/* | Makefile | .github/workflows/* | go.mod | go.sum) result=all && break ;;
+	*.md | *.svg | LICENSE) result=${result:-docs} ;;
 	*) result=some ;;
 	esac
 done

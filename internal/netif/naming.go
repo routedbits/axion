@@ -61,7 +61,7 @@ func assign(present, known []Card, reserved func(name string) bool) []Card {
 var unstable = regexp.MustCompile(`/virtio[0-9]+$`)
 
 func cards(sys string) ([]Card, error) {
-	links, err := netlink.LinkList()
+	links, err := whole(netlink.LinkList)
 	if err != nil {
 		return nil, err
 	}

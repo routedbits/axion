@@ -160,6 +160,7 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}{
 			{"bytes", "Transferred bytes", x.RxBytes, x.TxBytes}, {"packets", "Transferred packets", x.RxPackets, x.TxPackets},
 			{"errors", "Damaged packets", x.RxErrors, x.TxErrors}, {"drops", "Dropped packets", x.RxDropped, x.TxDropped},
+			{"overruns", "Packets lost because the network card or its queue was full", x.RxOverrun, x.TxOverrun},
 		} {
 			name := "axion_interface_" + c.name + "_total"
 			m.Add(name, metrics.Counter, c.help, float64(c.rx), append(labels, "direction", "in")...)
@@ -386,6 +387,10 @@ func (s Sources) firewall(ctx context.Context, m *metrics.Set) error {
 		for _, t := range f.Terms {
 			m.Add("axion_firewall_packets_total", metrics.Counter, "Packets that matched a term", float64(t.Packets), "filter", f.Name, "term", t.Name)
 			m.Add("axion_firewall_bytes_total", metrics.Counter, "Bytes that matched a term", float64(t.Bytes), "filter", f.Name, "term", t.Name)
+			if t.MaximumRate > 0 {
+				m.Add("axion_firewall_excess_packets_total", metrics.Counter, "Packets dropped because their term has reached its maximum rate", float64(t.ExcessPackets), "filter", f.Name, "term", t.Name)
+				m.Add("axion_firewall_excess_bytes_total", metrics.Counter, "Bytes dropped because their term has reached its maximum rate", float64(t.ExcessBytes), "filter", f.Name, "term", t.Name)
+			}
 		}
 	}
 	return err

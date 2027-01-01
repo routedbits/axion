@@ -214,6 +214,8 @@ func (f Feature) joinOne(links []netif.Link, name string, bundle Interface) erro
 	if h := l.Hardware; h != nil && h.Driver == withoutSpeed && h.LinkMode != usual && !card.Has("speed") && !bundle.Get("bundle").Has("no-lacp") {
 		mode = errors.Join(mode, f.Net.SetLinkMode(name, usual))
 	}
+	// Before it joins, as some cards lose their signal for a moment.
+	mode = errors.Join(mode, f.Net.SetOffloads(name, offloads(Interface{Name: name, Node: card})))
 	if l.Member == nil || l.Member.Bundle != bundle.Name {
 		errs := []error{f.shape(*l, ""), f.Net.SetAdvertised(name, false, false), f.syncAddresses(*l, nil)}
 		if l.Instance != "" {

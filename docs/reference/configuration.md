@@ -44,6 +44,7 @@ Packet filters.
 | `filter <name> term <name> then next-term` | Decide nothing, only count |
 | `filter <name> term <name> then log` | Log matching packets |
 | `filter <name> term <name> then dscp af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va` | Mark the packet with its importance, cs0 removes a mark |
+| `filter <name> term <name> then maximum-rate <bits per second, such as 500m or 1g>` | Drop what exceeds this rate, of all packets of the term together |
 | `filter <name> term <name> then accept` | Let the packet pass |
 | `filter <name> term <name> then discard` | Drop the packet silently |
 | `filter <name> term <name> then reject` | Drop the packet and tell the sender |
@@ -95,6 +96,13 @@ Network interfaces.
 | `interfaces <ethN|bondN|dumN|wgN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN and bondN only) |
 | `interfaces <ethN|bondN|dumN|wgN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
 | `interfaces <ethN|bondN|dumN|wgN> duplex full \| half` | Duplex mode for a fixed speed |
+| `interfaces <ethN|bondN|dumN|wgN> offload` | What the network card does for the processors, if its defaults do not fit (ethN only) |
+| `interfaces <ethN|bondN|dumN|wgN> offload no-receive-checksum` | Check the checksums of received packets with the processor |
+| `interfaces <ethN|bondN|dumN|wgN> offload no-transmit-checksum` | Calculate the checksums of sent packets with the processor |
+| `interfaces <ethN|bondN|dumN|wgN> offload no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
+| `interfaces <ethN|bondN|dumN|wgN> offload no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
+| `interfaces <ethN|bondN|dumN|wgN> offload queues <1..1024>` | Number of queues, which different processors serve (default: that of the driver) |
+| `interfaces <ethN|bondN|dumN|wgN> offload ring-size <16..65536>` | Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver) |
 | `interfaces <ethN|bondN|dumN|wgN> family inet \| inet6` | Protocol family |
 | `interfaces <ethN|bondN|dumN|wgN> family inet \| inet6 address <address/length>` | Interface address |
 | `interfaces <ethN|bondN|dumN|wgN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN, bondN and their units only) |
