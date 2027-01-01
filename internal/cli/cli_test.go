@@ -230,6 +230,7 @@ func TestShowCommands(t *testing.T) {
 		"show firewall input":                    {"F (input, output)"},
 		"show firewall forward":                  {"There is no filter for forward, all packets are accepted."},
 		"show firewall control-plane":            {"management"},
+		"show firewall source-check":             {"source-check (before all others)", "eth1/inet6"},
 		"show firewall filter SPARE":             {"(default)"},
 		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "65001 IGP", "blackhole", "2 of 3 routes are shown."},
 		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
@@ -344,7 +345,7 @@ func TestCompletion(t *testing.T) {
 	tab("show log level w", "show log level warning ")
 	tab("show log source b", "show log source bird ")
 	tab("ping ", "ping ", "<host>")
-	tab("show firewall ", "show firewall ", "<enter>", "control-plane", "filter", "forward", "input", "output", "rules", "|")
+	tab("show firewall ", "show firewall ", "<enter>", "control-plane", "filter", "forward", "input", "output", "source-check", "rules", "|")
 	tab("show firewall filter ", "show firewall filter ", "F", "SPARE")
 	tab("show firewall r", "show firewall rules ")
 	tab("show bgp neighbor 192.0.2.2 |", "show bgp neighbor 192.0.2.2 | ")

@@ -23,6 +23,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show firewall forward` | Filter for packets passing through this router | yes |
 | `show firewall input` | Filter for packets addressed to this router | yes |
 | `show firewall output` | Filter for packets sent by this router | yes |
+| `show firewall source-check` | What the check of source addresses has dropped, for each interface and family | yes |
 | `show firewall rules` | Rules in the kernel |  |
 | `show instances` | Routing instances (VRF) | yes |
 | `show interfaces` | Interface state | yes |
@@ -69,6 +70,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `monitor firewall forward` | Filter for packets passing through this router |  |
 | `monitor firewall input` | Filter for packets addressed to this router |  |
 | `monitor firewall output` | Filter for packets sent by this router |  |
+| `monitor firewall source-check` | What the check of source addresses has dropped, for each interface and family |  |
 | `monitor interfaces` | Bandwidth |  |
 | `monitor log` | Messages as they arrive | yes |
 | `monitor traffic` | Packets on an interface (tcpdump) |  |
