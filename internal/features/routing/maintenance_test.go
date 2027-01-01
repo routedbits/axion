@@ -48,8 +48,8 @@ func TestDrain(t *testing.T) {
 		t.Error(err)
 	}
 	quiet := Render(c)
-	router := render(c, false, unknown, answering, []maintenance.Work{{Kept: []maintenance.Target{{Neighbor: "198.51.100.7"}, {Neighbor: "fe80::5%eth0"}}}})
-	one := render(c, false, unknown, answering, []maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.5"}, Shutdown: true}})
+	router := render(c, false, unknown, answering, []maintenance.Work{{Kept: []maintenance.Target{{Neighbor: "198.51.100.7"}, {Neighbor: "fe80::5%eth0"}}}}, unknown)
+	one := render(c, false, unknown, answering, []maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.5"}, Shutdown: true}}, unknown)
 	// What is not in maintenance has the same functions with the same names, and nobody needs
 	// another setting that cannot change while a session is up.
 	functions := strings.SplitAfter(quiet, "\n}\n")
@@ -65,8 +65,8 @@ func TestDrain(t *testing.T) {
 	}
 	// Nor does one in maintenance notice when another one is as well.
 	second := maintenance.Work{Target: maintenance.Target{Neighbor: "192.0.2.8"}}
-	alone := render(c, false, unknown, answering, []maintenance.Work{second})
-	both := render(c, false, unknown, answering, []maintenance.Work{second, {Target: maintenance.Target{Neighbor: "192.0.2.2"}}})
+	alone := render(c, false, unknown, answering, []maintenance.Work{second}, unknown)
+	both := render(c, false, unknown, answering, []maintenance.Work{second, {Target: maintenance.Target{Neighbor: "192.0.2.2"}}}, unknown)
 	if a, b := protocol(alone, "bgp_192_0_2_8"), protocol(both, "bgp_192_0_2_8"); a != b || !strings.Contains(a, "drain_AGAIN_") {
 		t.Errorf("with another one in maintenance:\n%s\nalone:\n%s", b, a)
 	}
@@ -105,7 +105,7 @@ func TestDrainSemantics(t *testing.T) {
 	}
 	c := parse(t, serviced)
 	d := bird.Daemon{Socket: filepath.Join(t.TempDir(), "none"), Config: filepath.Join(t.TempDir(), "bird.conf")}
-	conf := render(c, false, unknown, answering, []maintenance.Work{{}})
+	conf := render(c, false, unknown, answering, []maintenance.Work{{}}, unknown)
 	if err := d.Check(context.Background(), conf); err != nil {
 		t.Fatalf("%v\n%s", err, conf)
 	}

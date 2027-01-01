@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -51,6 +52,7 @@ import (
 	"github.com/routedbits/axion/internal/supervise"
 	export "github.com/routedbits/axion/internal/telemetry"
 	"github.com/routedbits/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // parts are the parts of the daemon. To add one: create it in build, tell the
@@ -78,6 +80,7 @@ type parts struct {
 	cpu         *cpu.Meter
 	gateways    *gateway.Tracker
 	lldp        *lldp.Agent
+	vrrp        *vrrp.Agent
 	sflow       *sflow.Agent
 	names       *names.Cache
 
@@ -115,6 +118,8 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
 	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version, p.tasks)
+	p.vrrp = vrrp.New(p.logOf("vrrp"), p.tasks, vrrp.Kernel{})
+	p.vrrp.HasRoute = p.hasRoute
 	p.sflow = sflow.New(p.logOf("sflow"), func() ([]sflow.Counters, error) { return sflowfeature.Counters(netif.Kernel{}.Links) })
 	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
 	p.names = names.New(p.logOf("server-names"), outbound.Resolver.LookupNetIP)
@@ -125,6 +130,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Parts:  tasks,
 	}
 	p.buildMachine(exit)
+	p.machine.Leaving = p.vrrp.GiveUp
 
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	p.backups = &backup.Manager{
@@ -258,6 +264,14 @@ func (p *parts) buildMachine(exit func()) {
 	}
 }
 
+// hasRoute tells whether a route to exactly this prefix is in use.
+func (p *parts) hasRoute(ctx context.Context, instance string, prefix netip.Prefix) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	l, err := p.router.Routes(ctx, bird.RouteQuery{For: prefix.String(), Instance: instance, Active: true, Limit: 1})
+	return len(l.Routes) > 0, err
+}
+
 // sources are what metrics are made of.
 func (p *parts) sources() collector.Sources {
 	return collector.Sources{
@@ -273,6 +287,7 @@ func (p *parts) sources() collector.Sources {
 		Gateways:     p.gateways,
 		Maintenance:  p.maintenance,
 		LLDP:         p.lldp,
+		VRRP:         p.vrrp,
 		SFlow:        p.sflow,
 		Logs:         p.logs,
 		Certificates: p.certificates,
@@ -297,6 +312,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Gateways:       p.gateways,
 		Maintenance:    p.maintenance,
 		LLDP:           p.lldp,
+		VRRP:           p.vrrp,
 		SFlow:          p.sflow,
 		Guest:          p.guest,
 		DHCP:           p.leases,
@@ -348,6 +364,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Telemetry:   telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
 		Guest:       p.guest.Configure,
 		LLDP:        p.lldp.Configure,
+		VRRP:        p.vrrp.Configure,
 		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
 	}, p.firewall, p.nat)
 }

@@ -28,12 +28,12 @@ func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\
 
 // Render writes the complete BIRD configuration, in which servers with a name
 // are disabled.
-func Render(c *config.Node) string { return render(c, false, unknown, answering, nil) }
+func Render(c *config.Node) string { return render(c, false, unknown, answering, nil, unknown) }
 
 // lookup returns the address of a name, or the zero address if it is unknown.
 type lookup func(name string) netip.Addr
 
-func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool, work []maintenance.Work) string {
+func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool, work []maintenance.Work, linkLocal lookup) string {
 	w := &writer{held: held}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
@@ -46,7 +46,7 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 	// Status is parsed by package bird, and shown with the age of things.
 	w.line("timeformat protocol \"%%FT%%TZ\";")
 	w.line("timeformat route \"%%FT%%TZ\";")
-	w.line("protocol device { }")
+	w.line("protocol device {%s }", preferred(c, linkLocal))
 	w.line("%s", preferences)
 	renderRPKI(w, opts.Get("rpki").Entries("server"), address)
 	renderBMP(w, c, address)
@@ -61,6 +61,41 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 	}
 	renderAdvertisements(protocols, c)
 	return w.String() + pc.out.String() + protocols.String()
+}
+
+// preferred are the own addresses of interfaces that share others with VRRP. BIRD would use
+// the one that it sees first, which may be at another router a moment later.
+func preferred(c *config.Node, linkLocal lookup) string {
+	var b strings.Builder
+	for _, i := range c.Get("protocols", "vrrp").Entries("interface") {
+		var v4, v6, ll netip.Addr
+		for _, f := range interfaces.Find(c, i.Key).Entries("family") {
+			for _, a := range f.Entries("address") {
+				ip, at := netip.MustParsePrefix(a.Key).Addr(), &v6
+				if ip.Is4() {
+					at = &v4
+				} else if ip.IsLinkLocalUnicast() {
+					at = &ll
+				}
+				if !at.IsValid() {
+					*at = ip
+				}
+			}
+		}
+		if !ll.IsValid() {
+			ll = linkLocal(i.Key)
+		}
+		options := ""
+		for _, a := range []netip.Addr{v4, v6, ll} {
+			if a.IsValid() {
+				options += " preferred " + a.String() + ";"
+			}
+		}
+		if options != "" {
+			fmt.Fprintf(&b, " interface %q {%s };", i.Key, options)
+		}
+	}
+	return b.String()
 }
 
 func (i instance) table(v4 bool) string { return bird.TableName(i.Name, v4) }

@@ -74,6 +74,9 @@ func (d Daemon) command(ctx context.Context, cmd string, f func(line) bool) erro
 	return readReply(r, f)
 }
 
+// overflow is what BIRD writes instead of a line that is too long.
+const overflow = "<line overflow>"
+
 func readReply(r *bufio.Reader, f func(line) bool) error {
 	code := 0
 	for {
@@ -95,6 +98,9 @@ func readReply(r *bufio.Reader, f func(line) bool) error {
 			last, s = s[4] == ' ', s[5:]
 		default:
 			return fmt.Errorf("routing daemon: unexpected reply %q", s)
+		}
+		if code == 8000 && !last && s == overflow {
+			code = 0 // only this line is lost, and others follow
 		}
 		if code >= 8000 {
 			return &Error{code, s}
@@ -682,7 +688,7 @@ type Route struct {
 	NextHops    []string `json:"next_hops"`
 	From        string   `json:"from,omitempty"`
 	Age         string   `json:"since"`
-	ASPath      string   `json:"as_path,omitempty"`
+	ASPath      string   `json:"as_path,omitempty"` // ends in Cut if it is too long
 	Origin      string   `json:"origin,omitempty"`
 	LocalPref   string   `json:"local_preference,omitempty"`
 	MED         string   `json:"metric,omitempty"`
@@ -892,8 +898,24 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 // read runs a command that lists few routes.
 func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
 	routes, prefix := []*Route{}, ""
+	var attribute []string // the lines of the last one
+	flush := func() {
+		if len(attribute) > 0 && len(routes) > 0 {
+			routes[len(routes)-1].detail(strings.Join(attribute, " "))
+		}
+		attribute = attribute[:0]
+	}
 	err := d.command(ctx, cmd, func(l line) bool {
-		if !strings.HasPrefix(l.text, "\t") {
+		switch {
+		case l.text == overflow:
+			// Which one is not known, except for the path, which is always behind the origin.
+			path := len(attribute) == 1 && strings.HasPrefix(attribute[0], "bgp_origin:")
+			flush()
+			if len(routes) > 0 && path {
+				routes[len(routes)-1].ASPath = Cut
+			}
+		case !strings.HasPrefix(l.text, "\t"):
+			flush()
 			m := pathLine.FindStringSubmatch(l.text)
 			if m == nil {
 				return true // table header, end of reply
@@ -905,13 +927,23 @@ func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
 			routes = append(routes, &Route{
 				Prefix: prefix, Type: m[2], Age: m[4], From: m[5], Active: m[6] != "", Preference: pref, NextHops: []string{},
 			})
-		} else if len(routes) > 0 {
-			routes[len(routes)-1].detail(strings.TrimSpace(l.text))
+		default:
+			if !strings.HasPrefix(l.text, "\t\t") { // else it is the rest of a long list
+				flush()
+			}
+			attribute = append(attribute, strings.TrimSpace(l.text))
 		}
 		return true
 	})
+	flush()
 	return routes, found(err)
 }
+
+// Cut is the end of an attribute that is too long for BIRD to write, or all there is of it.
+const Cut = "..."
+
+// communities turns "(65001,1,2)" of BIRD into 65001:1:2.
+var communities = strings.NewReplacer(", ", ":", ",", ":", "(", "", ")", "")
 
 func (r *Route) detail(text string) {
 	if hop, ok := strings.CutPrefix(text, "via "); ok {
@@ -924,7 +956,6 @@ func (r *Route) detail(text string) {
 	}
 	key, val, _ := strings.Cut(text, ":")
 	val = strings.TrimSpace(val)
-	communities := strings.NewReplacer(", ", ":", ",", ":", "(", "", ")", "")
 	switch key {
 	case "source":
 		r.Protocol = val

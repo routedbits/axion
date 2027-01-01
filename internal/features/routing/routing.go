@@ -40,6 +40,8 @@ type Feature struct {
 	Gateways Gateways
 	// Maintenance, if set, tells what is being taken out of service.
 	Maintenance func() []maintenance.Work
+	// LinkLocals, if set, returns the addresses that the kernel gives the interfaces.
+	LinkLocals func() map[string]netip.Addr
 }
 
 // Gateways watches the gateways of static routes.
@@ -61,7 +63,7 @@ func (Feature) Name() string { return "routing" }
 
 // Check implements engine.Feature.
 func (f Feature) Check(ctx context.Context, c *config.Node) error {
-	return f.Daemon.Check(ctx, render(c, false, unknown, answering, f.work()))
+	return f.Daemon.Check(ctx, render(c, false, unknown, answering, f.work(), unknown))
 }
 
 // Apply implements engine.Feature.
@@ -77,7 +79,12 @@ func (f Feature) Apply(ctx context.Context, c *config.Node) error {
 		f.Gateways.Configure(gatewayChecks(c))
 		down = f.Gateways.Down
 	}
-	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down, f.work()))
+	linkLocal := lookup(unknown)
+	if f.LinkLocals != nil && c.Get("protocols").Has("vrrp") {
+		all := f.LinkLocals()
+		linkLocal = func(ifname string) netip.Addr { return all[ifname] }
+	}
+	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down, f.work(), linkLocal))
 }
 
 func (f Feature) work() []maintenance.Work {

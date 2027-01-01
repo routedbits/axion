@@ -96,6 +96,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
 			}},
 			{name: "users", help: "Who is logged in, and from where", run: noArgs(showUsers), data: true},
+			{name: "vrrp", help: "Addresses that this router shares with others, and who has them", run: noArgs(showVRRP(false)), data: true, sub: []*command{
+				{name: "detail", help: "Also priorities, and why the state has changed", run: noArgs(showVRRP(true)), data: true},
+			}},
 			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard), data: true},
 		}},
 		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{

@@ -61,6 +61,7 @@ type Server struct {
 	CPU         CPU
 	Gateways    Gateways
 	LLDP        LLDP
+	VRRP        VRRP
 	SFlow       SFlow
 	Guest       Guest
 	DHCP        DHCP
