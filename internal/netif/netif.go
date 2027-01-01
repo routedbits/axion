@@ -38,10 +38,12 @@ type Link struct {
 	// others are from the kernel.
 	Assigned []netip.Prefix `json:"-"`
 	// Instance is the routing instance, empty for the default one.
-	Instance string       `json:"instance,omitempty"`
-	VLAN     *VLANTag     `json:"vlan,omitempty"`
-	Tunnel   *Carrier     `json:"tunnel,omitempty"` // GRE and IPIP
-	L2TP     *L2TPSession `json:"l2tp,omitempty"`
+	Instance string        `json:"instance,omitempty"`
+	VLAN     *VLANTag      `json:"vlan,omitempty"`
+	Tunnel   *Carrier      `json:"tunnel,omitempty"` // GRE and IPIP
+	L2TP     *L2TPSession  `json:"l2tp,omitempty"`
+	VXLAN    *VXLANSegment `json:"vxlan,omitempty"`
+	Remotes  []netip.Addr  `json:"remotes,omitempty"` // the other ends of VXLAN
 	// Bundled is set for bundles, and Member for the cards in one.
 	Bundled *BundleState `json:"bundled,omitempty"`
 	Member  *Member      `json:"member,omitempty"`
@@ -216,6 +218,9 @@ type Backend interface {
 	// CreateL2TP creates an interface for a session of L2TPv3. It exists as long as this
 	// process.
 	CreateL2TP(name string, s L2TPSession) error
+	// CreateVXLAN creates an interface without remote ends; its instance must exist.
+	CreateVXLAN(name string, s VXLANSegment) error
+	SetRemotes(name string, remotes []netip.Addr) error
 	Delete(name string) error
 	// CreateBundle creates an interface for several cards, which have to Join.
 	CreateBundle(name string, b Bundling) error
@@ -251,6 +256,7 @@ type Backend interface {
 	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
+	MACs() ([]LearnedMAC, error)
 	// SetOffloads changes what a network card does by itself. Whatever is not
 	// set returns to what it was before the first change.
 	SetOffloads(name string, o Offloads) error

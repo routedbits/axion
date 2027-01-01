@@ -85,6 +85,16 @@ func (f *fakeNet) CreateL2TP(n string, session netif.L2TPSession) error {
 	f.links = append(f.links, netif.Link{Name: n, Kind: netif.L2TP, MTU: 1400, MAC: "02:00:00:00:00:99", L2TP: &session})
 	return f.do(fmt.Sprintf("session %d from %s", session.SessionID, session.Local), n, func(*netif.Link) {})
 }
+func (f *fakeNet) CreateVXLAN(n string, s netif.VXLANSegment) error {
+	f.links = append(f.links, netif.Link{Name: n, Kind: netif.VXLAN, MTU: 1400, MAC: "02:00:00:00:00:98", VXLAN: &s})
+	return f.do(fmt.Sprintf("vni %d from %s", s.VNI, s.Local), n, func(*netif.Link) {})
+}
+func (f *fakeNet) SetRemotes(n string, remotes []netip.Addr) error {
+	if slices.Equal(find(f.links, n).Remotes, remotes) {
+		return nil
+	}
+	return f.do(fmt.Sprint("remotes ", remotes), n, func(l *netif.Link) { l.Remotes = remotes })
+}
 func (f *fakeNet) CreateInstance(n string) error { return f.Create("vrf-"+n, netif.VRF) }
 func (f *fakeNet) SetInstance(n, instance string) error {
 	return f.do("instance", n, func(l *netif.Link) { l.Instance = instance })
@@ -96,7 +106,9 @@ func (f *fakeNet) Delete(n string) error {
 			l.Member, l.Up, l.MAC = nil, false, l.Hardware.PermanentMAC
 		}
 	}
-	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool { return l.Name == n || l.VLAN != nil && l.VLAN.Parent == n })
+	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool {
+		return l.Name == n || l.VLAN != nil && l.VLAN.Parent == n || l.VXLAN != nil && l.VXLAN.Instance != "" && vrf.Device(l.VXLAN.Instance) == n
+	})
 	return err
 }
 func (f *fakeNet) CreateBundle(n string, b netif.Bundling) error {
@@ -175,6 +187,7 @@ func (f *fakeNet) RouteMarks(m map[uint32]string, prune bool) error {
 func (f *fakeNet) ReceiveFromInstances(on bool) error     { f.receive = on; return nil }
 func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
 func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
+func (*fakeNet) MACs() ([]netif.LearnedMAC, error)        { return nil, nil }
 func (f *fakeNet) SetOffloads(n string, o netif.Offloads) error {
 	if o == f.offloads[n] {
 		return nil
@@ -624,7 +637,7 @@ func TestValidate(t *testing.T) {
 		"vlans":          {vlans, nil},
 		"no tag":         {"interfaces { eth0 { unit 5; } }", []string{"eth0: unit 5 needs either vlan-id or vlan-tags"}},
 		"both kinds":     {"interfaces { eth0 { unit 5 { vlan-id 5; vlan-tags { outer 5; } } } }", []string{"unit 5 needs either"}},
-		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN, bondN and l2tpN interfaces can have units"}},
+		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN, bondN, l2tpN and vxlanN interfaces can have units"}},
 		"same tag":       {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"same tags":      {"interfaces { eth0 { unit 1 { vlan-tags { outer 5; inner 6; } } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"one and two":    {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"the only tag of unit 1 is also the outer one of unit 2"}},
@@ -1054,6 +1067,118 @@ func TestNewSessionAsksAgain(t *testing.T) {
 		got := slices.DeleteFunc(slices.Clone(n.log), func(s string) bool { return !strings.HasPrefix(s, "stop ") && !strings.HasPrefix(s, "delete l2tp") })
 		if !slices.Equal(got, step.want) {
 			t.Errorf("%q: %q, want %q", step.more, got, step.want)
+		}
+	}
+}
+
+func TestVXLAN(t *testing.T) {
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	const base = `interfaces { eth0 { family inet { address 192.0.2.1/24; } } dum0 { family inet { address 10.0.0.1/32; } family inet6 { address 2001:db8::1/128; } }
+  wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=; listen-port 51820; } } }
+routing-instances { red { interface eth0; } } `
+	config := func(text string) *config.Node {
+		return testutil.Config(t, append(Feature{}.Schema(), node), "interfaces { "+text+" } "+base)
+	}
+	network := func(n int, settings, more string) string {
+		if !strings.Contains(settings, "local-") {
+			settings += " local-interface dum0;"
+		}
+		return fmt.Sprintf("vxlan%d { vxlan { vni 7; %s } %s } ", n, settings, more)
+	}
+	const to = "remote-address [ 198.51.100.1 198.51.100.2 ]; "
+	const session = "l2tp1 { l2tp { encapsulation udp; remote-address 198.51.100.1; local-interface dum0; local-port 4789; tunnel-id 1; remote-tunnel-id 1; session-id 1; remote-session-id 1; } } "
+	for name, tt := range map[string]struct{ in, want string }{
+		"IPv4":              {network(1, to, ""), ""},
+		"IPv6":              {network(1, "remote-address 2001:db8:1::1;", ""), ""},
+		"instance":          {network(1, to+"local-address 192.0.2.1; routing-instance red;", ""), ""},
+		"like a card":       {network(1, to, "mac-address 02:00:00:00:00:01; shaping-rate 1m; family inet { dhcp; } unit 5 { vlan-id 5; family inet6 { autoconf; } }"), ""},
+		"other port":        {network(1, to, "") + network(2, to+"port 8472;", ""), ""},
+		"same number":       {network(1, to, "") + network(2, to, ""), "vni 7 is already used by vxlan1"},
+		"both families":     {network(1, "remote-address [ 198.51.100.1 2001:db8:1::1 ];", ""), "not of the same family"},
+		"itself":            {network(1, "remote-address [ 198.51.100.1 10.0.0.1 ];", ""), "belongs to this router"},
+		"multicast":         {network(1, "remote-address 239.0.0.1;", ""), "cannot be the other end"},
+		"source of another": {network(1, to+"local-address 192.0.2.1;", ""), "not an address of this router in the default"},
+		"family of source":  {network(1, to+"local-address 2001:db8::1;", ""), "not of the same family"},
+		"port of WireGuard": {network(1, to+"port 51820;", ""), "already used by wg0"},
+		"default and red":   {network(1, to, "") + strings.Replace(network(2, to+"local-address 192.0.2.1; routing-instance red;", ""), "vni 7", "vni 8", 1), "port 4789 is already used by vxlan1 in another routing instance"},
+		"with IPv6":         {network(1, "remote-address 2001:db8:1::1;", "") + strings.Replace(network(2, to+"local-address 192.0.2.1; routing-instance red;", ""), "vni 7", "vni 8", 1), ""},
+		"one is disabled":   {network(1, to, "disable;") + strings.Replace(network(2, to+"local-address 192.0.2.1; routing-instance red;", ""), "vni 7", "vni 8", 1), ""},
+		"port of L2TP":      {network(1, to, "") + session, "port 4789 is already used by l2tp1"},
+		"port of DHCP":      {network(1, to+"port 67;", ""), "needed for DHCP or BFD"},
+		"no section":        {"vxlan1;", "vxlan section is missing"},
+		"section of a card": {"eth0 { vxlan { vni 1; remote-address 198.51.100.1; } }", "only vxlanN"},
+	} {
+		errs := Feature{}.Validate(config(tt.in))
+		if tt.want == "" && len(errs) > 0 || tt.want != "" && (len(errs) == 0 || !strings.Contains(errors.Join(errs...).Error(), tt.want)) {
+			t.Errorf("%s: %v", name, errs)
+		}
+	}
+	for settings, want := range map[string]int{to: 1450, "remote-address 2001:db8:1::1;": 1430} {
+		l := List(config(network(1, settings, "unit 5 { vlan-id 5; }")))
+		for name, want := range map[string]int{"vxlan1": want, "vxlan1.5": want - 4} {
+			if got := mtuOf(l[slices.IndexFunc(l, func(i Interface) bool { return i.Name == name })]); got != want {
+				t.Errorf("%s: %s: mtu %d, want %d", settings, name, got, want)
+			}
+		}
+	}
+
+	n := newKernel()
+	step := func(text string, want ...string) {
+		t.Helper()
+		n.log = nil
+		if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(context.Background(), config(text)); err != nil {
+			t.Fatal(err)
+		}
+		got := slices.DeleteFunc(slices.Clone(n.log), func(s string) bool { return !strings.Contains(s, " vxlan") })
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", text, got, want)
+		}
+	}
+	const made, more = "vni 7 from 10.0.0.1 vxlan1", "remotes [198.51.100.1 198.51.100.2] vxlan1"
+	step(network(1, to, ""), made, more, "mac vxlan1", "mtu vxlan1", "up vxlan1")
+	step(network(1, to, ""))
+	step(network(1, "remote-address 198.51.100.1;", ""), "remotes [198.51.100.1] vxlan1") // without interrupting others
+	step(network(1, to+"port 8472;", ""), "delete vxlan1", made, more, "mac vxlan1", "mtu vxlan1", "up vxlan1")
+	step("", "delete vxlan1")
+}
+
+// TestVXLANOfGoneInstance: the kernel removes these interfaces together with the instance
+// that carries them.
+func TestVXLANOfGoneInstance(t *testing.T) {
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	config := func(text string) *config.Node { return testutil.Config(t, append(Feature{}.Schema(), node), text) }
+	const text = `interfaces { eth0 { family inet { address 192.0.2.1/24; } } vxlan1 { vxlan { vni 7; remote-address 198.51.100.1; local-address 192.0.2.1; routing-instance red; } } }
+routing-instances { red { interface eth0; } }`
+	for name, next := range map[string]string{
+		"renamed": strings.ReplaceAll(text, "red", "crimson"),
+		"default": strings.Replace(strings.Split(text, "routing-instances")[0], "routing-instance red;", "", 1),
+		"gone":    "",
+	} {
+		n := newKernel()
+		for _, step := range []string{text, next} {
+			if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(context.Background(), config(step)); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if l := find(n.links, "vxlan1"); (l == nil) != (next == "") || find(n.links, "vrf-red") != nil {
+			t.Errorf("%s: %+v", name, n.links)
+		}
+	}
+}
+
+// TestSharedVXLAN: the host of a container may have some of its own.
+func TestSharedVXLAN(t *testing.T) {
+	n := newKernel()
+	n.links = append(n.links, netif.Link{Name: "vxlan77", Kind: netif.VXLAN, VXLAN: &netif.VXLANSegment{VNI: 77}})
+	f := Feature{Net: n, SetDHCP: n.setDHCP, Shared: map[string]bool{}}
+	for _, text := range []string{`interfaces { dum0 { family inet { address 10.0.0.1/32; } } vxlan1 { vxlan { vni 7; remote-address 198.51.100.1; local-interface dum0; } } }`, ""} {
+		if err := f.Apply(context.Background(), parse(t, text)); err != nil {
+			t.Fatal(err)
+		}
+		if find(n.links, "vxlan77") == nil || (find(n.links, "vxlan1") == nil) != (text == "") {
+			t.Errorf("%q: %+v", text, n.links)
 		}
 	}
 }

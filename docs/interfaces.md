@@ -8,6 +8,7 @@
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
 | `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
 | `l2tp1`, ... | [L2TPv3 sessions](#l2tpv3), with units like a card. Up to 4 digits. There is no `l2tp0` |
+| `vxlan1`, ... | [VXLAN](#vxlan), with units like a card. Up to 4 digits. There is no `vxlan0` |
 | `gre1`, ... | [GRE tunnels](#gre-and-ipip). Up to 12 digits. There is no `gre0` |
 | `ipip1`, ... | [IPIP tunnels](#gre-and-ipip). Up to 11 digits. There is no `ipip0` |
 
@@ -601,6 +602,85 @@ the longer cookie (4 or 8 bytes), by 4 for the sublayer, and by 4 for each VLAN 
 * Tunnels and sessions that are negotiated (the control protocol), L2TPv2 and PPP are not
   supported.
 
+## VXLAN
+
+With VXLAN, several routers share one ethernet network over any IP network. The
+interface is like a network card in it: it has [units](#vlans), DHCP and router
+advertisements. All ends are configured by hand, without multicast.
+
+**Nothing is encrypted, and nobody proves who they are.** Whoever can send packets
+with the source address of another end is in the network. Use it in networks that you
+trust, or through [WireGuard](#wireguard).
+
+This is the first of three routers:
+
+```axion
+interfaces {
+    dum0 {
+        family inet {
+            address 192.0.2.1/32;
+        }
+    }
+    vxlan10 {
+        description "Between the sites";
+        family inet {
+            address 10.0.0.1/24;
+        }
+        vxlan {
+            vni 10;
+            local-interface dum0;
+            remote-address [ 198.51.100.1 203.0.113.1 ];
+        }
+    }
+}
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 192.0.2.254;
+        }
+    }
+}
+```
+
+The others have their own addresses in the same places, and the addresses of the other two
+as `remote-address`. Each one needs all others: nobody passes on packets between them.
+
+| | |
+|---|---|
+| `vni` | Number of the network, the same at all ends. It need not be the number in the name |
+| `remote-address` | The other ends, all IPv4 or all IPv6 |
+| `local-address`, `local-interface` | The source address, as for [WireGuard](#which-way-the-encrypted-packets-go). One of them is required. The other ends have it as `remote-address` |
+| `port` | UDP port, the same at all ends, 4789 if it is missing |
+| `routing-instance` | Where the packets that carry the network are sent and accepted, the default instance if it is missing |
+
+On Linux, the second of them would be:
+
+```
+ip link add vxlan10 mtu 1450 type vxlan id 10 dstport 4789 local 198.51.100.1
+bridge fdb append 00:00:00:00:00:00 dev vxlan10 dst 192.0.2.1
+bridge fdb append 00:00:00:00:00:00 dev vxlan10 dst 203.0.113.1
+ip address add 10.0.0.2/24 dev vxlan10
+ip link set vxlan10 up
+```
+
+* Broadcasts and packets to unknown hosts go to all other ends. The router learns from the
+  answers which host is behind which end, see `show mac-addresses`. It remembers up to 8192
+  per interface.
+* The default `mtu` is what fits into 1500 bytes: 1450 over IPv4, 1430 over IPv6. It is 4 less
+  for each VLAN tag of a unit. All ends need the same. With a larger one, packets that do not
+  fit travel in two parts. This works, but is slow, and some devices do not accept it.
+* The link is always up, whether the other ends answer or not.
+* Adding or removing a `remote-address` does not interrupt the others. After any other change
+  in this section, the interface is created again. With `dhcp`, the router then asks for an
+  address again.
+* Two interfaces can have the same `vni` only with different ports, also if they are in
+  different routing instances.
+* An interface in the default instance and one in another instance need different ports as
+  well, unless one uses IPv4 and the other IPv6.
+* The MAC address is made from the source address and the numbers of the network, so it stays
+  the same. `mac-address` sets another one.
+* Learning hosts through BGP (EVPN) and connecting the network to a card are not supported.
+
 ## Shaping
 
 `shaping-rate 500m` limits what an interface sends. Use it slightly below what
@@ -708,6 +788,7 @@ show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
+show mac-addresses               Hosts behind the other ends of VXLAN interfaces
 show lldp neighbors              the other ends of cables
 monitor interfaces [eth0]        live bandwidth
 ```

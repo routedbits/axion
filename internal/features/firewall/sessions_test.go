@@ -256,6 +256,101 @@ routing-instances { nested { interface [ eth90 l2tp90 ]; } } firewall { control-
 	}
 }
 
+const segments = `interfaces { eth89 { family inet { address 10.88.0.1/24; } family inet6 { address 2001:db8:88::1/64; } }
+  vxlan10 { family inet { address 10.89.1.1/24; } vxlan { vni 10; remote-address [ 10.88.0.2 10.88.0.4 ]; local-interface eth89; } }
+  vxlan11 { vxlan { vni 11; port 8472; remote-address 2001:db8:88::2; local-interface eth89; } }
+  vxlan12 { disable; vxlan { vni 12; port 9; remote-address 10.88.0.2; local-interface eth89; } } }
+`
+
+func TestSegmentRules(t *testing.T) {
+	const accept = "\t\tiifname != \"vrf-*\" ip saddr { 10.88.0.2, 10.88.0.4 } ip daddr 10.88.0.1 udp dport 4789 @th,96,24 10 accept\n" +
+		"\t\tiifname != \"vrf-*\" ip6 saddr { 2001:db8:88::2 } ip6 daddr 2001:db8:88::1 udp dport 8472 @th,96,24 11 accept\n"
+	got := Render(parse(t, segments))
+	if strings.Count(got, accept) != 2 || !strings.Contains(got, "udp dport { 4789, 8472 } drop\n") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// TestSegmentFromElsewhere: the kernel looks at the VNI only, wherever a packet comes from.
+func TestSegmentFromElsewhere(t *testing.T) {
+	testutil.RequireNamespace(t)
+	if _, err := os.Stat("/sys/module/vxlan"); err != nil {
+		t.Skip("the module for VXLAN is not loaded")
+	}
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := netif.Kernel{}
+	check(k.CreateInstance("nested"))
+	defer func() { check(k.Delete("vrf-nested")) }()
+	a := netlink.NewLinkAttrs()
+	a.Name = "eth89"
+	check(netlink.LinkAdd(&netlink.Veth{LinkAttrs: a, PeerName: "eth90"}))
+	defer func() { check(k.Delete("eth89")) }()
+	check(k.SetInstance("eth90", "nested"))
+	for name, l := range map[string][]string{"eth89": {"10.88.0.1/24", "2001:db8:88::1/64"}, "eth90": {"10.88.0.2/24", "10.88.0.3/24", "2001:db8:88::2/64", "2001:db8:88::3/64"}} {
+		check(k.SetUp(name, true))
+		for _, a := range l {
+			check(k.AddAddress(name, netip.MustParsePrefix(a)))
+		}
+	}
+	c := parse(t, segments+"firewall { control-plane { disable; } }")
+	for _, s := range interfaces.Segments(c) {
+		check(k.CreateVXLAN(s.Name, s.VXLANSegment))
+		defer func() { check(k.Delete(s.Name)) }()
+		check(k.SetRemotes(s.Name, s.Remotes))
+		check(k.SetUp(s.Name, !s.Disabled))
+	}
+	received := func(name string) uint64 {
+		l, err := netlink.LinkByName(name)
+		check(err)
+		return l.Attrs().Statistics.RxPackets
+	}
+	// send writes 50 frames from an address of eth90.
+	send := func(from, to string, vni byte) {
+		var out net.Conn
+		for range 30 { // an IPv6 address is not usable at once
+			var err error
+			d := net.Dialer{LocalAddr: net.UDPAddrFromAddrPort(netip.AddrPortFrom(netip.MustParseAddr(from), 0)), Control: on(func(fd int) error { return unix.BindToDevice(fd, "vrf-nested") })}
+			if out, err = d.Dial("udp", to); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if out == nil {
+			t.Fatalf("no connection from %s", from)
+		}
+		defer func() { _ = out.Close() }()
+		for range 50 {
+			_, _ = out.Write(slices.Concat([]byte{8, 0, 0, 0, 0, 0, vni, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2, 0, 0, 0, 0, 1}, make([]byte, 50)))
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	f := New(nft.Exec)
+	for _, protected := range []bool{false, true} {
+		if protected {
+			check(f.Apply(context.Background(), c))
+			defer unload(t)
+		}
+		for _, x := range []struct {
+			name, from, to string
+			vni            byte
+			friend         bool
+		}{{"vxlan10", "10.88.0.2", "10.88.0.1:4789", 10, true}, {"vxlan10", "10.88.0.3", "10.88.0.1:4789", 10, false},
+			{"vxlan11", "2001:db8:88::2", "[2001:db8:88::1]:8472", 11, true}, {"vxlan11", "2001:db8:88::3", "[2001:db8:88::1]:8472", 11, false}} {
+			before := received(x.name)
+			send(x.from, x.to, x.vni)
+			if n, want := received(x.name)-before, x.friend || !protected; n >= 50 != want {
+				t.Errorf("firewall %v: %+v: accepted %d of 50", protected, x, n)
+			}
+		}
+	}
+}
+
 // on makes f work on a new socket.
 func on(f func(fd int) error) func(string, string, syscall.RawConn) error {
 	return func(_, _ string, c syscall.RawConn) error {

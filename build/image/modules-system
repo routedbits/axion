@@ -27,6 +27,7 @@ ip6_tunnel
 l2tp_eth
 l2tp_ip
 l2tp_ip6
+vxlan
 vrf
 8021q
 bonding

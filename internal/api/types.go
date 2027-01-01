@@ -302,6 +302,7 @@ type Status interface {
 	Links() ([]netif.Link, error)
 	Tunnels() ([]netif.TunnelStatus, error)
 	Neighbors() ([]netif.Neighbor, error)
+	MACs() ([]netif.LearnedMAC, error)
 	Offloading(name string) ([]netif.Offloading, error)
 	// Pluggables may know of more modules soon after somebody looks.
 	Pluggables(name string, looks bool) ([]netif.Pluggable, error)

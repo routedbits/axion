@@ -88,6 +88,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/checks": ro, "GET /v1/lldp/neighbors": ro, "GET /v1/vrrp": ro, "GET /v1/sflow": ro, "GET /v1/routes/connections": ro, "GET /v1/router-advertisements": ro, "GET /v1/rpki/prefixes": ro, "POST /v1/rpki/clear": op, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro,
 		"GET /v1/dns": ro, "GET /v1/dns/zones/ns1/example.net": ro, "PUT /v1/dns/zones/ns1/example.net": su, "DELETE /v1/dns/zones/ns1/example.net": su,
 		"GET /v1/dns/zones/ns1/example.net/history": ro, "POST /v1/dns/zones/ns1/example.net/rollback": su, "POST /v1/dns/zones/ns1/example.net/records": su,
+		"GET /v1/mac-addresses":  ro,
 		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": su, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
 		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
 		"PUT /v1/system/software": su, "POST /v1/system/software/rollback": su, "POST /v1/system/software/boot": su,

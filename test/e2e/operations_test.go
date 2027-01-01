@@ -53,6 +53,8 @@ interfaces {
   l2tp2 { l2tp { encapsulation ip; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; tunnel-id 1%[1]d; remote-tunnel-id 1%[2]d; session-id 11%[1]d; remote-session-id 11%[2]d; }
     unit 5 { vlan-id 5; family inet { address 198.18.65.%[1]d/24; } } }
   l2tp3 { family inet { address 198.18.66.%[1]d/24; } l2tp { encapsulation udp; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; tunnel-id 2%[1]d; remote-tunnel-id 2%[2]d; session-id 12%[1]d; remote-session-id 12%[2]d; } }
+  vxlan1 { family inet { address 198.18.67.%[1]d/24; } vxlan { vni 1; remote-address 192.0.2.%[2]d; local-interface eth1; routing-instance red; } }
+  vxlan2 { vxlan { vni 2; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } unit 5 { vlan-id 5; family inet { address 198.18.68.%[1]d/24; } } }
   ipip2 { family inet6 { address 2001:db8:63::%[1]d/64; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
 }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
@@ -175,6 +177,8 @@ func TestOperations(t *testing.T) {
 		"ping 198.18.64.2 count 3":              "received, 0.0% loss",
 		"ping 198.18.65.2 count 3":              "received, 0.0% loss",
 		"ping 198.18.66.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.67.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.68.2 count 3":              "received, 0.0% loss",
 		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",

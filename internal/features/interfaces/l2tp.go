@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -15,9 +14,6 @@ import (
 )
 
 const l2tpPort = 1701
-
-// reserved are the ports of DHCP and BFD. The firewall keeps the port of a tunnel for it alone.
-var reserved = []uint16{67, 68, 546, 547, 3784, 3785, 4784}
 
 var (
 	l2tpID = schema.Uint(1, 1<<32-1)
@@ -121,24 +117,18 @@ func validateL2TP(root *config.Node, i Interface, fail func(string, ...any)) {
 	}
 	validateSource(root, i.Name, n, fail)
 	s := sessionOf(root, i.Name, n)
-	validateEnds(root, n, s.Instance, s.Local, s.Remote, true, fail)
+	validateRemote(root, s.Instance, s.Local, s.Remote, fail)
+	validateLocal(n, s.Local, s.Remote, true, fail)
 	for _, name := range []string{"local-port", "remote-port"} {
 		if s.Encapsulation != netif.OverUDP && n.Has(name) {
 			fail("%s is only possible with encapsulation udp", name)
 		}
 	}
-	if slices.Contains(reserved, s.LocalPort) {
-		fail("local-port %d is needed for DHCP or BFD", s.LocalPort)
-	}
+	validatePort(root, "local-port", s.LocalPort, fail)
 	for _, from := range List(root) {
 		// Such an address may come later than this session.
 		if s.Local.IsValid() && onL2TP(from.Name) > 0 && vrf.Of(root, from.Name) == s.Instance && hasAddress(from, s.Local) {
 			fail("the source address %s belongs to %s, but it has to be on an interface that is not L2TP", s.Local, from.Name)
-		}
-	}
-	for _, o := range Outers(root) {
-		if s.LocalPort != 0 && !o.Disabled && o.Port == strconv.Itoa(int(s.LocalPort)) {
-			fail("local-port %d is already used by %s", s.LocalPort, o.Interface)
 		}
 	}
 	for _, other := range Sessions(root) {
