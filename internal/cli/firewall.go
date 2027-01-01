@@ -34,6 +34,9 @@ func scoped(data bool, run func(*Shell, context.Context, scope) error) []*comman
 		at("forward", "Filter for packets passing through this router"),
 		at("input", "Filter for packets addressed to this router"),
 		at("output", "Filter for packets sent by this router"),
+		{name: firewall.SourceCheck, help: "What the check of source addresses has dropped, for each interface and family", data: data, run: noArgs(func(s *Shell, ctx context.Context) error {
+			return run(s, ctx, scope{name: firewall.SourceCheck})
+		})},
 	}
 }
 
@@ -43,7 +46,7 @@ func completeFilter(s *Shell, ctx context.Context, args []string) (out []config.
 	}
 	l, _ := s.filters(ctx, scope{}) // only a convenience
 	for _, f := range l {
-		if f.Name != firewall.ControlPlane {
+		if f.Name != firewall.ControlPlane && f.Name != firewall.SourceCheck {
 			out = append(out, config.Candidate{Word: f.Name, Help: place(f)})
 		}
 	}
@@ -63,6 +66,8 @@ func (s *Shell) filters(ctx context.Context, x scope) ([]firewall.Filter, error)
 		return l, nil
 	case x.name == firewall.ControlPlane:
 		return nil, errors.New("the control plane protection is disabled")
+	case x.name == firewall.SourceCheck:
+		return nil, errors.New("no interface checks source addresses")
 	}
 	return nil, fmt.Errorf("there is no filter %s", x.name)
 }
@@ -71,6 +76,8 @@ func place(f firewall.Filter) string {
 	switch {
 	case f.Name == firewall.ControlPlane:
 		return "before input"
+	case f.Name == firewall.SourceCheck:
+		return "before all others"
 	case len(f.Places) == 0:
 		return "not in use"
 	}
