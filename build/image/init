@@ -34,15 +34,22 @@ partition() {
 	done
 }
 
+# The ISO as it is, or its files on a USB stick with FAT. The second file tells
+# such a stick from one that only carries an image for an upgrade.
 mount_live() {
-	for d in /sys/block/sr* /sys/block/[svxh][dv]* /sys/block/nvme*; do
-		[ -e "$d" ] || continue
-		mount -t iso9660 -o ro "/dev/${d##*/}" /media 2>/dev/null || continue
-		[ -f /media/axion.img ] && mount -t squashfs -o ro,loop,nodev /media/axion.img /newroot && return
-		umount /media
+	for type in iso9660 vfat; do
+		for d in $(disks); do
+			mount -t $type -o ro,nosuid,nodev,noexec "/dev/$d" /media 2>/dev/null || continue
+			[ -f /media/axion.img ] && [ -f /media/boot/grub/grub.cfg ] &&
+				mount -t squashfs -o ro,loop,nodev /media/axion.img /newroot && return
+			umount /media
+		done
 	done
 	return 1
 }
+
+# disks lists disks and their partitions.
+disks() { ls /sys/class/block | grep -v '^loop\|^ram'; }
 
 mount_slot() {
 	root=$(partition "axion-$slot" "$(arg axion.partuuid)" '*')
@@ -50,13 +57,14 @@ mount_slot() {
 }
 
 slot=$(arg axion.slot)
-modprobe -a loop squashfs isofs ext4 sd_mod sr_mod virtio_blk 2>/dev/null
+modprobe -a loop squashfs isofs vfat nls_cp437 nls_ascii nls_utf8 ext4 sd_mod sr_mod virtio_blk 2>/dev/null
 tries=0
 until if [ -n "$slot" ]; then mount_slot; else mount_live; fi; do
 	coldplug
 	tries=$((tries + 1))
 	if [ $tries -gt 60 ]; then
 		echo "axion: no system image found, restarting"
+		echo "axion: disks and partitions:" $(disks)
 		sleep 10
 		reboot -f
 	fi

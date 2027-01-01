@@ -20,3 +20,8 @@ loop
 squashfs
 isofs
 ext4
+# USB sticks with the files of the ISO
+vfat
+nls_cp437
+nls_ascii
+nls_utf8
