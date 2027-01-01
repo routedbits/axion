@@ -116,6 +116,7 @@ This needs only Docker and make. Continue with
 | [BGP](docs/bgp.md) | Transit, peers, route reflection, RPKI, BMP, a complete hobby ASN |
 | [Route policy](docs/policy.md) | Terms, parameters, variables |
 | [Firewall](docs/firewall.md) | Filters, protection against floods |
+| [QoS](docs/qos.md) | What goes first when a line is full |
 | [NAT](docs/nat.md) | Private networks, port forwarding, prefix translation |
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
 | [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |
