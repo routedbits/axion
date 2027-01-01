@@ -207,6 +207,14 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 			row("  Addresses:", addresses(i.Link))
 		}
 	})
+	if q := i.Shaping; q != nil && len(q.Classes) > 0 {
+		s.table(func(row func(...any)) {
+			row("  Class", "Packets", "Bytes", "Dropped", "Queued", "Delay")
+			for _, c := range slices.Backward(q.Classes) {
+				row("    "+c.Name, count(c.Packets), amount(c.Bytes), count(c.Dropped), amount(c.Queued), c.Delay.Round(time.Microsecond))
+			}
+		})
+	}
 	s.table(func(row func(...any)) {
 		if r := i.Rates; r != nil {
 			row(fmt.Sprintf("  Rate (%.0f s)", r.Seconds), "Input", "Output")

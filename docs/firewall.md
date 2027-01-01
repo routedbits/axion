@@ -132,6 +132,7 @@ firewall {
 * `limit 100` matches at most 100 packets per second. Accept with a limit, then
   discard the rest in the next term.
 * `clamp-mss wg0` adapts TCP connections to a tunnel.
+* `dscp` matches and sets the mark for the importance of a packet, see [QoS](qos.md).
 
 A stateful filter, for a network that only makes outgoing connections:
 
