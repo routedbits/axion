@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/schema"
@@ -138,7 +139,7 @@ func renderAdvertisements(w *writer, c *config.Node) {
 	all := c.Get("protocols", advertisement).Entries("interface")
 	if len(all) > 0 {
 		// Each would otherwise look at all changes of the routing table.
-		w.line("ipv6 table ra_none;")
+		w.line("ipv6 table %s;", bird.EmptyTable)
 	}
 	for _, i := range all {
 		var b strings.Builder
@@ -173,6 +174,10 @@ func renderAdvertisements(w *writer, c *config.Node) {
 			add("prefix %s { autonomous %s; onlink %s; valid lifetime %d; preferred lifetime %d; }", p.Key, yes(!p.Has("no-autonomous")), yes(!p.Has("no-on-link")),
 				valid, preferred)
 		}
+		if len(i.Entries("prefix")) > 0 {
+			// An address is added before BIRD learns whether its prefix was selected.
+			add("prefix ::/0 { skip; }")
+		}
 		for _, a := range i.Strs("name-server") {
 			add("rdnss %s", a)
 		}
@@ -180,7 +185,7 @@ func renderAdvertisements(w *writer, c *config.Node) {
 			add("dnssl %q", d)
 		}
 		in := instance{Instance: vrf.Instance{Name: vrf.Of(c, i.Key)}}
-		w.line("protocol radv ra_%s { %s ipv6 { table ra_none; export none; }; interface %q {%s }; }", strings.ReplaceAll(i.Key, ".", "_"), in.vrf(), i.Key, b.String())
+		w.line("protocol radv ra_%s { %s ipv6 { table %s; export none; }; interface %q {%s }; }", strings.ReplaceAll(i.Key, ".", "_"), in.vrf(), bird.EmptyTable, i.Key, b.String())
 	}
 }
 

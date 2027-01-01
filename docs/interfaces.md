@@ -122,7 +122,7 @@ protocols {
   more. They keep their addresses and name servers until the lifetimes end.
 * A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
   domain two more than its characters.
-* `show router-advertisement` tells where they are sent.
+* `show interfaces router-advertisement` tells where they are sent.
 * It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
   the statement is always here.
 * There is nothing like it for IPv4.
@@ -243,6 +243,7 @@ Received traffic cannot be shaped: it has already used the line. See
 ```
 show interfaces                  all: rates, errors and drops (in/out), description
 show interfaces addresses        one line for each address
+show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces

@@ -458,6 +458,9 @@ func (d Daemon) Connections(ctx context.Context) ([]*Connection, error) {
 	return out, err
 }
 
+// EmptyTable is for protocols that need a table and no routes. Nobody else sees it.
+const EmptyTable = "ra_none"
+
 // Advertisement is the state of router advertisements on an interface.
 type Advertisement struct {
 	Interface string `json:"interface"`
@@ -469,7 +472,7 @@ type Advertisement struct {
 }
 
 // Advertisements lists the interfaces where hosts are told about this router. Those
-// without a link are missing.
+// that are disabled are missing.
 func (d Daemon) Advertisements(ctx context.Context) ([]Advertisement, error) {
 	out := []Advertisement{}
 	err := d.command(ctx, "show radv interfaces", func(l line) bool {
@@ -583,7 +586,7 @@ func (d Daemon) Summary(ctx context.Context) (Summary, error) {
 		if key == "Table" {
 			name = strings.TrimSpace(val)
 		}
-		if key != "Routes" || name == "" {
+		if key != "Routes" || name == "" || name == EmptyTable {
 			return true
 		}
 		t := table(name)
