@@ -204,7 +204,7 @@ func TestShowState(t *testing.T) {
 		"show interfaces bond0":                                   {"LACP, fast, at least 1 working", "02:00:5e:00:53:01", "eth2:   active, 0 failures", "eth3:   disabled, 2 failures", "eth4:   standby, no LACP from the other side, 0 failures"},
 		"show interfaces eth3":                                    {"Member of:  bond0"},
 		"show interfaces eth0 plug":                               {"eth0: SFP ACME LR"},
-		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm", "Received power     -19 dBm  warning", "Laser bias"},
+		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm\n  Read 12s ago\n", "Received power     -19 dBm  warning", "Laser bias"},
 		"show interfaces dum0 pluggables":                         {"No pluggable module"},
 		"show firewall":                                           {"Tracked connections: 12 of 1000"},
 		"show nat":                                                {"source     LAN            42", "Tracked connections: 12 of 1000"},

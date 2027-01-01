@@ -98,7 +98,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/config/commit` | super-user | `comment`, `confirm_minutes`, `revision` |
 | `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
 | `GET /v1/interfaces` | read-only | State, counters, rates |
-| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` reads only that one |
+| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
 | `GET /v1/mac-addresses` | read-only | Hosts behind the members of [bridges](interfaces.md#bridges) and the ends of [VXLAN](interfaces.md#vxlan). `interface` is a member or bridge, `mac` an address |
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |

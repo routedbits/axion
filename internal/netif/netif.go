@@ -267,5 +267,4 @@ type Backend interface {
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
 	MACs() ([]LearnedMAC, error)
-	Pluggables(name string) ([]Pluggable, error)
 }

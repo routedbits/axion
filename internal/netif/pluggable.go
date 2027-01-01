@@ -1,6 +1,7 @@
 package netif
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -22,9 +24,10 @@ type Pluggable struct {
 	Serial     string  `json:"serial"`
 	Wavelength float64 `json:"wavelength_nm,omitempty"`
 	// The rest is only known if the module has diagnostics.
-	Temperature *Reading `json:"temperature_celsius,omitempty"`
-	Voltage     *Reading `json:"voltage,omitempty"`
-	Lanes       []Lane   `json:"lanes,omitempty"`
+	Temperature *Reading  `json:"temperature_celsius,omitempty"`
+	Voltage     *Reading  `json:"voltage,omitempty"`
+	Lanes       []Lane    `json:"lanes,omitempty"`
+	ReadAt      time.Time `json:"read_at"`
 }
 
 // Lane is one laser and its receiver.
@@ -108,41 +111,20 @@ func ioctl(name string, data unsafe.Pointer) error {
 	return nil
 }
 
-// Pluggables lists the modules of all network cards that have some, or only the
-// one of the named interface. Reading a module is slow, so no others are read.
-func (k Kernel) Pluggables(name string) ([]Pluggable, error) {
-	links, err := k.Links()
-	if err != nil {
-		return nil, err
-	}
-	out := []Pluggable{}
-	for _, l := range links {
-		if l.Hardware == nil || name != "" && name != l.Name {
-			continue
-		}
-		layout, memory, err := readModule(l.Name)
-		if err != nil {
-			continue // copper, an empty cage or a virtual card
-		}
-		o, err := decodeModule(layout, memory)
-		if err != nil {
-			continue
-		}
-		o.Interface = l.Name
-		out = append(out, *o)
-	}
-	return out, nil
-}
-
-func readModule(name string) (layout uint32, memory []byte, err error) {
+// readModule reads a module. Of the one that is known, only what changes is read again.
+func readModule(name string, known *module) (*module, error) {
 	info := struct {
 		cmd, layout, size uint32
 		_                 [8]uint32
 	}{cmd: unix.ETHTOOL_GMODULEINFO}
 	if err := ioctl(name, unsafe.Pointer(&info)); err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	memory, err = moduleMemory(info.layout, info.size, func(offset uint32, into []byte) error {
+	var old []byte
+	if known != nil && known.layout == info.layout {
+		old = known.memory
+	}
+	memory, err := moduleMemory(info.layout, info.size, old, func(offset uint32, into []byte) error {
 		var req struct {
 			cmd, magic, offset, size uint32
 			data                     [1024]byte
@@ -154,12 +136,21 @@ func readModule(name string) (layout uint32, memory []byte, err error) {
 		copy(into, req.data[:])
 		return nil
 	})
-	return info.layout, memory, err
+	if err != nil {
+		return nil, err
+	}
+	p, err := decodeModule(info.layout, memory)
+	if err != nil {
+		return nil, err
+	}
+	return &module{info.layout, memory, *p}, nil
 }
 
 // moduleMemory reads the bytes of the memory of a module that are decoded, and
-// leaves the rest zero. Some cards take milliseconds for every byte.
-func moduleMemory(layout, size uint32, read func(offset uint32, into []byte) error) ([]byte, error) {
+// leaves the rest zero. Some cards take milliseconds for every byte, and hold up other
+// changes of the network meanwhile. So if the serial number is the one in old, the memory as
+// it was before, only the readings are read.
+func moduleMemory(layout, size uint32, old []byte, read func(offset uint32, into []byte) error) ([]byte, error) {
 	m := make([]byte, min(size, 1024))
 	get := func(spans ...[2]int) error {
 		for _, s := range spans {
@@ -173,7 +164,24 @@ func moduleMemory(layout, size uint32, read func(offset uint32, into []byte) err
 		}
 		return nil
 	}
-	if layout == layout8636 || layout == layout8436 {
+	qsfp := layout == layout8636 || layout == layout8436
+	serial, readings := [2]int{68, 84}, [][2]int{{352, 362}}
+	if qsfp {
+		serial, readings = [2]int{196, 212}, [][2]int{{22, 24}, {26, 28}, {34, 58}}
+	}
+	if len(old) == len(m) && len(m) >= serial[1] && ascii(old[serial[0]:serial[1]]) != "" {
+		if err := get(serial); err != nil {
+			return nil, err
+		}
+		if bytes.Equal(m[serial[0]:serial[1]], old[serial[0]:serial[1]]) {
+			copy(m, old)
+			if !qsfp && m[92]&sfpDiagnostics == 0 || qsfp && m[147]>>4 >= 0x0a {
+				return m, nil
+			}
+			return m, get(readings...)
+		}
+	}
+	if qsfp {
 		// Type, readings and identity.
 		err := get([2]int{0, 1}, [2]int{22, 24}, [2]int{26, 28}, [2]int{34, 58}, [2]int{147, 164}, [2]int{168, 184}, [2]int{186, 188}, [2]int{196, 212})
 		if err != nil || len(m) <= 147 || m[147]>>4 >= 0x0a { // a copper cable has no limits

@@ -383,7 +383,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}), err
 	})
 	s.route(mux, "GET /v1/pluggables", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.Status.Pluggables(r.URL.Query().Get("interface"))
+		return s.Status.Pluggables(r.URL.Query().Get("interface"), true)
 	})
 	s.route(mux, "GET /v1/dhcp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCP.Leases(), nil })
 	s.route(mux, "GET /v1/system/certificates", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Certificates.Status(), nil })
