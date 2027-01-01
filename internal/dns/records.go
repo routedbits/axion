@@ -199,7 +199,7 @@ func (m *Manager) Edit(ctx context.Context, z Stored, user string, c Change, r R
 		return Version{}, false, ErrUnknown
 	}
 	if files, good := m.store().newest(z); files && !good {
-		return Version{}, false, errOnlyEarlier
+		return Version{}, false, ErrOnlyEarlier
 	}
 	old, text, err := m.store().read(z, 0)
 	if err != nil {

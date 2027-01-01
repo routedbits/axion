@@ -178,6 +178,9 @@ func TestConfigurationLifeCycle(t *testing.T) {
 	r.want(204, do("PUT", "/v1/config/candidate", "system { login { user jo { class operator; } } }"), "")
 	r.want(422, do("POST", "/v1/config/commit", `{}`), "at least one user")
 	r.want(422, do("POST", "/v1/config/check", ``), "at least one user")
+
+	// Somebody can repair that by sending the zone.
+	r.want(409, do("POST", "/v1/dns/zones/ns1/damaged.example/records", `{"change":"delete","name":"www","type":"A"}`), "damaged")
 }
 
 func TestReorderTerms(t *testing.T) {

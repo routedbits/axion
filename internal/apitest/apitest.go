@@ -546,6 +546,9 @@ func (d DNS) Rollback(_ context.Context, z dns.Stored, version int, _ string) (d
 
 // Edit implements api.DNS.
 func (d DNS) Edit(_ context.Context, z dns.Stored, _ string, c dns.Change, r dns.Records, v dns.Values) (dns.Version, bool, error) {
+	if z.Zone == "damaged.example" {
+		return dns.Version{}, false, dns.ErrOnlyEarlier
+	}
 	ttl := ""
 	if v.TTL != nil {
 		ttl = fmt.Sprint(*v.TTL, " ")

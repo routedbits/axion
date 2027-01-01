@@ -111,13 +111,15 @@ axion> request dns record delete ns1 example.net old A
 ```
 
 * `set` replaces all records with this name and type by the new one, `add` keeps the others,
-  and `delete` removes all of them.
+  and `delete` removes all of them. All records with the same name and type have one TTL, so
+  `add` with another `ttl` changes that of the others, too.
 * Names are like in a zone: `www`, `www.example.net.` or `@`. Behind the type comes the data
   of the record. Put text with spaces in quotes.
 * Without `ttl`, the new record has that of the ones with this name and type, or else the
   one that the zone has for all.
 * The checks and the limits are those for a whole zone, and everything else in its text
-  stays as it is. `request dns rollback` goes back.
+  stays as it is. `request dns rollback` goes back. However many records you change, the
+  history keeps the last contents that were sent as a whole.
 * Only this router changes. Do the same on the others that answer for the zone.
 
 Until somebody sends the whole zone again, `show dns` has the state `edited` and what was

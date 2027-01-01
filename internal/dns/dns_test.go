@@ -4,7 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -186,13 +189,103 @@ func TestStore(t *testing.T) {
 	if _, text, err := s.read(z, 0); err != nil || text != "e\n" {
 		t.Error(text, err)
 	}
-	if got := s.all(); len(got) != 1 || got[0] != z {
+	if got, err := s.all(); err != nil || len(got) != 1 || got[0] != z {
 		t.Errorf("%+v", got)
 	}
-	if err := s.remove(z); err != nil || len(s.all()) != 0 {
+	if err := s.remove(z); err != nil {
 		t.Error(err)
+	}
+	if got, err := s.all(); err != nil || len(got) != 0 {
+		t.Errorf("%+v, %v", got, err)
 	}
 	if _, err := os.Stat(s.dir); err == nil {
 		t.Error("the directory is still there")
+	}
+}
+
+// TestHistoryHasWhatWasSent: changes of records do not push the last whole zone out.
+func TestHistoryHasWhatWasSent(t *testing.T) {
+	s, z := store{t.TempDir()}, Stored{"ns1", "example.net"}
+	add := func(text string, edited ...string) {
+		t.Helper()
+		if err := s.add(z, Version{SHA256: sum([]byte(text)), Edited: edited}, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("before")
+	add("sent")
+	for i := range 2 * keep {
+		add(fmt.Sprint(i), "www A")
+	}
+	l, _ := s.versions(z)
+	if _, text, err := s.read(z, keep-1); len(l) != keep || text != "sent" || err != nil {
+		t.Errorf("%d versions, the last one is %q, %v", len(l), text, err)
+	}
+	add("sent again")
+	for i := range keep {
+		add(fmt.Sprint("x", i), "www A")
+	}
+	if _, text, err := s.read(z, keep-1); text != "sent again" || err != nil {
+		t.Errorf("%q, %v", text, err)
+	}
+}
+
+// TestDamagedForBackup: whoever copies the contents hears about all that cannot be read.
+func TestDamagedForBackup(t *testing.T) {
+	needsKnot(t)
+	m := &Manager{Contents: t.TempDir(), Temp: t.TempDir(), Log: slog.New(slog.DiscardHandler)}
+	m.Configure([]Server{{Name: "ns1", Memory: 64, Zones: []Zone{{Name: "example.net"}}}})
+	z := Stored{"ns1", "example.net"}
+	put := func(text string) bool {
+		t.Helper()
+		_, changed, err := m.Put(t.Context(), z, "u", head+text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	listed := func(want string) {
+		t.Helper()
+		if l, err := m.All(); err != nil || len(l) != 1 || l[0].SHA256 != want {
+			t.Errorf("%+v, %v", l, err)
+		}
+	}
+	put("a A 192.0.2.1\n")
+	put("b A 192.0.2.2\n")
+	listed(sum([]byte(head + "b A 192.0.2.2\n")))
+
+	// It is damaged after it was listed. Whoever reads it sees another checksum, and the
+	// next list knows.
+	if err := os.WriteFile(m.store().files(z)[0], []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := m.Text(z, 0); err != nil || text != head+"a A 192.0.2.1\n" {
+		t.Errorf("%q, %v", text, err)
+	}
+	listed("")
+	if _, _, err := m.Edit(t.Context(), z, "u", SetRecords, Records{"x", "A"}, Values{Values: []string{"192.0.2.1"}}); !errors.Is(err, ErrOnlyEarlier) {
+		t.Error(err)
+	}
+	// The version before is not the same as the damaged one.
+	if !put("a A 192.0.2.1\n") {
+		t.Error("the damaged contents stay")
+	}
+	listed(sum([]byte(head + "a A 192.0.2.1\n")))
+
+	// A directory that is not one is the error that root can have, too.
+	for _, dir := range []string{m.store().zoneDir(z), filepath.Join(m.Contents, "ns1"), m.Contents} {
+		if err := errors.Join(os.Rename(dir, dir+"-away"), os.Symlink(filepath.Base(dir), dir)); err != nil {
+			t.Fatal(err)
+		}
+		if l, err := m.All(); err == nil {
+			t.Errorf("%s cannot be read, and there is no error but %+v", dir, l)
+		}
+		if err := errors.Join(os.Remove(dir), os.Rename(dir+"-away", dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Contents += "-missing"
+	if l, err := m.All(); err != nil || len(l) != 0 {
+		t.Errorf("%+v, %v", l, err)
 	}
 }

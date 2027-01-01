@@ -24,6 +24,7 @@ func TestEdit(t *testing.T) {
 		{"all that follow", zone + "www A 192.0.2.1\n\tA 192.0.2.2\n\tAAAA 2001:db8::1\n", zone + "www.example.net.\tAAAA 2001:db8::1\n", DeleteRecords, Records{"www", "A"}, Values{}},
 		{"another origin", zone + "$ORIGIN sub.example.net.\na A 192.0.2.1\n", zone + "$ORIGIN sub.example.net.\na A 192.0.2.1\n$ORIGIN example.net.\nexample.net. MX 10 mail\n",
 			SetRecords, Records{"@", "MX"}, Values{Values: []string{"10 mail"}}},
+		{"the number of a type", zone + "www TYPE01 \\# 4 C0000201\nwww TYPE28 \\# 16 20010db8000000000000000000000001\n", zone + "www TYPE28 \\# 16 20010db8000000000000000000000001\n", DeleteRecords, Records{"www", "A"}, Values{}},
 		{"more than a value", zone, "", SetRecords, Records{"x", "A"}, Values{Values: []string{"192.0.2.1\nwww A 192.0.2.2"}}},
 		{"only a comment", zone, "", SetRecords, Records{"x", "A"}, Values{Values: []string{"; 192.0.2.1"}}},
 		{"no value", zone, "", SetRecords, Records{"x", "A"}, Values{}},

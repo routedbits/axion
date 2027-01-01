@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/netip"
 	"os"
@@ -255,7 +254,7 @@ func (m *Manager) put(ctx context.Context, z Stored, user, text string, edited [
 	}
 	s := m.want[i]
 	m.mu.Unlock()
-	if old := m.version(z); old != nil && old.SHA256 == h && slices.Equal(old.Edited, edited) {
+	if old := m.version(z); old != nil && old.SHA256 == h && slices.Equal(old.Edited, edited) && !m.damaged(z) {
 		if r != nil {
 			r.again(z.Zone)
 		}
@@ -295,7 +294,14 @@ func (m *Manager) Rollback(ctx context.Context, z Stored, n int, user string) (V
 
 // Text returns the contents of a zone as they were sent: 0 is the newest version.
 func (m *Manager) Text(z Stored, n int) (string, error) {
-	_, text, err := m.store().read(z, n)
+	v, text, err := m.store().read(z, n)
+	if n == 0 {
+		m.mu.Lock()
+		if c := m.current[z]; c != nil && c.SHA256 != v.SHA256 {
+			delete(m.current, z) // the file was damaged since it was read
+		}
+		m.mu.Unlock()
+	}
 	return text, err
 }
 
@@ -340,10 +346,11 @@ type Contents struct {
 // All returns the newest contents of all zones, also of those that are not configured. If
 // they are damaged, there is only the name of the zone.
 func (m *Manager) All() (out []Contents, err error) {
-	if _, err := os.ReadDir(m.Contents); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	l, err := m.store().all()
+	if err != nil {
 		return nil, err
 	}
-	for _, z := range m.store().all() {
+	for _, z := range l {
 		c := Contents{Stored: z}
 		if v := m.version(z); v != nil && !m.damaged(z) {
 			c.Version = *v
@@ -395,7 +402,8 @@ func (m *Manager) Status() Status {
 		}
 		out.Servers = append(out.Servers, st)
 	}
-	for _, z := range m.store().all() {
+	stored, _ := m.store().all() // zones that are configured have their own problem
+	for _, z := range stored {
 		if !m.configured(z) {
 			out.Unused = append(out.Unused, z)
 		}

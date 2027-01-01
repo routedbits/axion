@@ -120,7 +120,14 @@ func walk(zone, text string, f func(entry) error) (origin []string, err error) {
 var signing = map[string]bool{"RRSIG": true, "NSEC": true, "NSEC3": true, "NSEC3PARAM": true, "DNSKEY": true}
 
 // numbered are other names for the same types (RFC 3597).
-var numbered = map[string]string{"TYPE46": "RRSIG", "TYPE47": "NSEC", "TYPE48": "DNSKEY", "TYPE50": "NSEC3", "TYPE51": "NSEC3PARAM"}
+var numbered = map[string]string{
+	"TYPE1": "A", "TYPE2": "NS", "TYPE5": "CNAME", "TYPE6": "SOA", "TYPE12": "PTR", "TYPE13": "HINFO", "TYPE14": "MINFO", "TYPE15": "MX", "TYPE16": "TXT",
+	"TYPE17": "RP", "TYPE18": "AFSDB", "TYPE21": "RT", "TYPE25": "KEY", "TYPE28": "AAAA", "TYPE29": "LOC", "TYPE33": "SRV", "TYPE35": "NAPTR", "TYPE36": "KX",
+	"TYPE37": "CERT", "TYPE39": "DNAME", "TYPE42": "APL", "TYPE43": "DS", "TYPE44": "SSHFP", "TYPE45": "IPSECKEY", "TYPE46": "RRSIG", "TYPE47": "NSEC",
+	"TYPE48": "DNSKEY", "TYPE49": "DHCID", "TYPE50": "NSEC3", "TYPE51": "NSEC3PARAM", "TYPE52": "TLSA", "TYPE53": "SMIMEA", "TYPE59": "CDS", "TYPE60": "CDNSKEY",
+	"TYPE61": "OPENPGPKEY", "TYPE62": "CSYNC", "TYPE63": "ZONEMD", "TYPE64": "SVCB", "TYPE65": "HTTPS", "TYPE99": "SPF", "TYPE104": "NID", "TYPE105": "L32",
+	"TYPE106": "L64", "TYPE107": "LP", "TYPE108": "EUI48", "TYPE109": "EUI64", "TYPE256": "URI", "TYPE257": "CAA",
+}
 
 // typeName returns the usual name of a type. Knot ignores zeros in front of its number.
 func typeName(w string) string {
