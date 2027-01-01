@@ -16,11 +16,15 @@ const (
 	VLAN = "vlan"
 	// VRF is the device of a routing instance.
 	VRF = "vrf"
+	// Bundle is several cards that work as one.
+	Bundle = "bond"
 )
 
 // Link is the state of an interface.
 type Link struct {
-	Name      string         `json:"name"`
+	Name string `json:"name"`
+	// Index is the number that the kernel gives to it, until it is removed.
+	Index     int            `json:"index"`
 	Kind      string         `json:"kind"`
 	Up        bool           `json:"up"`      // administratively enabled
 	Carrier   bool           `json:"carrier"` // able to pass traffic
@@ -40,6 +44,9 @@ type Link struct {
 	L2TP     *L2TPSession  `json:"l2tp,omitempty"`
 	VXLAN    *VXLANSegment `json:"vxlan,omitempty"`
 	Remotes  []netip.Addr  `json:"remotes,omitempty"` // the other ends of VXLAN
+	// Bundled is set for bundles, and Member for the cards in one.
+	Bundled *BundleState `json:"bundled,omitempty"`
+	Member  *Member      `json:"member,omitempty"`
 	Counters
 	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
@@ -215,6 +222,14 @@ type Backend interface {
 	CreateVXLAN(name string, s VXLANSegment) error
 	SetRemotes(name string, remotes []netip.Addr) error
 	Delete(name string) error
+	// CreateBundle creates an interface for several cards, which have to Join.
+	CreateBundle(name string, b Bundling) error
+	// SetMinimum sets how many members have to work.
+	SetMinimum(name string, members int) error
+	// Join makes a card a part of a bundle, which changes its MAC address and MTU.
+	Join(name, bundle string) error
+	// Leave takes a card out of its bundle and brings it back to what it was.
+	Leave(name string) error
 	// CreateInstance creates the device of a routing instance.
 	CreateInstance(name string) error
 	// SetInstance moves an interface to a routing instance.
@@ -242,4 +257,9 @@ type Backend interface {
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
 	MACs() ([]LearnedMAC, error)
+	// SetOffloads changes what a network card does by itself. Whatever is not
+	// set returns to what it was before the first change.
+	SetOffloads(name string, o Offloads) error
+	// Offloading returns the state of it, for all cards without a name.
+	Offloading(name string) ([]Offloading, error)
 }

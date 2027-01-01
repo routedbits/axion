@@ -111,10 +111,13 @@ This needs only Docker and make. Continue with
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first configuration, commit and rollback |
 | [Interfaces](docs/interfaces.md) | Names, addresses, DHCP, VLANs, WireGuard, GRE, IPIP, L2TPv3, VXLAN, shaping |
+| [VRRP](docs/vrrp.md) | One gateway address for several routers |
 | [Static routes](docs/static.md) | IPv4, IPv6, tunnels, several gateways |
 | [BGP](docs/bgp.md) | Transit, peers, route reflection, RPKI, BMP, a complete hobby ASN |
 | [Route policy](docs/policy.md) | Terms, parameters, variables |
 | [Firewall](docs/firewall.md) | Filters, protection against floods |
+| [QoS](docs/qos.md) | What goes first when a line is full |
+| [DNS](docs/dns.md) | Answer for your own zones, with DNSSEC and anycast |
 | [NAT](docs/nat.md) | Private networks, port forwarding, prefix translation |
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
 | [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |
@@ -132,3 +135,13 @@ This needs only Docker and make. Continue with
 `make test` runs unit and integration tests with the real BIRD, nftables and
 kernel; `make e2e` boots the images in virtual machines. [CONTRIBUTING.md](CONTRIBUTING.md)
 says how to take part, [AGENTS.md](AGENTS.md) has the conventions, for people and agents alike.
+
+## License
+
+axion is free software under the [GNU General Public License](LICENSE), version 3 or, at your
+option, any later version. It comes without any warranty. Whoever passes on axion, changed or
+not, has to offer its source under the same license.
+
+The images also contain software of others under licenses of their own, such as Linux, BIRD and
+nftables: `show system packages` lists them. Our changes to BIRD in `build/bird` have the
+license of BIRD, GPL version 2 or later.

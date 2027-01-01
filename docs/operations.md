@@ -181,6 +181,7 @@ show system processes           all processes, the busiest first
 | Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |
 | Does the firewall drop it? | `show firewall`, see `control-plane` too |
 | Is the router too slow? | `show system cpu`, see [below](#when-the-router-is-busy) |
+| Does one processor do all the work? | `show interfaces eth0 offload`, `show system cpu` |
 | Is the cable or module bad? | `show interfaces eth0`, `show interfaces eth0 pluggables` |
 
 Look at packets in Wireshark:
@@ -292,6 +293,68 @@ system {
 
 `disable` turns it off. In a container it is not active; limit the memory of the
 container instead.
+
+## Take a router out of service
+
+Before work on a router or a neighbor, move the traffic away while everything still
+works. Then nothing is lost.
+
+```
+request maintenance start text "new fans" minutes 120
+show maintenance                 until the traffic is gone
+request maintenance shutdown     closes the sessions
+request system reboot            or whatever there is to do
+request maintenance stop
+```
+
+For a single BGP neighbor or `listen-range`, all of these take `neighbor` with the
+address or prefix, and `vrf` if it is in a routing instance:
+
+```
+request maintenance start neighbor 192.0.2.1
+request maintenance stop neighbor 192.0.2.1
+```
+
+`start` leaves all sessions up and changes the preference of routes:
+
+* Routes that this router advertises get the community `graceful-shutdown` (RFC 8326).
+  A neighbor that honors it sends its traffic another way.
+* Routes that it receives get the local preference 0, also for the other routers of the AS.
+  If the whole router is in maintenance, those from internal neighbors keep theirs, as they
+  are the other way.
+
+That happens after the normal policies, to routes that these accept. Policies of this
+router that match on the local preference go on with the one from before, so that no other
+routes are advertised than usual. The other routers of the AS only see the 0: if their
+policies select routes by local preference, use communities for that instead.
+
+If your neighbors expect
+something else, set [your own policies](bgp.md#maintenance) for it.
+
+`show maintenance` has a line for each session. `Active` are the routes that are used
+although any other would be preferred: there is no other way. They work until the
+session is closed. `Input` and `Output` are the rates of the interface that the neighbor
+is on. On a shared network, such as an exchange, that is the traffic of all neighbors
+there.
+
+`shutdown` asks before it closes sessions that are up. The neighbors get the text, if their
+software can show it (RFC 9003), so it must not have more than 128 characters.
+
+Maintenance is no part of the configuration. Commits do not end it, and it survives
+a reboot: the sessions stay closed until `stop`, or until the minutes are over. `start`
+again sets another text and end. The login message shows that a router is in
+maintenance, and so does the metric `axion_maintenance`.
+
+Good to know:
+
+* Static routes, and what others send here because of their own static routes, are
+  not moved.
+* A neighbor that cannot send its routes again (RFC 2918) would need a new session for another
+  local preference. Its routes keep theirs, and `show maintenance` says so. If it only connects
+  during the maintenance, its session starts again at the end.
+* If you are logged in over the router's own BGP routes, `shutdown` may cut you off. With
+  `minutes`, the router comes back by itself. After a reboot with a wrong clock, that takes at
+  most as long again. A clock that is ahead ends it early.
 
 ## Upgrade
 

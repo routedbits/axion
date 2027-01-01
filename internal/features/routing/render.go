@@ -13,6 +13,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/gateway"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/vrf"
@@ -27,12 +28,12 @@ func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\
 
 // Render writes the complete BIRD configuration, in which servers with a name
 // are disabled.
-func Render(c *config.Node) string { return render(c, false, unknown, answering) }
+func Render(c *config.Node) string { return render(c, false, unknown, answering, nil, unknown) }
 
 // lookup returns the address of a name, or the zero address if it is unknown.
 type lookup func(name string) netip.Addr
 
-func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool) string {
+func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool, work []maintenance.Work, linkLocal lookup) string {
 	w := &writer{held: held}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
@@ -45,10 +46,12 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 	// Status is parsed by package bird, and shown with the age of things.
 	w.line("timeformat protocol \"%%FT%%TZ\";")
 	w.line("timeformat route \"%%FT%%TZ\";")
-	w.line("protocol device { }")
+	w.line("protocol device {%s }", preferred(c, linkLocal))
+	w.line("%s", preferences)
 	renderRPKI(w, opts.Get("rpki").Entries("server"), address)
 	renderBMP(w, c, address)
 	pc, protocols := newCompiler(c), &writer{held: held}
+	pc.work = work
 	// Tables come first, because instances may import from each other.
 	for _, i := range instances(c) {
 		if i.Name != "" {
@@ -58,6 +61,41 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 	}
 	renderAdvertisements(protocols, c)
 	return w.String() + pc.out.String() + protocols.String()
+}
+
+// preferred are the own addresses of interfaces that share others with VRRP. BIRD would use
+// the one that it sees first, which may be at another router a moment later.
+func preferred(c *config.Node, linkLocal lookup) string {
+	var b strings.Builder
+	for _, i := range c.Get("protocols", "vrrp").Entries("interface") {
+		var v4, v6, ll netip.Addr
+		for _, f := range interfaces.Find(c, i.Key).Entries("family") {
+			for _, a := range f.Entries("address") {
+				ip, at := netip.MustParsePrefix(a.Key).Addr(), &v6
+				if ip.Is4() {
+					at = &v4
+				} else if ip.IsLinkLocalUnicast() {
+					at = &ll
+				}
+				if !at.IsValid() {
+					*at = ip
+				}
+			}
+		}
+		if !ll.IsValid() {
+			ll = linkLocal(i.Key)
+		}
+		options := ""
+		for _, a := range []netip.Addr{v4, v6, ll} {
+			if a.IsValid() {
+				options += " preferred " + a.String() + ";"
+			}
+		}
+		if options != "" {
+			fmt.Fprintf(&b, " interface %q {%s };", i.Key, options)
+		}
+	}
+	return b.String()
 }
 
 func (i instance) table(v4 bool) string { return bird.TableName(i.Name, v4) }
@@ -78,10 +116,7 @@ func renderInstance(w *writer, i instance, pc *compiler, down func(gateway.Check
 	renderStatic(w, i, down)
 	renderKernel(w, i, pc)
 	for _, from := range i.Node.Entries("import-from") {
-		policies := ""
-		for _, p := range from.Strs("policy") {
-			policies += pc.compile(p, i.env(), func(string, ...any) {}) + "(); "
-		}
+		policies := pc.fromTable(from.Strs("policy"), i.env(), pc.passOn())
 		other := from.Key
 		if other == vrf.Default {
 			other = ""
@@ -107,10 +142,7 @@ func renderInstance(w *writer, i instance, pc *compiler, down func(gateway.Check
 // is where much of the memory goes.
 func renderKernel(w *writer, i instance, pc *compiler) {
 	ft := i.Node.Get("routing-options", "forwarding-table")
-	policies := ""
-	for _, p := range ft.Strs("export") {
-		policies += pc.compile(p, i.env(), func(string, ...any) {}) + "(); "
-	}
+	policies := pc.fromTable(ft.Strs("export"), i.env(), "")
 	number := ""
 	if i.Name != "" {
 		number = fmt.Sprintf(" kernel table %d;", vrf.Table(i.Name))
@@ -393,7 +425,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		// BIRD strings have no escapes.
 		w.line("\tdescription \"%s\";", strings.ReplaceAll(d, `"`, "'"))
 	}
-	if s.neighbor.Has("disable") || w.held {
+	if s.neighbor.Has("disable") || w.held || pc.maintained(s).shutdown {
 		w.line("\tdisabled;")
 	}
 	local := ""
@@ -476,7 +508,8 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		// BIRD applies the policy again when the data of RPKI servers changes, but
 		// only if it knows what the neighbor sent. Otherwise, routes that came
 		// before the data would stay "unknown".
-		if beforePolicy(s.root) || pc.checksRPKI(imports) {
+		// What maintenance does counts all the time, as this option cannot change while the session is up.
+		if beforePolicy(s.root) || pc.checksRPKI(imports) || pc.checksRPKI(pc.calls(s.maintenance("import"), env, "")) {
 			w.line("\t\timport table on;")
 		}
 		w.line("\t\timport %s;", imports)

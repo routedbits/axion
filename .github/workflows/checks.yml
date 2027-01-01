@@ -1,7 +1,5 @@
-# Our own runners, in containers with 2 CPUs and 3 GB. Several clusters can have
-# them, all with this label; the name of the runner tells which one it was.
-# They are privileged: never let them run changes of strangers. If this
-# repository becomes public, use those of GitHub (ubuntu-24.04).
+# These run what strangers put into pull requests. So: runners of GitHub only, which
+# are thrown away after each job, never our own, and no secrets.
 name: Checks
 on:
   push:
@@ -15,17 +13,26 @@ concurrency:
 jobs:
   lint:
     name: Lint
-    runs-on: routedbits-dind
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
+      - name: Find out what has changed
+        id: changes
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          need=$(build/changes.sh <"$RUNNER_TEMP/changed") # alone, so that a failure is one
+          echo "need=$need" | tee -a "$GITHUB_OUTPUT"
       - run: make lint
+        if: ${{ steps.changes.outputs.need != 'docs' }}
 
   tests:
     name: Tests
-    runs-on: routedbits-dind
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       coverage: ${{ steps.coverage.outputs.report }}
@@ -34,20 +41,33 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
-      # Tests use wireguard, vrf, 8021q and sch_cake of the node, which has
-      # loaded them before the runner started.
+      - name: Find out what has changed
+        id: changes
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          need=$(build/changes.sh <"$RUNNER_TEMP/changed") # alone, so that a failure is one
+          echo "need=$need" | tee -a "$GITHUB_OUTPUT"
+      # Containers cannot load them on their own.
+      - name: Load kernel modules
+        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
+      - run: make docs-test
+        if: ${{ steps.changes.outputs.need == 'docs' }}
       - run: make test
+        if: ${{ steps.changes.outputs.need != 'docs' }}
       - name: Report the coverage
         id: coverage
+        if: ${{ steps.changes.outputs.need != 'docs' }}
         run: |
           git diff --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed" || : >"$RUNNER_TEMP/changed"
           build/coverage-report.sh 85 "$RUNNER_TEMP/changed" | tee "$GITHUB_STEP_SUMMARY" >"$RUNNER_TEMP/report.md"
           { echo 'report<<END_OF_REPORT'; cat "$RUNNER_TEMP/report.md"; echo END_OF_REPORT; } >>"$GITHUB_OUTPUT"
       - run: make coverage
+        if: ${{ steps.changes.outputs.need != 'docs' }}
 
   container:
     name: Container
-    runs-on: routedbits-dind
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -59,17 +79,21 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: |
           git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
-          echo "need=$(build/changes.sh <"$RUNNER_TEMP/changed")" | tee -a "$GITHUB_OUTPUT"
+          need=$(build/changes.sh <"$RUNNER_TEMP/changed") # alone, so that a failure is one
+          echo "need=$need" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ steps.changes.outputs.need != 'docs' }}
         with:
           go-version-file: go.mod
+      - name: Load kernel modules
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
       - run: make container container-test
         if: ${{ steps.changes.outputs.need != 'docs' }}
 
   topology:
     name: Topology
-    runs-on: routedbits-dind
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -81,11 +105,15 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: |
           git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
-          echo "need=$(build/changes.sh <"$RUNNER_TEMP/changed")" | tee -a "$GITHUB_OUTPUT"
+          need=$(build/changes.sh <"$RUNNER_TEMP/changed") # alone, so that a failure is one
+          echo "need=$need" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ steps.changes.outputs.need != 'docs' }}
         with:
           go-version-file: go.mod
+      - name: Load kernel modules
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
       - run: make container topology-test
         if: ${{ steps.changes.outputs.need != 'docs' }}
 
@@ -95,7 +123,7 @@ jobs:
   # left out.
   vm:
     name: VM tests
-    runs-on: routedbits-dind
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -107,11 +135,15 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: |
           git diff --no-renames --name-only HEAD^1 HEAD >"$RUNNER_TEMP/changed"
-          echo "need=$(build/changes.sh <"$RUNNER_TEMP/changed")" | tee -a "$GITHUB_OUTPUT"
+          need=$(build/changes.sh <"$RUNNER_TEMP/changed") # alone, so that a failure is one
+          echo "need=$need" | tee -a "$GITHUB_OUTPUT"
       # Signed with a key that exists for this run only: not for real routers.
       - run: make image
         if: ${{ steps.changes.outputs.need != 'docs' }}
       # Without KVM, the processor is emulated, which takes much longer.
+      - name: Allow KVM
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+        run: sudo chmod 666 /dev/kvm
       - name: Most important tests
         if: ${{ steps.changes.outputs.need == 'some' }}
         run: make e2e E2E="-run 'TestLifeCycle|TestTwoRouters|TestTooLittleMemory'"
@@ -123,11 +155,13 @@ jobs:
         run: make e2e
 
   # Separate, so that nothing from a pull request runs with a token that may write.
+  # Pull requests from forks never get such a token: their report is in the summary of
+  # the run only.
   coverage:
     name: Coverage report
     needs: tests
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.tests.outputs.coverage != '' }}
-    runs-on: routedbits-dind
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && needs.tests.outputs.coverage != '' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       pull-requests: write
@@ -155,7 +189,7 @@ jobs:
     name: All passed
     needs: [lint, tests, container, topology, vm]
     if: ${{ always() }}
-    runs-on: routedbits-dind
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:

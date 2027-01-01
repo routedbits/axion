@@ -27,9 +27,98 @@ const sysfs = "/sys"
 // Kernel is the Backend for the running system.
 type Kernel struct{}
 
+// whole asks the kernel for a list again if something has changed meanwhile, as entries may be
+// missing then.
+func whole[T any](list func() ([]T, error)) (out []T, err error) {
+	for pause := time.Millisecond; ; pause *= 2 {
+		if out, err = list(); !errors.Is(err, netlink.ErrDumpInterrupted) || pause > 200*time.Millisecond {
+			return out, err
+		}
+		time.Sleep(pause)
+	}
+}
+
+// perFamily makes a list for IPv4 and one for IPv6. If the kernel makes both at once, it forgets
+// in between that something was missing in the first one.
+func perFamily[T any](list func(family int) ([]T, error)) (out []T, err error) {
+	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
+		l, err := whole(func() ([]T, error) { return list(family) })
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l...)
+	}
+	return out, nil
+}
+
+// listAddresses lists those of an interface, or all if it is nil.
+func listAddresses(l netlink.Link) ([]netlink.Addr, error) {
+	return perFamily(func(family int) ([]netlink.Addr, error) { return netlink.AddrList(l, family) })
+}
+
+// Own tells whether an address is one of this machine, in any routing instance.
+//
+// A list of the addresses is not enough: since the kernel makes it without stopping changes, one
+// that stays can be missing when another one is removed, and nothing tells. So the kernel is also
+// asked for the address itself, which finds those of interfaces that are up.
+func Own(ip netip.Addr) (bool, error) {
+	list, err := listAddresses(nil)
+	if err != nil {
+		return false, fmt.Errorf("list addresses: %w", err)
+	}
+	if slices.ContainsFunc(list, func(a netlink.Addr) bool { return toPrefix(*a.IPNet).Addr() == ip }) {
+		return true, nil
+	}
+	return routedHere(ip)
+}
+
+// routedHere tells whether packets to an address end in this machine.
+func routedHere(ip netip.Addr) (bool, error) {
+	links, err := whole(netlink.LinkList)
+	if err != nil {
+		return false, fmt.Errorf("list interfaces: %w", err)
+	}
+	// Members of an instance that is removed move to the default one, which is therefore last.
+	instances := []int{}
+	for _, l := range links {
+		if l.Type() == "vrf" {
+			instances = append(instances, l.Attrs().Index)
+		}
+	}
+	for _, index := range append(instances, 0) {
+		routes, err := netlink.RouteGetWithOptions(ip.AsSlice(), &netlink.RouteGetOptions{OifIndex: index})
+		switch {
+		case errors.Is(err, unix.ENETUNREACH), errors.Is(err, unix.EHOSTUNREACH), errors.Is(err, unix.EINVAL), errors.Is(err, unix.EACCES):
+			continue // no route, or one that discards. The own addresses come before all others.
+		case errors.Is(err, unix.ENODEV):
+			continue // the instance was just removed
+		case err != nil:
+			return false, fmt.Errorf("look up %s: %w", ip, err)
+		}
+		if slices.ContainsFunc(routes, func(r netlink.Route) bool { return r.Type == unix.RTN_LOCAL }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Interfaces is net.Interfaces, but never leaves one out.
+func Interfaces() ([]net.Interface, error) {
+	links, err := whole(netlink.LinkList)
+	if err != nil {
+		return nil, fmt.Errorf("list interfaces: %w", err)
+	}
+	out := make([]net.Interface, 0, len(links))
+	for _, l := range links {
+		a := l.Attrs()
+		out = append(out, net.Interface{Index: a.Index, MTU: a.MTU, Name: a.Name, HardwareAddr: a.HardwareAddr, Flags: a.Flags})
+	}
+	return out, nil
+}
+
 // Links implements Backend. Only kinds that can be configured are listed.
 func (Kernel) Links() ([]Link, error) {
-	links, err := netlink.LinkList()
+	links, err := whole(netlink.LinkList)
 	if err != nil {
 		return nil, fmt.Errorf("list interfaces: %w", err)
 	}
@@ -37,9 +126,12 @@ func (Kernel) Links() ([]Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := map[int]string{}
+	names, bundles := map[int]string{}, map[int]*BundleState{}
 	for _, l := range links {
 		names[l.Attrs().Index] = l.Attrs().Name
+		if b, ok := l.(*netlink.Bond); ok {
+			bundles[b.Index] = bundleState(b)
+		}
 	}
 	var out []Link
 	for _, l := range links {
@@ -68,9 +160,13 @@ func (Kernel) Links() ([]Link, error) {
 		link := Link{
 			VXLAN: vxlan, Remotes: remotes,
 			L2TP: session,
-			Name: a.Name, Kind: kind, Tunnel: tunnel, Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
+			Name: a.Name, Index: a.Index, Kind: kind, Tunnel: tunnel, Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
 			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
+			Bundled: bundles[a.Index],
+		}
+		if s, ok := a.Slave.(*netlink.BondSlave); ok && bundles[a.MasterIndex] != nil {
+			link.Member = member(s, names[a.MasterIndex], bundles[a.MasterIndex].LACP)
 		}
 		if v, ok := l.(*netlink.Vlan); ok {
 			link.VLAN = &VLANTag{Parent: names[a.ParentIndex], ID: v.VlanId, Protocol: Dot1Q}
@@ -98,7 +194,7 @@ func (Kernel) Links() ([]Link, error) {
 			}
 			link.Hardware = h
 		}
-		addrs, err := netlink.AddrList(l, netlink.FAMILY_ALL)
+		addrs, err := listAddresses(l)
 		if err != nil {
 			return nil, fmt.Errorf("list addresses of %s: %w", a.Name, err)
 		}
@@ -133,7 +229,7 @@ func LinkLocal(mac string) netip.Prefix {
 	return netip.PrefixFrom(netip.AddrFrom16([16]byte{0: 0xfe, 1: 0x80, 8: m[0] ^ 2, 9: m[1], 10: m[2], 11: 0xff, 12: 0xfe, 13: m[3], 14: m[4], 15: m[5]}), 64)
 }
 
-// order puts VLANs behind the card that they belong to.
+// order puts VLANs behind the card or bundle that they belong to.
 func order(l Link) int {
 	if card := strings.Split(l.Name, ".")[0]; l.Kind == VLAN && l2tpNames.MatchString(card) {
 		return order(Link{Kind: L2TP})
@@ -141,9 +237,12 @@ func order(l Link) int {
 		return order(Link{Kind: VXLAN})
 	}
 	if l.Kind == VLAN {
+		if l.VLAN != nil && strings.HasPrefix(l.VLAN.Parent, Bundle) {
+			return order(Link{Kind: Bundle})
+		}
 		return order(Link{Kind: Ethernet})
 	}
-	return slices.Index([]string{Ethernet, L2TP, VXLAN, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
+	return slices.Index([]string{Ethernet, Bundle, L2TP, VXLAN, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
 }
 
 // compareNames compares numbers in names by their value: eth0, eth0.5,
@@ -156,7 +255,7 @@ func compareNames(a, b string) int {
 
 func kindOf(l netlink.Link) string {
 	switch l.Type() {
-	case Dummy, WireGuard, VRF, VLAN, VXLAN:
+	case Dummy, WireGuard, VRF, VLAN, VXLAN, Bundle:
 		return l.Type()
 	case "device", "veth", "macvlan": // the latter in containers
 		if l2tpNames.MatchString(l.Attrs().Name) {
@@ -252,7 +351,7 @@ func (k Kernel) CreateInstance(name string) error {
 // and hide the same addresses in an instance.
 func localLast() error {
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
-		rules, err := netlink.RuleList(family)
+		rules, err := whole(func() ([]netlink.Rule, error) { return netlink.RuleList(family) })
 		if err != nil {
 			return err
 		}

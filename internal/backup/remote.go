@@ -29,8 +29,9 @@ const (
 // session is a connection for one push: read what is there, then send.
 type session interface {
 	head(branch string) (string, error)
-	// top returns the top directory of a commit, which the branch must be at.
-	top(branch, commit string) ([]dirEntry, error)
+	// top returns the top directory of a commit, which the branch must be at, and all
+	// directories by their names.
+	top(branch, commit string) ([]dirEntry, map[string][]byte, error)
 	update(branch, from, to string, objects []byte) error
 	close()
 }
@@ -159,21 +160,21 @@ func (s *httpSession) refs(service, branch string) (head string, features []stri
 	return readHead(body, branch)
 }
 
-func (s *httpSession) top(branch, commit string) ([]dirEntry, error) {
+func (s *httpSession) top(branch, commit string) ([]dirEntry, map[string][]byte, error) {
 	now, features, err := s.refs(upload, branch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if now != commit {
-		return nil, errMoved
+		return nil, nil, errMoved
 	}
 	var b bytes.Buffer
 	if err := writeWant(&b, commit, features); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	body, err := s.do(http.MethodPost, "/"+upload, upload, b.Bytes())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = body.Close() }()
 	return readTop(body, commit)
@@ -285,21 +286,21 @@ func (s *sshSession) head(branch string) (string, error) {
 	return h, err
 }
 
-func (s *sshSession) top(branch, commit string) ([]dirEntry, error) {
+func (s *sshSession) top(branch, commit string) ([]dirEntry, map[string][]byte, error) {
 	r, err := s.another(upload)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer r.close()
 	now, features, err := readHead(r.out, branch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if now != commit {
-		return nil, errMoved
+		return nil, nil, errMoved
 	}
 	if err := writeWant(r.in, commit, features); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return readTop(r.out, commit)
 }

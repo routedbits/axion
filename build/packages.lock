@@ -2,22 +2,41 @@
 # set repository name version origin sha256 license
 #release v3.25
 image community bird 3.4.1-r0 bird aaaea42d63ad8630193b00a3105e59d5d2c3fc02fe6afd49eff4260fa80dddf9 GPL-2.0-or-later
+image main brotli-libs 1.2.1-r0 brotli c67ba30081a2718359e979d9985e5c2cc361eab02ec050d8a24e74ead74e44e4 MIT
 image main busybox 1.38.0-r13 busybox c052b732278c0ddae64ae49c1e1c0c0243a2657402a3dbd2028d6e75f24b1c8b GPL-2.0-only
 image main busybox-binsh 1.38.0-r13 busybox dff14c9e59422138bc9317b8a6eedaf23aae8ed05b82b02a7d3a1dbf12cad7a4 GPL-2.0-only
 image main gmp 6.3.0-r4 gmp 2f453d0d7f508170a311cd49bf23024eb36079c2626919fd0d251918d64cde98 LGPL-3.0-or-later OR GPL-2.0-or-later
+image main gnutls 3.8.14-r0 gnutls ec16381af082be5338d4f7323dadfcc0e82d0031c30143d89c606867c6a4789e LGPL-2.1-or-later
 image main jansson 2.15.1-r0 jansson 510b7e602c913e4a1a1957b764b1191003d49132cad82adf4e3980dd277d9376 MIT
+image main knot 3.6.2-r0 knot ea34f72caa2948759d5ec9c48253f92b69d04b065c9468d9f8afab71b9df6956 GPL-2.0-or-later
+image main knot-libs 3.6.2-r0 knot 53477e31b57692a766613234f9a5c196e525cc5b33dd702d8ea5d96028f4f0a4 GPL-2.0-or-later
+image main knot-utils 3.6.2-r0 knot f6f7f3552d5774c53313dc61e66bf8efbe8e250d6332b7ef7df8cd23a91c86c6 GPL-2.0-or-later
+image main libcap-ng 0.9.6-r0 libcap-ng a8ec10ceaa63dfe07efded59510ad71bba632d287099407711532c2be736930d GPL-2.0-or-later AND LGPL-2.1-or-later
 image main libcrypto3 3.5.10-r0 openssl 9c3030ec11ed1e93de79ed2075e2621d3f40595581df91fe75935d70b68a7b1a Apache-2.0
+image main libedit 20260512.3.1-r0 libedit cd33045f0cfe152db2a32ca01e3ebba5416110586b5da48feb743b58558cc417 BSD-3-Clause
+image main libffi 3.8.3-r0 libffi 85f6ea7727424c3f9102b5f5809c8b191e211471ff60c765877427c44f38ec36 MIT
+image main libidn2 2.3.8-r0 libidn2 a94195a91e5b8fabdd36d15512c105ac57e4ed4e5f17fe9df9a640ab9912d119 GPL-2.0-or-later OR LGPL-3.0-or-later
 image main libmnl 1.0.5-r2 libmnl 75437d7d5a421b754655691bc63825fbe963d65e872cc83793d136737b516988 LGPL-2.1-or-later
 image main libncursesw 6.6_p20261114-r0 ncurses 8b587a65d09ecbd5d83ad02bec88eaacf7c7420539bf4a8597b42c541216dceb X11
 image main libnftnl 1.3.2-r0 libnftnl a0dfa1e50a1d15cfe987352184c3f105a0027a39ae72b2774813ec5d31d9342e GPL-2.0-or-later
 image main libpcap 1.11.1-r0 libpcap f7183d809b5be357db1c5baebc90075ce9f9cc0309f445325f318d9206d381be BSD-3-Clause
 image community libssh 0.12.2-r0 libssh e2451fa84c42822ccd66956777f1cd2e05d29c9e9714f67bea4ede57d360da8c LGPL-2.1-or-later BSD-2-Clause
+image main libtasn1 4.21.0-r1 libtasn1 79cd7384a0cb528865f03f7a34d411f44fa588e7da5533fe22a3fedbb303726f LGPL-2.1-or-later
+image main libunistring 1.4.2-r0 libunistring 395e8f8778d969718746266339546d9333afec1129993b732f3bacb7ab5254e7 GPL-2.0-or-later OR LGPL-3.0-or-later
+image main lmdb 0.9.36-r0 lmdb 7114c4f74d1eb3be99cc5ce9d2771ac071da333a126e6d15cd25c5f7c2b63ac9 OLDAP-2.8
 image main musl 1.2.6-r9 musl abd5638563409610d200098550575d482d8d8da2115052659beed0a4d905f688 MIT
 image main ncurses-terminfo-base 6.6_p20261114-r0 ncurses 6649525d0ab6e6e0654b7a91b06295e72b97e79cd9b875280680f6fc6a687f4b X11
+image main nettle 3.10.2-r0 nettle 93c350f70de46842e31c885547d795436f1a651005e5381593669a5fcfed6c3b GPL-2.0-or-later OR LGPL-3.0-or-later
 image main nftables 1.1.7-r1 nftables 6e0925e8a86a7c70c175498c3758e4e95fb4a5ce9ec6f9b57c69dd70aee4c67a GPL-2.0-or-later
+image main nghttp2-libs 1.71.0-r0 nghttp2 3e542df1d06b72257c820bf02651de589fe05403bcf2420319ffe2afcd032810 MIT
+image main ngtcp2 1.26.0-r0 ngtcp2 39295e4e27424e2d8cc8465d628f9c259f1c998732ba9b74da3740d71a622536 MIT
+image main ngtcp2-gnutls 1.26.0-r0 ngtcp2 11664bf734bf570f3d6059e0812cd156f867dbf559d45d8906841f1c9613dceb MIT
+image main p11-kit 0.26.2-r1 p11-kit 186009965d1c2fa9bbc565652f8d12cddc952e06a5eb04dfc4a4e84ecf9826f0 BSD-3-Clause
 image main readline 8.3.3-r1 readline 066658219a8e18f88abefff0dd71d44fabf30b65acb5ed28de03d56edc1d117a GPL-3.0-or-later
 image main tcpdump 4.99.7-r0 tcpdump 2839dad2e89a9d18cab494d4672091e4e614b59228a7f245b0514fdeda04176b BSD-3-Clause
+image main userspace-rcu 0.15.3-r0 userspace-rcu 181bc455d7b78b58ec566a01e1fcd689b573ca355345d9c776d39ec037df2916 LGPL-2.1-or-later
 image main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
+image main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
 boot main apk-tools 3.0.15-r0 apk-tools 7c8e7dbbcc09bb4fdfe4bebbb061fe8bbb707aa90e369c7c98f8a809a5ec8dfd GPL-2.0-only
 boot main busybox 1.38.0-r13 busybox c052b732278c0ddae64ae49c1e1c0c0243a2657402a3dbd2028d6e75f24b1c8b GPL-2.0-only
 boot main busybox-binsh 1.38.0-r13 busybox dff14c9e59422138bc9317b8a6eedaf23aae8ed05b82b02a7d3a1dbf12cad7a4 GPL-2.0-only
@@ -103,22 +122,41 @@ kernel-lts main xz-libs 5.8.5-r0 xz b83186e63e847012ac95f2edd34e61ccf8a6e1170799
 kernel-lts main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
 kernel-lts main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
 container community bird 3.4.1-r0 bird aaaea42d63ad8630193b00a3105e59d5d2c3fc02fe6afd49eff4260fa80dddf9 GPL-2.0-or-later
+container main brotli-libs 1.2.1-r0 brotli c67ba30081a2718359e979d9985e5c2cc361eab02ec050d8a24e74ead74e44e4 MIT
 container main busybox 1.38.0-r13 busybox c052b732278c0ddae64ae49c1e1c0c0243a2657402a3dbd2028d6e75f24b1c8b GPL-2.0-only
 container main busybox-binsh 1.38.0-r13 busybox dff14c9e59422138bc9317b8a6eedaf23aae8ed05b82b02a7d3a1dbf12cad7a4 GPL-2.0-only
 container main gmp 6.3.0-r4 gmp 2f453d0d7f508170a311cd49bf23024eb36079c2626919fd0d251918d64cde98 LGPL-3.0-or-later OR GPL-2.0-or-later
+container main gnutls 3.8.14-r0 gnutls ec16381af082be5338d4f7323dadfcc0e82d0031c30143d89c606867c6a4789e LGPL-2.1-or-later
 container main jansson 2.15.1-r0 jansson 510b7e602c913e4a1a1957b764b1191003d49132cad82adf4e3980dd277d9376 MIT
+container main knot 3.6.2-r0 knot ea34f72caa2948759d5ec9c48253f92b69d04b065c9468d9f8afab71b9df6956 GPL-2.0-or-later
+container main knot-libs 3.6.2-r0 knot 53477e31b57692a766613234f9a5c196e525cc5b33dd702d8ea5d96028f4f0a4 GPL-2.0-or-later
+container main knot-utils 3.6.2-r0 knot f6f7f3552d5774c53313dc61e66bf8efbe8e250d6332b7ef7df8cd23a91c86c6 GPL-2.0-or-later
+container main libcap-ng 0.9.6-r0 libcap-ng a8ec10ceaa63dfe07efded59510ad71bba632d287099407711532c2be736930d GPL-2.0-or-later AND LGPL-2.1-or-later
 container main libcrypto3 3.5.10-r0 openssl 9c3030ec11ed1e93de79ed2075e2621d3f40595581df91fe75935d70b68a7b1a Apache-2.0
+container main libedit 20260512.3.1-r0 libedit cd33045f0cfe152db2a32ca01e3ebba5416110586b5da48feb743b58558cc417 BSD-3-Clause
+container main libffi 3.8.3-r0 libffi 85f6ea7727424c3f9102b5f5809c8b191e211471ff60c765877427c44f38ec36 MIT
+container main libidn2 2.3.8-r0 libidn2 a94195a91e5b8fabdd36d15512c105ac57e4ed4e5f17fe9df9a640ab9912d119 GPL-2.0-or-later OR LGPL-3.0-or-later
 container main libmnl 1.0.5-r2 libmnl 75437d7d5a421b754655691bc63825fbe963d65e872cc83793d136737b516988 LGPL-2.1-or-later
 container main libncursesw 6.6_p20261114-r0 ncurses 8b587a65d09ecbd5d83ad02bec88eaacf7c7420539bf4a8597b42c541216dceb X11
 container main libnftnl 1.3.2-r0 libnftnl a0dfa1e50a1d15cfe987352184c3f105a0027a39ae72b2774813ec5d31d9342e GPL-2.0-or-later
 container main libpcap 1.11.1-r0 libpcap f7183d809b5be357db1c5baebc90075ce9f9cc0309f445325f318d9206d381be BSD-3-Clause
 container community libssh 0.12.2-r0 libssh e2451fa84c42822ccd66956777f1cd2e05d29c9e9714f67bea4ede57d360da8c LGPL-2.1-or-later BSD-2-Clause
+container main libtasn1 4.21.0-r1 libtasn1 79cd7384a0cb528865f03f7a34d411f44fa588e7da5533fe22a3fedbb303726f LGPL-2.1-or-later
+container main libunistring 1.4.2-r0 libunistring 395e8f8778d969718746266339546d9333afec1129993b732f3bacb7ab5254e7 GPL-2.0-or-later OR LGPL-3.0-or-later
+container main lmdb 0.9.36-r0 lmdb 7114c4f74d1eb3be99cc5ce9d2771ac071da333a126e6d15cd25c5f7c2b63ac9 OLDAP-2.8
 container main musl 1.2.6-r9 musl abd5638563409610d200098550575d482d8d8da2115052659beed0a4d905f688 MIT
 container main ncurses-terminfo-base 6.6_p20261114-r0 ncurses 6649525d0ab6e6e0654b7a91b06295e72b97e79cd9b875280680f6fc6a687f4b X11
+container main nettle 3.10.2-r0 nettle 93c350f70de46842e31c885547d795436f1a651005e5381593669a5fcfed6c3b GPL-2.0-or-later OR LGPL-3.0-or-later
 container main nftables 1.1.7-r1 nftables 6e0925e8a86a7c70c175498c3758e4e95fb4a5ce9ec6f9b57c69dd70aee4c67a GPL-2.0-or-later
+container main nghttp2-libs 1.71.0-r0 nghttp2 3e542df1d06b72257c820bf02651de589fe05403bcf2420319ffe2afcd032810 MIT
+container main ngtcp2 1.26.0-r0 ngtcp2 39295e4e27424e2d8cc8465d628f9c259f1c998732ba9b74da3740d71a622536 MIT
+container main ngtcp2-gnutls 1.26.0-r0 ngtcp2 11664bf734bf570f3d6059e0812cd156f867dbf559d45d8906841f1c9613dceb MIT
+container main p11-kit 0.26.2-r1 p11-kit 186009965d1c2fa9bbc565652f8d12cddc952e06a5eb04dfc4a4e84ecf9826f0 BSD-3-Clause
 container main readline 8.3.3-r1 readline 066658219a8e18f88abefff0dd71d44fabf30b65acb5ed28de03d56edc1d117a GPL-3.0-or-later
 container main tcpdump 4.99.7-r0 tcpdump 2839dad2e89a9d18cab494d4672091e4e614b59228a7f245b0514fdeda04176b BSD-3-Clause
+container main userspace-rcu 0.15.3-r0 userspace-rcu 181bc455d7b78b58ec566a01e1fcd689b573ca355345d9c776d39ec037df2916 LGPL-2.1-or-later
 container main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
+container main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
 build main acl-libs 2.3.2-r1 acl 79fad7b687687b3e7f59af25ea11fbef1e6c68f03f76623bba531c5e841fd4e2 LGPL-2.1-or-later AND GPL-2.0-or-later
 build main brotli-libs 1.2.1-r0 brotli c67ba30081a2718359e979d9985e5c2cc361eab02ec050d8a24e74ead74e44e4 MIT
 build main busybox 1.38.0-r13 busybox c052b732278c0ddae64ae49c1e1c0c0243a2657402a3dbd2028d6e75f24b1c8b GPL-2.0-only
@@ -205,6 +243,8 @@ bird main readline-dev 8.3.3-r1 readline d581bd1bd3eb05f8601571731c5612158b8dd4c
 bird main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
 bird main zlib-dev 1.4-r0 zlib b970ed0aa0473cc5e1a73d6a9d79580704a5f646b0777e8764f0b2f0c633e860 Zlib
 bird main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
+test main bind-libs 9.20.30-r1 bind f722901ec12627465904684d5fd0d33e3015eb575b745e9c659825f6ebdcbf2a MPL-2.0
+test main bind-tools 9.20.30-r1 bind 38d6d5d1a5dce985a44c557a9dc7ae6849b3b613e8ad5db949da4d821c17d5ed MPL-2.0
 test main binutils 2.45.1-r1 binutils b654eb77cca70812ea7c4fe1797f6b3bbf1dbfa94f5496144afa1cd373b15f13 GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause
 test community bird 3.4.1-r0 bird aaaea42d63ad8630193b00a3105e59d5d2c3fc02fe6afd49eff4260fa80dddf9 GPL-2.0-or-later
 test main brotli-libs 1.2.1-r0 brotli c67ba30081a2718359e979d9985e5c2cc361eab02ec050d8a24e74ead74e44e4 MIT
@@ -213,17 +253,31 @@ test main busybox-binsh 1.38.0-r13 busybox dff14c9e59422138bc9317b8a6eedaf23aae8
 test main busybox-extras 1.38.0-r13 busybox c106ba59c72ca68ebddee5a24de51f8e456079d3aa11d30fa4ed2cb10b1d3bf8 GPL-2.0-only
 test main c-ares 1.34.9-r0 c-ares 704193543b3545becd01384efb4f0fea7daf6ee4a636d4120f27e4f904bd9a51 MIT
 test main ca-certificates-bundle 20261020-r0 ca-certificates 71e9b0df65600594dd5d68b623990ac5fee3612d586baefbe77bdd71e9f91248 MPL-2.0 AND MIT
+test main fstrm 0.6.1-r4 fstrm 1b83743da39857ef0c8ff4c6ebd4e1be578cc460050fa0a4250b879f988a6ccf MIT
 test main gcc 15.2.0-r9 gcc 5ddc7e643557f363e2b033108e81ba93b32ec82fc2887cae7394e456723a5f84 GPL-2.0-or-later AND LGPL-2.1-or-later
 test main git 2.56.1-r0 git e67afa2053e54794f80d4cde76f5a1003413f0f6a6bc4f4b8e3f1ea8ba70ed04 GPL-2.0-only
 test main git-daemon 2.56.1-r0 git 00fec0bdc6a3151558dcf1ebd925275e835d412d90d9842f86bee64b7564d4e0 GPL-2.0-only
 test main git-init-template 2.56.1-r0 git ac783b918e63820d7dc2fee5596ca4a272cfef63d5dc31952fcf6e0ffdaafe9e GPL-2.0-only
 test main gmp 6.3.0-r4 gmp 2f453d0d7f508170a311cd49bf23024eb36079c2626919fd0d251918d64cde98 LGPL-3.0-or-later OR GPL-2.0-or-later
+test main gnutls 3.8.14-r0 gnutls ec16381af082be5338d4f7323dadfcc0e82d0031c30143d89c606867c6a4789e LGPL-2.1-or-later
 test main isl26 0.26-r2 isl26 782cbf6fb40a40b3a7bdc6d72ed3f9217d61f72aec4caedf8646331b0f0535d2 MIT
 test main jansson 2.15.1-r0 jansson 510b7e602c913e4a1a1957b764b1191003d49132cad82adf4e3980dd277d9376 MIT
+test main jemalloc 5.3.0-r6 jemalloc 1f981c63f5b5568d27064ca14fe78e90eafb476cff73713c795f8ca06281a994 BSD-2-Clause
+test main json-c 0.19-r1 json-c 98e06877914b4be55a922345ebd00afe50e3f26d805744365b557f2969d2ec42 MIT
+test main keyutils-libs 1.6.3-r4 keyutils 2903e61638a85c603ede1a9941b3b4b9a8f378e8fcc6209a0ec6459e72eeab6c GPL-2.0-or-later AND LGPL-2.0-or-later
+test main knot 3.6.2-r0 knot ea34f72caa2948759d5ec9c48253f92b69d04b065c9468d9f8afab71b9df6956 GPL-2.0-or-later
+test main knot-libs 3.6.2-r0 knot 53477e31b57692a766613234f9a5c196e525cc5b33dd702d8ea5d96028f4f0a4 GPL-2.0-or-later
+test main knot-utils 3.6.2-r0 knot f6f7f3552d5774c53313dc61e66bf8efbe8e250d6332b7ef7df8cd23a91c86c6 GPL-2.0-or-later
+test main krb5-conf 1.0-r2 krb5-conf 26fb32bfc93e7bb335a8048b1b42fadd16eccff985434140c2fc505111ff2975 MIT
+test main krb5-libs 1.22.5-r0 krb5 983c76541fd9f466a2c37685e3b0c6214c5646284cfbfcb66a02e149ea87875b MIT
 test main libatomic 15.2.0-r9 gcc c6fb201728605a2a3b3a336801d317b6d319bc1c7c322b2341fb25ed90423746 GPL-2.0-or-later AND LGPL-2.1-or-later
+test main libcap-ng 0.9.6-r0 libcap-ng a8ec10ceaa63dfe07efded59510ad71bba632d287099407711532c2be736930d GPL-2.0-or-later AND LGPL-2.1-or-later
+test main libcom_err 1.47.4-r0 e2fsprogs cabba48c794d9cf74f74b6d2455c3337ccda190aa328e3ddc51f3c920b72a1cf GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT
 test main libcrypto3 3.5.10-r0 openssl 9c3030ec11ed1e93de79ed2075e2621d3f40595581df91fe75935d70b68a7b1a Apache-2.0
 test main libcurl 8.24.0-r0 curl 9d5fac45f2cf4828a57a82f92abd01af839316e1060d1e1ed3178648100f4281 curl
+test main libedit 20260512.3.1-r0 libedit cd33045f0cfe152db2a32ca01e3ebba5416110586b5da48feb743b58558cc417 BSD-3-Clause
 test main libexpat 2.11.0-r0 expat 1d397c489b4790fd35ff5d697882d5dfb3b91dc8d28b214812db36f7505760f6 MIT
+test main libffi 3.8.3-r0 libffi 85f6ea7727424c3f9102b5f5809c8b191e211471ff60c765877427c44f38ec36 MIT
 test main libgcc 15.2.0-r9 gcc fa47fc50c5b1e8d99a4419203b64042d8c022e2d51d53c3770e3931a0ee68c16 GPL-2.0-or-later AND LGPL-2.1-or-later
 test main libgcc-static 15.2.0-r9 gcc a1afacfc4b1c678f14a1597aa5dc9a68a934ccbcacfb2ec7789a5dffd8f29eae GPL-2.0-or-later AND LGPL-2.1-or-later
 test main libgomp 15.2.0-r9 gcc 4a97a9ebf8d0f54cbfd7cd135367f4bd45f10350b52a8df0239864565177cab1 GPL-2.0-or-later AND LGPL-2.1-or-later
@@ -236,22 +290,34 @@ test main libpsl 0.21.5-r3 libpsl de8ff95a0a92d8820ec6fc35c8d4f70ed5e3bbedb6d7d2
 test community libssh 0.12.2-r0 libssh e2451fa84c42822ccd66956777f1cd2e05d29c9e9714f67bea4ede57d360da8c LGPL-2.1-or-later BSD-2-Clause
 test main libssl3 3.5.10-r0 openssl 6a470f7a398d115425f2e0393408f5e13e6eba2eebb11091f488e51c91e5d5da Apache-2.0
 test main libstdc++ 15.2.0-r9 gcc f4929ec367086be137ccf13149faae1675e3a6d5affaa9ed3bb21d8202c3f37f GPL-2.0-or-later AND LGPL-2.1-or-later
+test main libtasn1 4.21.0-r1 libtasn1 79cd7384a0cb528865f03f7a34d411f44fa588e7da5533fe22a3fedbb303726f LGPL-2.1-or-later
 test main libunistring 1.4.2-r0 libunistring 395e8f8778d969718746266339546d9333afec1129993b732f3bacb7ab5254e7 GPL-2.0-or-later OR LGPL-3.0-or-later
 test main libuuid 2.42.4-r3 util-linux d1a8276a8f57514f5a35dc8fca7b6ecea109ce5f6e228ebd6278eca5aa8ec561 BSD-3-Clause
+test main libuv 1.52.1-r0 libuv 087f2b89e42a305cb126e87c41c26a5525ab6d2b82d1f6d6318116ec3edcd23d MIT
+test main libverto 0.3.2-r2 libverto 72c6e50bc1885648ae2b3a750454765e7d8e2716d315b10098b8d6beba402e39 MIT
+test main libxml2 2.13.9-r5 libxml2 2d12b169bf6ad8f21c3c380feaffd2e9fdec76dbe1bb4afb392e832e0342a25c MIT
+test main lmdb 0.9.36-r0 lmdb 7114c4f74d1eb3be99cc5ce9d2771ac071da333a126e6d15cd25c5f7c2b63ac9 OLDAP-2.8
 test main make 4.4.1-r4 make 34b7947c646fffeb8a1aabe41d223e8b195f64c96cd12fea2bb376d09e2b989c GPL-3.0-or-later
 test main mpc1 1.3.1-r1 mpc1 9ed0cea03ed6ffbda84f5a34d53652cd75e2f24af3afb3c398a3d89e93ba4f51 LGPL-3.0-or-later
 test main mpfr4 4.2.2-r0 mpfr4 63c36cd475bad2a18d1fc17b96156e31058e3af9f3f66804772847e22ff71bca LGPL-3.0-or-later
 test main musl 1.2.6-r9 musl abd5638563409610d200098550575d482d8d8da2115052659beed0a4d905f688 MIT
 test main musl-dev 1.2.6-r9 musl 30d0d96cc1bcd6f13e3efc13af867eb18506174e761f71d20254c51481a79a1b MIT
 test main ncurses-terminfo-base 6.6_p20261114-r0 ncurses 6649525d0ab6e6e0654b7a91b06295e72b97e79cd9b875280680f6fc6a687f4b X11
+test main nettle 3.10.2-r0 nettle 93c350f70de46842e31c885547d795436f1a651005e5381593669a5fcfed6c3b GPL-2.0-or-later OR LGPL-3.0-or-later
 test main nftables 1.1.7-r1 nftables 6e0925e8a86a7c70c175498c3758e4e95fb4a5ce9ec6f9b57c69dd70aee4c67a GPL-2.0-or-later
 test main nghttp2-libs 1.71.0-r0 nghttp2 3e542df1d06b72257c820bf02651de589fe05403bcf2420319ffe2afcd032810 MIT
+test main ngtcp2 1.26.0-r0 ngtcp2 39295e4e27424e2d8cc8465d628f9c259f1c998732ba9b74da3740d71a622536 MIT
+test main ngtcp2-gnutls 1.26.0-r0 ngtcp2 11664bf734bf570f3d6059e0812cd156f867dbf559d45d8906841f1c9613dceb MIT
+test main p11-kit 0.26.2-r1 p11-kit 186009965d1c2fa9bbc565652f8d12cddc952e06a5eb04dfc4a4e84ecf9826f0 BSD-3-Clause
 test main pcre2 10.49-r0 pcre2 84902f21a0c62429d59e06e5a1f572619eee7da3770c07070bdb66dea395b85c BSD-3-Clause
 test main popt 1.19-r4 popt 40364d9bb427a5932910cbde17d2bee9d1578f86305105ececea0d2b885e5a43 MIT
+test main protobuf-c 1.5.2-r4 protobuf-c 7b77acfe1df20d448d3dabf2c93b96152e50f1516a3b012cdde7b56ab59847b4 BSD-2-Clause
 test main readline 8.3.3-r1 readline 066658219a8e18f88abefff0dd71d44fabf30b65acb5ed28de03d56edc1d117a GPL-3.0-or-later
 test main sgdisk 1.0.10-r1 gptfdisk edf8929d7e3317bb930067d9fcda9447d1a63a70f0d2aa6d2701d06faad11167 GPL-2.0-or-later
 test main ssl_client 1.38.0-r13 busybox 5933ae84f4ad0d1e60752ff39a8016e4a649f0e6817f3cb712f82234a7e97b0f GPL-2.0-only
 test main tcpdump 4.99.7-r0 tcpdump 2839dad2e89a9d18cab494d4672091e4e614b59228a7f245b0514fdeda04176b BSD-3-Clause
+test main userspace-rcu 0.15.3-r0 userspace-rcu 181bc455d7b78b58ec566a01e1fcd689b573ca355345d9c776d39ec037df2916 LGPL-2.1-or-later
+test main xz-libs 5.8.5-r0 xz b83186e63e847012ac95f2edd34e61ccf8a6e117079902d576df775846884d5b GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later
 test main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
 test main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
 e2e main brotli-libs 1.2.1-r0 brotli c67ba30081a2718359e979d9985e5c2cc361eab02ec050d8a24e74ead74e44e4 MIT

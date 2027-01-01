@@ -40,7 +40,7 @@ func table(instance string) int {
 // Dynamic implements dhcp.Net.
 func (Kernel) Dynamic(name string) (out []netip.Prefix, err error) {
 	err = withLink(name, func(l netlink.Link) error {
-		addrs, err := netlink.AddrList(l, netlink.FAMILY_ALL)
+		addrs, err := listAddresses(l)
 		for _, a := range addrs {
 			if dynamic(a) {
 				out = append(out, toPrefix(*a.IPNet))
@@ -58,7 +58,7 @@ func dynamic(a netlink.Addr) bool { return a.Flags&unix.IFA_F_PERMANENT == 0 }
 func (k Kernel) SetLease(d dhcp.Lease) error {
 	return withLink(d.Interface, func(l netlink.Link) error {
 		n := toIPNet(d.Address)
-		static, err := netlink.AddrList(l, netlink.FAMILY_ALL)
+		static, err := listAddresses(l)
 		if err != nil {
 			return err
 		}
@@ -124,9 +124,11 @@ func (k Kernel) SetLease(d dhcp.Lease) error {
 
 // dropRoutes removes the routes of an origin, except those to keep.
 func dropRoutes(l netlink.Link, instance string, family, protocol int, keep []dhcp.Route) error {
-	routes, err := netlink.RouteListFiltered(family,
-		&netlink.Route{LinkIndex: l.Attrs().Index, Table: table(instance), Protocol: netlink.RouteProtocol(protocol)},
-		netlink.RT_FILTER_OIF|netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+	routes, err := whole(func() ([]netlink.Route, error) {
+		return netlink.RouteListFiltered(family,
+			&netlink.Route{LinkIndex: l.Attrs().Index, Table: table(instance), Protocol: netlink.RouteProtocol(protocol)},
+			netlink.RT_FILTER_OIF|netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+	})
 	if err != nil {
 		return err
 	}

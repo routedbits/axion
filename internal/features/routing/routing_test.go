@@ -14,6 +14,7 @@ import (
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/features/vrrp"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/testutil"
@@ -534,7 +535,7 @@ routing-options { router-id 10.0.0.1; autonomous-system 65000; }
 func TestHeldForWantOfMemory(t *testing.T) {
 	c := parse(t, `routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 198.51.100.0/24 { discard; } } rpki { server a { address 192.0.2.9; } } }
 protocols { bgp { group g { type internal; neighbor 192.0.2.2; listen-range 203.0.113.0/24; } } }`)
-	got := render(c, true, unknown, answering)
+	got := render(c, true, unknown, answering, nil, unknown)
 	if strings.Count(got, "\tdisabled;") != 3 || !strings.Contains(got, "198.51.100.0/24") {
 		t.Errorf("rendered:\n%s", got)
 	}
@@ -582,5 +583,29 @@ func TestNeighborType(t *testing.T) {
 		if got, err := neighborType.Parse(in); got != want && err == nil || (err == nil) != (want != "") {
 			t.Errorf("%s: %q, %v", in, got, err)
 		}
+	}
+}
+
+// TestPreferredAddresses: BIRD speaks from the own addresses of a router, not from those
+// that it shares with another one.
+func TestPreferredAddresses(t *testing.T) {
+	c := testutil.Config(t, slices.Concat(Feature{}.Schema(), interfaces.Feature{}.Schema(), vrrp.Feature{}.Schema()), `interfaces {
+  eth1 { family inet { address 192.0.2.2/24; } family inet6 { address 2001:db8::2/64; } unit 5 { vlan-id 5; family inet6 { address fe80::5/64; } } } eth2 { family inet { address 198.51.100.2/24; } } }
+protocols { vrrp { interface eth1 { group 1 { virtual-address 192.0.2.1; } } interface eth1.5 { group 1 { virtual-address fe80::1; } } } }`)
+	kernel := func(string) netip.Addr { return netip.MustParseAddr("fe80::9") }
+	got := render(c, false, unknown, answering, nil, kernel)
+	want := `protocol device { interface "eth1" { preferred 192.0.2.2; preferred 2001:db8::2; preferred fe80::9; }; interface "eth1.5" { preferred fe80::5; }; }`
+	if !strings.Contains(got, want) {
+		t.Errorf("missing %q in\n%s", want, got)
+	}
+	if got := Render(c); strings.Contains(got, "fe80::9") || !strings.Contains(got, "preferred 192.0.2.2;") {
+		t.Error(got)
+	}
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("bird is not installed (make test)")
+	}
+	dir := t.TempDir()
+	if err := (bird.Daemon{Config: filepath.Join(dir, "bird.conf")}).Check(t.Context(), got); err != nil {
+		t.Error(err)
 	}
 }

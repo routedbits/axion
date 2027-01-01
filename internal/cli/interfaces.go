@@ -19,10 +19,12 @@ import (
 // pluggables are SFP modules and the like, with light or without.
 const pluggables = "pluggables"
 
+const offload = "offload"
+
 func completeInterface(s *Shell, ctx context.Context, args []string) []config.Candidate {
 	switch {
 	case len(args) == 1 && args[0] != "detail":
-		return []config.Candidate{{Word: pluggables, Help: "The module in it: type, light levels, temperature"}}
+		return []config.Candidate{{Word: offload, Help: offloadHelp}, {Word: pluggables, Help: "The module in it: type, light levels, temperature"}}
 	case len(args) > 0:
 		return nil
 	}
@@ -36,13 +38,15 @@ func completeInterface(s *Shell, ctx context.Context, args []string) []config.Ca
 
 func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 	module := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(pluggables, args[1])
-	if len(args) > 1 && !module {
-		return errors.New("usage: show interfaces [<name> [pluggables]|detail]")
+	offloading := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(offload, args[1])
+	if len(args) > 1 && !module && !offloading {
+		return errors.New("usage: show interfaces [<name> [offload|pluggables]|detail]")
 	}
 	l, err := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
 	if err != nil {
 		return err
 	}
+	all := slices.Clone(l)
 	name := ""
 	if len(args) > 0 {
 		name = args[0]
@@ -56,6 +60,9 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 	if module {
 		return showPluggables(s, ctx, name)
 	}
+	if offloading {
+		return showOffload(s, ctx, name)
+	}
 	return s.show(l, func() {
 		if name == "" {
 			s.interfaceTable(l)
@@ -65,7 +72,7 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 			if n > 0 {
 				s.printf("\n")
 			}
-			s.interfaceDetail(i)
+			s.interfaceDetail(i, slices.DeleteFunc(slices.Clone(all), func(m api.Interface) bool { return m.Member == nil || m.Member.Bundle != i.Name }))
 		}
 	})
 }
@@ -146,7 +153,7 @@ func showAddresses(s *Shell, ctx context.Context) error {
 	})
 }
 
-func (s *Shell) interfaceDetail(i api.Interface) {
+func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 	state := "disabled"
 	if i.Up {
 		state = "enabled"
@@ -161,6 +168,25 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 			row("  Description:", i.Description)
 		}
 		row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
+		if b := i.Bundled; b != nil {
+			how := "without LACP"
+			if b.LACP {
+				how = "LACP, " + map[bool]string{true: "fast", false: "slow"}[b.Fast]
+				if b.Passive {
+					how += ", passive"
+				}
+			}
+			row("  Bundle:", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
+			if b.LACP {
+				row("  Partner:", cmp.Or(b.Partner, "none"))
+			}
+			for _, m := range members {
+				row("    "+m.Name+":", memberState(m, b.LACP))
+			}
+		}
+		if m := i.Member; m != nil {
+			row("  Member of:", m.Bundle)
+		}
 		if v := i.VLAN; v != nil {
 			tag := fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol)
 			if o := v.Outer; o != nil {
@@ -231,6 +257,14 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 			row("  Addresses:", addresses(i.Link))
 		}
 	})
+	if q := i.Shaping; q != nil && len(q.Classes) > 0 {
+		s.table(func(row func(...any)) {
+			row("  Class", "Packets", "Bytes", "Dropped", "Queued", "Delay")
+			for _, c := range slices.Backward(q.Classes) {
+				row("    "+c.Name, count(c.Packets), amount(c.Bytes), count(c.Dropped), amount(c.Queued), c.Delay.Round(time.Microsecond))
+			}
+		})
+	}
 	s.table(func(row func(...any)) {
 		if r := i.Rates; r != nil {
 			row(fmt.Sprintf("  Rate (%.0f s)", r.Seconds), "Input", "Output")
@@ -245,6 +279,23 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 	})
 	s.paragraph(fmt.Sprintf("  Input errors: crc %d, frame %d, length %d, overrun %d; multicast %d", i.RxCRC, i.RxFrame, i.RxLength, i.RxOverrun, i.Multicast))
 	s.paragraph(fmt.Sprintf("  Output errors: carrier %d, aborted %d, overrun %d; collisions %d", i.TxCarrier, i.TxAborted, i.TxOverrun, i.Collisions))
+}
+
+// memberState says what a card does in its bundle.
+func memberState(l api.Interface, lacp bool) string {
+	state := "standby"
+	switch {
+	case !l.Up:
+		state = "disabled"
+	case !l.Carrier:
+		state = "no link"
+	case l.Member.Active:
+		state = "active"
+	}
+	if lacp && l.Carrier && !l.Member.Answered {
+		state += ", no LACP from the other side"
+	}
+	return fmt.Sprintf("%s, %d failures", state, l.Member.Failures)
 }
 
 // speedName writes a speed like the configuration does.

@@ -42,7 +42,18 @@ type dirEntry struct {
 	id         [sha1.Size]byte
 }
 
-const modeDir = "40000"
+const (
+	modeDir  = "40000"
+	modeFile = "100644"
+)
+
+// order is what git sorts by: directories as if a slash belonged to the name.
+func (e dirEntry) order() string {
+	if e.mode == modeDir {
+		return e.name + "/"
+	}
+	return e.name
+}
 
 // writeWant asks for a commit without its history.
 func writeWant(w io.Writer, id string, features []string) error {
@@ -54,35 +65,37 @@ func writeWant(w io.Writer, id string, features []string) error {
 	return err
 }
 
-// readTop reads the answer to writeWant, and returns the top directory.
-func readTop(r io.Reader, id string) ([]dirEntry, error) {
+// readTop reads the answer to writeWant, and returns the top directory, and all directories
+// by their names.
+func readTop(r io.Reader, id string) (top []dirEntry, trees map[string][]byte, err error) {
 	in := bufio.NewReader(r)
 	for range 10 {
 		s, ok, err := readPacket(in)
 		switch {
 		case err != nil:
-			return nil, fmt.Errorf("no answer from the git server: %w", err)
+			return nil, nil, fmt.Errorf("no answer from the git server: %w", err)
 		case !ok, strings.HasPrefix(s, "shallow "), strings.HasPrefix(s, "unshallow "):
 			continue
 		case strings.HasPrefix(s, "ERR ") && strings.Contains(s, "not our ref"):
-			return nil, errMoved
+			return nil, nil, errMoved
 		case strings.HasPrefix(s, "ERR "):
-			return nil, fmt.Errorf("the git server says: %s", s[4:])
+			return nil, nil, fmt.Errorf("the git server says: %s", s[4:])
 		case s != "NAK":
-			return nil, errPack
+			return nil, nil, errPack
 		}
 		commits, trees, err := readPack(in)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		line, _, _ := strings.Cut(string(commits[id]), "\n")
 		tree, found := trees[strings.TrimPrefix(line, "tree ")]
 		if !found {
-			return nil, errPack
+			return nil, nil, errPack
 		}
-		return parseTree(tree)
+		top, err = parseTree(tree)
+		return top, trees, err
 	}
-	return nil, errPack
+	return nil, nil, errPack
 }
 
 // readPack returns commits and directories by their names.
@@ -260,16 +273,9 @@ func parseTree(b []byte) (l []dirEntry, err error) {
 // withDir returns a directory with another subdirectory of that name.
 func withDir(l []dirEntry, name string, id [sha1.Size]byte) []dirEntry {
 	l = slices.DeleteFunc(slices.Clone(l), func(e dirEntry) bool { return e.name == name })
-	// git sorts directories as if a slash belonged to the name.
-	key := func(e dirEntry) string {
-		if e.mode == modeDir {
-			return e.name + "/"
-		}
-		return e.name
-	}
 	e := dirEntry{mode: modeDir, name: name, id: id}
 	i := 0
-	for i < len(l) && key(l[i]) < key(e) {
+	for i < len(l) && l[i].order() < e.order() {
 		i++
 	}
 	return slices.Insert(l, i, e)

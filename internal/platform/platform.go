@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -42,6 +43,8 @@ type Machine struct {
 	Sys       string       // /sys
 	Assets    string       // see Root
 	Log       *slog.Logger // optional
+	// Leaving, if set, is called when the machine is about to go down.
+	Leaving func()
 
 	dial func(ctx context.Context, network, address string) (net.Conn, error) // in tests
 
@@ -76,6 +79,14 @@ type System interface {
 	// They return the number of file systems.
 	Freeze() (int, error)
 	Thaw() (int, error)
+	// PrepareDNS makes an empty directory for a DNS server that is to be started, and ends
+	// one with the same name.
+	PrepareDNS(name string) error
+	// StartDNS starts a DNS server that was prepared, with a limit for its memory in MiB.
+	StartDNS(name, instance string, memory int) error
+	// StopDNS also removes the directory of the server.
+	StopDNS(name string) error
+	RunningDNS() ([]string, error)
 }
 
 // Root implements System. It must run as root.
@@ -90,8 +101,17 @@ type Root struct {
 	// RecoveryBaud is the speed of the serial console in recovery mode, which has no
 	// configuration.
 	RecoveryBaud int
+	// Knots are the users of DNS servers, one for each that can run at the same time.
+	Knots   []syscall.Credential
+	Owner   *syscall.Credential // who writes the files for DNS servers
+	Servers string              // directory with one of each DNS server, in one where only root can write
+	Groups  string              // where cgroups are mounted, "" in a container
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
+
+	knots   sync.Mutex
+	started map[string]*knot
+	slots   map[string]int // which of Knots a DNS server has
 
 	mounting   sync.Mutex // Work has one place for it
 	freezing   sync.Mutex
@@ -219,6 +239,20 @@ func (m *Machine) cpu() float64 {
 	}
 	m.sample = now
 	return now.percent
+}
+
+// Reboot restarts the machine after a moment.
+func (m *Machine) Reboot() error { return m.leave(m.System.Reboot) }
+
+// PowerOff turns the machine off after a moment.
+func (m *Machine) PowerOff() error { return m.leave(m.System.PowerOff) }
+
+func (m *Machine) leave(how func() error) error {
+	err := how()
+	if err == nil && m.Leaving != nil {
+		m.Leaving()
+	}
+	return err
 }
 
 // later runs a command after the client got its answer.
