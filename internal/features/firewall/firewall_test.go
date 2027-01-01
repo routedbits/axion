@@ -105,6 +105,10 @@ func TestRenderStructure(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
+	got = Render(parse(t, `firewall { control-plane disable; forward F; filter F { term a { from { protocol udp; destination-port 7; } then maximum-rate 1m; } } }`))
+	if !strings.Contains(got, "iif lo accept\n\t\tnotrack") || !strings.Contains(got, "oif lo accept\n\t\tnotrack") {
+		t.Errorf("Docker cannot translate addresses in\n%s", got)
+	}
 	if got := Render(parse(t, "firewall { control-plane { disable; } }")); got != "" {
 		t.Errorf("nothing configured: %q", got)
 	}

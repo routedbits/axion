@@ -170,8 +170,9 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	// NAT needs it too, but says for which packets.
 	local := !fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output")
 	if whole && !local && !usesState("forward") && len(nat.Tracked(root)) == 0 { // nothing needs a state
-		for _, hook := range []string{"prerouting", "output"} {
-			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %[1]s priority raw; policy accept;\n\t\tnotrack\n\t}\n", hook)
+		// Docker translates addresses on the loopback interface of a container, to answer DNS.
+		for _, hook := range [][2]string{{"prerouting", "iif"}, {"output", "oif"}} {
+			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %[1]s priority raw; policy accept;\n\t\t%s lo accept\n\t\tnotrack\n\t}\n", hook[0], hook[1])
 		}
 	} else if (local || whole) && !usesState("forward") {
 		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
