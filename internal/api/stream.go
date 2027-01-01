@@ -304,7 +304,7 @@ func (s *Server) describe(ctx context.Context, a netip.Addr, instance string) Ho
 	// Both are nice to have. BIRD comes first, because a DNS server that does
 	// not answer uses up the time.
 	if page, err := s.Routing.Routes(ctx, bird.RouteQuery{For: a.WithZone("").String(), Instance: instance, Limit: 1}); err == nil && len(page.Routes) > 0 {
-		if path := strings.Fields(page.Routes[0].ASPath); len(path) > 0 {
+		if path := strings.Fields(page.Routes[0].ASPath); len(path) > 0 && !strings.HasSuffix(path[len(path)-1], bird.Cut) {
 			h.AS = path[len(path)-1]
 		}
 	}
@@ -444,6 +444,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		return nil, s.Health.Restart(r.PathValue("name"))
 	})
 	s.route(mux, "GET /v1/lldp/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.LLDP.Neighbors(), nil })
+	s.route(mux, "GET /v1/sflow", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.SFlow.Status(), nil })
 	s.route(mux, "GET /v1/routes/checks", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Gateways.Status(), nil })
 	s.route(mux, "GET /v1/routes/summary", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Routing.Summary(r.Context())

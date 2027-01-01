@@ -44,6 +44,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show route filtered` | Routes that an import policy has rejected (needs keep-filtered) | yes |
 | `show route received` | Routes as a neighbor sent them, before any policy (needs keep-filtered) | yes |
 | `show route summary` | Size of the routing tables | yes |
+| `show sflow` | Samples of the traffic for collectors | yes |
 | `show system` | System information | yes |
 | `show system certificates` | Certificates and how long they are valid | yes |
 | `show system backup` | Copies of the configuration in git repositories | yes |

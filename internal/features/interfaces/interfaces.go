@@ -618,7 +618,8 @@ func (f Feature) shape(l netif.Link, rate string) error {
 	if l.Shaping != nil {
 		have = l.Shaping.Rate
 	}
-	if have == want {
+	// Without classes, it is from an older version, in the network of a container.
+	if have == want && (want == 0 || len(l.Shaping.Classes) > 0) {
 		return nil
 	}
 	if err := f.Net.SetShaping(l.Name, want); err != nil {

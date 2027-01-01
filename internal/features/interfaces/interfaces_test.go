@@ -122,7 +122,7 @@ func (f *fakeNet) SetShaping(n string, rate uint64) error {
 	return f.do("shape", n, func(l *netif.Link) {
 		l.Shaping = nil
 		if rate > 0 {
-			l.Shaping = &netif.Shaping{Rate: rate}
+			l.Shaping = &netif.Shaping{Rate: rate, Classes: make([]netif.ShapingClass, 4)}
 		}
 	})
 }
@@ -711,6 +711,11 @@ func TestShaping(t *testing.T) {
 		if got != tt.rate {
 			t.Errorf("%s: rate %d, want %d", tt.conf, got, tt.rate)
 		}
+	}
+	// An older version has left a queue without classes, in the network of a container.
+	find(k.links, "eth0").Shaping = &netif.Shaping{Rate: 5e8}
+	if err := f.Apply(t.Context(), parse(t, `interfaces { eth0 { shaping-rate 500m; } }`)); err != nil || find(k.links, "eth0").Shaping.Classes == nil {
+		t.Errorf("the old queue stays: %v", err)
 	}
 	if errs := f.Validate(parse(t, `interfaces { dum0 { shaping-rate 1g; } }`)); len(errs) != 1 {
 		t.Errorf("errs = %v", errs)

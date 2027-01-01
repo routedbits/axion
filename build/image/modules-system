@@ -32,6 +32,9 @@ nf_tables
 nft_ct
 nft_limit
 nft_log
+# Samples for sFlow
+nft_numgen
+nfnetlink_log
 nft_reject
 nft_reject_inet
 nf_log_syslog

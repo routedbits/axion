@@ -359,6 +359,8 @@ routing-instances {
 you pay for: the queue is then here, where it is managed well, and not in a
 device of the provider that drops packets at random.
 
+[QoS](qos.md) describes how to choose what goes first, with examples.
+
 The queue ([CAKE](https://man7.org/linux/man-pages/man8/tc-cake.8.html)) shares
 the rate fairly between hosts and flows, keeps delays short, and lets packets
 marked as important go first. BGP packets are marked this way.

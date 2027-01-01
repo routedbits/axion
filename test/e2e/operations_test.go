@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -206,6 +207,28 @@ func TestOperations(t *testing.T) {
 		}
 	})
 
+	t.Run("sflow", func(t *testing.T) {
+		collector, err := net.ListenPacket("udp", "127.0.0.1:0")
+		check(t, err)
+		defer func() { _ = collector.Close() }()
+		_, port, _ := net.SplitHostPort(collector.LocalAddr().String())
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("telemetry { sflow { agent-address 192.0.2.1; collector host { address 10.0.2.2; port "+port+"; } interface eth0 { sample-rate 10; } } }")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		for range 30 { // the traffic
+			check(t, c.Do(ctx, "GET", "/v1/logs", nil, nil, nil))
+		}
+		check(t, collector.SetReadDeadline(time.Now().Add(patience)))
+		b := make([]byte, 2000)
+		for samples := false; !samples; { // the first may only have counters
+			n, _, err := collector.ReadFrom(b)
+			if err != nil {
+				out, _ := ssh.run(nil, "show sflow")
+				t.Fatalf("no samples: %v\n%s", err, out)
+			}
+			samples = n > 200 && bytes.HasPrefix(b, []byte{0, 0, 0, 5, 0, 0, 0, 1, 192, 0, 2, 1})
+		}
+	})
+
 	t.Run("services recover", func(t *testing.T) {
 		check(t, c.Do(ctx, "POST", "/v1/services/bird/restart", nil, nil, nil))
 		restarted := func(name string, want int) {
@@ -242,8 +265,18 @@ func TestOperations(t *testing.T) {
 		short, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		_ = c.Commit(short, api.CommitRequest{ConfirmMinutes: 3}) // the answer cannot arrive
-		c = remote(t, "18571")
-		check(t, c.Do(ctx, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil))
+		// The router may still be moving eth0. Connections from before never get an answer.
+		var err error
+		for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+			c = remote(t, "18571")
+			confirm, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err = c.Do(confirm, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil)
+			cancel()
+			if err == nil {
+				break
+			}
+		}
+		check(t, err)
 		ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established")
 	})
 
