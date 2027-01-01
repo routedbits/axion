@@ -46,6 +46,7 @@ func (Feature) Schema() []*schema.Node {
 			password,
 			{Name: "host-key", Help: "Public keys of the server for ssh, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
 			{Name: "include-secrets", Help: "Also store passwords and keys; whoever can read the repository can use them", Kind: schema.Flag},
+			{Name: "include-zones", Help: "Also store the contents of DNS zones; whoever can read the repository knows all names in them", Kind: schema.Flag},
 			vrf.Selector(),
 		}},
 	}}}
@@ -88,7 +89,7 @@ func Translate(c *config.Node) (out []backup.Destination) {
 	for _, n := range c.Get("system").Entries("backup") {
 		out = append(out, backup.Destination{
 			Name: n.Key, URL: n.Str("url"), Branch: cmp.Or(n.Str("branch"), defaultBranch), Directory: strings.ToLower(host), Username: n.Str("username"), Password: n.Str("password"),
-			HostKeys: n.Strs("host-key"), IncludeSecrets: n.Has("include-secrets"), Instance: vrf.Selected(n), Hostname: host,
+			HostKeys: n.Strs("host-key"), IncludeSecrets: n.Has("include-secrets"), IncludeZones: n.Has("include-zones"), Instance: vrf.Selected(n), Hostname: host,
 		})
 	}
 	return out

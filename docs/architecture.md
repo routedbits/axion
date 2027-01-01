@@ -13,6 +13,7 @@ in priority order: correct and recoverable, small (disk and RAM), easy to extend
 | Process supervision | BusyBox init (`respawn`) | systemd/OpenRC: size. BIRD is a sibling of the daemon, so restarting management never drops BGP. |
 | Firewall | nftables, whole ruleset replaced in one atomic transaction | |
 | Interfaces | netlink directly | No `ip` / `wg` binaries needed in the image. |
+| DNS for own zones | Knot DNS from Alpine, a process for each server, only if there is one | NSD: cannot sign. BIND: several times the memory. CoreDNS and our own: every packet of strangers in Go, and signing to maintain. |
 | Boot | GRUB for BIOS and UEFI | syslinux: no usable GPT/A-B story on UEFI. |
 
 ## Image and disk
@@ -108,11 +109,12 @@ to the parts whose failure must end the daemon says so in a comment that begins 
 | `axion daemon` | root | Starts the next one, and offers it a short list of operations |
 | `axion unprivileged` | `axion` | API, SSH, command line, everything else. Network administration, raw sockets, low ports, signals, clock, kernel messages |
 | `bird` | `bird` | Its own few network rights |
+| `knotd`, one for each DNS server | `knot1` to `knot8` | Low ports |
 | console | `axion` | None; it is a client of the API |
 
 The operations of root are in `internal/privileged`: write a system image, select a
 slot, install to a disk, restart, set the host name, stop writing to the disk for up to
-ten seconds. Root checks the signature of an
+ten seconds, start and stop a DNS server. Root checks the signature of an
 image itself. So a weakness in what strangers can reach does not lead to root, to
 another kernel, or to a system that is still infected after a restart. No process can
 gain rights with another program (`no_new_privs`).
@@ -130,21 +132,51 @@ asks for it with bad intentions.
 | `internal/sshd` | SSH server in the daemon; its sessions are the same command line |
 | `internal/dhcp` | Supervises the BusyBox DHCP clients and applies their leases |
 | `internal/certs` | Certificates from ACME servers; checks over HTTP, with port 80 open only meanwhile, or DNS |
-| `internal/backup` | Pushes saved configurations to git repositories. Each router has a directory of its own in a shared repository. It speaks only the part of git that this needs, which avoids a dependency |
+| `internal/backup` | Pushes saved configurations and the contents of zones to git repositories. Each router has a directory of its own in a shared repository. It speaks only the part of git that this needs, which avoids a dependency |
 | `internal/logs`, `telemetry` | One buffer for kernel, BIRD and daemon; shipping to Loki, syslog and remote write |
 | `internal/collector` | Metrics, for scraping and for remote write |
 | `internal/health` | Watchdog |
 | `internal/cpu` | Load of the processors and processes |
 | `internal/supervise` | Runs the parts of the daemon, and starts those again that fail |
 | `internal/gateway` | Pings the gateways of static routes |
+| `internal/dhcprelay` | Passes messages between hosts and DHCP servers |
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
+| `internal/dns` | Runs Knot for each DNS server: checks and keeps the contents of zones, asks the servers, and puts service addresses in place while they answer |
 | `internal/vrrp` | Shares addresses with other routers |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |
 | `internal/vrf` | Instances as Linux VRF devices; the sockets of the router itself are bound to one |
 
 Swap is on compressed memory (zram), never on disk. See [Memory](memory.md).
+
+### DNS servers
+
+Root starts `knotd` with a fixed path and rights; the daemon only says which server. Each
+has a user of its own, that no other process has. Root also makes and removes the directory
+of a server: what somebody leaves there who has taken over a server would be in the way of
+the daemon, which has no rights to it. A server can write to its databases, but not to the
+files that the daemon works with.
+
+In a container, there are no cgroups to end a server with everything that it has started. Root
+ends all processes of its user instead. So a server refuses to start if the container sees
+the processes of others, which may have the same user.
+
+The process has a cgroup of its own, for its memory and for its routing instance: a small
+BPF program binds all its sockets to the VRF device, because Knot has no option for that.
+The cgroup also tells which servers run, so they go on while the daemon starts again.
+
+The keys from the configuration are imported into the key database of Knot with times long
+ago. Knot is told to manage nothing by itself, so all routers sign with the same keys. This
+database is made anew for each start, in `/run`, which is in memory on machines. What must
+survive, the contents of zones, is in `/config/dns`, compressed, with a file per version.
+
+Whether a server works must not depend on what strangers can use up, or they could make one
+router after the other withdraw the address. They can take all connections and all answers,
+so the daemon does not ask a question: it reads the signatures of each zone over the control
+socket of Knot, which has threads of its own. What this does not notice is a thread for
+questions that hangs while the rest goes on. If the server works, its addresses appear on an
+interface of their own, and BIRD learns them from the kernel like any other.
 
 ## Variants
 

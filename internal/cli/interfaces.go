@@ -19,10 +19,12 @@ import (
 // pluggables are SFP modules and the like, with light or without.
 const pluggables = "pluggables"
 
+const offload = "offload"
+
 func completeInterface(s *Shell, ctx context.Context, args []string) []config.Candidate {
 	switch {
 	case len(args) == 1 && args[0] != "detail":
-		return []config.Candidate{{Word: pluggables, Help: "The module in it: type, light levels, temperature"}}
+		return []config.Candidate{{Word: offload, Help: offloadHelp}, {Word: pluggables, Help: "The module in it: type, light levels, temperature"}}
 	case len(args) > 0:
 		return nil
 	}
@@ -36,13 +38,15 @@ func completeInterface(s *Shell, ctx context.Context, args []string) []config.Ca
 
 func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 	module := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(pluggables, args[1])
-	if len(args) > 1 && !module {
-		return errors.New("usage: show interfaces [<name> [pluggables]|detail]")
+	offloading := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(offload, args[1])
+	if len(args) > 1 && !module && !offloading {
+		return errors.New("usage: show interfaces [<name> [offload|pluggables]|detail]")
 	}
 	l, err := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
 	if err != nil {
 		return err
 	}
+	all := slices.Clone(l)
 	name := ""
 	if len(args) > 0 {
 		name = args[0]
@@ -56,6 +60,9 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 	if module {
 		return showPluggables(s, ctx, name)
 	}
+	if offloading {
+		return showOffload(s, ctx, name)
+	}
 	return s.show(l, func() {
 		if name == "" {
 			s.interfaceTable(l)
@@ -65,7 +72,9 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 			if n > 0 {
 				s.printf("\n")
 			}
-			s.interfaceDetail(i)
+			s.interfaceDetail(i, slices.DeleteFunc(slices.Clone(all), func(m api.Interface) bool {
+				return (m.Member == nil || m.Member.Bundle != i.Name) && (m.Port == nil || m.Port.Bridge != i.Name)
+			}))
 		}
 	})
 }
@@ -146,7 +155,7 @@ func showAddresses(s *Shell, ctx context.Context) error {
 	})
 }
 
-func (s *Shell) interfaceDetail(i api.Interface) {
+func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 	state := "disabled"
 	if i.Up {
 		state = "enabled"
@@ -161,12 +170,76 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 			row("  Description:", i.Description)
 		}
 		row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
+		if b := i.Bundled; b != nil {
+			how := "without LACP"
+			if b.LACP {
+				how = "LACP, " + map[bool]string{true: "fast", false: "slow"}[b.Fast]
+				if b.Passive {
+					how += ", passive"
+				}
+			}
+			row("  Bundle:", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
+			if b.LACP {
+				row("  Partner:", cmp.Or(b.Partner, "none"))
+			}
+			for _, m := range members {
+				row("    "+m.Name+":", memberState(m, b.LACP))
+			}
+		}
+		if m := i.Member; m != nil {
+			row("  Member of:", m.Bundle)
+		}
+		if i.Kind == netif.Bridge {
+			for _, m := range members {
+				row("    "+m.Name+":", portState(m))
+			}
+		}
+		if p := i.Port; p != nil {
+			row("  Member of:", p.Bridge)
+		}
 		if v := i.VLAN; v != nil {
 			tag := fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol)
 			if o := v.Outer; o != nil {
 				tag = fmt.Sprintf("outer %d (%s), inner %d (%s) on %s", o.ID, o.Protocol, v.ID, v.Protocol, v.Parent)
 			}
 			row("  VLAN:", tag)
+		}
+		if t := i.Tunnel; t != nil {
+			local := "any address"
+			if t.Local.IsValid() {
+				local = t.Local.String()
+			}
+			row("  Tunnel:", fmt.Sprintf("%s to %s", local, t.Remote))
+			if t.Key != 0 {
+				row("  Key:", fmt.Sprint(t.Key))
+			}
+			if t.Instance != "" {
+				row("  Carried in:", "routing instance "+t.Instance)
+			}
+		}
+		if t := i.L2TP; t != nil {
+			end := func(a netip.Addr, port uint16) string {
+				if port == 0 {
+					return a.String()
+				}
+				return fmt.Sprintf("%s port %d", a, port)
+			}
+			row("  Tunnel:", fmt.Sprintf("%s to %s over %s", end(t.Local, t.LocalPort), end(t.Remote, t.RemotePort), strings.ToUpper(t.Encapsulation)))
+			row("  Tunnel ID:", fmt.Sprintf("%d, remote %d", t.ID, t.RemoteID))
+			row("  Session ID:", fmt.Sprintf("%d, remote %d", t.SessionID, t.RemoteSessionID))
+			if t.Instance != "" {
+				row("  Carried in:", "routing instance "+t.Instance)
+			}
+		}
+		if t := i.VXLAN; t != nil {
+			row("  VNI:", fmt.Sprint(t.VNI))
+			row("  Tunnel:", fmt.Sprintf("%s port %d", t.Local, t.Port))
+			for _, r := range i.Remotes {
+				row("  Remote:", r.String())
+			}
+			if t.Instance != "" {
+				row("  Carried in:", "routing instance "+t.Instance)
+			}
 		}
 		mac := i.MAC
 		if h := i.Hardware; h != nil {
@@ -236,6 +309,40 @@ func bandwidth(n uint64) string {
 		}
 	}
 	return fmt.Sprint(n)
+}
+
+// portState says whether a member of a bridge passes packets.
+func portState(l api.Interface) string {
+	state := "blocked"
+	switch {
+	case !l.Up:
+		state = "disabled"
+	case !l.Carrier:
+		state = "no link"
+	case l.Port.Forwarding:
+		state = "forwarding"
+	}
+	if l.Port.Isolated {
+		state += ", isolated from other tunnels"
+	}
+	return state
+}
+
+// memberState says what a card does in its bundle.
+func memberState(l api.Interface, lacp bool) string {
+	state := "standby"
+	switch {
+	case !l.Up:
+		state = "disabled"
+	case !l.Carrier:
+		state = "no link"
+	case l.Member.Active:
+		state = "active"
+	}
+	if lacp && l.Carrier && !l.Member.Answered {
+		state += ", no LACP from the other side"
+	}
+	return fmt.Sprintf("%s, %d failures", state, l.Member.Failures)
 }
 
 // speedName writes a speed like the configuration does.

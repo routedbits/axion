@@ -89,6 +89,7 @@ type Client struct {
 	synced   time.Time // monotonic
 	jump     bool      // a large difference has been seen once
 	set      int       // how often a user has set the clock
+	right    bool      // somebody has set the clock since the start
 }
 
 func (c *Client) signal() chan struct{} {
@@ -143,6 +144,7 @@ func (c *Client) Set(t time.Time) error {
 		c.Log.Warn("the hardware clock keeps the old time, which counts after a restart", "error", err)
 	}
 	c.set++
+	c.right = true
 	c.synced, c.jump = time.Time{}, false
 	c.status.Offset, c.status.LastSync = 0, time.Time{}
 	select {
@@ -166,6 +168,17 @@ func (c *Client) Status() Status {
 		s.Problem = "no NTP server is configured"
 	}
 	return s
+}
+
+// Doubt returns why the time could be wrong, or "". Without NTP servers, and where the
+// clock cannot be set, nobody knows better than the clock of the machine.
+func (c *Client) Doubt() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.right || len(c.servers) == 0 || c.Unavailable != "" {
+		return ""
+	}
+	return "the clock has not been set by an NTP server yet"
 }
 
 // Run follows the servers until ctx ends.
@@ -245,7 +258,7 @@ func (c *Client) round(ctx context.Context, servers []string, instance string, p
 	if c.synced.IsZero() || was != "" {
 		c.Log.Info("the clock is synchronized", "server", best.Name, "address", best.Address, "offset", best.Offset)
 	}
-	c.synced = time.Now()
+	c.synced, c.right = time.Now(), true
 	c.status.Offset, c.status.LastSync = best.Offset, c.synced
 	return best.Offset, nil
 }

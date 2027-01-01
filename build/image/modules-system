@@ -20,8 +20,18 @@ evdev
 # Interfaces
 dummy
 wireguard
+ip_gre
+ip6_gre
+sit
+ip6_tunnel
+l2tp_eth
+l2tp_ip
+l2tp_ip6
+vxlan
+bridge
 vrf
 8021q
+bonding
 # Packet capture
 af_packet
 # TCP MD5 for BGP
@@ -44,6 +54,8 @@ nft_fib
 nft_fib_ipv4
 nft_fib_ipv6
 nft_fib_inet
+# Between the members of a bridge
+nft_meta_bridge
 # NAT
 nf_nat
 nft_chain_nat

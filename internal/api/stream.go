@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/supervise"
@@ -303,7 +305,7 @@ func (s *Server) describe(ctx context.Context, a netip.Addr, instance string) Ho
 	h := Host{Address: a}
 	// Both are nice to have. BIRD comes first, because a DNS server that does
 	// not answer uses up the time.
-	if page, err := s.Routing.Routes(ctx, bird.RouteQuery{For: a.WithZone("").String(), Instance: instance, Limit: 1}); err == nil && len(page.Routes) > 0 {
+	if page, err := s.Routing.Routes(ctx, bird.RouteQuery{For: a.WithZone("").String(), Instance: instance, Limit: 1, Brief: true}); err == nil && len(page.Routes) > 0 {
 		if path := strings.Fields(page.Routes[0].ASPath); len(path) > 0 && !strings.HasSuffix(path[len(path)-1], bird.Cut) {
 			h.AS = path[len(path)-1]
 		}
@@ -321,6 +323,9 @@ func (s *Server) instance(name string) error {
 	}
 	return nil
 }
+
+// MaxMaintenance is a year, in minutes.
+const MaxMaintenance = 365 * 24 * 60
 
 // CaptureOptions select the packets to show.
 type CaptureOptions struct {
@@ -373,9 +378,21 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/probe", auth.Operator, s.probe)
 	s.route(mux, "GET /v1/capture", auth.Operator, s.capture)
 	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
+	s.route(mux, "GET /v1/mac-addresses", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		l, err := s.Status.MACs()
+		return slices.DeleteFunc(l, func(m netif.LearnedMAC) bool {
+			name, mac := q.Get("interface"), q.Get("mac")
+			return name != "" && name != m.Interface && name != m.Bridge || mac != "" && !strings.EqualFold(mac, m.MAC)
+		}), err
+	})
+	s.route(mux, "GET /v1/offloads", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Status.Offloading(r.URL.Query().Get("interface"))
+	})
 	s.route(mux, "GET /v1/pluggables", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Status.Pluggables(r.URL.Query().Get("interface"), true)
 	})
+	s.route(mux, "GET /v1/dhcp/relay", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCPRelay.Status(), nil })
 	s.route(mux, "GET /v1/dhcp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCP.Leases(), nil })
 	s.route(mux, "GET /v1/system/certificates", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Certificates.Status(), nil })
 	s.route(mux, "POST /v1/system/certificates/{name}/renew", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -413,6 +430,31 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		return nil, nil
 	})
+	s.route(mux, "GET /v1/maintenance", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Maintenance.Status(r.Context())
+	})
+	for name, f := range map[string]func(context.Context, MaintenanceRequest) error{
+		"start": func(ctx context.Context, q MaintenanceRequest) error {
+			if q.Minutes < 0 || q.Minutes > MaxMaintenance {
+				return badRequest(fmt.Errorf("minutes must be from 0 to %d", MaxMaintenance))
+			}
+			return s.Maintenance.Start(ctx, q.Target, q.Text, time.Duration(q.Minutes)*time.Minute)
+		},
+		"shutdown": func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Shutdown(ctx, q.Target) },
+		"stop":     func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Stop(ctx, q.Target) },
+	} {
+		s.route(mux, "POST /v1/maintenance/"+name, auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+			req, err := body[MaintenanceRequest](w, r)
+			if err != nil {
+				return nil, err
+			}
+			err = f(r.Context(), req)
+			if errors.Is(err, maintenance.ErrRequest) {
+				err = badRequest(err)
+			}
+			return nil, err
+		})
+	}
 	s.route(mux, "GET /v1/system/lockouts", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		l, _ := s.Auth.Sources()
 		return l, nil
@@ -443,6 +485,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/services/{name}/restart", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Health.Restart(r.PathValue("name"))
 	})
+	s.dnsRoutes(mux)
 	s.route(mux, "GET /v1/lldp/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.LLDP.Neighbors(), nil })
 	s.route(mux, "GET /v1/vrrp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.VRRP.Status(), nil })
 	s.route(mux, "GET /v1/sflow", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.SFlow.Status(), nil })

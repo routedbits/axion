@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,18 @@ interfaces {
     wireguard { private-key %[3]s; listen-port 51820; routing-instance red; local-address 192.0.2.%[1]d;
       peer other { public-key %[4]s; endpoint 192.0.2.%[2]d:51820; allowed-ips 198.18.50.0/24; } }
   }
+  gre1 { family inet { address 198.18.60.%[1]d/24; } tunnel { remote-address 192.0.2.%[2]d; routing-instance red; } }
+  gre2 { family inet { address 198.18.61.%[1]d/24; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
+  ipip1 { family inet6 { address 2001:db8:62::%[1]d/64; } tunnel { remote-address 192.0.2.%[2]d; routing-instance red; } }
+  l2tp1 { family inet { address 198.18.64.%[1]d/24; } l2tp { encapsulation ip; remote-address 192.0.2.%[2]d; local-interface eth1; routing-instance red;
+    tunnel-id %[1]d; remote-tunnel-id %[2]d; session-id 10%[1]d; remote-session-id 10%[2]d; cookie 0000000%[1]d; remote-cookie 0000000%[2]d; } }
+  l2tp2 { l2tp { encapsulation ip; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; tunnel-id 1%[1]d; remote-tunnel-id 1%[2]d; session-id 11%[1]d; remote-session-id 11%[2]d; }
+    unit 5 { vlan-id 5; family inet { address 198.18.65.%[1]d/24; } } }
+  l2tp3 { family inet { address 198.18.66.%[1]d/24; } l2tp { encapsulation udp; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; tunnel-id 2%[1]d; remote-tunnel-id 2%[2]d; session-id 12%[1]d; remote-session-id 12%[2]d; } }
+  vxlan1 { family inet { address 198.18.67.%[1]d/24; } vxlan { vni 1; remote-address 192.0.2.%[2]d; local-interface eth1; routing-instance red; } }
+  vxlan2 { vxlan { vni 2; remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
+  bridge1 { bridge { member vxlan2; } unit 5 { vlan-id 5; family inet { address 198.18.68.%[1]d/24; } } }
+  ipip2 { family inet6 { address 2001:db8:63::%[1]d/64; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
 }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
 policy-options { policy-statement ALL { term all { then accept; } } }
@@ -158,6 +171,15 @@ func TestOperations(t *testing.T) {
 		"ping 198.18.100.2 count 2 size 1472":   "2 received",
 		"ping 2001:db8:100::2 count 2":          "2 received",
 		"ping 198.18.50.2 count 5":              "received, 0.0% loss", // through the tunnel, whose packets are in the instance
+		"ping 198.18.60.2 count 2":              "2 received",          // each kind of tunnel needs a module of its own
+		"ping 198.18.61.2 count 2":              "2 received",
+		"ping 2001:db8:62::2 count 2":           "2 received",
+		"ping 2001:db8:63::2 count 2":           "2 received",
+		"ping 198.18.64.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.65.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.66.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.67.2 count 3":              "received, 0.0% loss",
+		"ping 198.18.68.2 count 3":              "received, 0.0% loss",
 		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
@@ -257,6 +279,25 @@ func TestOperations(t *testing.T) {
 		check(t, err)
 		if len(l) == 0 {
 			t.Error("the log is empty")
+		}
+	})
+
+	t.Run("offloads", func(t *testing.T) {
+		before, err := ssh.run(nil, "show interfaces eth1 offload")
+		check(t, err)
+		if !strings.Contains(before, "GRO on") || !strings.Contains(before, "Interrupts") {
+			t.Fatalf("unexpected defaults:\n%s", before)
+		}
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("interfaces { eth1 { offload { no-receive-merge; ring-size 128; } } }")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		ssh.eventually(t, "show interfaces eth1 offload", "GRO off")
+		ssh.eventually(t, "show interfaces eth1 offload", "128 of")
+		ssh.eventually(t, "ping 192.0.2.2 instance red count 2 size 1400", "2 received")
+		check(t, c.Load(ctx, "set", "merge", strings.NewReader("delete interfaces eth1 offload")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		ring := regexp.MustCompile(`Ring size.*`)
+		if after, _ := ssh.run(nil, "show interfaces eth1 offload"); !strings.Contains(after, "GRO on") || ring.FindString(after) != ring.FindString(before) {
+			t.Errorf("the defaults are not back:\n%s\n%s", before, after)
 		}
 	})
 

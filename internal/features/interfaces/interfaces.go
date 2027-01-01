@@ -15,6 +15,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
@@ -30,6 +31,8 @@ type Feature struct {
 	Shared map[string]bool
 	// SetDHCP selects the interfaces that use DHCP.
 	SetDHCP func([]dhcp.Client) error
+	// StopDHCP, if set, stops the clients of some interfaces until SetDHCP.
+	StopDHCP func(match func(name string) bool) error
 }
 
 // Name implements engine.Feature.
@@ -37,16 +40,18 @@ func (Feature) Name() string { return "interfaces" }
 
 // Linux has room for 15 characters in the name of an interface.
 const (
-	number  = `(0|[1-9][0-9]{0,3})` // leaves room for a unit
-	virtual = `dum(0|[1-9][0-9]{0,11})|wg(0|[1-9][0-9]{0,12})`
+	number = `(0|[1-9][0-9]{0,3})` // leaves room for a unit
+	// The kernel makes a gre0 of its own.
+	virtual = `dum(0|[1-9][0-9]{0,11})|wg(0|[1-9][0-9]{0,12})|gre[1-9][0-9]{0,11}|ipip[1-9][0-9]{0,10}`
+	framed  = `((eth|bond|bridge)(0|[1-9][0-9]{0,3})|l2tp[1-9][0-9]{0,3}|vxlan[1-9][0-9]{0,3})` // can have units
 )
 
 var (
-	entryType = schema.Match("<ethN|dumN|wgN>", `eth`+number+`|`+virtual)
+	entryType = schema.Match("<ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN>", framed+`|`+virtual)
 	// NameType accepts the names of interfaces, those of units included.
-	NameType = schema.Pointing(schema.Match("<ethN[.UNIT]|dumN|wgN>", `eth`+number+`(\.`+number+`)?|`+virtual), Path,
+	NameType = schema.Pointing(schema.Match("<ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>", framed+`(\.`+number+`)?|`+virtual), Path,
 		func(_ string, path []string) string {
-			return strings.Join(slices.DeleteFunc(slices.Clone(path[1:]), func(s string) bool { return s == "unit" }), ".")
+			return nameAt(path)
 		})
 )
 
@@ -81,6 +86,7 @@ type Interface struct {
 	*config.Node              // nil for the device of an outer tag
 	card         *config.Node // what a unit is a part of
 	tag          netif.VLANTag
+	root         *config.Node // of everything
 }
 
 // label is how the configuration names it.
@@ -113,6 +119,11 @@ func Path(name string) []string {
 	return []string{"interfaces", card}
 }
 
+// nameAt is the opposite of Path.
+func nameAt(path []string) string {
+	return strings.Join(slices.DeleteFunc(slices.Clone(path[1:]), func(s string) bool { return s == "unit" }), ".")
+}
+
 // Find returns the configuration of an interface or unit, or nil.
 func Find(c *config.Node, name string) *config.Node {
 	card, unit, ok := strings.Cut(name, ".")
@@ -123,17 +134,22 @@ func Find(c *config.Node, name string) *config.Node {
 	return n
 }
 
-// devices is List with the devices that the kernel needs for the outer one of
-// two tags. Whatever is part of another one comes after it.
+// devices is List with cards that are only mentioned as the member of a bridge, and with the
+// devices that the kernel needs for the outer one of two tags. Whatever is part of another one comes after it.
 func devices(c *config.Node) (out []Interface) {
 	for _, card := range c.Entries("interfaces") {
-		out = append(out, Interface{Name: card.Key, Node: card})
-		if kindOf(card.Key) != netif.Ethernet {
+		out = append(out, Interface{Name: card.Key, Node: card, root: c})
+		for _, m := range keys(card.Get("bridge").Entries("member")) {
+			if kindOf(m) == netif.Ethernet && c.Entry("interfaces", m) == nil {
+				out = append(out, Interface{Name: m, root: c})
+			}
+		}
+		if !hasUnits(card.Key) {
 			continue
 		}
 		outer := map[string]bool{}
 		for _, u := range card.Entries("unit") {
-			i := Interface{Name: card.Key + "." + u.Key, Node: u, card: card, tag: netif.VLANTag{Parent: card.Key, ID: u.Int("vlan-id", 0), Protocol: netif.Dot1Q}}
+			i := Interface{Name: card.Key + "." + u.Key, Node: u, card: card, root: c, tag: netif.VLANTag{Parent: card.Key, ID: u.Int("vlan-id", 0), Protocol: netif.Dot1Q}}
 			if tags := u.Get("vlan-tags"); tags != nil {
 				o := outerTag(tags)
 				i.tag.ID, i.tag.Protocol = o.ID, o.Protocol
@@ -150,6 +166,24 @@ func devices(c *config.Node) (out []Interface) {
 		}
 	}
 	return out
+}
+
+// hasUnits tells whether an interface can have VLANs.
+func hasUnits(name string) bool {
+	k := kindOf(name)
+	return k == netif.Ethernet || k == netif.Bundle || k == netif.Bridge || framedMTU(Interface{Name: name}) > 0
+}
+
+// HasHosts tells whether an interface is an ethernet network: a card, a bundle, a bridge, an L2TP session, a
+// VXLAN, or a unit of them.
+func HasHosts(name string) bool { return hasUnits(name) || kindOf(name) == netif.VLAN }
+
+// onL2TP is 1 for L2TP sessions and their units.
+func onL2TP(name string) int {
+	if strings.HasPrefix(name, netif.L2TP) {
+		return 1
+	}
+	return 0
 }
 
 // OuterDevices lists the devices that only exist to carry units with two tags.
@@ -213,8 +247,20 @@ func kindOf(name string) string {
 		return netif.WireGuard
 	case strings.HasPrefix(name, "dum"):
 		return netif.Dummy
+	case strings.HasPrefix(name, "gre"):
+		return netif.GRE
+	case strings.HasPrefix(name, "ipip"):
+		return netif.IPIP
 	case strings.Contains(name, "."):
 		return netif.VLAN
+	case strings.HasPrefix(name, "l2tp"):
+		return netif.L2TP
+	case strings.HasPrefix(name, "vxlan"):
+		return netif.VXLAN
+	case strings.HasPrefix(name, "bond"):
+		return netif.Bundle
+	case strings.HasPrefix(name, netif.Bridge):
+		return netif.Bridge
 	}
 	return netif.Ethernet
 }
@@ -229,8 +275,8 @@ func (Feature) Schema() []*schema.Node {
 		Name: "family", Help: "Protocol family", Kind: schema.List, Type: schema.Enum("inet", "inet6"),
 		Children: []*schema.Node{
 			{Name: "address", Help: "Interface address", Kind: schema.List, Type: schema.InterfaceAddress},
-			{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN and its units only)", Kind: schema.Flag},
-			{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN and its units, inet6 only)", Kind: schema.Flag},
+			{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only)", Kind: schema.Flag},
+			{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only)", Kind: schema.Flag},
 		},
 	}
 	return []*schema.Node{{
@@ -240,11 +286,19 @@ func (Feature) Schema() []*schema.Node {
 			disable,
 			mtu,
 			shaping,
-			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN only)", Kind: schema.Leaf, Type: macType},
+			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN, bondN, bridgeN, l2tpN and vxlanN only)", Kind: schema.Leaf, Type: macType},
 			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
 			{Name: "duplex", Help: "Duplex mode for a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
+			{Name: "offload", Help: "What the network card does for the processors, if its defaults do not fit (ethN only)", Children: []*schema.Node{
+				{Name: "no-receive-checksum", Help: "Check the checksums of received packets with the processor", Kind: schema.Flag},
+				{Name: "no-transmit-checksum", Help: "Calculate the checksums of sent packets with the processor", Kind: schema.Flag},
+				{Name: "no-receive-merge", Help: "Do not join received packets of a connection (GRO, LRO)", Kind: schema.Flag},
+				{Name: "no-transmit-segmentation", Help: "Do not split large packets on sending (TSO, GSO)", Kind: schema.Flag},
+				{Name: "queues", Help: "Number of queues, which different processors serve (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(1, 1024)},
+				{Name: "ring-size", Help: "Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(16, 65536)},
+			}},
 			family,
-			{Name: "unit", Help: "Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
+			{Name: "unit", Help: "Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN, bondN, bridgeN, l2tpN and vxlanN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
 				description,
 				disable,
 				{Name: "vlan-id", Help: "VLAN ID, for one tag", Kind: schema.Leaf, Type: vlanID},
@@ -256,6 +310,8 @@ func (Feature) Schema() []*schema.Node {
 				shaping,
 				family,
 			}},
+			bundleNode(),
+			bridgeNode(),
 			{Name: "wireguard", Help: "WireGuard tunnel (wgN only)", Children: append([]*schema.Node{
 				{Name: "private-key", Help: "Private key of this router", Kind: schema.Leaf, Type: schema.Key32, Secret: true, Required: true},
 				{Name: "listen-port", Help: "UDP port", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
@@ -266,7 +322,10 @@ func (Feature) Schema() []*schema.Node {
 					{Name: "allowed-ips", Help: "Prefixes routed to and accepted from the peer", Kind: schema.LeafList, Type: schema.Prefix},
 					{Name: "persistent-keepalive", Help: "Seconds between keepalives", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
 				}},
-			}, outerSchema()...)},
+			}, outerSchema("encrypted packets")...)},
+			carrierSchema(),
+			l2tpSchema(),
+			vxlanSchema(),
 		},
 	}}
 }
@@ -280,6 +339,7 @@ func (Feature) Validate(c *config.Node) []error {
 		address  netip.Addr
 	}
 	owner := map[place]string{}
+	errs = append(errs, validateMembers(c)...)
 	for _, i := range List(c) {
 		fail := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("interfaces "+i.label()+": "+format, a...))
@@ -303,8 +363,8 @@ func (Feature) Validate(c *config.Node) []error {
 				}
 				owner[here] = i.Name
 			}
-			if k := kindOf(i.Name); k != netif.Ethernet && k != netif.VLAN && (f.Has("dhcp") || f.Has("autoconf")) {
-				fail("dhcp and autoconf are only possible on ethN interfaces and their units")
+			if !HasHosts(i.Name) && (f.Has("dhcp") || f.Has("autoconf")) {
+				fail("dhcp and autoconf are only possible on ethN, bondN, bridgeN, l2tpN and vxlanN interfaces and their units")
 			}
 			if f.Key == "inet" && f.Has("autoconf") {
 				fail("autoconf is only possible for family inet6, use dhcp")
@@ -314,17 +374,20 @@ func (Feature) Validate(c *config.Node) []error {
 			}
 		}
 		if kindOf(i.Name) != netif.Ethernet {
-			for _, name := range []string{"mac-address", "speed", "duplex"} {
+			if i.Has("mac-address") && framedMTU(i) == 0 && kindOf(i.Name) != netif.Bundle && kindOf(i.Name) != netif.Bridge {
+				fail("mac-address is only possible on ethN, bondN, bridgeN, l2tpN and vxlanN interfaces")
+			}
+			for _, name := range []string{"speed", "duplex", "offload"} {
 				if i.Has(name) {
 					fail("%s is only possible on ethN interfaces", name)
 				}
 			}
 		}
 		if i.card == nil {
-			if kindOf(i.Name) == netif.Ethernet {
+			if hasUnits(i.Name) {
 				validateTags(i, fail)
 			} else if len(i.Entries("unit")) > 0 {
-				fail("only ethN interfaces can have units")
+				fail("only ethN, bondN, bridgeN, l2tpN and vxlanN interfaces can have units")
 			}
 		} else if have, most := mtuOf(i), mtuOf(Interface{Name: i.card.Key, Node: i.card}); have > most {
 			fail("mtu %d is larger than that of %s, which is %d", have, i.card.Key, most)
@@ -338,6 +401,9 @@ func (Feature) Validate(c *config.Node) []error {
 		if i.Str("duplex") == "half" && mbps(i.Str("speed")) > 1000 {
 			fail("half duplex is not possible at this speed")
 		}
+		validateCarrier(c, i, fail)
+		validateL2TP(c, i, fail)
+		validateVXLAN(c, i, fail)
 		wg := i.Get("wireguard")
 		if kindOf(i.Name) != netif.WireGuard {
 			if wg != nil {
@@ -414,11 +480,42 @@ const (
 	defaultTunnelMTU = 1420
 )
 
+// framedMTU is the default of tunnels that carry ethernet frames, and 0 for anything else.
+func framedMTU(i Interface) int {
+	switch kindOf(i.Name) {
+	case netif.L2TP:
+		return l2tpMTU(i)
+	case netif.VXLAN:
+		return vxlanMTU(i)
+	}
+	return 0
+}
+
 // mtuOf returns the MTU of an interface. Units have that of their card.
 func mtuOf(i Interface) int {
+	if b := ports(i.root)[i.Name]; b != "" { // large packets would be lost if it were smaller
+		return i.root.Entry("interfaces", b).Int("mtu", defaultMTU)
+	}
+	if i.card != nil && framedMTU(Interface{Name: i.card.Key, Node: i.card}) > 0 && !i.card.Has("mtu") {
+		// The frames in a tunnel have a limit, so the tags need room in them.
+		tags := 4
+		if i.Get("vlan-tags").Has("inner") {
+			tags = 8
+		}
+		mtu := framedMTU(Interface{Name: i.card.Key, Node: i.card})
+		if i.Node == nil { // the device of an outer tag
+			return mtu
+		}
+		return i.Int("mtu", mtu-tags)
+	}
 	def := defaultMTU
-	if kindOf(i.Name) == netif.WireGuard {
+	switch kindOf(i.Name) {
+	case netif.WireGuard:
 		def = defaultTunnelMTU
+	case netif.GRE, netif.IPIP:
+		def = carrierMTU(i)
+	case netif.L2TP, netif.VXLAN:
+		def = framedMTU(i)
 	}
 	return i.Int("mtu", i.card.Int("mtu", def))
 }
@@ -433,6 +530,14 @@ func (f Feature) Check(_ context.Context, c *config.Node) error {
 	for _, i := range c.Entries("interfaces") {
 		if kindOf(i.Key) == netif.Ethernet && find(links, i.Key) == nil {
 			errs = append(errs, fmt.Errorf("%s does not exist", i.Key))
+		}
+		for _, m := range slices.Concat(i.Get("bundle").Strs("member"), keys(i.Get("bridge").Entries("member"))) {
+			if kindOf(m) != netif.Ethernet {
+				continue
+			}
+			if find(links, m) == nil {
+				errs = append(errs, fmt.Errorf("%s: %s does not exist", i.Key, m))
+			}
 		}
 	}
 	return errors.Join(errs...)
@@ -465,16 +570,34 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			note("routing-instances "+i.Name, f.Net.CreateInstance(i.Name))
 		}
 	}
+	links, err = f.dropServices(c, links)
+	note("dns", err)
 	note("tunnels", f.startOuters(c))
-	wanted := devices(c)
+	wanted, member := devices(c), members(c)
+	f.adopt(links, wanted, member, ports(c))
+	links = f.leave(links, member, ports(c), note)
+	// Those need their source address.
+	slices.SortStableFunc(wanted, func(a, b Interface) int { return cmp.Compare(onL2TP(a.Name), onL2TP(b.Name)) })
 	// The device of an outer tag takes those of the inner ones along.
 	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })
+	replace := func(name string) {
+		if f.StopDHCP != nil { // a client does not notice that its interface is a new one
+			note("dhcp", f.StopDHCP(func(i string) bool { return i == name || strings.HasPrefix(i, name+".") }))
+		}
+		note(name, f.Net.Delete(name))
+	}
+
 	for _, l := range links {
+		if l.Kind == netif.Ethernet && member[l.Name] != "" {
+			continue // comes with its bundle
+		}
 		if n := slices.IndexFunc(wanted, func(i Interface) bool { return i.Name == l.Name }); n >= 0 {
-			// The tag of an existing VLAN cannot change, so it is created again
+			// The tag of a VLAN and the ends of a tunnel cannot change, so it is created again
 			// below. All go before the first comes back, as tags may be swapped.
-			if l.VLAN != nil && *l.VLAN != wanted[n].tag {
-				note(l.Name, f.Net.Delete(l.Name))
+			if l.VLAN != nil && *l.VLAN != wanted[n].tag || replaced(c, l, wanted[n]) {
+				replace(l.Name)
+			} else if l.Bundled != nil && l.Bundled.Bundling != bundling(wanted[n].Get("bundle")) {
+				replace(l.Name) // the same: none of this can change
 			}
 			continue
 		}
@@ -484,7 +607,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			}
 			continue
 		}
-		if l.Kind == netif.VLAN && f.Shared != nil && !f.Shared[l.Name] {
+		if (l.Kind == netif.VLAN || l.Kind == netif.VXLAN || l.Kind == netif.Bundle || l.Kind == netif.Bridge) && f.Shared != nil && !f.Shared[l.Name] {
 			continue // of somebody else
 		}
 		if l.Kind == netif.Ethernet {
@@ -497,7 +620,15 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			delete(f.Shared, l.Name)
 		}
 	}
+	for _, i := range wanted { // their members may come first
+		if kindOf(i.Name) == netif.Bridge && find(links, i.Name) == nil {
+			note(i.Name, f.create(c, i))
+		}
+	}
 	for _, i := range wanted {
+		if member[i.Name] != "" {
+			continue
+		}
 		note(i.Name, f.configure(c, i))
 	}
 	note("tunnels", f.finishOuters(c, len(errs) == 0))
@@ -505,8 +636,30 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	return errors.Join(errs...)
 }
 
-// depth is 1 for VLANs with two tags.
+// dropServices leaves the interfaces of DNS servers to those. Only if their routing
+// instance goes away, they go first: the kernel would move them to the default one, and
+// their addresses would be announced there.
+func (f Feature) dropServices(c *config.Node, links []netif.Link) (others []netif.Link, err error) {
+	var errs []error
+	for _, l := range links {
+		if l.Kind != netif.Dummy || !strings.HasPrefix(l.Name, dns.DevicePrefix) {
+			others = append(others, l)
+		} else if l.Instance != "" && c.Entry("routing-instances", l.Instance) == nil {
+			errs = append(errs, f.Net.Delete(l.Name))
+		}
+	}
+	return others, errors.Join(errs...)
+}
+
+// depth is 1 for VLANs with two tags, and negative for bundles, bridges and
+// tunnels with frames, which take their units along.
 func depth(l netif.Link) int {
+	if l.Kind == netif.Bundle || l.Kind == netif.Bridge || l.Kind == netif.L2TP || l.Kind == netif.VXLAN {
+		return -1
+	}
+	if l.Kind == netif.VRF {
+		return -2 // takes the VXLANs along that it carries
+	}
 	if l.VLAN != nil && strings.Contains(l.VLAN.Parent, ".") {
 		return 1
 	}
@@ -541,18 +694,32 @@ func (f Feature) setCard(l netif.Link, mac, speed, duplex string) error {
 			errs = append(errs, fmt.Errorf("mac-address %s: %w", mac, err))
 		}
 	}
+	return errors.Join(append(errs, f.setMode(l, speed, duplex))...)
+}
+
+// setMode sets how a card talks to the other end of the cable.
+func (f Feature) setMode(l netif.Link, speed, duplex string) error {
+	h := l.Hardware
+	if h == nil {
+		h = &netif.Hardware{}
+	}
 	switch want := (netif.LinkMode{Speed: mbps(speed), Duplex: cmp.Or(duplex, "full")}); {
 	case speed != "" && h.LinkMode != want:
 		if err := f.Net.SetLinkMode(l.Name, want); err != nil {
-			errs = append(errs, fmt.Errorf("speed %s: %w", speed, err))
+			return fmt.Errorf("speed %s: %w", speed, err)
 		}
 	case speed == "" && !h.Autoneg:
 		// Cards that cannot negotiate stay as they are.
 		if err := f.Net.SetLinkMode(l.Name, netif.LinkMode{Autoneg: true}); err != nil && !errors.Is(err, netif.ErrLinkMode) {
-			errs = append(errs, fmt.Errorf("negotiate the speed: %w", err))
+			return fmt.Errorf("negotiate the speed: %w", err)
 		}
 	}
-	return errors.Join(errs...)
+	return nil
+}
+
+func offloads(i Interface) netif.Offloads {
+	n := i.Get("offload")
+	return netif.Offloads{NoRxChecksum: n.Has("no-receive-checksum"), NoTxChecksum: n.Has("no-transmit-checksum"), NoRxMerge: n.Has("no-receive-merge"), NoTxSegmentation: n.Has("no-transmit-segmentation"), Queues: n.Int("queues", 0), RingSize: n.Int("ring-size", 0)}
 }
 
 func (f Feature) shape(l netif.Link, rate string) error {
@@ -577,9 +744,12 @@ func (f Feature) shape(l netif.Link, rate string) error {
 }
 
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.Net.SetOffloads(l.Name, netif.Offloads{}), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
 	if l.Instance != "" {
 		errs = append(errs, f.Net.SetInstance(l.Name, ""))
+	}
+	if f.Shared == nil {
+		errs = append(errs, f.setIPv6(l.Name, true))
 	}
 	if l.Up {
 		errs = append(errs, f.Net.SetUp(l.Name, false))
@@ -588,11 +758,29 @@ func (f Feature) disable(l netif.Link) error {
 }
 
 // create makes an interface that is not a card.
-func (f Feature) create(i Interface) error {
-	if kindOf(i.Name) == netif.VLAN {
+func (f Feature) create(c *config.Node, i Interface) error {
+	switch kind := kindOf(i.Name); kind {
+	case netif.GRE, netif.IPIP:
+		return f.createCarrier(c, i)
+	case netif.L2TP:
+		if err := f.Net.CreateL2TP(i.Name, sessionOf(c, i.Name, i.Get("l2tp"))); err != nil {
+			return fmt.Errorf("l2tp: %w", err)
+		}
+		return nil
+	case netif.VXLAN:
+		if err := f.Net.CreateVXLAN(i.Name, segmentOf(c, i.Name, i.Get("vxlan")).VXLANSegment); err != nil {
+			return fmt.Errorf("vxlan: %w", err)
+		}
+		return nil
+	case netif.VLAN:
 		return f.Net.CreateVLAN(i.Name, i.tag)
+	case netif.Bridge:
+		return f.Net.CreateBridge(i.Name)
+	case netif.Bundle:
+		return f.Net.CreateBundle(i.Name, bundling(i.Get("bundle")))
+	default:
+		return f.Net.Create(i.Name, kind)
 	}
-	return f.Net.Create(i.Name, kindOf(i.Name))
 }
 
 // shared lists the addresses that an interface shares with other routers. They come and go
@@ -607,7 +795,7 @@ func shared(c *config.Node, name string) (out []netip.Addr) {
 }
 
 // configure sets up an interface. With classes, its queue belongs to those.
-func (f Feature) configure(c *config.Node, i Interface) error {
+func (f Feature) configure(c *config.Node, i Interface) (err error) {
 	instance := vrf.Of(c, i.Name)
 	classes := c.Get("class-of-service").Entry("interface", i.Name) != nil
 	shared := shared(c, i.Name)
@@ -622,22 +810,69 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 		if kind == netif.Ethernet {
 			return errors.New("does not exist")
 		}
-		if err := f.create(i); err != nil {
+		if err := f.create(c, i); err != nil {
 			return err
 		}
 		l = &netif.Link{Name: i.Name}
 	}
-	if f.Shared != nil && (kind == netif.Ethernet || kind == netif.VLAN) {
+	if f.Shared != nil && HasHosts(i.Name) {
 		f.Shared[i.Name] = true
 	}
+	if kind == netif.Bundle {
+		// The others keep working if a member is broken, or its card is gone.
+		broken := f.join(links, *l, i)
+		defer func() { err = errors.Join(broken, err) }()
+	}
+	var offloadErr error
 	if kind == netif.Ethernet {
 		if err := f.setCard(*l, i.Str("mac-address"), i.Str("speed"), i.Str("duplex")); err != nil {
 			return err
 		}
+		// The card may be another one than when this was configured. The router
+		// must stay reachable without it.
+		offloadErr = f.Net.SetOffloads(i.Name, offloads(i))
 	}
-	if l.Instance != instance {
-		if err := f.Net.SetInstance(i.Name, instance); err != nil {
-			return fmt.Errorf("move to routing instance %q: %w", instance, err)
+	if framedMTU(i) > 0 {
+		own := ""
+		if kind == netif.L2TP {
+			own = sessionOf(c, i.Name, i.Get("l2tp")).MAC()
+		} else {
+			s := segmentOf(c, i.Name, i.Get("vxlan"))
+			own = s.MAC()
+			if err := f.Net.SetRemotes(i.Name, s.Remotes); err != nil {
+				return fmt.Errorf("vxlan: %w", err)
+			}
+		}
+		if mac := cmp.Or(i.Str("mac-address"), own); mac != l.MAC {
+			if err := f.Net.SetMAC(i.Name, mac); err != nil {
+				return fmt.Errorf("mac-address %s: %w", mac, err)
+			}
+		}
+	}
+	if kind == netif.Bridge {
+		if err := f.configureBridge(links, *l, i); err != nil {
+			return err
+		}
+	}
+	if b := ports(c)[i.Name]; b != "" {
+		if err := f.connect(c, *l, b, mtuOf(i)); err != nil {
+			return err
+		}
+	} else {
+		// In containers, leave does not know what an earlier process has connected.
+		if err := f.disconnect(*l); err != nil {
+			return err
+		}
+		if l.Instance != instance {
+			if err := f.Net.SetInstance(i.Name, instance); err != nil {
+				return fmt.Errorf("move to routing instance %q: %w", instance, err)
+			}
+		}
+		// It stays off if connect was interrupted.
+		if HasHosts(i.Name) && kind != netif.Bridge {
+			if err := f.allowIPv6(i); err != nil {
+				return err
+			}
 		}
 	}
 	// Interfaces may lose IPv6 addresses by the changes so far.
@@ -665,7 +900,7 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 		}
 	}
 	v6 := i.Entry("family", "inet6")
-	if kind == netif.Ethernet || kind == netif.VLAN {
+	if HasHosts(i.Name) {
 		if err := f.Net.SetAdvertised(i.Name, v6.Has("autoconf") || v6.Has("dhcp"), v6.Has("autoconf")); err != nil {
 			return fmt.Errorf("router advertisements: %w", err)
 		}
@@ -674,6 +909,14 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 	if up := !i.disabled(); up != l.Up {
 		if err := f.Net.SetUp(i.Name, up); err != nil {
 			return err
+		}
+		if !up {
+			if links, err = f.Net.Links(); err != nil {
+				return err
+			}
+			if l = find(links, i.Name); l == nil {
+				return errors.New("does not exist anymore")
+			}
 		}
 	}
 	var want []netip.Prefix
@@ -691,7 +934,7 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 			want = append(want, a)
 		}
 	}
-	return f.syncAddresses(*l, want)
+	return errors.Join(offloadErr, f.syncAddresses(*l, want))
 }
 
 // minMTU6 is the least that the kernel needs for IPv6. Below, it drops all its addresses.

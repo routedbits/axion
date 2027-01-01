@@ -4,10 +4,15 @@ import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
+	dnsserver "github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
+	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -32,7 +37,9 @@ const bfdPorts = "udp dport { 3784, 3785, 4784 }"
 const (
 	icmpRate       = 200
 	neighborRate   = 1000 // neighbor discovery
+	dhcpRate       = 200  // of hosts that want an address
 	managementRate = 20   // new connections per source
+	dnsRate        = 5000 // questions to DNS servers, which cost little
 	otherRate      = 2000
 )
 
@@ -44,6 +51,7 @@ func controlPlaneSchema() *schema.Node {
 		{Name: "disable", Help: "Turn the protection off", Kind: schema.Flag},
 		rate("icmp-rate", "ICMP packets per second", icmpRate),
 		rate("management-rate", "New API connections per second and source", managementRate),
+		rate("dns-rate", "Packets per second to the DNS servers of this router", dnsRate),
 		rate("other-rate", "Packets per second that belong to no known service", otherRate),
 	}}
 }
@@ -93,6 +101,38 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 			}
 		}
 	}
+	// Before connections, as those over TCP count, too.
+	for i, match := range questions(root, "daddr", "th dport") {
+		n := cp.Int("dns-rate", dnsRate)
+		if match = "meta l4proto { tcp, udp } " + match; i == 0 {
+			police(match, "dns", n)
+			continue
+		}
+		rule("%s limit rate %d/second burst %d packets accept", match, n, n)
+		rule("%s counter name %s drop", match, counterName(ControlPlane, "dns"))
+	}
+	// Before the connections below: to the kernel, a host that got an answer has one.
+	relayed := false
+	for _, v6 := range []bool{false, true} {
+		to, source := " udp dport 67", "ip saddr "
+		if v6 {
+			to, source = " udp dport 547", "ip6 saddr "
+		}
+		for _, name := range dhcprelay.Interfaces(root, v6) { // a flood on one leaves the others alone
+			for _, match := range incoming(root, []string{name}) {
+				// Servers may be there, too, and hosts must not use up their share.
+				for _, match := range []string{match + " " + source + addresses(dhcprelay.Servers(root, v6)) + to, match + to} {
+					rule("%s limit rate %d/second burst %d packets accept", match, dhcpRate, dhcpRate)
+					if !relayed {
+						drop(match, "dhcp-relay", dhcpRate)
+					} else {
+						rule("%s counter name %s drop", match, counterName(ControlPlane, "dhcp-relay"))
+					}
+					relayed = true
+				}
+			}
+		}
+	}
 	// Connections of the router's own, such as downloads. Dropped packets
 	// leave no trace in the connection table, so a flood cannot fill it.
 	rule("meta l4proto { tcp, udp } ct state established accept")
@@ -126,6 +166,18 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 		// WireGuard protects itself, and whole networks may be behind it.
 		rule("udp dport %s accept", nft.Ports(ports))
 	}
+	carriers, sessions := carrierMatches(root), frameMatches(root)
+	for _, match := range slices.Concat(carriers, sessions) {
+		rule("%s accept", match)
+	}
+	switch {
+	case len(carriers) > 0 && len(sessions) > 0:
+		drop("meta l4proto { gre, 4, 41, 115 }", "tunnel-unknown-peer", 0)
+	case len(carriers) > 0:
+		drop("meta l4proto { gre, 4, 41 }", "tunnel-unknown-peer", 0)
+	case len(sessions) > 0:
+		drop("meta l4proto 115", "tunnel-unknown-peer", 0)
+	}
 	if services := append(system.Ports(root), telemetry.Ports(root)...); len(services) > 0 {
 		match := "tcp dport " + nft.Ports(services) + " tcp flags & (syn | ack) == syn"
 		n := cp.Int("management-rate", managementRate)
@@ -140,6 +192,66 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	return terms
 }
 
+// questions returns conditions, one for each address family, for packets to the DNS
+// servers of this router, or for their answers.
+func questions(root *config.Node, address, port string) []string {
+	return packetsOf(dns.Servers(root), address, port)
+}
+
+func packetsOf(servers []dnsserver.Server, address, port string) (out []string) {
+	var nets []netip.Prefix
+	for _, s := range servers {
+		for _, a := range slices.Concat(s.Addresses, s.Service) {
+			nets = append(nets, netip.PrefixFrom(a, a.BitLen()))
+		}
+	}
+	for _, v4 := range []bool{true, false} {
+		if l := prefixlist.Family(nets, v4); len(l) > 0 {
+			out = append(out, fmt.Sprintf("%s %s %s %s 53", map[bool]string{true: "ip", false: "ip6"}[v4], address, nft.Prefixes(l), port))
+		}
+	}
+	return out
+}
+
+// arriving returns conditions for questions that one of the servers here will get. Others
+// may have the same address: in another instance, or, if the server here does not answer,
+// on another router.
+func arriving(root *config.Node) (out []string) {
+	instances := vrf.All(root)
+	others := []string{strconv.Quote(vrf.Pattern)}
+	for _, i := range instances[1:] {
+		for _, name := range i.Node.Strs("interface") {
+			others = append(others, strconv.Quote(name))
+		}
+	}
+	for _, i := range instances {
+		var in string
+		switch {
+		case i.Name != "":
+			// They pass the interface first, and then the device of the instance.
+			in = "iifname " + nft.Set(append([]string{strconv.Quote(vrf.Device(i.Name))}, i.Node.Strs("interface")...)) + " "
+		case len(instances) > 1:
+			in = "iifname != " + nft.Set(others) + " "
+		}
+		for _, m := range packetsOf(slices.DeleteFunc(dns.Servers(root), func(s dnsserver.Server) bool { return s.Instance != i.Name }), "daddr", "udp dport") {
+			// Not "daddr . iif": an address may be on any interface, and that of a service
+			// is never on the one where the question arrives. Older kernels look for it in
+			// the default instance only. Images have a newer one, and containers have no
+			// servers in others.
+			out = append(out, in+m+" fib daddr type local")
+		}
+	}
+	return out
+}
+
+func addresses(l []netip.Addr) string {
+	var nets []netip.Prefix
+	for _, a := range l {
+		nets = append(nets, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return nft.Prefixes(nets)
+}
+
 // renderForwarding writes what concerns traffic that passes through.
 func renderForwarding(chains *strings.Builder, root *config.Node) {
 	fw := root.Get("firewall")
@@ -152,13 +264,30 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	}
 	// The connection table is the first thing to fill up in a flood. Packets
 	// that pass through stay out of it unless a filter looks at their state.
-	usesState := func(hook string) bool {
+	usesState := func(hook string, except ...string) bool {
 		for _, t := range fw.Entry("filter", fw.Str(hook)).Entries("term") {
-			if t.Get("from").Has("state") {
-				return true
+			for _, s := range t.Get("from").Strs("state") {
+				if !slices.Contains(except, s) {
+					return true
+				}
 			}
 		}
 		return false
+	}
+	// Questions to a DNS server come from everywhere, and each would be a connection of its
+	// own. They are never an answer to something, so it does not matter if a filter for
+	// them asks for that. One for what the router sends may look for the answers.
+	if q := arriving(root); len(q) > 0 && !usesState("input", "established", "related") && !usesState("output") {
+		for _, c := range []struct {
+			name, hook string
+			match      []string
+		}{{"questions", "prerouting", q}, {"answers", "output", questions(root, "saddr", "udp sport")}} {
+			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %s priority raw; policy accept;\n", c.name, c.hook)
+			for _, match := range c.match {
+				fmt.Fprintf(chains, "\t\t%s notrack\n", match)
+			}
+			chains.WriteString("\t}\n")
+		}
 	}
 	// Only the first fragment of a packet has ports, and the others would pass a limit that
 	// asks for them. The kernel joins them for whatever looks at a state.

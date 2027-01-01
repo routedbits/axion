@@ -42,7 +42,7 @@ func TestRender(t *testing.T) {
 	got := Render(c)
 	for _, want := range []string{
 		"\tcounter source/LAN { }\n",
-		"\t\tfib saddr type local accept\n\t\toifname { eth0 } meta nfproto ipv4 ip saddr { 10.0.0.0/8 } ip daddr { 10.0.0.0/8 } counter name source/VPN accept\n",
+		"\t\tmeta mark and 0x40000000 != 0 accept\n\t\toifname { eth0 } meta nfproto ipv4 ip saddr { 10.0.0.0/8 } ip daddr { 10.0.0.0/8 } counter name source/VPN accept\n",
 		"oifname { eth0, eth0.5 } meta nfproto ipv4 ip saddr { 10.0.0.0/8 } counter name source/LAN masquerade\n",
 		"oifname { eth0, eth0.5 } meta nfproto ipv6 ip6 saddr { fd00::/8 } counter name source/LAN masquerade\n",
 		"meta l4proto { tcp } th dport { 25 } counter name source/MAIL snat ip to 203.0.113.25\n",
@@ -85,7 +85,9 @@ func TestTracked(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	const services = `system { services { ssh { enable; } api { enable; } } }
-interfaces { wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=; listen-port 51820; } } } `
+interfaces { wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=; listen-port 51820; } } dum0 { family inet { address 10.9.9.9/32; } }
+  vxlan1 { vxlan { vni 1; remote-address 198.51.100.1; local-interface dum0; } }
+  l2tp1 { l2tp { encapsulation udp; remote-address 198.51.100.1; local-interface dum0; tunnel-id 1; remote-tunnel-id 1; session-id 1; remote-session-id 1; } } } `
 	source := func(from, then string) string {
 		return "nat { source { rule r { from { " + from + " } then { " + then + " } } } }"
 	}
@@ -107,6 +109,7 @@ interfaces { wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 		"port alone":           {destination("destination-address 192.0.2.1/32;", "address 10.0.0.1; port 80;"), []string{"port needs an address, and a destination-port"}},
 		"steals ssh":           {destination("interface eth0; protocol tcp; destination-port 1-1000;", "address 10.0.0.1;"), []string{"port 179 is used by the router itself", "port 22 is used by the router itself"}},
 		"steals the API":       {destination("interface eth0; protocol tcp; destination-port 8443;", "address 10.0.0.1;"), []string{"port 8443 is used"}},
+		"steals tunnels":       {destination("interface eth0; protocol udp; destination-port 1000-5000;", "address 10.0.0.1;"), []string{"port 1701 is used", "port 4789 is used"}},
 		"steals WireGuard":     {destination("interface eth0; protocol [ tcp udp ]; destination-port 51820;", "address 10.0.0.1;"), []string{"port 51820 is used"}},
 		"port of other family": {destination("interface eth0; protocol udp; destination-port 22;", "address 10.0.0.1;"), nil},
 		"other address":        {destination("destination-address 192.0.2.7/32; protocol tcp; destination-port 22;", "address 10.0.0.1;"), nil},

@@ -9,6 +9,7 @@ import (
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/packages"
 	"io"
@@ -28,6 +29,8 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/collector"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -99,7 +102,21 @@ func (*Machine) Links() ([]netif.Link, error) {
 				{Name: "control", Guaranteed: 475e4, Maximum: 2375e4, Packets: 8112, Bytes: 831898},
 			}},
 			VLAN: &netif.VLANTag{Parent: "eth0", ID: 100, Protocol: netif.Dot1Q, Outer: &netif.OuterTag{ID: 200, Protocol: netif.Dot1AD}}},
+		{Name: "l2tp1", Kind: netif.L2TP, MTU: 1438, Addresses: []netip.Prefix{}, L2TP: &netif.L2TPSession{
+			L2TPTunnel: netif.L2TPTunnel{Encapsulation: netif.OverUDP, Local: netip.MustParseAddr("192.0.2.1"), Remote: netip.MustParseAddr("198.51.100.1"), LocalPort: 1701, RemotePort: 1702, Instance: "red", ID: 10, RemoteID: 20},
+			SessionID:  100, RemoteSessionID: 200, Cookie: "00112233", RemoteCookie: "44556677"}},
+		{Name: "bridge1", Kind: netif.Bridge, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}},
+		{Name: "eth5", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Port: &netif.Port{Bridge: "bridge1"}},
+		{Name: "vxlan10", Up: true, Carrier: true, Port: &netif.Port{Bridge: "bridge1", Isolated: true, Forwarding: true}, Kind: netif.VXLAN, MTU: 1450, Addresses: []netip.Prefix{}, VXLAN: &netif.VXLANSegment{VNI: 10010, Local: netip.MustParseAddr("192.0.2.1"), Port: 4789, Instance: "red"},
+			Remotes: []netip.Addr{netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("203.0.113.1")}},
 		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
+		{
+			Name: "bond0", Kind: netif.Bundle, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{},
+			Bundled: &netif.BundleState{Bundling: netif.Bundling{LACP: true, Fast: true}, Minimum: 1, Partner: "02:00:5e:00:53:01"},
+		},
+		{Name: "eth2", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0", Active: true, Answered: true}},
+		{Name: "eth3", Kind: netif.Ethernet, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0", Failures: 2}},
+		{Name: "eth4", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0"}},
 	}, nil
 }
 
@@ -144,8 +161,8 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) (bird.Page, error
 	}
 	return bird.Page{Total: 3, Truncated: true, Routes: []*bird.Route{
 		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP",
-			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true},
-		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 200},
+			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true, RPKI: "valid"},
+		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 50, InactiveReason: bird.ByPreference},
 	}}, nil
 }
 
@@ -277,6 +294,23 @@ func (m *Machine) ClearCache(_ context.Context, server string) error {
 // Neighbors implements api.Status.
 func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 	return []netif.Neighbor{{Address: netip.MustParseAddr("192.0.2.2"), MAC: "02:00:00:00:00:02", Interface: "eth0", State: "reachable"}}, nil
+}
+
+// MACs implements api.Status.
+func (*Machine) MACs() ([]netif.LearnedMAC, error) {
+	return []netif.LearnedMAC{{MAC: "02:00:00:00:00:03", Interface: "vxlan10", Bridge: "bridge1", Remote: netip.MustParseAddr("198.51.100.1")}, {MAC: "02:00:00:00:00:04", Interface: "eth5", Bridge: "bridge1"}}, nil
+}
+
+// Offloading implements api.Status.
+func (*Machine) Offloading(name string) ([]netif.Offloading, error) {
+	if name != "" && name != "eth0" {
+		return []netif.Offloading{}, nil
+	}
+	return []netif.Offloading{{
+		Interface: "eth0", Driver: "e1000", Queues: netif.Amount{Have: 2, Max: 4}, RxRing: netif.Amount{Have: 256, Max: 4096},
+		Features: []netif.Feature{{Name: "rx-checksum", On: true}, {Name: "tx-checksum-ipv4"}, {Name: "tx-tcp-segmentation", On: true}, {Name: "rx-gro", On: true}, {Name: "rx-lro", Fixed: true}},
+		Counters: []netif.QueueCounters{{Queue: 0, RxPackets: new(uint64(1234567)), RxDropped: new(uint64(8))}, {Queue: 1, TxPackets: new(uint64(3))}}, Interrupts: []uint64{9, 0},
+	}}, nil
 }
 
 // Pluggables implements api.Status.
@@ -430,9 +464,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -467,9 +501,60 @@ func (Memory) Status() memguard.Status {
 // Resume implements api.Memory.
 func (f Memory) Resume(context.Context) error { return f.M.call("resume") }
 
+// Maintenance implements api.Maintenance, with a router and a neighbor in it.
+type Maintenance struct{ M *Machine }
+
+// Work implements api.Maintenance.
+func (Maintenance) Work() []maintenance.Work {
+	now := time.Now()
+	return []maintenance.Work{
+		{Since: now.Add(-time.Hour), Until: now.Add(time.Hour), Text: "new power supply"},
+		{Target: maintenance.Target{Instance: "red", Neighbor: "192.0.2.3"}, Since: now.Add(-time.Minute), Shutdown: true},
+	}
+}
+
+// Status implements api.Maintenance.
+func (m Maintenance) Status(context.Context) ([]maintenance.Status, error) {
+	w := m.Work()
+	w[0].Kept = []maintenance.Target{{Neighbor: "192.0.2.2"}}
+	return []maintenance.Status{
+		{Work: w[0], Sessions: []maintenance.Session{{Target: maintenance.Target{Neighbor: "192.0.2.2"}, State: "Established", Active: 12, Advertised: 3, Interface: "eth0", Rates: &netif.Rates{RxBits: 1500, TxBits: 20}}}},
+		{Work: w[1], Sessions: []maintenance.Session{{Target: w[1].Target, State: "Down"}}},
+	}, nil
+}
+
+// Start implements api.Maintenance.
+func (m Maintenance) Start(_ context.Context, t maintenance.Target, text string, d time.Duration) error {
+	return m.M.call(fmt.Sprintf("start %q %q %q %v", t.Instance, t.Neighbor, text, d))
+}
+
+// Shutdown implements api.Maintenance.
+func (m Maintenance) Shutdown(_ context.Context, t maintenance.Target) error {
+	return m.M.call(fmt.Sprintf("shutdown %q %q", t.Instance, t.Neighbor))
+}
+
+// Stop implements api.Maintenance. Nothing else than the neighbors in Status can end.
+func (m Maintenance) Stop(_ context.Context, t maintenance.Target) error {
+	if t.Neighbor == "192.0.2.9" {
+		return maintenance.ErrRequest
+	}
+	return m.M.call(fmt.Sprintf("stop %q %q", t.Instance, t.Neighbor))
+}
+
 // Packages implements api.Platform.
 func (*Machine) Packages() ([]packages.Component, error) {
 	return []packages.Component{{Name: "bird", Version: "3.4.1-r0", Kind: "alpine", License: "GPL-2.0-or-later"}, {Name: "stdlib", Version: "1.27.1", Kind: "go"}}, nil
+}
+
+// DHCPRelay implements api.DHCPRelay.
+type DHCPRelay struct{}
+
+// Status implements api.DHCPRelay.
+func (DHCPRelay) Status() []dhcprelay.Status {
+	return []dhcprelay.Status{
+		{Interface: "eth1", Family: "inet", Servers: []netip.Addr{netip.MustParseAddr("192.0.2.67"), netip.MustParseAddr("192.0.2.68")}, Requests: 12, Replies: 11, Dropped: 1},
+		{Interface: "eth1", Family: "inet6", Instance: "red", Servers: []netip.Addr{netip.MustParseAddr("2001:db8:1234:5678:9abc:def0:1234:5678")}, Requests: 3, Replies: 3},
+	}
 }
 
 // VRRP implements api.VRRP, with a group of each state.
@@ -512,6 +597,75 @@ func (LLDP) Neighbors() []lldp.Neighbor {
 			Since: now.Add(-time.Hour), Expires: now.Add(100 * time.Second)},
 		{Interface: "eth1", Chassis: "02:00:5e:00:53:02", Port: "02:00:5e:00:53:03", Addresses: []netip.Addr{}, Since: now.Add(-time.Minute), Expires: now.Add(time.Minute)},
 	}
+}
+
+// DNS implements api.DNS, with a server that works and one that waits.
+type DNS struct{ M *Machine }
+
+var zoneVersion = dns.Version{Time: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC), User: "automation", SHA256: strings.Repeat("0123abcd", 8), Size: 1234}
+
+var editedVersion = dns.Version{Time: zoneVersion.Time, User: "jo", SHA256: strings.Repeat("89abcdef", 8), Size: 1240, Edited: []string{"mail.example.net. MX", "www.example.net. A"}}
+
+// Status implements api.DNS.
+func (DNS) Status() dns.Status {
+	return dns.Status{Servers: []dns.ServerStatus{
+		{Name: "ns1", State: dns.Answering, Since: time.Now().Add(-time.Hour), Announced: true, Addresses: []netip.Addr{}, ServiceAddresses: []netip.Addr{netip.MustParseAddr("192.0.2.53"), netip.MustParseAddr("2001:db8::53")}, Failures: 1, Zones: []dns.ZoneStatus{
+			{Name: "example.net", Contents: &zoneVersion, Loaded: true, Signed: true, SignaturesUntil: time.Date(2027, 1, 13, 12, 0, 0, 0, time.UTC), Keys: []dns.KeyStatus{
+				{Name: "k2026", Role: dns.CSK, Algorithm: "ecdsap256sha256", Tag: 30499, Signs: true, DS: "example.net. IN DS 30499 13 2 " + strings.Repeat("0123ABCD", 8)},
+				{Name: "k2027", Role: dns.ZSK, Algorithm: "ecdsap256sha256", Tag: 1234}}},
+			{Name: "0/25.2.0.192.in-addr.arpa", Contents: &zoneVersion, Problem: "the server does not answer"},
+			{Name: "example.org", Contents: &editedVersion, Loaded: true}}},
+		{Name: "ns2", Instance: "red", State: dns.Waiting, Problem: "no zone has contents", Since: time.Now(), Addresses: []netip.Addr{netip.MustParseAddr("2001:db8:1234:5678:9abc:def0:1234:5678")}, ServiceAddresses: []netip.Addr{}, Zones: []dns.ZoneStatus{
+			{Name: "d.c.b.a.8.7.6.5.4.3.2.1.8.b.d.0.1.0.0.2.ip6.arpa"}}}},
+		Unused: []dns.Stored{{Server: "old", Zone: "example.org"}}}
+}
+
+func (d DNS) put(z dns.Stored, what string) (dns.Version, bool, error) {
+	return zoneVersion, true, d.M.call(fmt.Sprintf("zone %s %s %s", z.Server, z.Zone, what))
+}
+
+// Text implements api.DNS.
+func (DNS) Text(z dns.Stored, version int) (string, error) {
+	if version > 1 {
+		return "", dns.ErrNothing
+	}
+	return fmt.Sprintf("; version %d of %s on %s\n@ 300 SOA ns hostmaster 1 2 3 4 5\n", version, z.Zone, z.Server), nil
+}
+
+// History implements api.DNS.
+func (DNS) History(dns.Stored) ([]dns.Version, error) {
+	return []dns.Version{editedVersion, zoneVersion}, nil
+}
+
+// Put implements api.DNS.
+func (d DNS) Put(_ context.Context, z dns.Stored, user, text string) (dns.Version, bool, error) {
+	if text == "bad" {
+		return dns.Version{}, false, dns.ContentError{Line: 1, What: "bad contents"}
+	}
+	return d.put(z, fmt.Sprintf("from %s: %s", user, text))
+}
+
+// Rollback implements api.DNS.
+func (d DNS) Rollback(_ context.Context, z dns.Stored, version int, _ string) (dns.Version, bool, error) {
+	return d.put(z, fmt.Sprintf("rollback %d", version))
+}
+
+// Edit implements api.DNS.
+func (d DNS) Edit(_ context.Context, z dns.Stored, _ string, c dns.Change, r dns.Records, v dns.Values) (dns.Version, bool, error) {
+	if z.Zone == "damaged.example" {
+		return dns.Version{}, false, dns.ErrOnlyEarlier
+	}
+	ttl := ""
+	if v.TTL != nil {
+		ttl = fmt.Sprint(*v.TTL, " ")
+	}
+	return d.put(z, fmt.Sprintf("%s %s %s %s%q", c, r.Name, r.Type, ttl, v.Values))
+}
+
+// Forget implements api.DNS.
+func (d DNS) Forget(z dns.Stored) error {
+	_, _, err := d.put(z, "forget")
+	return err
 }
 
 // Gateways implements api.Gateways, with one that does not answer.

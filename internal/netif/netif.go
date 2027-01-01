@@ -16,6 +16,10 @@ const (
 	VLAN = "vlan"
 	// VRF is the device of a routing instance.
 	VRF = "vrf"
+	// Bundle is several cards that work as one.
+	Bundle = "bond"
+	// Bridge connects interfaces on layer 2.
+	Bridge = "bridge"
 )
 
 // Link is the state of an interface.
@@ -36,8 +40,17 @@ type Link struct {
 	// others are from the kernel.
 	Assigned []netip.Prefix `json:"-"`
 	// Instance is the routing instance, empty for the default one.
-	Instance string   `json:"instance,omitempty"`
-	VLAN     *VLANTag `json:"vlan,omitempty"`
+	Instance string        `json:"instance,omitempty"`
+	VLAN     *VLANTag      `json:"vlan,omitempty"`
+	Tunnel   *Carrier      `json:"tunnel,omitempty"` // GRE and IPIP
+	L2TP     *L2TPSession  `json:"l2tp,omitempty"`
+	VXLAN    *VXLANSegment `json:"vxlan,omitempty"`
+	Remotes  []netip.Addr  `json:"remotes,omitempty"` // the other ends of VXLAN
+	// Bundled is set for bundles, and Member for the cards in one.
+	Bundled *BundleState `json:"bundled,omitempty"`
+	Member  *Member      `json:"member,omitempty"`
+	// Port is set for the members of a bridge.
+	Port *Port `json:"port,omitempty"`
 	Counters
 	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
@@ -204,7 +217,31 @@ type Backend interface {
 	Create(name, kind string) error
 	// CreateVLAN creates an interface for a VLAN; the parent must exist.
 	CreateVLAN(name string, tag VLANTag) error
+	// CreateCarrier creates a GRE or IPIP tunnel; its instance must exist.
+	CreateCarrier(name, kind string, c Carrier) error
+	// CreateL2TP creates an interface for a session of L2TPv3. It exists as long as this
+	// process.
+	CreateL2TP(name string, s L2TPSession) error
+	// CreateVXLAN creates an interface without remote ends; its instance must exist.
+	CreateVXLAN(name string, s VXLANSegment) error
+	SetRemotes(name string, remotes []netip.Addr) error
 	Delete(name string) error
+	// CreateBundle creates an interface for several cards, which have to Join.
+	CreateBundle(name string, b Bundling) error
+	// SetMinimum sets how many members have to work.
+	SetMinimum(name string, members int) error
+	// Join makes a card a part of a bundle, which changes its MAC address and MTU.
+	Join(name, bundle string) error
+	// Leave takes a card out of its bundle and brings it back to what it was.
+	Leave(name string) error
+	CreateBridge(name string) error
+	// SetMaxMACs limits how many addresses a bridge learns.
+	SetMaxMACs(name string, n int) error
+	// SetBridge makes an interface a member of a bridge, and of nothing else. SetInstance
+	// takes it out again.
+	SetBridge(name, bridge string, isolated bool) error
+	// SetIPv6 turns IPv6 on or off. Without it, an interface has no addresses of its own.
+	SetIPv6(name string, on bool) error
 	// CreateInstance creates the device of a routing instance.
 	CreateInstance(name string) error
 	// SetInstance moves an interface to a routing instance.
@@ -231,4 +268,10 @@ type Backend interface {
 	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
+	MACs() ([]LearnedMAC, error)
+	// SetOffloads changes what a network card does by itself. Whatever is not
+	// set returns to what it was before the first change.
+	SetOffloads(name string, o Offloads) error
+	// Offloading returns the state of it, for all cards without a name.
+	Offloading(name string) ([]Offloading, error)
 }

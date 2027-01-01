@@ -228,6 +228,10 @@ func TestShowCommands(t *testing.T) {
 	for line, want := range map[string][]string{
 		"show interfaces":          {"eth0       up        1g/full  1500  1.50 Gbps  12.35 kbps     5/0    0/9", "dum0       disabled  -"},
 		"show interfaces eth0.200": {"Class      Rate ", "    server   30m-95m "},
+		"show interfaces bridge1":  {"eth5:     blocked", "vxlan10:  forwarding, isolated from other tunnels"},
+		"show interfaces eth5":     {"Member of:", "bridge1"},
+		"show interfaces vxlan10":  {"10010", "192.0.2.1 port 4789", "Remote:      198.51.100.1", "Remote:      203.0.113.1", "routing instance red"},
+		"show interfaces l2tp1":    {"192.0.2.1 port 1701 to 198.51.100.1 port 1702 over UDP", "Tunnel ID:", "10, remote 20", "100, remote 200", "routing instance red"},
 		"show interfaces eth0": {"eth0: enabled, link is up", "last change 1m3", "3 changes", "02:00:00:00:00:01 (card: 52:54:00:00:00:01)",
 			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4242", "crc 4", "collisions 11"},
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},
@@ -333,7 +337,7 @@ func TestCompletion(t *testing.T) {
 	tab("sh", "show ")
 	tab("show inte", "show interfaces ")
 	tab("show interfaces du", "show interfaces dum0 ")
-	tab("show interfaces eth0 ", "show interfaces eth0 ", "<enter>", "pluggables", "|")
+	tab("show interfaces eth0 ", "show interfaces eth0 ", "<enter>", "offload", "pluggables", "|")
 	tab("show interfaces eth0 p", "show interfaces eth0 pluggables ")
 	tab("show configuration sys", "show configuration system ")
 	tab("request system in", "request system install ")

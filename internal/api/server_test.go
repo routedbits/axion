@@ -82,10 +82,13 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 	routes := map[string]string{
 		"POST /v1/logout": ro, "GET /v1/session": ro, "GET /v1/config": ro, "GET /v1/config/diff": ro, "GET /v1/config/history": ro,
 		"GET /v1/config/complete": ro, "GET /v1/config/schema": ro, "PATCH /v1/config/candidate": su, "POST /v1/config/candidate/fetch": su, "PUT /v1/config/candidate": su, "POST /v1/config/check": su,
-		"POST /v1/config/commit": su, "GET /v1/config/lock": ro, "POST /v1/config/lock": su, "DELETE /v1/config/lock": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
+		"POST /v1/config/commit": su, "GET /v1/config/lock": ro, "POST /v1/config/lock": su, "DELETE /v1/config/lock": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/offloads": ro, "GET /v1/wireguard": ro,
 		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/filters": ro, "GET /v1/nat/rules": ro, "GET /v1/nat/translations": ro,
-		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "GET /v1/system/lockouts": ro, "GET /v1/users": ro, "GET /v1/system/memory": ro, "GET /v1/system/clock": ro, "POST /v1/system/clock": su, "GET /v1/system/packages": ro, "POST /v1/system/memory/resume": op, "POST /v1/system/lockouts/clear": op, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/pluggables": ro,
-		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/checks": ro, "GET /v1/lldp/neighbors": ro, "GET /v1/vrrp": ro, "GET /v1/sflow": ro, "GET /v1/routes/connections": ro, "GET /v1/rpki/prefixes": ro, "POST /v1/rpki/clear": op, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro, "GET /v1/router-advertisements": ro,
+		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "GET /v1/system/lockouts": ro, "GET /v1/users": ro, "GET /v1/system/memory": ro, "GET /v1/maintenance": ro, "POST /v1/maintenance/start": op, "POST /v1/maintenance/shutdown": op, "POST /v1/maintenance/stop": op, "GET /v1/system/clock": ro, "POST /v1/system/clock": su, "GET /v1/system/packages": ro, "POST /v1/system/memory/resume": op, "POST /v1/system/lockouts/clear": op, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/dhcp/relay": ro, "GET /v1/pluggables": ro,
+		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/checks": ro, "GET /v1/lldp/neighbors": ro, "GET /v1/vrrp": ro, "GET /v1/sflow": ro, "GET /v1/routes/connections": ro, "GET /v1/router-advertisements": ro, "GET /v1/rpki/prefixes": ro, "POST /v1/rpki/clear": op, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro,
+		"GET /v1/dns": ro, "GET /v1/dns/zones/ns1/example.net": ro, "PUT /v1/dns/zones/ns1/example.net": su, "DELETE /v1/dns/zones/ns1/example.net": su,
+		"GET /v1/dns/zones/ns1/example.net/history": ro, "POST /v1/dns/zones/ns1/example.net/rollback": su, "POST /v1/dns/zones/ns1/example.net/records": su,
+		"GET /v1/mac-addresses":  ro,
 		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": su, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
 		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
 		"PUT /v1/system/software": su, "POST /v1/system/software/rollback": su, "POST /v1/system/software/boot": su,
@@ -95,7 +98,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		t.Fatal(err)
 	}
 	for route, need := range routes {
-		route = strings.NewReplacer("/bird/", "/{name}/", "/web/", "/{name}/", "/repo/", "/{name}/").Replace(route)
+		route = strings.NewReplacer("/bird/", "/{name}/", "/web/", "/{name}/", "/repo/", "/{name}/", "/ns1/example.net", "/{server}/{zone}").Replace(route)
 		if !strings.Contains(string(docs), fmt.Sprintf("| `%s` | %s |", route, need)) {
 			t.Errorf("docs/api.md does not describe %s with class %s", route, need)
 		}
@@ -176,6 +179,9 @@ func TestConfigurationLifeCycle(t *testing.T) {
 	r.want(204, do("PUT", "/v1/config/candidate", "system { login { user jo { class operator; } } }"), "")
 	r.want(422, do("POST", "/v1/config/commit", `{}`), "at least one user")
 	r.want(422, do("POST", "/v1/config/check", ``), "at least one user")
+
+	// Somebody can repair that by sending the zone.
+	r.want(409, do("POST", "/v1/dns/zones/ns1/damaged.example/records", `{"change":"delete","name":"www","type":"A"}`), "damaged")
 }
 
 func TestReorderTerms(t *testing.T) {

@@ -188,6 +188,16 @@ func taken(c, from *config.Node) (out []string) {
 			services["udp"] = append(services["udp"], p)
 		}
 	}
+	for _, v := range interfaces.Segments(c) {
+		if !v.Disabled {
+			services["udp"] = append(services["udp"], strconv.Itoa(int(v.Port)))
+		}
+	}
+	for _, l := range interfaces.Sessions(c) {
+		if !l.Disabled && l.LocalPort != 0 {
+			services["udp"] = append(services["udp"], strconv.Itoa(int(l.LocalPort)))
+		}
+	}
 	for _, proto := range from.Strs("protocol") {
 		for _, s := range services[proto] {
 			port, _ := strconv.Atoi(s)
@@ -249,24 +259,15 @@ func Render(c *config.Node) string {
 	return counters.String() +
 		"\tchain destination {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n" + chains[Destination].String() + "\t}\n" +
 		// The router knows which address to use for itself. BGP sessions
-		// would fail with another one.
-		"\tchain source {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tfib saddr type local accept\n" + tunnels(c) + chains[Source].String() + "\t}\n"
+		// would fail with another one, and so would tunnels. The address says
+		// less than this: whether it is local depends on the instance.
+		"\tchain own {\n\t\ttype filter hook output priority filter; policy accept;\n\t\tmeta mark set meta mark or " + own + "\n\t}\n" +
+		"\tchain source {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tmeta mark and " + own + " != 0 accept\n" + chains[Source].String() + "\t}\n"
 }
 
-// tunnels leaves the packets that carry tunnels alone. The kernel does not see
-// that an address in a routing instance is local.
-func tunnels(c *config.Node) string {
-	var marks []string
-	for _, o := range interfaces.Outers(c) {
-		if o.Mark() != 0 {
-			marks = append(marks, fmt.Sprintf("%#x", o.Mark()))
-		}
-	}
-	if len(marks) == 0 {
-		return ""
-	}
-	return "\t\tmeta mark " + nft.Set(marks) + " accept\n"
-}
+// own is a bit in the mark of what the router itself sends. The marks of tunnels
+// may have it already, which is right: the router sends these packets.
+const own = "0x40000000"
 
 func (r rule) render(v4 bool) string {
 	var out []string

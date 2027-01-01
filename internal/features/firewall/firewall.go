@@ -4,6 +4,7 @@ package firewall
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -21,7 +22,8 @@ import (
 
 // Feature implements engine.Feature.
 type Feature struct {
-	table nft.Table
+	table   nft.Table
+	bridges nft.Table // what passes between the members of a bridge
 
 	mu      sync.Mutex
 	filters []Filter // as loaded, without the counters
@@ -29,7 +31,7 @@ type Feature struct {
 
 // New returns the feature for the nft program that run reaches.
 func New(run nft.Run) *Feature {
-	return &Feature{table: nft.Table{Run: run, Name: "inet axion"}}
+	return &Feature{table: nft.Table{Run: run, Name: "inet axion"}, bridges: nft.Table{Run: run, Name: "bridge axion"}}
 }
 
 // Name implements engine.Feature.
@@ -64,7 +66,7 @@ func (*Feature) Schema() []*schema.Node {
 					plist("source-prefix-list", "Source prefix list"),
 					leafList("destination-address", "Destination prefix", schema.Prefix),
 					plist("destination-prefix-list", "Destination prefix list"),
-					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "esp", "ah", "sctp")),
+					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "ipip", "ipv6", "l2tp", "esp", "ah", "sctp")),
 					leafList("source-port", "TCP or UDP source port", schema.PortRange),
 					leafList("destination-port", "TCP or UDP destination port", schema.PortRange),
 					leafList("dscp", "Mark of its importance, see the manual of QoS", DSCP),
@@ -141,6 +143,11 @@ func count(n *config.Node, names ...string) int {
 
 // Check implements engine.Feature.
 func (f *Feature) Check(ctx context.Context, c *config.Node) error {
+	if text := renderBridges(c); text != "" {
+		if err := f.bridges.Check(ctx, text); err != nil {
+			return explainBridges(err)
+		}
+	}
 	return f.table.Check(ctx, Render(c))
 }
 
@@ -153,7 +160,7 @@ func (f *Feature) Apply(ctx context.Context, c *config.Node) error {
 		f.filters = filters
 		f.mu.Unlock()
 	}
-	return err
+	return errors.Join(err, f.applyBridges(ctx, c))
 }
 
 // Render writes the content of the table.
@@ -176,6 +183,7 @@ func render(c *config.Node) (string, []Filter) {
 	}
 	renderForwarding(&chains, c)
 	renderTunnels(&chains, c)
+	renderMembers(&chains, c)
 	for _, f := range fw.Entries("filter") {
 		var terms []Term
 		fmt.Fprintf(&chains, "\tchain f_%s {\n", f.Key)
@@ -282,7 +290,14 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 		}
 	}
 	match("oifname", "out-interface")
-	match("meta l4proto", "protocol")
+	if v := from.Strs("protocol"); len(v) > 0 {
+		names := slices.Clone(v)
+		for i, name := range names {
+			// IPv4 and IPv6 inside of another packet, which nft calls otherwise.
+			names[i] = cmp.Or(map[string]string{"ipip": "4", "ipv6": "41", "l2tp": "115"}[name], name)
+		}
+		common = append(common, "meta l4proto "+nft.Set(names))
+	}
 	for _, p := range []struct{ expr, name string }{{"th sport", "source-port"}, {"th dport", "destination-port"}} {
 		if v := from.Strs(p.name); len(v) > 0 {
 			common = append(common, p.expr+" "+nft.Ports(v))
@@ -429,7 +444,14 @@ type Term struct {
 }
 
 // Rules implements api.Firewall.
-func (f *Feature) Rules(ctx context.Context) (string, error) { return f.table.List(ctx) }
+func (f *Feature) Rules(ctx context.Context) (string, error) {
+	out, err := f.table.List(ctx)
+	if err != nil || !f.bridges.Loaded() {
+		return out, err
+	}
+	bridges, err := f.bridges.List(ctx)
+	return out + bridges, err
+}
 
 // Filters lists what is in use now, with the counters.
 func (f *Feature) Filters(ctx context.Context) ([]Filter, error) {

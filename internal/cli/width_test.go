@@ -49,6 +49,10 @@ func (long) Neighbors() ([]netif.Neighbor, error) {
 	return []netif.Neighbor{{Address: netip.MustParseAddr(longAddress), MAC: "02:00:00:00:00:02", Interface: "eth10.4094", Instance: "CUSTOMER-AB", State: "unreachable"}}, nil
 }
 
+func (long) MACs() ([]netif.LearnedMAC, error) {
+	return []netif.LearnedMAC{{MAC: "02:00:00:00:00:02", Interface: "vxlan9999.9999", Bridge: "bridge9999", Remote: netip.MustParseAddr(longAddress)}}, nil
+}
+
 func (long) Tunnels() ([]netif.TunnelStatus, error) {
 	key := strings.Repeat("K", 43) + "="
 	return []netif.TunnelStatus{{Name: "wg0", PublicKey: key, ListenPort: 51820, Peers: []netif.PeerStatus{{PublicKey: key, RxBytes: 1 << 50, TxBytes: 1 << 50, LastHandshake: time.Now()}}}}, nil
@@ -124,7 +128,7 @@ func TestWidth(t *testing.T) {
 		}
 		return out.String()
 	}
-	args := map[string]string{"advertised": " neighbor " + longAddress, "received": " neighbor " + longAddress, "filter": " " + longName, "mtr": " " + longAddress}
+	args := map[string]string{"advertised": " neighbor " + longAddress, "received": " neighbor " + longAddress, "filter": " " + longName, "mtr": " " + longAddress, "contents": " ns1 example.net", "history": " ns1 example.net"}
 	lines := []string{"show system services bird", "show interfaces detail", "show bgp neighbor " + longAddress + " detail", "show route detail", "mtr " + longAddress}
 	var visit func(prefix string, cmds []*command)
 	visit = func(prefix string, cmds []*command) {
@@ -169,7 +173,7 @@ func TestWidth(t *testing.T) {
 			t.Errorf("%s: column %q must be there if there is room, and only then", line, last)
 		}
 	}
-	for _, line := range []string{"show route", "show bgp", "show bgp summary", "show neighbors", "show interfaces addresses", "show route checks", "show nat translations", "show dhcp"} {
+	for _, line := range []string{"show route", "show bgp", "show bgp summary", "show neighbors", "show mac-addresses", "show interfaces addresses", "show route checks", "show nat translations", "show dhcp"} {
 		if got := run(80, line); !strings.Contains(got, longAddress) {
 			t.Errorf("%s: the address is cut:\n%s", line, got)
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
@@ -30,7 +31,10 @@ type Sources struct {
 	Clock        api.Clock
 	CPU          api.CPU
 	Gateways     api.Gateways
+	Maintenance  api.Maintenance
+	DHCPRelay    api.DHCPRelay
 	LLDP         api.LLDP
+	DNS          api.DNS
 	VRRP         api.VRRP
 	SFlow        api.SFlow
 	Logs         *logs.Buffer
@@ -68,7 +72,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"dns", s.dns}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -136,6 +140,9 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}
 		labels := []string{"interface", x.Name, "instance", instance(x.Instance)}
 		m.Add("axion_interface_up", metrics.Gauge, "Whether the interface passes traffic", boolean(x.Up && x.Carrier), labels...)
+		if b := x.Member; b != nil {
+			m.Add("axion_bundle_member_active", metrics.Gauge, "Whether the member of a bundle carries traffic", boolean(b.Active), "interface", x.Name, "bundle", b.Bundle)
+		}
 		if x.Hardware != nil && x.Hardware.Speed > 0 {
 			m.Add("axion_interface_speed_bits_per_second", metrics.Gauge, "Speed of the link", float64(x.Hardware.Speed)*1e6, labels...)
 		}
@@ -162,6 +169,7 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}{
 			{"bytes", "Transferred bytes", x.RxBytes, x.TxBytes}, {"packets", "Transferred packets", x.RxPackets, x.TxPackets},
 			{"errors", "Damaged packets", x.RxErrors, x.TxErrors}, {"drops", "Dropped packets", x.RxDropped, x.TxDropped},
+			{"overruns", "Packets lost because the network card or its queue was full", x.RxOverrun, x.TxOverrun},
 		} {
 			name := "axion_interface_" + c.name + "_total"
 			m.Add(name, metrics.Counter, c.help, float64(c.rx), append(labels, "direction", "in")...)
@@ -188,6 +196,20 @@ func (s Sources) memory(_ context.Context, m *metrics.Set) error {
 	return nil
 }
 
+func (s Sources) maintenance(_ context.Context, m *metrics.Set) error {
+	const name, help = "axion_maintenance", "Whether the router, or a BGP neighbor, is out of service for maintenance"
+	router := false
+	for _, w := range s.Maintenance.Work() {
+		if w.Neighbor == "" {
+			router = true
+			continue
+		}
+		m.Add(name, metrics.Gauge, help, 1, "instance", instance(w.Instance), "neighbor", w.Neighbor)
+	}
+	m.Add(name, metrics.Gauge, help, boolean(router), "instance", "", "neighbor", "")
+	return nil
+}
+
 func (s Sources) clock(_ context.Context, m *metrics.Set) error {
 	st := s.Clock.Status()
 	m.Add("axion_clock_synchronized", metrics.Gauge, "Whether the clock follows NTP servers", boolean(st.Synchronized))
@@ -209,6 +231,18 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	}
 	for _, k := range order {
 		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+	}
+	return nil
+}
+
+func (s Sources) dhcpRelay(_ context.Context, m *metrics.Set) error {
+	for _, r := range s.DHCPRelay.Status() {
+		for _, n := range []struct {
+			kind  string
+			count uint64
+		}{{"request", r.Requests}, {"reply", r.Replies}, {"dropped", r.Dropped}, {"failed", r.Failed}} {
+			m.Add("axion_dhcp_relay_messages_total", metrics.Counter, "Messages between hosts and DHCP servers", float64(n.count), "interface", r.Interface, "family", r.Family, "kind", n.kind)
+		}
 	}
 	return nil
 }
@@ -259,6 +293,28 @@ func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
 	return nil
 }
 
+func (s Sources) dns(_ context.Context, m *metrics.Set) error {
+	for _, srv := range s.DNS.Status().Servers {
+		labels := []string{"server", srv.Name}
+		m.Add("axion_dns_up", metrics.Gauge, "Whether the DNS server answers", boolean(srv.State == dns.Answering), labels...)
+		m.Add("axion_dns_announced", metrics.Gauge, "Whether the service addresses of the DNS server are in place", boolean(srv.Announced), labels...)
+		m.Add("axion_dns_failures_total", metrics.Counter, "How often the DNS server did not work", float64(srv.Failures), labels...)
+		for _, z := range srv.Zones {
+			labels := []string{"server", srv.Name, "zone", z.Name}
+			m.Add("axion_dns_zone_loaded", metrics.Gauge, "Whether the server answers with the newest contents of the zone", boolean(z.Loaded), labels...)
+			if z.Contents != nil {
+				m.Add("axion_dns_zone_contents_info", metrics.Gauge, "Checksum of the contents of the zone, as they were sent", 1, append(slices.Clone(labels), "sha256", z.Contents.SHA256)...)
+				m.Add("axion_dns_zone_changed_seconds", metrics.Gauge, "Unix time at which the contents of the zone were sent", float64(z.Contents.Time.Unix()), labels...)
+				m.Add("axion_dns_zone_edited_records", metrics.Gauge, "How many names and types of records were changed on this router since the whole zone was sent", float64(len(z.Contents.Edited)), labels...)
+			}
+			if !z.SignaturesUntil.IsZero() {
+				m.Add("axion_dns_signatures_expiry_seconds", metrics.Gauge, "Unix time at which the first signature of the zone expires", float64(z.SignaturesUntil.Unix()), labels...)
+			}
+		}
+	}
+	return nil
+}
+
 func (s Sources) logins(_ context.Context, m *metrics.Set) error {
 	l, total := s.Sources()
 	locked := 0
@@ -276,6 +332,7 @@ func (s Sources) backups(_ context.Context, m *metrics.Set) error {
 	for _, b := range s.Backups.Status() {
 		m.Add("axion_backup_success", metrics.Gauge, "Whether the last push to a git repository worked", boolean(b.Error == ""), "backup", b.Name)
 		m.Add("axion_backup_waiting_commits", metrics.Gauge, "Saved configurations that are not pushed yet", float64(b.Waiting), "backup", b.Name)
+		m.Add("axion_backup_waiting_files", metrics.Gauge, "Contents of zones that are not pushed yet", float64(b.WaitingFiles), "backup", b.Name)
 	}
 	return nil
 }

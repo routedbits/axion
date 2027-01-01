@@ -43,6 +43,8 @@ func Reference() string {
 		{"ping", pingOptions},
 		{"traceroute, mtr", traceOptions},
 		{"clear bgp neighbor", clearOptions},
+		{"request maintenance start", startOptions},
+		{"request maintenance shutdown, request maintenance stop", maintenanceOptions},
 		{"request system software add", softwareOptions},
 		{"load merge <url>, load replace <url>, load set <url>", loadOptions},
 	} {

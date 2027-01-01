@@ -2,6 +2,7 @@ package routing
 
 import (
 	"fmt"
+	"hash/fnv"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/schema"
 )
 
@@ -266,8 +268,11 @@ type compiler struct {
 	root   *config.Node
 	out    writer
 	byBody map[string]string // function names
-	count  map[string]int    // functions per policy
+	count  map[string]int    // functions per policy, without those for maintenance
 	stack  []string          // policies being compiled
+	work   []maintenance.Work
+	table  bool   // the routes are from a table, where maintenance may have changed them
+	last   string // statements for routes that a policy accepts
 }
 
 func newCompiler(root *config.Node) *compiler {
@@ -278,12 +283,23 @@ func newCompiler(root *config.Node) *compiler {
 // rejected. Without policies nothing is exchanged with external neighbors
 // (RFC 8212).
 func (c *compiler) chain(s session, dir, internalDefault string, env map[string]string) string {
+	c.table = dir == "export"
+	defer func() { c.table = false }()
 	policies := s.strs(dir)
+	// All of it is compiled whatever is in maintenance. Otherwise the names of other functions
+	// would depend on it, and a session with another filter may have to start anew.
+	normal := c.calls(policies, env, "")
+	last := c.drain(s, dir, c.calls(s.maintenance(dir), env, ""))
 	if len(policies) == 0 {
-		if s.internal() {
+		switch {
+		case !s.internal():
+			return "none"
+		case last == "":
 			return internalDefault
+		case dir == "export":
+			last = "if source != RTS_BGP then reject; " + last
 		}
-		return "none"
+		return "filter { " + last + "accept; }"
 	}
 	out := "filter { "
 	if dir == "export" && slices.ContainsFunc(interfaces.List(c.root), func(i interfaces.Interface) bool {
@@ -296,10 +312,20 @@ func (c *compiler) chain(s session, dir, internalDefault string, env map[string]
 	if dir == "export" && s.has("remove-private-as") {
 		out += "bgp_path.delete([ 64512..65534, 4200000000..4294967294 ]); " // RFC 6996
 	}
-	for _, p := range policies {
-		out += c.compile(p, env, func(string, ...any) {}) + "(); " // validated before
+	if last != "" {
+		normal = c.calls(policies, env, last)
 	}
-	return out + "reject; }"
+	return out + normal + "reject; }"
+}
+
+// calls compiles policies, which were validated before, and returns the code that calls them.
+// last is done with the routes that they accept.
+func (c *compiler) calls(policies []string, env map[string]string, last string) (out string) {
+	c.last = last
+	for _, p := range policies {
+		out += c.compile(p, env, func(string, ...any) {}) + "(); "
+	}
+	return out
 }
 
 // checksRPKI tells whether code depends on the data of RPKI servers, itself or
@@ -352,13 +378,24 @@ func (c *compiler) compile(use string, caller map[string]string, fail failFunc) 
 		env[v.Key] = val
 	}
 
-	body := c.terms(p, env, fail)
-	if name, ok := c.byBody[body]; ok {
+	body, prefix := c.terms(p, env, fail), "policy_"
+	key := body
+	if c.last != "" {
+		prefix, key = "drain_", "# drained by "+u.policy+"\n"+body
+	}
+	if name, ok := c.byBody[key]; ok {
 		return name
 	}
 	c.count[u.policy]++
-	name := fmt.Sprintf("%s_%d", symbol("policy_", u.policy), c.count[u.policy])
-	c.byBody[body] = name
+	name := fmt.Sprintf("%s_%d", symbol(prefix, u.policy), c.count[u.policy])
+	if c.last != "" {
+		// A number would depend on what else is in maintenance.
+		c.count[u.policy]--
+		h := fnv.New64a()
+		_, _ = h.Write([]byte(body))
+		name = fmt.Sprintf("%s_%016x", symbol(prefix, u.policy), h.Sum64())
+	}
+	c.byBody[key] = name
 	c.out.line("function %s()\n{\n%s}", name, body)
 	return name
 }
@@ -540,7 +577,9 @@ func (c *compiler) conditions(from *config.Node, fail failFunc) []string {
 				hi = lo
 			}
 			expr := fmt.Sprintf("%s >= %s && %s <= %s", x[1], lo, x[1], hi)
-			if x[0] != "as-path-length" {
+			if x[0] == "local-preference" && c.table {
+				expr = fmt.Sprintf("axion_preferred(%s, %s)", lo, hi)
+			} else if x[0] != "as-path-length" {
 				expr = fmt.Sprintf("defined(%s) && %s", x[1], expr)
 			}
 			add("(%s)", expr)
@@ -608,6 +647,9 @@ func (c *compiler) actions(then *config.Node, env map[string]string, fail failFu
 	var out []string
 	for _, x := range [][2]string{{"local-preference", "bgp_local_pref"}, {"metric", "bgp_med"}} {
 		v := then.Str(x[0])
+		if v != "" && x[0] == "local-preference" && c.table {
+			out = append(out, "axion_restore()")
+		}
 		switch {
 		case v == "":
 		case v[0] == '+' || v[0] == '-':
@@ -656,6 +698,9 @@ func (c *compiler) actions(then *config.Node, env map[string]string, fail failFu
 	}
 	for _, v := range []string{"accept", "reject"} {
 		if then.Has(v) {
+			if v == "accept" {
+				v = c.last + v
+			}
 			out = append(out, v)
 		}
 	}

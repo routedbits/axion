@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -49,4 +50,25 @@ func TestPastedKeyIsNotRecalled(t *testing.T) {
 	}
 	c.press(t, "rollback 0\rexit\r")
 	leave()
+}
+
+// TestPastedZone: tabs separate its words, and a line that begins with one means something
+// else than a line without.
+func TestPastedZone(t *testing.T) {
+	cl, m := socket(t)
+	c := newConsole()
+	done := make(chan error, 1)
+	go func() { done <- Interact(t.Context(), cl, c, OpenFile) }()
+	c.waitFor(t, "root@r1> ")
+	c.press(t, "request dns load ns1 example.net\r")
+	c.waitFor(t, "end input]")
+	c.press(t, "www\tA\t192.0.2.1\r\tAAAA 2001:db8::1\r\x04")
+	c.waitFor(t, "load complete")
+	c.press(t, "exit\r")
+	if err := within(t, done); err != nil {
+		t.Error(err)
+	}
+	if got := fmt.Sprint(m.Calls); !strings.Contains(got, "www\tA\t192.0.2.1\n\tAAAA 2001:db8::1\n") {
+		t.Errorf("%q", got)
+	}
 }
