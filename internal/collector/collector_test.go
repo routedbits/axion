@@ -48,7 +48,7 @@ func TestCollect(t *testing.T) {
 		`axion_routing_connection_up{kind="bmp",name="collector"} 0`,
 		`axion_certificate_valid{certificate="new"} 0`, `axion_backup_success{backup="repo"} 0`, `axion_login_failures_total 12`, `axion_bgp_held 1`, `axion_clock_synchronized 1`, `axion_gateway_up{address="192.0.2.1"} 1`, `axion_gateway_up{address="fe80::1",interface="eth1",instance="red"} 0`, `axion_clock_offset_seconds 0.0015`, `axion_memory_stalled_ratio 0.015`, `axion_login_locked_sources 1`, `axion_backup_waiting_commits{backup="repo"} 2`, `axion_certificate_expiry_seconds{certificate="web"} `,
 		`axion_routes_destinations{instance="red",family="inet6"} 1`,
-		`axion_firewall_packets_total{filter="F",term="T"} 1`, `axion_nat_connections_total{direction="source",rule="LAN"} 42`,
+		`axion_firewall_packets_total{filter="F",term="T"} 1`, `axion_firewall_excess_packets_total{filter="F",term="CUSTOMER"} 4711`, `axion_firewall_excess_bytes_total{filter="F",term="CUSTOMER"} 6.291456e+06`, `axion_nat_connections_total{direction="source",rule="LAN"} 42`,
 		`axion_wireguard_last_handshake_seconds{`,
 		`axion_lldp_neighbors{interface="eth0"} 1`,
 		`axion_log_messages_total{source="kernel",level="error"} 1`,

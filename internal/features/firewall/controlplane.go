@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
+	"slices"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
@@ -156,8 +157,17 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 		}
 		return false
 	}
+	// Only the first fragment of a packet has ports, and the others would pass a limit that
+	// asks for them. The kernel joins them for whatever looks at a state, and always if they
+	// are for this router.
+	whole := slices.ContainsFunc(fw.Entry("filter", fw.Str("forward")).Entries("term"), func(t *config.Node) bool {
+		return t.Get("then").Has("maximum-rate") && count(t.Get("from"), "source-port", "destination-port") > 0
+	})
+	if whole {
+		chains.WriteString("\tchain whole_packets { # nothing has to come here\n\t\tct state new\n\t}\n")
+	}
 	// NAT needs it too, but says for which packets.
-	if (!fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output")) && !usesState("forward") {
+	if (!fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output") || whole) && !usesState("forward") {
 		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
 		// Older kernels do not see that an address in an instance is local
 		// unless they are asked about the interface.

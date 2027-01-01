@@ -89,6 +89,7 @@ firewall {
   }
   filter TRANSIT { default-action accept; term bad-1.x { from { state invalid; interface eth0; out-interface wg0; } then { discard; } } }
   filter UNUSED { default-action reject; }
+  filter SLOW { term all { then { maximum-rate 64k; accept; } } }
 }`
 
 func TestRenderStructure(t *testing.T) {
@@ -96,7 +97,7 @@ func TestRenderStructure(t *testing.T) {
 	for _, want := range []string{
 		"type filter hook input priority filter; policy accept;\n\t\tiif lo accept\n\t\ticmpv6 type",
 		"type filter hook forward priority filter; policy accept;\n\t\tjump f_TRANSIT\n",
-		"limit l_PROTECT/ping { rate 10/second burst 10 packets; }", "limit name l_PROTECT/ping counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
+		"limit l_PROTECT/ping { rate 10/second burst 10 packets; }", "limit l_SLOW/all { rate over 8000 bytes/second burst 131072 bytes; }", "limit name l_PROTECT/ping counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
 		"chain f_UNUSED {\n\t\tcounter name c_UNUSED/ reject\n\t}",
 		"counter c_TRANSIT/bad-1.x { }",
 	} {
@@ -191,7 +192,7 @@ func TestRealNFT(t *testing.T) {
 		for _, x := range got[1:] {
 			names += fmt.Sprint(x.Name, x.Places, len(x.Terms), " ")
 		}
-		if want := "PROTECT[input output] 4 TRANSIT[forward] 2 UNUSED[] 1 "; got[0].Name != ControlPlane || names != want {
+		if want := "PROTECT[input output] 4 TRANSIT[forward] 2 UNUSED[] 1 SLOW[] 2 "; got[0].Name != ControlPlane || names != want {
 			t.Errorf("filters: %s, want %s", names, want)
 		}
 		bad, def := got[2].Terms[0], got[2].Terms[1]

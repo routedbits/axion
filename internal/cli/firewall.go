@@ -172,6 +172,11 @@ func monitorFirewall(s *Shell, ctx context.Context, x scope) error {
 					key := f.Name + "/" + t.Name
 					rate, bits := m.rate(key, t.Packets, now), 8*m.rate(key+" bytes", t.Bytes, now)
 					row(f.Name, t.Name, fmt.Sprintf("%.0f", rate), si(bits, "bps"), count(t.Packets), s.paint(blue, sparkline(m.history[key], 20)))
+					if t.MaximumRate > 0 {
+						key += " excess"
+						rate, bits := m.rate(key, t.ExcessPackets, now), 8*m.rate(key+" bytes", t.ExcessBytes, now)
+						row("", "  over "+si(float64(t.MaximumRate), "bps"), fmt.Sprintf("%.0f", rate), si(bits, "bps"), count(t.ExcessPackets), s.paint(red, sparkline(m.history[key], 20)))
+					}
 				}
 			}
 		})

@@ -270,20 +270,21 @@ firewall {
   `shaping-rate` on the interface that it leaves through is better: packets wait instead.
 * After a pause, as much as the rate allows in one second may come at once, and 128 KiB more.
 * The rate counts IP packets without the headers of Ethernet, 14 bytes for each.
-* In an `input` or `output` filter, it can also drop BGP of this router. Accept that in a term
-  before.
+* `log` only logs what is below the rate.
+* A `forward` filter does not see what is addressed to the router itself. In an `input` or
+  `output` filter, the limit can also drop BGP, BFD and SSH. Accept those in a term before.
 
 `show firewall forward` has what each term has let through and dropped:
 
 ```
 admin@edge1> show firewall forward
 LIMITS (forward)
-  Term                Action     Packets    Bytes
-  server              next-term  81,230     97.1 MiB
-    over 10.00 Mbps   discard    2,408      3.3 MiB
-  customer            accept     1,234,567  1.5 GiB
-    over 100.00 Mbps  discard    0          0 B
-  (default)           accept     2,345,678  2.9 GiB
+  Term                Action       Packets     Bytes
+  server              next-term     81,230  97.1 MiB
+    over 10.00 Mbps   discard        2,408   3.3 MiB
+  customer            accept     1,234,567   1.5 GiB
+    over 100.00 Mbps  discard            0       0 B
+  (default)           accept     2,345,678   2.9 GiB
 ```
 
 ### Through a WireGuard tunnel

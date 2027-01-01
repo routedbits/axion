@@ -407,8 +407,8 @@ type Term struct {
 	Bytes     uint64 `json:"bytes"`
 	// MaximumRate is in bits per second. What exceeds it is dropped, and not in Packets and Bytes.
 	MaximumRate   uint64 `json:"maximum_rate,omitempty"`
-	ExcessPackets uint64 `json:"excess_packets,omitempty"`
-	ExcessBytes   uint64 `json:"excess_bytes,omitempty"`
+	ExcessPackets uint64 `json:"excess_packets"`
+	ExcessBytes   uint64 `json:"excess_bytes"`
 }
 
 // Rules implements api.Firewall.
