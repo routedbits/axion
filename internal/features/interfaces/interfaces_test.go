@@ -199,6 +199,35 @@ func TestKernelAddresses(t *testing.T) {
 	}
 }
 
+// ownAddress is the link-local address that the kernel has made.
+func ownAddress(t *testing.T, k netif.Kernel, name string) netip.Prefix {
+	t.Helper()
+	links, err := k.Links()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return netif.LinkLocal(find(links, name).MAC)
+}
+
+// TestSmallMTU: the kernel turns IPv6 off, which must not fail the commit.
+func TestSmallMTU(t *testing.T) {
+	testutil.RequireNamespace(t)
+	k := netif.Kernel{}
+	if err := k.Create("dum9", netif.Dummy); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = k.Delete("dum9") }()
+	if err := errors.Join(k.SetUp("dum9", true), k.DelAddress("dum9", ownAddress(t, k, "dum9"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"mtu 1500; family inet6 { address fe80::1/64; address 2001:db8::1/64; }", "mtu 1000;"} {
+		c := parse(t, "interfaces { dum9 { "+text+" } }")
+		if err := (Feature{Net: k}).configure("", List(c)[0]); err != nil {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
 func newKernel() *fakeNet {
 	return &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{
 		{Name: "eth0", Kind: netif.Ethernet, MTU: 1500, Addresses: prefixes("fe80::1/64", "192.0.2.9/24")},
@@ -526,6 +555,7 @@ func TestValidate(t *testing.T) {
 		"wrong family":   {"interfaces { eth0 { family inet { address 2001:db8::1/64; } } }", []string{"does not belong"}},
 		"multicast":      {"interfaces { eth0 { family inet { address 224.0.0.1/32; } } }", []string{"cannot be assigned"}},
 		"duplicate":      {"interfaces { eth0 { family inet { address 192.0.2.1/24; } } eth1 { family inet { address 192.0.2.1/32; } } }", []string{"eth1: address 192.0.2.1 is already used on eth0"}},
+		"LL twice":       {"interfaces { eth0 { family inet6 { address fe80::1/64; address fe80::1/128; } } }", []string{"fe80::1 is already used on eth0"}},
 		"same LL is ok":  {"interfaces { eth0 { family inet6 { address fe80::1/64; } } eth1 { family inet6 { address fe80::1/64; } } }", nil},
 		"small v6 mtu":   {"interfaces { eth0 { mtu 1000; family inet6 { address 2001:db8::1/64; } } }", []string{"1280"}},
 		"wg on ethernet": {"interfaces { eth0 { wireguard { private-key " + k1 + "; } } }", []string{"only wgN"}},

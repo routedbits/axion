@@ -272,10 +272,10 @@ func (Feature) Validate(c *config.Node) []error {
 				if a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
 					fail("address %s cannot be assigned to an interface", p)
 				}
-				if a.IsLinkLocalUnicast() && a.Is6() {
-					continue // unique per link only
-				}
 				here := place{vrf.Of(c, i.Name), a}
+				if a.IsLinkLocalUnicast() && a.Is6() { // unique per link only
+					here.address = a.WithZone(i.Name)
+				}
 				if o, used := owner[here]; used {
 					fail("address %s is already used on %s", a, o)
 				}
@@ -612,6 +612,7 @@ func (f Feature) configure(instance string, i Interface) error {
 		if err := f.Net.SetMTU(i.Name, mtu); err != nil {
 			return fmt.Errorf("mtu %d: %w", mtu, err)
 		}
+		l.MTU = mtu
 	}
 	if err := f.shape(*l, i.Str("shaping-rate")); err != nil {
 		return err
@@ -645,6 +646,9 @@ func (f Feature) configure(instance string, i Interface) error {
 	}
 	return f.syncAddresses(*l, want)
 }
+
+// minMTU6 is the least that the kernel needs for IPv6. Below, it drops all its addresses.
+const minMTU6 = 1280
 
 // syncAddresses adds before it removes, to keep sessions that can survive.
 func (f Feature) syncAddresses(l netif.Link, want []netip.Prefix) error {
@@ -685,7 +689,7 @@ func (f Feature) syncAddresses(l netif.Link, want []netip.Prefix) error {
 	}
 	// Without one, there is no neighbor discovery. The kernel makes its own only when the
 	// link comes up, and not if there was the same already.
-	if own := netif.LinkLocal(l.MAC); gone && !kept && own.IsValid() {
+	if own := netif.LinkLocal(l.MAC); gone && !kept && own.IsValid() && l.MTU >= minMTU6 {
 		add(own)
 	}
 	return errors.Join(errs...)

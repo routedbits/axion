@@ -324,8 +324,10 @@ func (Kernel) DelAddress(name string, a netip.Prefix) error {
 	return withLink(name, func(l netlink.Link) error {
 		n := toIPNet(a)
 		err := netlink.AddrDel(l, &netlink.Addr{IPNet: &n})
-		if errors.Is(err, unix.EADDRNOTAVAIL) {
-			return nil // went away together with its primary address
+		// It went away together with its primary address, or with IPv6, which the kernel
+		// turns off if the MTU is too small.
+		if errors.Is(err, unix.EADDRNOTAVAIL) || errors.Is(err, unix.ENXIO) && a.Addr().Is6() {
+			return nil
 		}
 		return err
 	})
