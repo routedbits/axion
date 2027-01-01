@@ -223,7 +223,6 @@ func (m *Machine) cpu() float64 {
 	return now.percent
 }
 
-// later runs a command after the client got its answer.
 // Reboot restarts the machine after a moment.
 func (m *Machine) Reboot() error { return m.leave(m.System.Reboot) }
 
@@ -238,6 +237,7 @@ func (m *Machine) leave(how func() error) error {
 	return err
 }
 
+// later runs a command after the client got its answer.
 func later(name string) error {
 	path, err := exec.LookPath(name)
 	if err != nil {

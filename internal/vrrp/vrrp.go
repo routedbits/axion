@@ -101,15 +101,16 @@ type Address struct {
 
 // Net is the kernel.
 type Net interface {
-	// Link returns nil if there is no such interface.
-	Link(name string) (*Link, error)
+	// Links returns those of the interfaces that exist.
+	Links(names []string) (map[string]*Link, error)
 	// SetAddress adds an address that goes away by itself, or makes it stay longer.
 	SetAddress(index int, a netip.Addr, lifetime time.Duration) error
 	DeleteAddress(index int, a netip.Addr) error
 	// Send sends a packet to a MAC address.
 	Send(index int, p frame) error
-	// Listen calls hear for everything that others send, until ctx ends.
-	Listen(ctx context.Context, index int, v6 bool, hear func(from netip.Addr, packet []byte)) error
+	// Listen calls ready once it listens, and then hear for everything that others send,
+	// until ctx ends.
+	Listen(ctx context.Context, index int, v6 bool, ready func(), hear func(from netip.Addr, packet []byte)) error
 }
 
 const (
@@ -117,11 +118,13 @@ const (
 	// repeat is how often a router tells everybody that it has the address, once with each
 	// advertisement. Single packets may be lost.
 	repeat = 3
-	retry  = 5 * time.Second
 	// refresh is how often addresses are told to stay.
 	refresh = 3 * time.Second
 	// away is how long this router keeps out after it has given up.
 	away = time.Minute
+	// maxLogs is how much each group may log in a minute. Anybody in the network can make
+	// the state change, and other messages must not get lost.
+	maxLogs = 10
 )
 
 // Agent takes part in all groups.
@@ -135,13 +138,21 @@ type Agent struct {
 	mu      sync.Mutex
 	groups  []Group
 	routers map[key]*router
-	left    time.Time // when this router has given up
+	hears   map[port]int   // the index of the interface where it listens
+	routes  map[route]bool // whether they are there, as far as this is known
+	left    time.Time      // when this router has given up
 	changed chan struct{}
+}
+
+// route is one that groups track.
+type route struct {
+	instance string
+	prefix   netip.Prefix
 }
 
 // New returns an agent that does nothing before Run and Configure.
 func New(log *slog.Logger, parts *supervise.Supervisor, n Net) *Agent {
-	return &Agent{Log: log, Parts: parts, Net: n, routers: map[key]*router{}, changed: make(chan struct{}, 1)}
+	return &Agent{Log: log, Parts: parts, Net: n, routers: map[key]*router{}, hears: map[port]int{}, routes: map[route]bool{}, changed: make(chan struct{}, 1)}
 }
 
 // router is this router in one group.
@@ -152,7 +163,10 @@ type router struct {
 	link    *Link
 	kept    time.Time // the addresses were told to stay
 	tell    int       // how often to tell everybody
-	strange netip.Addr
+	told    time.Time
+	strange time.Time // somebody has shared other addresses
+	minute  time.Time
+	logs    int // since then
 
 	since   time.Time
 	reason  string
@@ -165,9 +179,14 @@ func (a *Agent) Configure(groups []Group) {
 	a.mu.Lock()
 	a.groups = groups
 	a.mu.Unlock()
+	a.again()
+}
+
+// again makes the agent look at everything now.
+func (a *Agent) again() {
 	select {
 	case a.changed <- struct{}{}:
-	default: // one is waiting already
+	default: // it is about to
 	}
 }
 
@@ -240,13 +259,21 @@ type listener struct {
 func (a *Agent) serve(ctx context.Context) {
 	news := make(chan heard, 64)
 	listeners := map[port]listener{}
+	ctx, cancel := context.WithCancel(ctx)
+	asked := make(chan struct{})
+	supervise.Go("vrrp", func() {
+		defer close(asked)
+		a.askRoutes(ctx)
+	})
 	defer func() {
+		cancel()
+		<-asked
 		for _, l := range listeners {
 			l.handle.Stop()
 		}
 	}()
 	for ctx.Err() == nil {
-		a.refresh(ctx, time.Now())
+		a.refresh(time.Now())
 		a.listen(ctx, listeners, news)
 		a.mu.Lock()
 		n := len(a.routers)
@@ -267,6 +294,15 @@ func (a *Agent) serve(ctx context.Context) {
 			case h := <-news:
 				a.hear(h, time.Now())
 			case <-next.C:
+				// Whoever has spoken already is not silent, however late it is.
+				for more := true; more; {
+					select {
+					case h := <-news:
+						a.hear(h, time.Now())
+					default:
+						more = false
+					}
+				}
 				a.tick(time.Now())
 			}
 			next.Stop()
@@ -300,7 +336,8 @@ func (a *Agent) listen(ctx context.Context, open map[port]listener, news chan<- 
 			part += ":inet6"
 		}
 		open[p] = listener{index, a.Parts.Go(ctx, supervise.Part{Name: part, Help: "Hears the other routers that share an address", Run: func(ctx context.Context) error {
-			return a.Net.Listen(ctx, index, p.v6, func(from netip.Addr, b []byte) {
+			defer a.listens(p, 0)
+			return a.Net.Listen(ctx, index, p.v6, func() { a.listens(p, index) }, func(from netip.Addr, b []byte) {
 				what, err := parse(b, from)
 				if err != nil {
 					a.Log.Debug("ignored a packet", "interface", p.name, "from", from, "error", err)
@@ -312,6 +349,59 @@ func (a *Agent) listen(ctx context.Context, open map[port]listener, news chan<- 
 				}
 			})
 		}})}
+	}
+}
+
+// listens remembers where others can be heard. A router that is deaf must not become active.
+func (a *Agent) listens(p port, index int) {
+	a.mu.Lock()
+	a.hears[p] = index
+	if index == 0 {
+		delete(a.hears, p)
+	}
+	a.mu.Unlock()
+	a.again()
+}
+
+// askRoutes looks for the tracked routes until ctx ends. BIRD may take long to answer, which
+// must not keep the router from speaking.
+func (a *Agent) askRoutes(ctx context.Context) {
+	for ctx.Err() == nil {
+		want := map[route]bool{}
+		a.mu.Lock()
+		for _, g := range a.groups {
+			for _, t := range g.Track {
+				if t.Interface == "" {
+					want[route{g.Instance, t.Route}] = true
+				}
+			}
+		}
+		for r := range a.routes {
+			if !want[r] {
+				delete(a.routes, r)
+			}
+		}
+		a.mu.Unlock()
+		for r := range want {
+			ok, err := a.HasRoute(ctx, r.instance, r.prefix)
+			if ctx.Err() != nil {
+				return
+			}
+			a.mu.Lock()
+			old, known := a.routes[r]
+			if err != nil {
+				ok = old // BIRD restarts. What was true before is the best guess
+			}
+			a.routes[r] = ok
+			a.mu.Unlock()
+			if !known || ok != old {
+				a.again()
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(poll):
+		}
 	}
 }
 
@@ -345,8 +435,8 @@ func (a *Agent) hear(h heard, now time.Time) {
 	if r == nil || !r.running || h.from == r.m.local {
 		return
 	}
-	if r.strange != h.from && !same(h.what.addresses, r.Addresses) {
-		r.strange = h.from
+	if now.Sub(r.strange) > time.Hour && !same(h.what.addresses, r.Addresses) {
+		r.strange = now
 		a.log(r).Warn("another router shares other addresses in this group", "router", h.from, "addresses", h.what.addresses)
 	}
 	a.do(r, r.m.hear(now, h.what, h.from), now)
@@ -367,6 +457,12 @@ func (a *Agent) log(r *router) *slog.Logger {
 func (a *Agent) state(r *router, state, why string, now time.Time) {
 	r.since, r.reason = now, why
 	r.changes++
+	if now.Sub(r.minute) >= time.Minute {
+		r.minute, r.logs = now, 0
+	}
+	if r.logs++; r.logs > maxLogs {
+		return
+	}
 	a.log(r).Info("state has changed", "state", state, "reason", why)
 }
 
@@ -378,7 +474,7 @@ func (a *Agent) do(r *router, x action, now time.Time) {
 		}
 	}
 	if x.Active {
-		r.tell = repeat
+		r.tell, r.told = repeat, time.Time{}
 		a.state(r, Active, x.Why, now)
 		failed("cannot add the address", a.keep(r, now))
 	}
@@ -401,8 +497,12 @@ func (a *Agent) do(r *router, x action, now time.Time) {
 	if !r.running || !r.m.active {
 		return
 	}
-	if r.tell > 0 {
+	if x.Claim {
+		r.tell = repeat
+	}
+	if r.tell > 0 && now.Sub(r.told) >= r.Interval*9/10 {
 		r.tell--
+		r.told = now
 		for _, v := range r.Addresses {
 			if err := a.Net.Send(r.link.Index, claim(v, r.link.MAC)); err != nil {
 				a.log(r).Debug("cannot send", "error", err)
@@ -440,12 +540,25 @@ func (a *Agent) halt(r *router, why string) {
 }
 
 // refresh compares the groups with the configuration and the interfaces.
-func (a *Agent) refresh(ctx context.Context, now time.Time) {
+func (a *Agent) refresh(now time.Time) {
 	a.mu.Lock()
 	groups := slices.Clone(a.groups)
 	a.mu.Unlock()
-	// This may take a while, during which others have to be heard.
-	missing := a.missing(ctx, groups)
+	var names []string
+	for _, g := range groups {
+		names = append(names, g.Interface)
+		for _, t := range g.Track {
+			if t.Interface != "" {
+				names = append(names, t.Interface)
+			}
+		}
+	}
+	slices.Sort(names)
+	links, err := a.Net.Links(slices.Compact(names))
+	if err != nil {
+		a.Log.Warn("cannot read the interfaces", "error", err)
+		return // the next time
+	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -459,7 +572,7 @@ func (a *Agent) refresh(ctx context.Context, now time.Time) {
 			delete(a.routers, k)
 		}
 	}
-	for i, g := range groups {
+	for _, g := range groups {
 		r := a.routers[g.key()]
 		if r == nil {
 			r = &router{since: now, reason: "starting"}
@@ -468,56 +581,39 @@ func (a *Agent) refresh(ctx context.Context, now time.Time) {
 		a.adjust(r, g, now)
 		r.missing = nil
 		priority := int(g.Priority)
-		for _, t := range missing[i] {
+		missing, known := a.missing(g, links)
+		if !known && !r.running {
+			continue // a router that starts must not give up addresses because of this
+		}
+		for _, t := range missing {
 			r.missing = append(r.missing, t.String())
 			if priority -= t.Cost; t.Cost == 0 {
 				priority = 1
 			}
 		}
 		r.m.setPriority(now, uint8(max(priority, 1)))
-		a.watch(r, now)
+		a.watch(r, links[g.Interface], now)
 	}
 }
 
-// missing lists what each group tracks and does not have.
-func (a *Agent) missing(ctx context.Context, groups []Group) [][]Track {
-	out := make([][]Track, len(groups))
-	type question struct {
-		instance string
-		Track
-	}
-	answers := map[question]bool{}
-	for i, g := range groups {
-		for _, t := range g.Track {
-			q := question{g.Instance, t}
-			q.Cost = 0
-			gone, known := answers[q]
-			if !known {
-				if t.Interface != "" {
-					l, err := a.Net.Link(t.Interface)
-					gone = err == nil && (l == nil || !l.Running)
-				} else {
-					ok, err := a.HasRoute(ctx, g.Instance, t.Route)
-					if gone = !ok; err != nil {
-						// BIRD restarts. What was true before is the best guess.
-						gone = a.wasMissing(g.key(), t)
-					}
-				}
-				answers[q] = gone
-			}
-			if gone {
-				out[i] = append(out[i], t)
-			}
+// missing lists what a group tracks and does not have. At the start, this may not be known.
+func (a *Agent) missing(g Group, links map[string]*Link) (out []Track, known bool) {
+	known = true
+	for _, t := range g.Track {
+		var there bool
+		if t.Interface != "" {
+			l := links[t.Interface]
+			there = l != nil && l.Running
+		} else {
+			var answered bool
+			there, answered = a.routes[route{g.Instance, t.Route}]
+			known = known && answered
+		}
+		if !there {
+			out = append(out, t)
 		}
 	}
-	return out
-}
-
-func (a *Agent) wasMissing(k key, t Track) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	r := a.routers[k]
-	return r == nil || slices.Contains(r.missing, t.String()) // at the start, nothing is there yet
+	return out, known
 }
 
 // adjust takes over a changed configuration.
@@ -535,18 +631,13 @@ func (a *Agent) adjust(r *router, g Group, now time.Time) {
 			}
 		}
 	}
-	r.tell, r.kept, r.m.next = repeat, time.Time{}, now
+	r.tell, r.told, r.kept, r.m.next = repeat, time.Time{}, time.Time{}, now
 }
 
 // watch starts or stops a router with its interface.
-func (a *Agent) watch(r *router, now time.Time) {
+func (a *Agent) watch(r *router, l *Link, now time.Time) {
 	if now.Sub(a.left) < away {
 		return
-	}
-	l, err := a.Net.Link(r.Interface)
-	if err != nil {
-		a.log(r).Debug("cannot read the interface", "error", err)
-		return // the next time
 	}
 	var local netip.Addr
 	if l != nil {
@@ -565,10 +656,17 @@ func (a *Agent) watch(r *router, now time.Time) {
 		a.halt(r, "the interface is down")
 		r.link = l
 		return
+	case a.hears[port{r.Interface, r.V6}] != l.Index:
+		a.halt(r, "cannot hear the other routers yet")
+		r.link = l
+		return
 	case !local.IsValid():
 		a.halt(r, "this router has no address in the network")
 		r.link = l
 		return
+	}
+	if r.link != nil && r.link.MAC.String() != l.MAC.String() {
+		r.tell, r.told = repeat, time.Time{}
 	}
 	r.link = l
 	r.m.local = local
@@ -594,7 +692,8 @@ func (a *Agent) watch(r *router, now time.Time) {
 func (l *Link) local(shared []netip.Addr) netip.Addr {
 	for _, a := range l.Addresses {
 		x := a.Addr()
-		if slices.Contains(shared, x) || x.Is6() != shared[0].Is6() || a.Temporary && x.Is4() {
+		// Shared addresses, also those of other groups, and those of DHCP are temporary.
+		if a.Temporary || x.Is6() != shared[0].Is6() {
 			continue
 		}
 		if x.Is6() && x.IsLinkLocalUnicast() || x.Is4() && a.Contains(shared[0]) {

@@ -37,8 +37,9 @@ func TestKernel(t *testing.T) {
 	shared := map[bool][]netip.Addr{false: {netip.MustParseAddr("203.0.113.1")}, true: {netip.MustParseAddr("fe80::1"), netip.MustParseAddr("2001:db8:86::1")}}
 	k := Kernel{}
 	has := func(name string) bool {
-		l, err := k.Link(name)
+		links, err := k.Links([]string{name})
 		must(err)
+		l := links[name]
 		return l != nil && l.has(shared[false]) && l.has(shared[true])
 	}
 	eventually := func(what string, f func() bool) {
@@ -69,7 +70,11 @@ func TestKernel(t *testing.T) {
 	defer stopB()
 	eventually("b does not hear a", func() bool {
 		l := b.Status()
-		return len(l) == 2 && l[0].Router == "203.0.113.2" && netip.MustParseAddr(l[1].Router).IsLinkLocalUnicast()
+		if len(l) < 2 {
+			return false
+		}
+		from, err := netip.ParseAddr(l[1].Router)
+		return err == nil && l[0].Router == "203.0.113.2" && from.IsLinkLocalUnicast() && from != shared[true][0]
 	})
 	time.Sleep(time.Second)
 	if has("eth87") || !has("eth86") {
@@ -77,8 +82,12 @@ func TestKernel(t *testing.T) {
 	}
 
 	// The router itself speaks from its own address.
-	l, err := k.Link("eth86")
+	links, err := k.Links([]string{"eth86", "eth88"})
 	must(err)
+	if links["eth88"] != nil {
+		t.Errorf("there is no eth88: %+v", links["eth88"])
+	}
+	l := links["eth86"]
 	if !slices.ContainsFunc(l.Addresses, func(x Address) bool { return x.Addr() == shared[false][0] && x.Bits() == 32 && x.Temporary }) {
 		t.Errorf("%+v", l.Addresses)
 	}
@@ -97,15 +106,12 @@ func TestKernel(t *testing.T) {
 	stopA()
 	eventually("b does not take over", func() bool { return has("eth87") })
 	eventually("the addresses stay for ever", func() bool {
-		l, err := k.Link("eth86")
-		return err == nil && !slices.ContainsFunc(l.Addresses, func(x Address) bool { return slices.Contains(append(shared[true], shared[false]...), x.Addr()) })
+		l, err := k.Links([]string{"eth86"})
+		return err == nil && !slices.ContainsFunc(l["eth86"].Addresses, func(x Address) bool { return slices.Contains(append(shared[true], shared[false]...), x.Addr()) })
 	})
 	b.Configure(nil)
 	eventually("b keeps the addresses", func() bool { return !has("eth87") })
 
-	if l, err := k.Link("eth88"); l != nil || err != nil {
-		t.Errorf("%+v %v", l, err)
-	}
 	if err := k.DeleteAddress(ends["eth86"].Attrs().Index, shared[false][0]); err != nil {
 		t.Errorf("an address that is not there: %v", err)
 	}

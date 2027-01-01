@@ -37,6 +37,8 @@ type Feature struct {
 	Names Names
 	// Gateways, if set, knows which gateways do not answer.
 	Gateways Gateways
+	// LinkLocal, if set, knows the address that the kernel gives an interface.
+	LinkLocal func(ifname string) netip.Addr
 }
 
 // Gateways watches the gateways of static routes.
@@ -74,7 +76,11 @@ func (f Feature) Apply(ctx context.Context, c *config.Node) error {
 		f.Gateways.Configure(gatewayChecks(c))
 		down = f.Gateways.Down
 	}
-	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down))
+	linkLocal := lookup(unknown)
+	if f.LinkLocal != nil {
+		linkLocal = f.LinkLocal
+	}
+	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down, linkLocal))
 }
 
 func unknown(string) netip.Addr { return netip.Addr{} }

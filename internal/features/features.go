@@ -2,6 +2,8 @@
 package features
 
 import (
+	"net/netip"
+
 	"github.com/routedbits/axion/internal/backup"
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/engine"
@@ -62,12 +64,25 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		fw,
 		translation,
 		ifs,
-		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, LinkLocal: linkLocal(b.Net)},
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},
 		guestfeature.Feature{Configure: b.Guest},
 		lldpfeature.Feature{Configure: b.LLDP},
 		vrrpfeature.Feature{Configure: b.VRRP},
+	}
+}
+
+// linkLocal finds the address that the kernel makes from the MAC address of an interface.
+func linkLocal(n netif.Backend) func(string) netip.Addr {
+	return func(name string) netip.Addr {
+		links, _ := n.Links() // without them, BIRD chooses
+		for _, l := range links {
+			if l.Name == name {
+				return netif.LinkLocal(l.MAC).Addr()
+			}
+		}
+		return netip.Addr{}
 	}
 }

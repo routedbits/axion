@@ -40,22 +40,31 @@ func (s *segment) host(n byte) *host {
 	return h
 }
 
-func (h *host) Link(name string) (*Link, error) {
+func (h *host) Links(names []string) (map[string]*Link, error) {
 	h.net.mu.Lock()
 	defer h.net.mu.Unlock()
+	out := map[string]*Link{}
+	for _, name := range names {
+		out[name] = h.link(name)
+	}
+	return out, nil
+}
+
+func (h *host) link(name string) *Link {
 	l := &Link{Index: int(name[3]-'0') + 1, MAC: h.mac, Running: !h.down[name]}
 	if name != "eth1" {
-		return l, nil
+		return l
 	}
 	for _, p := range h.own {
 		l.Addresses = append(l.Addresses, Address{Prefix: p})
 	}
 	for a, until := range h.shared {
 		if time.Now().Before(until) {
-			l.Addresses = append(l.Addresses, Address{netip.PrefixFrom(a, a.BitLen()), true})
+			// The kernel lists the newest one first.
+			l.Addresses = slices.Insert(l.Addresses, 0, Address{netip.PrefixFrom(a, a.BitLen()), true})
 		}
 	}
-	return l, nil
+	return l
 }
 
 func (h *host) SetAddress(_ int, a netip.Addr, d time.Duration) error {
@@ -89,17 +98,22 @@ func (h *host) Send(_ int, p frame) error {
 		return nil
 	}
 	for _, o := range h.net.hosts {
-		if f := o.hear[v6]; o != h && !o.down["eth1"] && f != nil {
+		if f := o.hear[v6]; o != h && !o.down["eth1"] && !o.down["deaf"] && f != nil {
 			f(from, b)
 		}
 	}
 	return nil
 }
 
-func (h *host) Listen(ctx context.Context, _ int, v6 bool, hear func(netip.Addr, []byte)) error {
+func (h *host) Listen(ctx context.Context, _ int, v6 bool, ready func(), hear func(netip.Addr, []byte)) error {
 	h.net.mu.Lock()
+	if h.down["listen"] {
+		h.net.mu.Unlock()
+		return errors.New("out of memory")
+	}
 	h.hear[v6] = hear
 	h.net.mu.Unlock()
+	ready()
 	<-ctx.Done()
 	h.net.mu.Lock()
 	delete(h.hear, v6)
@@ -137,8 +151,13 @@ func daemon(t *testing.T, h *host, g []Group) (*Agent, func()) {
 	a := New(slog.New(slog.DiscardHandler), &supervise.Supervisor{}, h)
 	a.HasRoute = func(context.Context, string, netip.Prefix) (bool, error) {
 		h.net.mu.Lock()
-		defer h.net.mu.Unlock()
-		return !h.down["route"], nil
+		there, slow := !h.down["route"], h.down["bird"]
+		h.net.mu.Unlock()
+		if slow {
+			time.Sleep(2 * time.Second)
+			return false, errors.New("timeout")
+		}
+		return there, nil
 	}
 	a.Configure(g)
 	done := make(chan struct{})
@@ -212,6 +231,32 @@ func TestAgent(t *testing.T) {
 		time.Sleep(6 * time.Second)
 		want("the cable is back", 11)
 
+		// BIRD does not answer for a while, on either side.
+		before = h1.changes + h2.changes
+		for _, h := range s.hosts {
+			set(h, "bird", true)
+			time.Sleep(30 * time.Second)
+			set(h, "bird", false)
+			time.Sleep(time.Second)
+		}
+		if got := h1.changes + h2.changes; got != before {
+			t.Errorf("%d changes of addresses while BIRD is slow", got-before)
+		}
+
+		// Some packets are lost, so the other one takes the address for a moment. Hosts have to
+		// hear again who has it.
+		set(h2, "deaf", true)
+		time.Sleep(4500 * time.Millisecond)
+		want("h2 hears nothing", 11, 12)
+		set(h2, "deaf", false)
+		time.Sleep(5 * time.Second)
+		want("h2 hears again", 11)
+		s.mu.Lock()
+		if last := s.claims[len(s.claims)-1]; last != h1.own[0].Addr() {
+			t.Errorf("hosts believe that %v has the address", last)
+		}
+		s.mu.Unlock()
+
 		// Before a reboot, nobody has to wait.
 		a1.GiveUp()
 		time.Sleep(time.Second)
@@ -246,6 +291,73 @@ func TestAgent(t *testing.T) {
 		time.Sleep(5 * time.Second)
 		want("again", 12)
 	})
+}
+
+// TestDeaf: who cannot hear the others does not take the address from them.
+func TestDeaf(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		h := s.host(11)
+		h.down["listen"] = true
+		a, stop := daemon(t, h, group(200))
+		time.Sleep(10 * time.Second)
+		if l := a.Status(); s.holders(gateway4) != nil || l[0].State != Down || l[0].Reason != "cannot hear the other routers yet" {
+			t.Errorf("%+v", l)
+		}
+		s.mu.Lock()
+		delete(h.down, "listen")
+		s.mu.Unlock()
+		time.Sleep(6 * time.Minute)
+		if s.holders(gateway4) == nil {
+			t.Errorf("still deaf: %+v", a.Status())
+		}
+		stop()
+	})
+}
+
+// TestHostility: whoever makes the state change all the time does not fill the log.
+func TestHostility(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		h, stranger := s.host(11), s.host(66)
+		log := &lines{}
+		a := New(slog.New(slog.NewTextHandler(log, nil)), &supervise.Supervisor{}, h)
+		a.Configure(group(200)[:1])
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { a.Run(ctx); close(done) }()
+		time.Sleep(5 * time.Second)
+		for i := range 3000 {
+			from := netip.AddrFrom4([4]byte{192, 0, 2, byte(60 + i%5)})
+			_ = stranger.Send(0, packet(from, advertisement{id: 10, priority: 255, interval: 10 * time.Millisecond, addresses: []netip.Addr{from}}.bytes(from)))
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(10 * time.Second)
+		stop()
+		<-done
+		if log.n > 2*maxLogs+5 || log.n < 3 {
+			t.Errorf("%d messages in a minute", log.n)
+		}
+		if l := a.Status(); l[0].State != Active {
+			t.Errorf("%+v", l)
+		}
+	})
+}
+
+type lines struct{ n int }
+
+func (l *lines) Write(b []byte) (int, error) { l.n++; return len(b), nil }
+
+// TestSecondGroup: a router speaks from its own address, not from that of another group.
+func TestSecondGroup(t *testing.T) {
+	s := &segment{}
+	h := s.host(11)
+	if err := h.SetAddress(0, gateway6, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.link("eth1").local([]netip.Addr{netip.MustParseAddr("fe80::2")}); got != h.own[1].Addr() {
+		t.Errorf("speaks from %v", got)
+	}
 }
 
 // TestFrames: what we send is what we understand.

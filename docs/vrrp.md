@@ -75,7 +75,7 @@ eth1       10     2001:db8:10::1  standby  5m   50        fe80::5054:ff:fe12:345
 ```
 
 `show vrrp detail` also tells why the state has changed, and what is missing. Each change
-is in the log. The metrics are `axion_vrrp_state`, `axion_vrrp_priority` and
+is in the log, but not more than 10 a minute. The metrics are `axion_vrrp_state`, `axion_vrrp_priority` and
 `axion_vrrp_changes_total`.
 
 ## What to know
@@ -88,8 +88,9 @@ is in the log. The metrics are `axion_vrrp_state`, `axion_vrrp_priority` and
 * The shared address moves without a MAC address of its own. The router that takes over
   tells all hosts its MAC address, which they have to accept. Nearly all do. In return, it works
   on virtual machines without changes to the hypervisor.
-* A commit that changes something else, and a restart of the management daemon, do not move
-  the address. Before a reboot, the router passes it on.
+* A commit that changes something else does not move the address, nor does a restart of the
+  management daemon, which takes some seconds: with an `advertise-interval` below 1000,
+  another router takes over meanwhile. Before a reboot, the router passes it on.
 * Services of the router, such as SSH, can be reached through the shared address. That is
   a different router from time to time, so manage routers by their own addresses.
 * [Router advertisements](interfaces.md#addresses-for-hosts) announce each router by its own address, and do not

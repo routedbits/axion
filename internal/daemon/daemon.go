@@ -109,6 +109,9 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	}
 	select {
 	case <-ctx.Done():
+		if container { // elsewhere, the daemon comes back
+			p.vrrp.GiveUp()
+		}
 		return nil
 	case err := <-errs:
 		if errors.Is(err, http.ErrServerClosed) {

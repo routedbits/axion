@@ -9,6 +9,8 @@ import (
 type action struct {
 	// Active means to take the address, Passive to give it up.
 	Active, Passive bool
+	// Claim means that somebody else may have told everybody that it has the address.
+	Claim bool
 	// Send is the priority to send, if it is not nil.
 	Send *uint8
 	// Why is for people, if the state has changed.
@@ -107,7 +109,7 @@ func (m *machine) hear(now time.Time, a advertisement, from netip.Addr) action {
 	// Also if it gives up: others may have to hear who is there.
 	m.next = now.Add(m.interval)
 	p := m.priority
-	return action{Send: &p}
+	return action{Send: &p, Claim: true}
 }
 
 // stop gives the address to somebody else at once.

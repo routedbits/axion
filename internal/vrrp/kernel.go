@@ -19,30 +19,35 @@ import (
 // routers active.
 type Kernel struct{}
 
-// Link implements Net.
-func (Kernel) Link(name string) (*Link, error) {
-	l, err := netlink.LinkByName(name)
-	if errors.As(err, new(netlink.LinkNotFoundError)) {
-		return nil, nil
+// Links implements Net.
+func (Kernel) Links(names []string) (map[string]*Link, error) {
+	links, indexes := map[string]*Link{}, map[int]*Link{}
+	for _, name := range names {
+		l, err := netlink.LinkByName(name)
+		if errors.As(err, new(netlink.LinkNotFoundError)) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		at := l.Attrs()
+		links[name] = &Link{Index: at.Index, MAC: at.HardwareAddr, Running: at.RawFlags&unix.IFF_RUNNING != 0 && len(at.HardwareAddr) == 6}
+		indexes[at.Index] = links[name]
 	}
-	if err != nil {
-		return nil, err
-	}
-	at := l.Attrs()
-	out := &Link{Index: at.Index, MAC: at.HardwareAddr, Running: at.RawFlags&unix.IFF_RUNNING != 0 && len(at.HardwareAddr) == 6}
-	addrs, err := netlink.AddrList(l, netlink.FAMILY_ALL)
+	addrs, err := netlink.AddrList(nil, netlink.FAMILY_ALL)
 	if err != nil {
 		return nil, err
 	}
 	for _, a := range addrs {
+		out := indexes[a.LinkIndex]
 		ip, ok := netip.AddrFromSlice(a.IP)
-		if !ok {
+		if !ok || out == nil {
 			continue
 		}
 		bits, _ := a.Mask.Size()
 		out.Addresses = append(out.Addresses, Address{netip.PrefixFrom(ip.Unmap(), bits), a.Flags&unix.IFA_F_PERMANENT == 0})
 	}
-	return out, nil
+	return links, nil
 }
 
 func address(a netip.Addr) *netlink.Addr {
@@ -92,7 +97,7 @@ func (Kernel) Send(index int, p frame) error {
 const maxPackets = 500
 
 // Listen implements Net.
-func (Kernel) Listen(ctx context.Context, index int, v6 bool, hear func(netip.Addr, []byte)) error {
+func (Kernel) Listen(ctx context.Context, index int, v6 bool, ready func(), hear func(netip.Addr, []byte)) error {
 	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, 0)
 	if err != nil {
 		return fmt.Errorf("open a socket: %w", err)
@@ -114,6 +119,7 @@ func (Kernel) Listen(ctx context.Context, index int, v6 bool, hear func(netip.Ad
 		defer func() { _ = unix.Close(member) }()
 	}
 	defer context.AfterFunc(ctx, func() { _ = file.Close() })()
+	ready()
 	buf := make([]byte, 1600)
 	second, packets := time.Now(), 0
 	for {
