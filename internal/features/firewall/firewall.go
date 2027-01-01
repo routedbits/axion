@@ -94,17 +94,18 @@ func (*Feature) Validate(c *config.Node) []error {
 		for _, t := range f.Entries("term") {
 			fail := func(msg string) { errs = append(errs, fmt.Errorf("firewall filter %s term %s: %s", f.Key, t.Key, msg)) }
 			from, then := t.Get("from"), t.Get("then")
-			if then == nil {
+			switch {
+			case then == nil:
 				fail("has no action")
-			} else if n := count(then, "accept", "discard", "reject", "next-term"); n > 1 {
+			case count(then, "accept", "discard", "reject", "next-term") > 1:
 				fail("accept, discard, reject and next-term exclude each other")
-			} else if then.Has("dscp") && count(then, "discard", "reject") > 0 {
+			case then.Has("dscp") && count(then, "discard", "reject") > 0:
 				fail("dscp has no effect on packets that are dropped")
-			} else if then.Has("maximum-rate") && count(then, "discard", "reject") > 0 {
+			case then.Has("maximum-rate") && count(then, "discard", "reject") > 0:
 				fail("maximum-rate has no effect if all packets are dropped")
-			} else if then.Has("maximum-rate") && from.Has("limit") {
+			case then.Has("maximum-rate") && from.Has("limit"):
 				fail("limit and maximum-rate exclude each other")
-			} else if maximumRate(t) > 100e9 { // the kernel overflows soon after
+			case maximumRate(t) > 100e9: // the kernel overflows soon after
 				fail("maximum-rate can be up to 100g")
 			}
 			if count(from, "source-port", "destination-port") > 0 {

@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -77,58 +78,85 @@ func TestRateOfFragments(t *testing.T) {
 	k := netif.Kernel{}
 	check(netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth48"}, PeerName: "eth49"}))
 	t.Cleanup(func() { _ = k.Delete("eth48") })
-	check(k.SetUp("eth49", true))
-	check(k.SetUp("eth48", true))
-	check(k.AddAddress("eth48", netip.MustParsePrefix("10.9.48.1/24")))
 	check(netlink.LinkAdd(&netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "eth58"}}))
 	t.Cleanup(func() { _ = k.Delete("eth58") })
-	check(k.SetUp("eth58", true))
-	check(k.AddAddress("eth58", netip.MustParsePrefix("10.9.58.1/24")))
-	if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); err != nil || string(b) != "1\n" {
-		t.Skip("the container does not forward packets")
+	for _, name := range []string{"eth49", "eth48", "eth58"} {
+		check(k.SetUp(name, true))
 	}
-	f := New(nft.Exec)
-	check(f.Apply(t.Context(), parse(t, `firewall { control-plane disable; forward F; filter F { default-action accept;
-  term slow { from { protocol udp; destination-port 7; } then { maximum-rate 64k; accept; } } } }`)))
-	t.Cleanup(func() { _ = New(nft.Exec).Apply(t.Context(), parse(t, "")) })
+	eth48, eth49 := must1(netlink.LinkByName("eth48")), must1(netlink.LinkByName("eth49"))
+	check(k.AddAddress("eth48", netip.MustParsePrefix("10.9.48.1/24")))
+	check(k.AddAddress("eth58", netip.MustParsePrefix("10.9.58.1/24")))
+	check(netlink.AddrAdd(eth48, &netlink.Addr{IPNet: &net.IPNet{IP: net.ParseIP("2001:db8:48::1"), Mask: net.CIDRMask(64, 128)}, Flags: unix.IFA_F_NODAD}))
 
 	s, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW|unix.SOCK_CLOEXEC, 0)
 	check(err)
 	defer func() { _ = unix.Close(s) }()
-	fragment := func(id uint16, offset int, more bool) []byte {
-		b := make([]byte, 14+20+1400)
-		copy(b, must1(netlink.LinkByName("eth48")).Attrs().HardwareAddr)
-		b[12] = 8 // IPv4
-		ip := b[14:]
-		ip[0], ip[8], ip[9] = 0x45, 64, unix.IPPROTO_UDP
-		binary.BigEndian.PutUint16(ip[2:], 1420)
-		binary.BigEndian.PutUint16(ip[4:], id)
-		binary.BigEndian.PutUint16(ip[6:], uint16(offset/8))
-		if more {
-			ip[6] |= 0x20
+	// fragment is one of two with 1400 bytes each, the first has the ports.
+	fragment := func(to netip.Addr, id uint16, first bool) []byte {
+		b := append(bytes.Clone(eth48.Attrs().HardwareAddr), make([]byte, 6)...)
+		offset := uint16(0x2000) // more will follow
+		if !first {
+			offset = 1400 / 8
 		}
-		copy(ip[12:], []byte{10, 9, 48, 2, 10, 9, 58, 2})
-		sum := uint32(0)
-		for i := 0; i < 20; i += 2 {
-			sum += uint32(binary.BigEndian.Uint16(ip[i:]))
+		if to.Is4() {
+			ip := binary.BigEndian.AppendUint16([]byte{0x45, 0}, 1420)
+			ip = binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(ip, id), offset)
+			ip = append(ip, 64, unix.IPPROTO_UDP, 0, 0, 10, 9, 48, 2)
+			ip = append(ip, to.AsSlice()...)
+			sum := uint32(0)
+			for i := 0; i < 20; i += 2 {
+				sum += uint32(binary.BigEndian.Uint16(ip[i:]))
+			}
+			binary.BigEndian.PutUint16(ip[10:], ^uint16(sum+sum>>16))
+			b = append(append(b, 0x08, 0x00), ip...)
+		} else {
+			more := uint16(1)
+			if !first {
+				more = 1400
+			}
+			b = binary.BigEndian.AppendUint16(append(b, 0x86, 0xdd, 0x60, 0, 0, 0), 1408)
+			b = append(append(b, unix.IPPROTO_FRAGMENT, 64), net.ParseIP("2001:db8:48::2")...)
+			b = binary.BigEndian.AppendUint16(append(append(b, to.AsSlice()...), unix.IPPROTO_UDP, 0), more)
+			b = binary.BigEndian.AppendUint16(append(b, 0, 0), id)
 		}
-		binary.BigEndian.PutUint16(ip[10:], ^uint16(sum+sum>>16))
-		if offset == 0 {
-			binary.BigEndian.PutUint16(ip[22:], 7)
-			binary.BigEndian.PutUint16(ip[24:], 2800)
+		data := make([]byte, 1400)
+		if first {
+			binary.BigEndian.PutUint16(data[2:], 7)
+			binary.BigEndian.PutUint16(data[4:], 2800)
+			data[6] = 1 // a checksum that is wrong, which nobody looks at before the filter
 		}
-		return b
+		return append(b, data...)
 	}
-	to := &unix.SockaddrLinklayer{Ifindex: must1(netlink.LinkByName("eth49")).Attrs().Index}
-	for id := range uint16(200) {
-		check(unix.Sendto(s, fragment(id, 0, true), 0, to))
-		check(unix.Sendto(s, fragment(id, 1400, false), 0, to))
-	}
-	time.Sleep(100 * time.Millisecond)
-	l, err := f.Filters(t.Context())
-	check(err)
-	slow, rest := l[len(l)-1].Terms[0], l[len(l)-1].Terms[1]
-	if n := slow.Packets + slow.ExcessPackets; n != 200 || slow.ExcessPackets == 0 || rest.Packets > 20 {
-		t.Errorf("%+v, others %+v", slow, rest)
+	t.Cleanup(func() { _ = New(nft.Exec).Apply(t.Context(), parse(t, "")) })
+	for _, x := range []struct{ hook, to string }{{"forward", "10.9.58.2"}, {"input", "2001:db8:48::1"}, {"input", "10.9.48.1"}} {
+		if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); x.hook == "forward" && (err != nil || string(b) != "1\n") {
+			t.Log("the container does not forward packets")
+			continue
+		}
+		f := New(nft.Exec)
+		check(f.Apply(t.Context(), parse(t, `firewall { control-plane disable; `+x.hook+` F; filter F { default-action accept;
+  term slow { from { protocol udp; destination-port 7; } then { maximum-rate 64k; accept; } } } }`)))
+		for id := range uint16(200) {
+			for _, first := range []bool{true, false} {
+				check(unix.Sendto(s, fragment(netip.MustParseAddr(x.to), id, first), 0, &unix.SockaddrLinklayer{Ifindex: eth49.Attrs().Index}))
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		l, err := f.Filters(t.Context())
+		check(err)
+		slow, rest := l[len(l)-1].Terms[0], l[len(l)-1].Terms[1]
+		if n := slow.Packets + slow.ExcessPackets; n != 200 || slow.ExcessPackets == 0 || rest.Packets > 20 {
+			t.Errorf("%s: %+v, others %+v", x.to, slow, rest)
+		}
+		// Joining them must not fill the table of connections.
+		for _, family := range []netlink.InetFamily{unix.AF_INET, unix.AF_INET6} {
+			flows, err := netlink.ConntrackTableList(netlink.ConntrackTable, family)
+			check(err)
+			for _, flow := range flows { // those of other tests may still be there
+				if flow.Forward.DstIP.Equal(net.ParseIP(x.to)) {
+					t.Errorf("%s: connection %v", x.to, flow)
+				}
+			}
+		}
 	}
 }
