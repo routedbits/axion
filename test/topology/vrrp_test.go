@@ -65,9 +65,9 @@ ip route replace default via 10.91.50.100; ip -6 route replace default via fe80:
 	docker(t, "pause", prefix+"a")
 	n.shows("b", "show vrrp", " active ")
 	n.until("h uses b", func() (bool, string) {
-		out := docker(t, "exec", prefix+"h", "ip", "neigh") + docker(t, "exec", prefix+"b", "ip", "-br", "link", "show", "eth2")
-		f := strings.Fields(out[strings.LastIndex(out, "eth2"):])
-		return strings.Count(out, f[2]) >= 3, out
+		neighbors := docker(t, "exec", prefix+"h", "ip", "neigh")
+		mac := strings.TrimSpace(docker(t, "exec", prefix+"b", "cat", "/sys/class/net/eth2/address"))
+		return strings.Count(neighbors, mac) >= 2, neighbors + mac
 	})
 	docker(t, "unpause", prefix+"a")
 	reaches("a works again", "a", "b")
