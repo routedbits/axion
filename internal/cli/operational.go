@@ -660,6 +660,12 @@ func showWireGuard(s *Shell, ctx context.Context) error {
 	return s.show(l, func() {
 		for _, t := range l {
 			s.printf("%s: port %d, public key %s\n", t.Name, t.ListenPort, t.PublicKey)
+			if t.Instance != "" {
+				s.printf("  Routing instance: %s\n", t.Instance)
+			}
+			for _, a := range t.Sources {
+				s.printf("  Source: %s%s\n", a.Address, map[bool]string{true: ", no interface has this address"}[a.Missing])
+			}
 			for _, p := range t.Peers {
 				seen := "never"
 				if !p.LastHandshake.IsZero() {

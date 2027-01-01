@@ -173,6 +173,7 @@ func withLink(name string, f func(netlink.Link) error) error {
 const (
 	// Both are lower than any route that may be configured.
 	lastResort     = 4278198272
+	markRule       = 900 // and the next one, before the rule of the instances, which has 1000
 	localRule      = 32765
 	defaultRuleOld = 0
 )
@@ -328,19 +329,24 @@ func (Kernel) SetTunnel(name string, t Tunnel) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := tunnelConfig(t, dev.Peers)
+	cfg, err := tunnelConfig(t, dev)
 	if err != nil {
 		return err
 	}
 	return c.ConfigureDevice(name, cfg)
 }
 
-func tunnelConfig(t Tunnel, current []wgtypes.Peer) (wgtypes.Config, error) {
+func tunnelConfig(t Tunnel, current *wgtypes.Device) (wgtypes.Config, error) {
 	key, err := wgtypes.ParseKey(t.PrivateKey)
 	if err != nil {
 		return wgtypes.Config{}, err
 	}
 	cfg := wgtypes.Config{PrivateKey: &key}
+	// Even the same mark makes the kernel forget which of our addresses the
+	// peers use.
+	if mark := int(t.Mark); mark != current.FirewallMark {
+		cfg.FirewallMark = &mark
+	}
 	if t.ListenPort != 0 {
 		cfg.ListenPort = &t.ListenPort
 	}
@@ -369,7 +375,7 @@ func tunnelConfig(t Tunnel, current []wgtypes.Peer) (wgtypes.Config, error) {
 		wanted[pub] = true
 		cfg.Peers = append(cfg.Peers, pc)
 	}
-	for _, p := range current {
+	for _, p := range current.Peers {
 		if !wanted[p.PublicKey] {
 			cfg.Peers = append(cfg.Peers, wgtypes.PeerConfig{PublicKey: p.PublicKey, Remove: true})
 		}

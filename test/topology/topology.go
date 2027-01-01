@@ -63,7 +63,8 @@ func start(t *testing.T, routers map[string]string, links ...link) network {
 			_ = exec.Command("docker", "rm", "-fv", name).Run()
 		})
 		docker(t, slices.Concat([]string{"create", "--name", name, "--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST",
-			"--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv6.conf.all.forwarding=1"}, interfaces[r], []string{image})...)
+			"--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv6.conf.all.forwarding=1",
+			"--sysctl", "net.ipv4.udp_l3mdev_accept=1"}, interfaces[r], []string{image})...)
 		// Copied and not mounted: the Docker daemon may run somewhere else.
 		file := filepath.Join(t.TempDir(), "startup.conf")
 		if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
@@ -111,6 +112,16 @@ func (n network) cut(l link) {
 func (n network) run(router, command string) string {
 	b, _ := exec.Command("docker", append([]string{"exec", prefix + router, "axion"}, strings.Fields(command)...)...).CombinedOutput()
 	return string(b)
+}
+
+// configure changes the configuration of a router while it runs.
+func (n network) configure(router string, commands ...string) {
+	n.t.Helper()
+	cmd := exec.Command("docker", "exec", "-i", prefix+router, "axion")
+	cmd.Stdin = strings.NewReader("configure\n" + strings.Join(commands, "\n") + "\ncommit\n")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		n.t.Fatalf("%s: %v\n%s", router, err, b)
+	}
 }
 
 // until waits for something to become true, and returns how long it took.

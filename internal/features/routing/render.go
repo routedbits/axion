@@ -91,15 +91,13 @@ func renderInstance(w *writer, i instance, pc *compiler, down func(gateway.Check
 				i.name("from_"+name), i.table(v4), bird.TableName(other, v4), policies)
 		}
 	}
-	bfd := false
 	for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
 		for _, n := range members(g) {
 			s := session{i, g, n}
 			renderNeighbor(w, s, pc)
-			bfd = bfd || s.has("bfd")
 		}
 	}
-	if bfd {
+	if UsesBFD(i.Instance) {
 		w.line("protocol bfd %s { %s }", i.name("bfd1"), i.vrf())
 	}
 }

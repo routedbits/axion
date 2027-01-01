@@ -94,7 +94,10 @@ func (*Machine) Links() ([]netif.Link, error) {
 // Tunnels implements api.Status.
 func (*Machine) Tunnels() ([]netif.TunnelStatus, error) {
 	return []netif.TunnelStatus{{Name: "wg0", PublicKey: "PUB", ListenPort: 51820, Peers: []netif.PeerStatus{
-		{PublicKey: "A", LastHandshake: time.Unix(0, 0).UTC(), RxBytes: 5}, {PublicKey: "B"}}}}, nil
+		{PublicKey: "A", LastHandshake: time.Unix(0, 0).UTC(), RxBytes: 5}, {PublicKey: "B"}}},
+		{Name: "wg1", PublicKey: "PUB1", ListenPort: 51821, Peers: []netif.PeerStatus{}, Instance: "red",
+			Sources: []netif.TunnelSource{{Address: netip.MustParseAddr("192.0.2.1")}, {Address: netip.MustParseAddr("2001:db8::9"), Missing: true}}},
+	}, nil
 }
 
 // Sessions implements api.Routing.
