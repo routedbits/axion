@@ -352,7 +352,8 @@ func TestRights(t *testing.T) {
 	eventually(t, r, "request system service restart bird", "")
 	eventually(t, r, "show log source bird", "Started")
 	docker(t, "exec", "-d", r, "ping", "-c", "20", "10.98.9.1")
-	if out := docker(t, "exec", r, "axion", "monitor", "traffic", "eth0", "count", "1"); !strings.Contains(out, "IP") {
+	// Docker announces the address of a new container by ARP, which may come first.
+	if out := docker(t, "exec", r, "axion", "monitor", "traffic", "eth0", "count", "1"); !strings.Contains(out, "IP") && !strings.Contains(out, "ARP") {
 		t.Errorf("capture: %s", out)
 	}
 	docker(t, "exec", r, "axion", "request", "system", "reboot") // ends the container
