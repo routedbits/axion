@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/cli"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
@@ -202,6 +203,7 @@ func (p *parts) start(ctx context.Context) {
 	run("cpu", "Measures what the processors do", p.cpu.Run)
 	run("server-names", "Looks up the names of servers in the configuration", p.names.Run)
 	run("gateway-checks", "Pings the gateways of static routes", p.gateways.Run)
+	run("lldp", "Tells the other ends of cables about this router, and hears them", p.lldp.Run)
 	run("certificates", "Obtains and renews certificates", p.certificates.Run)
 	run("backup", "Copies the configuration to git repositories", p.backups.Run)
 	if p.container {
@@ -316,7 +318,7 @@ func nameCards(e *engine.Engine, log *slog.Logger) {
 	if err != nil {
 		log.Warn("cannot read the saved configuration to reserve interface names", "error", err)
 	}
-	reserved := func(name string) bool { return err != nil || saved.Entry("interfaces", name) != nil }
+	reserved := func(name string) bool { return err != nil || interfaces.Uses(saved, name) }
 	if err := netif.NameCards("/sys", filepath.Join(configDir, "cards.json"), reserved); err != nil {
 		log.Error("interface names may have changed", "error", err)
 	}

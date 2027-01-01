@@ -21,6 +21,7 @@ import (
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
 )
 
@@ -297,6 +298,9 @@ type Memory interface {
 
 // Gateways watches the gateways of static routes.
 type Gateways interface{ Status() []gateway.Status }
+
+// LLDP hears the other ends of cables.
+type LLDP interface{ Neighbors() []lldp.Neighbor }
 
 // Clock follows NTP servers.
 type Clock interface {

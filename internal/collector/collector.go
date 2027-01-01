@@ -28,6 +28,7 @@ type Sources struct {
 	Clock        api.Clock
 	CPU          api.CPU
 	Gateways     api.Gateways
+	LLDP         api.LLDP
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -63,7 +64,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -131,6 +132,9 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}
 		labels := []string{"interface", x.Name, "instance", instance(x.Instance)}
 		m.Add("axion_interface_up", metrics.Gauge, "Whether the interface passes traffic", boolean(x.Up && x.Carrier), labels...)
+		if b := x.Member; b != nil {
+			m.Add("axion_bundle_member_active", metrics.Gauge, "Whether the member of a bundle carries traffic", boolean(b.Active), "interface", x.Name, "bundle", b.Bundle)
+		}
 		if x.Hardware != nil && x.Hardware.Speed > 0 {
 			m.Add("axion_interface_speed_bits_per_second", metrics.Gauge, "Speed of the link", float64(x.Hardware.Speed)*1e6, labels...)
 		}
@@ -192,6 +196,20 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	}
 	for _, k := range order {
 		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+	}
+	return nil
+}
+
+func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
+	// No names: strangers choose them, and each would be a new time series.
+	count, order := map[string]int{}, []string{}
+	for _, n := range s.LLDP.Neighbors() {
+		if count[n.Interface]++; count[n.Interface] == 1 {
+			order = append(order, n.Interface)
+		}
+	}
+	for _, name := range order {
+		m.Add("axion_lldp_neighbors", metrics.Gauge, "How many others this interface hears with LLDP", float64(count[name]), "interface", name)
 	}
 	return nil
 }
