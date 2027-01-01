@@ -42,6 +42,7 @@ before a change that crosses packages.
 | `internal/dhcprelay` | Passes messages between hosts and DHCP servers |
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
+| `internal/vrrp` | Shares addresses with other routers |
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
 | `build/` | Images; `build/image/modules-*` lists the kernel modules that ship, `build/bird` has patches for BIRD |

@@ -43,6 +43,7 @@ import (
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sflow"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // Machine simulates the system below the API and records what is asked of it.
@@ -424,9 +425,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -474,6 +475,21 @@ func (DHCPRelay) Status() []dhcprelay.Status {
 	return []dhcprelay.Status{
 		{Interface: "eth1", Family: "inet", Servers: []netip.Addr{netip.MustParseAddr("192.0.2.67"), netip.MustParseAddr("192.0.2.68")}, Requests: 12, Replies: 11, Dropped: 1},
 		{Interface: "eth1", Family: "inet6", Instance: "red", Servers: []netip.Addr{netip.MustParseAddr("2001:db8:1234:5678:9abc:def0:1234:5678")}, Requests: 3, Replies: 3},
+	}
+}
+
+// VRRP implements api.VRRP, with a group of each state.
+type VRRP struct{}
+
+// Status implements api.VRRP.
+func (VRRP) Status() []vrrp.Status {
+	now := time.Now()
+	return []vrrp.Status{
+		{Interface: "eth1", Group: 10, Family: "inet", Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1")}, State: vrrp.Active, Priority: 200, Configured: 200, Router: "192.0.2.2",
+			Since: now.Add(-time.Hour), Reason: "no active router was heard", Changes: 2},
+		{Interface: "eth1", Group: 10, Family: "inet6", Instance: "red", Addresses: []netip.Addr{netip.MustParseAddr("fe80::1"), netip.MustParseAddr("2001:db8:1234:5678::1")}, State: vrrp.Standby, Priority: 50, Configured: 200, Router: "fe80::5054:ff:fe12:3456",
+			Since: now.Add(-time.Minute), Reason: "fe80::5054:ff:fe12:3456 has a higher priority", Changes: 3, Missing: []string{"interface eth0", "route 2001:db8::/32"}},
+		{Interface: "eth2.100", Group: 1, Family: "inet", Addresses: []netip.Addr{netip.MustParseAddr("198.51.100.1")}, State: vrrp.Down, Priority: 100, Configured: 100, Since: now.Add(-time.Minute), Reason: "the interface is down"},
 	}
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/sflow"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // Routing gives access to the state of the routing daemon.
@@ -308,6 +309,9 @@ type DHCPRelay interface{ Status() []dhcprelay.Status }
 
 // LLDP hears the other ends of cables.
 type LLDP interface{ Neighbors() []lldp.Neighbor }
+
+// VRRP shares addresses with other routers.
+type VRRP interface{ Status() []vrrp.Status }
 
 // SFlow samples the traffic.
 type SFlow interface{ Status() sflow.Status }

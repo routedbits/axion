@@ -140,6 +140,7 @@ asks for it with bad intentions.
 | `internal/dhcprelay` | Passes messages between hosts and DHCP servers |
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
+| `internal/vrrp` | Shares addresses with other routers |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations in routing instances, which BIRD 3.4 cannot do itself |
 | `internal/vrf` | Instances as Linux VRF devices; the sockets of the router itself are bound to one |
