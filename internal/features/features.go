@@ -22,6 +22,7 @@ import (
 	vrrpfeature "github.com/routedbits/axion/internal/features/vrrp"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/lldp"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/vrrp"
@@ -38,6 +39,8 @@ type Backends struct {
 	Names routing.Names
 	// Gateways watches those of static routes.
 	Gateways routing.Gateways
+	// Maintenance tells what is being taken out of service.
+	Maintenance func() []maintenance.Work
 	// BMP reaches stations in routing instances.
 	BMP *relay.Relay
 	// DHCP runs the clients of the interfaces.
@@ -71,7 +74,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		fw,
 		translation,
 		ifs,
-		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, Maintenance: b.Maintenance, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},

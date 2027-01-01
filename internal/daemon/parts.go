@@ -38,6 +38,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/names"
 	"github.com/routedbits/axion/internal/netif"
@@ -66,23 +67,24 @@ type parts struct {
 	again     chan struct{} // asks to apply the configuration again
 
 	// The machine and what runs on it.
-	machine  *platform.Machine
-	watch    *health.Monitor
-	guard    *memguard.Guard
-	clock    *clock.Client
-	guest    *guest.Agent
-	links    *netif.Monitor
-	leases   *dhcp.Manager
-	router   bird.Daemon
-	firewall *firewall.Feature
-	nat      *nat.Feature
-	cpu      *cpu.Meter
-	gateways *gateway.Tracker
-	dhcp     *dhcprelay.Agent
-	lldp     *lldp.Agent
-	vrrp     *vrrp.Agent
-	sflow    *sflow.Agent
-	names    *names.Cache
+	machine     *platform.Machine
+	watch       *health.Monitor
+	guard       *memguard.Guard
+	maintenance *maintenance.Manager
+	clock       *clock.Client
+	guest       *guest.Agent
+	links       *netif.Monitor
+	leases      *dhcp.Manager
+	router      bird.Daemon
+	firewall    *firewall.Feature
+	nat         *nat.Feature
+	cpu         *cpu.Meter
+	gateways    *gateway.Tracker
+	dhcp        *dhcprelay.Agent
+	lldp        *lldp.Agent
+	vrrp        *vrrp.Agent
+	sflow       *sflow.Agent
+	names       *names.Cache
 
 	// Management.
 	engine       *engine.Engine
@@ -222,6 +224,16 @@ func (p *parts) buildMachine(exit func()) {
 		PID:    func() int { return p.watch.PID(health.Bird) },
 		Apply:  func(ctx context.Context) error { return p.engine.Reapply(ctx) },
 	}
+	p.maintenance = &maintenance.Manager{
+		File:    filepath.Join(configDir, "maintenance.json"),
+		Log:     p.logOf("maintenance"),
+		Routing: p.router,
+		Links:   p.links.Links,
+		Find: func(t maintenance.Target) (maintenance.Target, error) {
+			return routing.MaintenanceTarget(p.engine.Running(), t)
+		},
+		Apply: func(ctx context.Context) error { return p.engine.ReapplyFeature(ctx, routing.Feature{}.Name()) },
+	}
 	p.clock = &clock.Client{
 		Log:    p.logOf("ntp"),
 		Kernel: clock.System{},
@@ -276,6 +288,7 @@ func (p *parts) sources() collector.Sources {
 		Clock:        p.clock,
 		CPU:          p.cpu,
 		Gateways:     p.gateways,
+		Maintenance:  p.maintenance,
 		DHCPRelay:    p.dhcp,
 		LLDP:         p.lldp,
 		VRRP:         p.vrrp,
@@ -301,6 +314,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Clock:          p.clock,
 		CPU:            p.cpu,
 		Gateways:       p.gateways,
+		Maintenance:    p.maintenance,
 		DHCPRelay:      p.dhcp,
 		LLDP:           p.lldp,
 		VRRP:           p.vrrp,
@@ -341,22 +355,23 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		sys.SetNameServers = outbound.SetServers // its /etc/resolv.conf is not ours
 	}
 	return features.All(features.Backends{
-		Net:       netif.Kernel{},
-		Shared:    p.container,
-		Router:    p.router,
-		Held:      p.guard.Held,
-		Names:     p.names,
-		Gateways:  p.gateways,
-		BMP:       &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks},
-		DHCP:      p.leases,
-		System:    sys,
-		Backup:    p.backups,
-		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
-		Guest:     p.guest.Configure,
-		DHCPRelay: p.dhcp.Configure,
-		LLDP:      p.lldp.Configure,
-		VRRP:      p.vrrp.Configure,
-		SFlow:     sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
+		Net:         netif.Kernel{},
+		Shared:      p.container,
+		Router:      p.router,
+		Held:        p.guard.Held,
+		Names:       p.names,
+		Gateways:    p.gateways,
+		Maintenance: p.maintenance.Work,
+		BMP:         &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks},
+		DHCP:        p.leases,
+		System:      sys,
+		Backup:      p.backups,
+		Telemetry:   telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
+		Guest:       p.guest.Configure,
+		DHCPRelay:   p.dhcp.Configure,
+		LLDP:        p.lldp.Configure,
+		VRRP:        p.vrrp.Configure,
+		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
 	}, p.firewall, p.nat)
 }
 

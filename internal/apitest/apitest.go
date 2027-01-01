@@ -9,6 +9,7 @@ import (
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/packages"
 	"io"
@@ -437,9 +438,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -473,6 +474,46 @@ func (Memory) Status() memguard.Status {
 
 // Resume implements api.Memory.
 func (f Memory) Resume(context.Context) error { return f.M.call("resume") }
+
+// Maintenance implements api.Maintenance, with a router and a neighbor in it.
+type Maintenance struct{ M *Machine }
+
+// Work implements api.Maintenance.
+func (Maintenance) Work() []maintenance.Work {
+	now := time.Now()
+	return []maintenance.Work{
+		{Since: now.Add(-time.Hour), Until: now.Add(time.Hour), Text: "new power supply"},
+		{Target: maintenance.Target{Instance: "red", Neighbor: "192.0.2.3"}, Since: now.Add(-time.Minute), Shutdown: true},
+	}
+}
+
+// Status implements api.Maintenance.
+func (m Maintenance) Status(context.Context) ([]maintenance.Status, error) {
+	w := m.Work()
+	w[0].Kept = []maintenance.Target{{Neighbor: "192.0.2.2"}}
+	return []maintenance.Status{
+		{Work: w[0], Sessions: []maintenance.Session{{Target: maintenance.Target{Neighbor: "192.0.2.2"}, State: "Established", Active: 12, Advertised: 3, Interface: "eth0", Rates: &netif.Rates{RxBits: 1500, TxBits: 20}}}},
+		{Work: w[1], Sessions: []maintenance.Session{{Target: w[1].Target, State: "Down"}}},
+	}, nil
+}
+
+// Start implements api.Maintenance.
+func (m Maintenance) Start(_ context.Context, t maintenance.Target, text string, d time.Duration) error {
+	return m.M.call(fmt.Sprintf("start %q %q %q %v", t.Instance, t.Neighbor, text, d))
+}
+
+// Shutdown implements api.Maintenance.
+func (m Maintenance) Shutdown(_ context.Context, t maintenance.Target) error {
+	return m.M.call(fmt.Sprintf("shutdown %q %q", t.Instance, t.Neighbor))
+}
+
+// Stop implements api.Maintenance. Nothing else than the neighbors in Status can end.
+func (m Maintenance) Stop(_ context.Context, t maintenance.Target) error {
+	if t.Neighbor == "192.0.2.9" {
+		return maintenance.ErrRequest
+	}
+	return m.M.call(fmt.Sprintf("stop %q %q", t.Instance, t.Neighbor))
+}
 
 // Packages implements api.Platform.
 func (*Machine) Packages() ([]packages.Component, error) {

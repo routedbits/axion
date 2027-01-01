@@ -505,6 +505,55 @@ func (d Daemon) Advertisements(ctx context.Context) ([]Advertisement, error) {
 	return out, err
 }
 
+// Of tells whether a session is the one with a neighbor, or one of a range if neighbor is a
+// prefix. Without a neighbor, it is any session of the router.
+func (s *Session) Of(instance, neighbor string) bool {
+	if neighbor == "" {
+		return true
+	}
+	if p, err := netip.ParsePrefix(neighbor); err == nil {
+		name := RangeName(instance, p)
+		return s.protocol == name || strings.HasPrefix(s.protocol, name+"_")
+	}
+	a, err := netip.ParseAddr(neighbor)
+	return err == nil && s.Instance == instance && SameNeighbor(s.Neighbor, a)
+}
+
+// Up tells whether the session exchanges routes.
+func (s *Session) Up() bool { return s.State == "Established" }
+
+// Resends tells whether the neighbor can send its routes again without a new session.
+func (s *Session) Resends() bool {
+	return slices.ContainsFunc(s.Capabilities, func(c *Capability) bool { return c.Name == "Route refresh" })
+}
+
+// shutdownText has no character that ends a string of BIRD, and a length that all neighbors
+// accept (RFC 9003).
+var shutdownText = regexp.MustCompile(`^[ !#-~]{0,128}$`)
+
+// CheckShutdownText tells what is wrong with a text for neighbors.
+func CheckShutdownText(s string) error {
+	if !shutdownText.MatchString(s) {
+		return queryError("the text must have up to 128 ASCII characters, without quotation marks")
+	}
+	return nil
+}
+
+// Shutdown ends sessions, see Session.Of, and tells the neighbors a text. They start again with
+// a configuration that does not disable them.
+func (d Daemon) Shutdown(ctx context.Context, instance, neighbor, text string) error {
+	if err := CheckShutdownText(text); err != nil {
+		return err
+	}
+	l, err := d.Sessions(ctx)
+	for _, s := range l {
+		if s.Up() && s.Of(instance, neighbor) {
+			err = errors.Join(err, d.command(ctx, "disable "+s.protocol+` "`+text+`"`, func(line) bool { return true }))
+		}
+	}
+	return err
+}
+
 // Clear restarts the session with a neighbor. If soft is set, both sides only
 // send their routes again and the session stays up.
 func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool) error {
@@ -971,6 +1020,9 @@ func (r *Route) detail(text string) {
 		r.AIGP = val
 	case "preference", "from", "Internal route handling values": // known, or of no use
 	default:
+		if strings.HasPrefix(key, "axion_") {
+			return // notes of the configuration to itself
+		}
 		r.Other = append(r.Other, text)
 	}
 }

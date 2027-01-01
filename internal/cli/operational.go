@@ -59,6 +59,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
 				{name: pluggables, help: "Modules in all interfaces: type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
 			}},
+			{name: "maintenance", help: "What is out of service for maintenance, and how much is still in use", run: noArgs(showMaintenance), data: true},
 			{name: "lldp", help: "What the other ends of cables say about themselves", sub: []*command{
 				{name: "neighbors", help: "Who is connected where", run: noArgs(showLLDP(false)), data: true, sub: []*command{
 					{name: "detail", help: "Also descriptions and addresses", run: noArgs(showLLDP(true)), data: true},
@@ -130,6 +131,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 		}},
 		{name: "request", help: "Perform an action", sub: []*command{
 			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
+			{name: "maintenance", help: "Take the router or a BGP neighbor out of service and back", sub: []*command{
+				{name: "start", help: "Move traffic away while all sessions stay up; again for another text or end", run: maintain("start", startOptions), options: startOptions, complete: startOptions.completer(nil)},
+				{name: "shutdown", help: "Close the sessions of what is in maintenance", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
+				{name: "stop", help: "Return to service", run: maintain("stop", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
+			}},
 			{name: "system", help: "System actions", sub: []*command{
 				{name: "backup", help: "Manage copies of the configuration", sub: []*command{
 					{name: "push", help: "Push to a git repository now", run: pushBackup, ready: atLeast(1), complete: completeBackup},

@@ -30,6 +30,7 @@ type Sources struct {
 	Clock        api.Clock
 	CPU          api.CPU
 	Gateways     api.Gateways
+	Maintenance  api.Maintenance
 	DHCPRelay    api.DHCPRelay
 	LLDP         api.LLDP
 	VRRP         api.VRRP
@@ -69,7 +70,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -182,6 +183,20 @@ func (s Sources) memory(_ context.Context, m *metrics.Set) error {
 	st := s.Memory.Status()
 	m.Add("axion_memory_stalled_ratio", metrics.Gauge, "Share of the last ten seconds in which nothing could run for want of memory", st.Stalled/100)
 	m.Add("axion_bgp_held", metrics.Gauge, "Whether BGP and RPKI are stopped for want of memory", boolean(!st.HeldUntil.IsZero()))
+	return nil
+}
+
+func (s Sources) maintenance(_ context.Context, m *metrics.Set) error {
+	const name, help = "axion_maintenance", "Whether the router, or a BGP neighbor, is out of service for maintenance"
+	router := false
+	for _, w := range s.Maintenance.Work() {
+		if w.Neighbor == "" {
+			router = true
+			continue
+		}
+		m.Add(name, metrics.Gauge, help, 1, "instance", instance(w.Instance), "neighbor", w.Neighbor)
+	}
+	m.Add(name, metrics.Gauge, help, boolean(router), "instance", "", "neighbor", "")
 	return nil
 }
 

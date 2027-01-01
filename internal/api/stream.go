@@ -21,6 +21,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/supervise"
@@ -322,6 +323,9 @@ func (s *Server) instance(name string) error {
 	return nil
 }
 
+// MaxMaintenance is a year, in minutes.
+const MaxMaintenance = 365 * 24 * 60
+
 // CaptureOptions select the packets to show.
 type CaptureOptions struct {
 	Interface string
@@ -417,6 +421,31 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		return nil, nil
 	})
+	s.route(mux, "GET /v1/maintenance", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Maintenance.Status(r.Context())
+	})
+	for name, f := range map[string]func(context.Context, MaintenanceRequest) error{
+		"start": func(ctx context.Context, q MaintenanceRequest) error {
+			if q.Minutes < 0 || q.Minutes > MaxMaintenance {
+				return badRequest(fmt.Errorf("minutes must be from 0 to %d", MaxMaintenance))
+			}
+			return s.Maintenance.Start(ctx, q.Target, q.Text, time.Duration(q.Minutes)*time.Minute)
+		},
+		"shutdown": func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Shutdown(ctx, q.Target) },
+		"stop":     func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Stop(ctx, q.Target) },
+	} {
+		s.route(mux, "POST /v1/maintenance/"+name, auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+			req, err := body[MaintenanceRequest](w, r)
+			if err != nil {
+				return nil, err
+			}
+			err = f(r.Context(), req)
+			if errors.Is(err, maintenance.ErrRequest) {
+				err = badRequest(err)
+			}
+			return nil, err
+		})
+	}
 	s.route(mux, "GET /v1/system/lockouts", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		l, _ := s.Auth.Sources()
 		return l, nil

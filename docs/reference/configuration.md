@@ -259,6 +259,9 @@ Routing protocols.
 | Statement | Meaning |
 |---|---|
 | `bgp` | Border Gateway Protocol |
+| `bgp maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `bgp maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `bgp maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `bgp group <name>` | Neighbors with common settings |
 | `bgp group <name> type external \| internal` **!** | Kind of session |
 | `bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
@@ -289,6 +292,9 @@ Routing protocols.
 | `bgp group <name> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `bgp group <name> maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `bgp group <name> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `bgp group <name> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `bgp group <name> next-hop-self` | Advertise this router as next hop |
 | `bgp group <name> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
 | `bgp group <name> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
@@ -332,6 +338,9 @@ Routing protocols.
 | `bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `bgp group <name> neighbor <address[%interface]> maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `bgp group <name> neighbor <address[%interface]> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `bgp group <name> neighbor <address[%interface]> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
 | `bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
 | `bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
@@ -374,6 +383,9 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `bgp group <name> listen-range <prefix/length> maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `bgp group <name> listen-range <prefix/length> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `bgp group <name> listen-range <prefix/length> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |
 | `bgp group <name> listen-range <prefix/length> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
 | `bgp group <name> listen-range <prefix/length> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
@@ -467,6 +479,9 @@ Separate routing tables (VRF).
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `routing-instances <instance> protocols` | Routing protocols |
 | `routing-instances <instance> protocols bgp` | Border Gateway Protocol |
+| `routing-instances <instance> protocols bgp maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `routing-instances <instance> protocols bgp maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `routing-instances <instance> protocols bgp maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `routing-instances <instance> protocols bgp group <name>` | Neighbors with common settings |
 | `routing-instances <instance> protocols bgp group <name> type external \| internal` **!** | Kind of session |
 | `routing-instances <instance> protocols bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
@@ -497,6 +512,9 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `routing-instances <instance> protocols bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `routing-instances <instance> protocols bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `routing-instances <instance> protocols bgp group <name> maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `routing-instances <instance> protocols bgp group <name> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `routing-instances <instance> protocols bgp group <name> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `routing-instances <instance> protocols bgp group <name> next-hop-self` | Advertise this router as next hop |
 | `routing-instances <instance> protocols bgp group <name> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
 | `routing-instances <instance> protocols bgp group <name> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
@@ -540,6 +558,9 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
@@ -582,6 +603,9 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance` | What "request maintenance start" does with routes that the policies accept |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
