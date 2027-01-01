@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -167,6 +168,10 @@ func init() { // breaks the initialization cycle between commands and Shell
 					{name: "renew", help: "Obtain a certificate now", run: renewCertificate, ready: atLeast(1), complete: completeCertificate},
 				}},
 				{name: "install", help: "Install the system to a disk", run: requestInstall, ready: atLeast(1), complete: completeDisk},
+				{name: "logout", help: "End logins of others", sub: []*command{
+					{name: "session", help: "One login, by its ID in: show users", run: logoutSession, ready: atLeast(1), complete: completeLogin(false)},
+					{name: "user", help: "All logins of a user, but not your own one", run: logoutUser, ready: atLeast(1), complete: completeLogin(true)},
+				}},
 				{name: "poweroff", help: "Turn the machine off", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Power off the system?", "/v1/system/poweroff")
 				})},
@@ -531,7 +536,7 @@ func showUsers(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("  User", "Class", "Service", "From", optional(1, "Since"), "Idle")
+			row("  ID", "User", "Class", "Service", "From", optional(1, "Since"), "Idle")
 			for _, x := range l {
 				mark, since, idle := "  ", "-", "-"
 				if x.Own {
@@ -540,10 +545,61 @@ func showUsers(s *Shell, ctx context.Context) error {
 				if !x.Since.IsZero() {
 					since, idle = x.Since.Local().Format(time.DateTime), duration(time.Since(x.LastUsed))
 				}
-				row(mark+x.User, x.Class, x.Service, cmp.Or(x.From, "-"), since, idle)
+				id := "-"
+				if x.ID != 0 {
+					id = fmt.Sprint(x.ID)
+				}
+				row(mark+id, x.User, x.Class, x.Service, cmp.Or(x.From, "-"), since, idle)
 			}
 		})
 	})
+}
+
+func logoutSession(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: request system logout session <id>")
+	}
+	id, err := strconv.ParseUint(args[0], 10, 64)
+	if err != nil || id == 0 {
+		return fmt.Errorf("%q is not the ID of a login", args[0])
+	}
+	return s.logoutOthers(ctx, api.LogoutRequest{ID: id})
+}
+
+func logoutUser(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: request system logout user <name>")
+	}
+	return s.logoutOthers(ctx, api.LogoutRequest{User: args[0]})
+}
+
+func (s *Shell) logoutOthers(ctx context.Context, r api.LogoutRequest) error {
+	var out api.LogoutResult
+	if err := s.Client.Do(ctx, http.MethodPost, "/v1/users/logout", nil, r, &out); err != nil {
+		return err
+	}
+	s.printf("Logins ended: %d\n", out.Ended)
+	return nil
+}
+
+// completeLogin completes the IDs of the logins of others, or the names of their users.
+func completeLogin(names bool) func(*Shell, context.Context, []string) []config.Candidate {
+	return func(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
+		if len(args) > 0 {
+			return nil
+		}
+		l, _ := client.Get[[]auth.Login](ctx, s.Client, "/v1/users", nil) // only a convenience
+		for _, x := range l {
+			c := config.Candidate{Word: fmt.Sprint(x.ID), Help: strings.TrimSpace(x.User + ", " + x.Service + " " + x.From)}
+			if names {
+				c = config.Candidate{Word: x.User, Help: x.Class}
+			}
+			if !x.Own && !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
 }
 
 func showLockouts(s *Shell, ctx context.Context) error {

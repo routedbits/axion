@@ -80,8 +80,15 @@ func Command(ctx context.Context, c *client.Client, rw Terminal, line string, op
 	if c.HasToken() {
 		own, out := *c, s.Out // the others are not for two at a time
 		supervise.Go("cli", func() { s.idle(ctx, &own, out, time.Minute) })
+		other := *c
+		supervise.Go("cli", func() { s.watch(ctx, &other) })
 	}
 	err := s.Run(ctx, line)
+	if (err != nil || k.endsByHand() || k.ended() != nil) && c.HasToken() && !k.idled() {
+		if over := s.over(ctx, c, false); over != nil {
+			return Because(err, over)
+		}
+	}
 	if k.idled() {
 		s.release(ctx)
 		return errors.Join(errIdle, c.LogoutIdle(context.WithoutCancel(ctx)))
@@ -115,13 +122,15 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 	if c.HasToken() { // without users, nobody has to log in
 		own := *c // the other one is not for two at a time
 		supervise.Go("cli", func() { s.idle(ctx, &own, t, minute) })
+		other := *c
+		supervise.Go("cli", func() { s.watch(ctx, &other) })
 	}
 	gone := false // the user, while a question waited
 	s.Confirm = func(q string) bool {
 		t.SetPrompt(q + " [yes,no] (no) ")
 		l, err := t.ReadLine()
 		gone = gone || errors.Is(err, io.EOF)
-		return err == nil && !k.idled() && strings.EqualFold(strings.TrimSpace(l), "yes")
+		return err == nil && !k.idled() && k.ended() == nil && strings.EqualFold(strings.TrimSpace(l), "yes")
 	}
 	pasting := false
 	s.ReadBlock = func() (string, error) {
@@ -187,6 +196,9 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 		if k.idled() { // the line editor may still have lines that were typed ahead
 			err = errIdle
 		}
+		if over := k.ended(); over != nil {
+			return over
+		}
 		switch {
 		case errors.Is(err, io.EOF) && s.configuring:
 			err = s.leave(ctx, s.Confirm)
@@ -206,11 +218,14 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 			s.release(ctx)
 			return c.Logout(ctx)
 		}
-		if err != nil {
-			s.printf("error: %v\n", err)
+		if err != nil && c.HasToken() {
+			err = Because(err, s.over(ctx, c, false))
 		}
 		if client.IsUnauthorized(err) {
-			return err
+			return err // whoever started this shows it
+		}
+		if err != nil {
+			s.printf("error: %v\n", err)
 		}
 	}
 }

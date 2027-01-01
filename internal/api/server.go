@@ -41,6 +41,7 @@ const (
 	defaultRoutes    = 1000
 	maxConfirm       = 24 * 60 // minutes
 	uploadTimeout    = 30 * time.Minute
+	maxWait          = time.Minute // for the end of a login; less than the time for an answer
 	contentTypePlain = "text/plain; charset=utf-8"
 )
 
@@ -88,7 +89,7 @@ type Server struct {
 	// for the default.
 	RevokeInterval time.Duration
 
-	streams, expensive, configs, lookups quota
+	streams, expensive, configs, lookups, waiting quota
 }
 
 type ctxKey int
@@ -131,6 +132,10 @@ func statusOf(err error) int {
 		return f.status
 	case errors.As(err, &lockedOut):
 		return http.StatusTooManyRequests
+	case errors.Is(err, auth.ErrNoLogin):
+		return http.StatusNotFound
+	case errors.Is(err, auth.ErrOwn):
+		return http.StatusBadRequest
 	case errors.Is(err, auth.ErrDenied):
 		return http.StatusUnauthorized
 	case errors.As(err, &locked):
@@ -190,6 +195,29 @@ func (s *Server) authenticate(r *http.Request) (auth.Identity, error) {
 // handler answers a request with a value to encode, or an error.
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 
+// awaitEnd waits until the login of a request ends, but not for long. Without a session,
+// or if too many wait already, it returns at once and the client asks again later.
+func (s *Server) awaitEnd(r *http.Request) error {
+	gone := s.Auth.Gone(bearer(r))
+	if user := identity(r).User; gone != nil && s.waiting.take(user) {
+		defer s.waiting.give(user)
+		select {
+		case <-gone:
+		case <-time.After(maxWait):
+		case <-r.Context().Done():
+		}
+	}
+	_, err := s.Auth.Look(bearer(r))
+	var ended auth.EndedError
+	switch {
+	case errors.As(err, &ended):
+		return failure{http.StatusUnauthorized, err}
+	case err != nil && bearer(r) != "":
+		return failure{http.StatusUnauthorized, errors.New("authentication required")}
+	}
+	return nil
+}
+
 // text is a value that is sent as it is.
 type text struct{ contentType, body string }
 
@@ -232,6 +260,10 @@ func (s *Server) route(mux *http.ServeMux, pattern string, need auth.Class, h ha
 			if need > auth.None {
 				id, err := s.authenticate(r)
 				if err != nil {
+					var ended auth.EndedError
+					if errors.As(err, &ended) {
+						return failure{http.StatusUnauthorized, ended}
+					}
 					return failure{http.StatusUnauthorized, errors.New("authentication required")}
 				}
 				if id.Class < need {
@@ -283,6 +315,7 @@ func (s *Server) Handler() http.Handler {
 	s.expensive.perUser, s.expensive.total = 2, 4
 	s.configs.perUser, s.configs.total = 2, 8
 	s.lookups.perUser, s.lookups.total = 4, 16
+	s.waiting.perUser, s.waiting.total = 16, 64
 	mux := http.NewServeMux()
 	s.route(mux, "POST /v1/login", auth.None, s.login)
 	s.route(mux, "GET /v1/banner", auth.None, func(http.ResponseWriter, *http.Request) (any, error) {
@@ -300,6 +333,11 @@ func (s *Server) Handler() http.Handler {
 		return nil, nil
 	})
 	s.route(mux, "GET /v1/session", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		if r.URL.Query().Get("wait") == "true" {
+			if err := s.awaitEnd(r); err != nil {
+				return nil, err
+			}
+		}
 		id := identity(r)
 		return s.session(id, ""), nil
 	})
@@ -310,6 +348,24 @@ func (s *Server) Handler() http.Handler {
 			l = append(l, auth.Login{User: id.User, Class: id.Class.String(), Origin: auth.Origin{Service: auth.Console}, Own: true})
 		}
 		return l, nil
+	})
+	s.route(mux, "POST /v1/users/logout", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[LogoutRequest](w, r)
+		if err != nil {
+			return nil, err
+		}
+		if (req.ID == 0) == (req.User == "") {
+			return nil, badRequest(errors.New("either the ID of a login or a user is needed"))
+		}
+		by := identity(r).User
+		l, err := s.Auth.End(bearer(r), by, req.ID, req.User)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range l {
+			s.Log.Warn("logged out by another user", "user", x.User, "service", x.Service, "from", x.From, "by", by)
+		}
+		return LogoutResult{len(l)}, nil
 	})
 
 	s.route(mux, "GET /v1/config", auth.ReadOnly, s.getConfig)

@@ -111,6 +111,8 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request system backup push` | Push to a git repository now |  |
 | `request system certificate renew` | Obtain a certificate now |  |
 | `request system install` | Install the system to a disk |  |
+| `request system logout session` | One login, by its ID in: show users |  |
+| `request system logout user` | All logins of a user, but not your own one |  |
 | `request system poweroff` | Turn the machine off |  |
 | `request system reboot` | Restart the machine |  |
 | `request system resume-bgp` | Start BGP and RPKI again after they were stopped for want of memory |  |
