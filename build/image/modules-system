@@ -24,6 +24,9 @@ ip_gre
 ip6_gre
 sit
 ip6_tunnel
+l2tp_eth
+l2tp_ip
+l2tp_ip6
 vrf
 8021q
 # Packet capture

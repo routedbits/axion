@@ -181,6 +181,20 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 				row("  Carried in:", "routing instance "+t.Instance)
 			}
 		}
+		if t := i.L2TP; t != nil {
+			end := func(a netip.Addr, port uint16) string {
+				if port == 0 {
+					return a.String()
+				}
+				return fmt.Sprintf("%s port %d", a, port)
+			}
+			row("  Tunnel:", fmt.Sprintf("%s to %s over %s", end(t.Local, t.LocalPort), end(t.Remote, t.RemotePort), strings.ToUpper(t.Encapsulation)))
+			row("  Tunnel ID:", fmt.Sprintf("%d, remote %d", t.ID, t.RemoteID))
+			row("  Session ID:", fmt.Sprintf("%d, remote %d", t.SessionID, t.RemoteSessionID))
+			if t.Instance != "" {
+				row("  Carried in:", "routing instance "+t.Instance)
+			}
+		}
 		mac := i.MAC
 		if h := i.Hardware; h != nil {
 			if h.PermanentMAC != "" && h.PermanentMAC != mac {

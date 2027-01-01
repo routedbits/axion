@@ -46,7 +46,8 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	// it, see netif.Backend.ReceiveFromInstances. In a container this may be so
 	// all the time, so the rules do not wait for such a tunnel.
 	instances := vrf.All(root)[1:]
-	if len(instances) == 0 {
+	sessions := sessionMatches(root)
+	if len(instances) == 0 && len(sessions) == 0 {
 		return
 	}
 	rules := ""
@@ -59,6 +60,21 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	}
 	if len(carriers) > 0 {
 		rule("meta l4proto { gre, 4, 41 } drop")
+	}
+	// The kernel looks at the session ID only, wherever a packet comes from.
+	for _, match := range sessions {
+		rule("%s accept", match)
+	}
+	if len(sessions) > 0 {
+		// Without the connection table, IPv6 packets arrive here in parts. Only the first one
+		// has the session ID, and without it the others are of no use.
+		// The protocol could hide behind more headers in them, which nobody needs.
+		rule("frag nexthdr { 0, 43, 44, 51, 60, 135 } drop")
+		rule("meta l4proto 115 frag frag-off != 0 accept")
+		rule("meta l4proto 115 drop")
+		if ports := sessionPorts(root); len(ports) > 0 {
+			rule("udp dport %s drop", nft.Ports(ports))
+		}
 	}
 	for _, t := range tunnels {
 		switch {
@@ -130,4 +146,35 @@ func carrierMatches(root *config.Node) (out []string) {
 		out = append(out, match)
 	}
 	return out
+}
+
+// sessionMatches matches the packets that belong to L2TP sessions.
+func sessionMatches(root *config.Node) (out []string) {
+	for _, s := range interfaces.Sessions(root) {
+		if s.Disabled {
+			continue
+		}
+		in := fmt.Sprintf("iifname != %q", vrf.Pattern)
+		if s.Instance != "" {
+			in = fmt.Sprintf("iifname %q", vrf.Device(s.Instance))
+		}
+		family := map[bool]string{true: "ip", false: "ip6"}[s.Remote.Is4()]
+		match := fmt.Sprintf("%s %s saddr %s %s daddr %s", in, family, s.Remote, family, s.Local)
+		if s.Encapsulation == netif.OverUDP {
+			match += fmt.Sprintf(" udp sport %d udp dport %d @th,96,32 %d", s.RemotePort, s.LocalPort, s.SessionID)
+		} else {
+			match += fmt.Sprintf(" meta l4proto 115 @th,0,32 %d", s.SessionID)
+		}
+		out = append(out, match)
+	}
+	return out
+}
+
+func sessionPorts(root *config.Node) (ports []string) {
+	for _, s := range interfaces.Sessions(root) {
+		if s.Encapsulation == netif.OverUDP && !s.Disabled {
+			ports = append(ports, strconv.Itoa(int(s.LocalPort)))
+		}
+	}
+	return ports
 }

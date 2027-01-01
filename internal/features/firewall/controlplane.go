@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
+	"slices"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
@@ -125,11 +126,17 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 		// WireGuard protects itself, and whole networks may be behind it.
 		rule("udp dport %s accept", nft.Ports(ports))
 	}
-	if carriers := carrierMatches(root); len(carriers) > 0 {
-		for _, match := range carriers {
-			rule("%s accept", match)
-		}
+	carriers, sessions := carrierMatches(root), sessionMatches(root)
+	for _, match := range slices.Concat(carriers, sessions) {
+		rule("%s accept", match)
+	}
+	switch {
+	case len(carriers) > 0 && len(sessions) > 0:
+		drop("meta l4proto { gre, 4, 41, 115 }", "tunnel-unknown-peer", 0)
+	case len(carriers) > 0:
 		drop("meta l4proto { gre, 4, 41 }", "tunnel-unknown-peer", 0)
+	case len(sessions) > 0:
+		drop("meta l4proto 115", "tunnel-unknown-peer", 0)
 	}
 	if services := append(system.Ports(root), telemetry.Ports(root)...); len(services) > 0 {
 		match := "tcp dport " + nft.Ports(services) + " tcp flags & (syn | ack) == syn"

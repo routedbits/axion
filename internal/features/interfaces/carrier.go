@@ -84,24 +84,7 @@ func validateCarrier(root *config.Node, i Interface, fail func(string, ...any)) 
 	}
 	validateSource(root, i.Name, n, fail)
 	c := carrierOf(root, i.Name, n)
-	if c.Remote.IsUnspecified() || c.Remote.IsMulticast() || c.Remote.IsLoopback() || c.Remote.IsLinkLocalUnicast() {
-		fail("remote-address %s cannot be the other end of a tunnel", c.Remote)
-	}
-	if c.Remote == c.Local || configured(root, c.Instance, c.Remote) {
-		fail("remote-address %s belongs to this router", c.Remote)
-	}
-	switch {
-	case c.Local.IsValid():
-	case n.Has("local-interface"):
-		fail("local-interface %s has no address of the same family as the remote-address", n.Str("local-interface"))
-	case c.Remote.Is6() && !n.Has("local-address"):
-		fail("a tunnel over IPv6 needs a local-address or local-interface") // the kernel would send nothing
-	}
-	for _, a := range n.Strs("local-address") {
-		if netip.MustParseAddr(a).Is4() != c.Remote.Is4() {
-			fail("local-address %s is not of the same family as the remote-address", a)
-		}
-	}
+	validateEnds(root, n, c.Instance, c.Local, c.Remote, c.Remote.Is6(), fail) // over IPv6, the kernel would send nothing
 	if n.Has("key") && kind != netif.GRE {
 		fail("only greN interfaces can have a key")
 	}
@@ -126,9 +109,34 @@ func validateCarrier(root *config.Node, i Interface, fail func(string, ...any)) 
 	}
 }
 
+// validateEnds checks the addresses of a tunnel. Some kinds need a source address.
+func validateEnds(root, n *config.Node, instance string, local, remote netip.Addr, required bool, fail func(string, ...any)) {
+	if remote.IsUnspecified() || remote.IsMulticast() || remote.IsLoopback() || remote.IsLinkLocalUnicast() {
+		fail("remote-address %s cannot be the other end of a tunnel", remote)
+	}
+	if remote == local || configured(root, instance, remote) {
+		fail("remote-address %s belongs to this router", remote)
+	}
+	switch {
+	case local.IsValid():
+	case n.Has("local-interface"):
+		fail("local-interface %s has no address of the same family as the remote-address", n.Str("local-interface"))
+	case required && !n.Has("local-address"):
+		fail("the tunnel needs a local-address or local-interface")
+	}
+	for _, a := range n.Strs("local-address") {
+		if netip.MustParseAddr(a).Is4() != remote.Is4() {
+			fail("local-address %s is not of the same family as the remote-address", a)
+		}
+	}
+}
+
 // replaced tells whether an existing tunnel has to be created again, because its
 // ends cannot change.
 func replaced(c *config.Node, l netif.Link, i Interface) bool {
+	if l.L2TP != nil && kindOf(i.Name) == netif.L2TP {
+		return *l.L2TP != sessionOf(c, i.Name, i.Get("l2tp"))
+	}
 	if l.Tunnel == nil || !isCarrier(kindOf(i.Name)) {
 		return false
 	}

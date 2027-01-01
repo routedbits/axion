@@ -6,6 +6,7 @@
 | `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
 | `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
+| `l2tp1`, ... | [L2TPv3 sessions](#l2tpv3), with units like a card. Up to 4 digits. There is no `l2tp0` |
 | `gre1`, ... | [GRE tunnels](#gre-and-ipip). Up to 12 digits. There is no `gre0` |
 | `ipip1`, ... | [IPIP tunnels](#gre-and-ipip). Up to 11 digits. There is no `ipip0` |
 
@@ -371,6 +372,114 @@ Both ends need the same `mtu`. The default is what fits into 1500 bytes:
   and in another one at once.
 * After a change of the ends or the key, the tunnel is created again.
 * The firewall accepts these protocols only from a configured `remote-address`.
+
+## L2TPv3
+
+An L2TPv3 session carries ethernet frames, so the interface is like a network card with a
+cable to the other end: it has [units](#vlans), DHCP and router advertisements. Both ends
+are configured by hand.
+
+**Nothing is encrypted, and nobody proves who they are**, as with GRE. A `cookie` only
+stops those who send packets blindly.
+
+```axion
+interfaces {
+    dum0 {
+        family inet {
+            address 192.0.2.1/32;
+        }
+        family inet6 {
+            address 2001:db8::1/128;
+        }
+    }
+    l2tp1 {
+        description "Customer, over UDP";
+        family inet {
+            address 10.0.0.1/30;
+        }
+        l2tp {
+            encapsulation udp;
+            remote-address 198.51.100.1;
+            local-interface dum0;
+            local-port 1701;
+            remote-port 1701;
+            tunnel-id 10;
+            remote-tunnel-id 20;
+            session-id 100;
+            remote-session-id 200;
+            cookie 8d1f2a6c0b7e4953;
+            remote-cookie 51c09e37a2f4d86b;
+        }
+    }
+    l2tp2 {
+        description "Second site, over IP";
+        l2tp {
+            encapsulation ip;
+            remote-address 2001:db8:1::1;
+            local-interface dum0;
+            tunnel-id 11;
+            remote-tunnel-id 21;
+            session-id 101;
+            remote-session-id 201;
+        }
+        unit 30 {
+            vlan-id 30;
+            family inet {
+                address 10.0.30.1/24;
+            }
+        }
+    }
+}
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 192.0.2.254;
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `encapsulation` | `ip` is protocol 115. `udp` also gets through NAT, if the address and port that it makes never change: the other end needs them as `remote-address` and `remote-port` |
+| `remote-address` | The other end, IPv4 or IPv6 |
+| `local-address`, `local-interface` | The source address, as for [WireGuard](#which-way-the-encrypted-packets-go). One of them is required. It cannot be on another L2TP interface |
+| `local-port`, `remote-port` | For `udp`, both 1701 if they are missing |
+| `routing-instance` | Where the packets that carry the tunnel are sent and accepted, the default instance if it is missing |
+| `tunnel-id`, `session-id` | The numbers of this end |
+| `remote-tunnel-id`, `remote-session-id` | The numbers of the other end |
+| `cookie` | 8 or 16 hexadecimal digits that arriving packets must have |
+| `remote-cookie` | The same for sent packets |
+| `l2-specific-sublayer` | 4 more bytes in front of each frame. Both ends need the same, or nothing gets through |
+
+`remote-tunnel-id`, `remote-session-id` and `remote-cookie` are what the other end has as
+`tunnel-id`, `session-id` and `cookie`. Linux calls the remote cookie `cookie`, and the one of this end `peer_cookie`. `ip l2tp` also uses
+the sublayer if you do not say `l2spec_type none`.
+
+Several interfaces with the same `tunnel-id` are sessions of one tunnel. Everything about the
+tunnel must be the same then. A `session-id` is unique on the router.
+
+The default `mtu` is what fits into 1500 bytes, see the table. It is smaller by the length of
+the longer cookie (4 or 8 bytes), by 4 for the sublayer, and by 4 for each VLAN tag of a unit.
+
+| | Over IPv4 | Over IPv6 |
+|---|---|---|
+| `ip` | 1462 | 1442 |
+| `udp` | 1450 | 1430 |
+
+* With a larger `mtu`, such as 1500, packets that do not fit travel in two parts.
+  This works, but is slow.
+* The link is up as soon as the session exists, whether the other end answers or not.
+* The MAC address is made from the addresses and numbers of the tunnel, so it stays the same.
+  `mac-address` sets another one.
+* After a change in this section, the session is created again. So are all of them if the
+  daemon restarts, for example after a crash: the kernel keeps them only as long as
+  it runs. With `dhcp`, the router asks for an address again. Forwarding between other
+  interfaces goes on meanwhile.
+* The firewall accepts these packets only from the configured `remote-address` with the
+  right `session-id`.
+* Tunnels and sessions that are negotiated (the control protocol), L2TPv2 and PPP are not
+  supported.
 
 ## Shaping
 

@@ -48,7 +48,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 	if b.Shared {
 		ifs.Shared = map[string]bool{}
 	}
-	ifs.SetDHCP = b.DHCP.Set
+	ifs.SetDHCP, ifs.StopDHCP = b.DHCP.Set, b.DHCP.Stop
 	b.System.LearnedDNS = b.DHCP.DNS
 	return []engine.Feature{
 		fw,
