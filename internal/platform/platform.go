@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/outbound"
 )
@@ -87,6 +88,8 @@ type System interface {
 	// StopDNS also removes the directory of the server.
 	StopDNS(name string) error
 	RunningDNS() ([]string, error)
+	// Serials returns the serial numbers of the machine.
+	Serials() (hardware.Serials, error)
 }
 
 // Root implements System. It must run as root.
@@ -185,12 +188,44 @@ func (m *Machine) Info() (api.Info, error) {
 	m.mu.Lock()
 	domain := m.domain
 	m.mu.Unlock()
+	var machine hardware.Identity
+	if !m.Container {
+		machine = hardware.Identify(m.Sys)
+	}
 	return api.Info{
-		Hostname: host, Domain: domain, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.Slot,
+		Machine: machine, Hostname: host, Domain: domain, Version: m.Version, Kernel: strings.TrimSpace(string(kernel)), Slot: m.Slot,
 		Container: m.Container, Uptime: up, MemoryTotal: mem["MemTotal:"], MemoryFree: mem["MemAvailable:"],
 		SwapTotal: mem["SwapTotal:"], SwapFree: mem["SwapFree:"], CPUs: runtime.NumCPU(), CPUPercent: m.cpu(), Load: load1,
 		Connections: number("nf_conntrack_count"), ConnectionsMax: number("nf_conntrack_max"),
 	}, errors.Join(err, err2, err3, err4)
+}
+
+// Hardware implements api.Platform.
+func (m *Machine) Hardware(serials bool) (hardware.Hardware, error) {
+	mem, err := m.memory()
+	if m.Container {
+		h := hardware.Hardware{Container: true, Memory: mem["MemTotal:"], Cards: []hardware.Card{}}
+		h.Processor, h.Virtual = hardware.Processors(m.Proc)
+		return h, err
+	}
+	h := hardware.Read(m.Sys, m.Proc)
+	h.Memory = mem["MemTotal:"]
+	if serials {
+		if s, err := m.Serials(); err == nil {
+			h.Add(s)
+		} else if m.Log != nil {
+			m.Log.Warn("cannot read the serial numbers of the machine", "error", err)
+		}
+	}
+	return h, err
+}
+
+// Serials implements System.
+func (m *Root) Serials() (hardware.Serials, error) {
+	if m.Stop != nil {
+		return hardware.Serials{}, ErrContainer
+	}
+	return hardware.ReadSerials(m.Sys), nil
 }
 
 func (m *Machine) memory() (map[string]int64, error) {

@@ -12,6 +12,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
@@ -89,6 +90,9 @@ func (s Sources) system(_ context.Context, m *metrics.Set) error {
 		return err
 	}
 	m.Add("axion_info", metrics.Gauge, "Version of the system", 1, "version", i.Version, "kernel", i.Kernel, "slot", i.Slot)
+	if x := i.Machine; x != (hardware.Identity{}) {
+		m.Add("axion_machine_info", metrics.Gauge, "Machine that the system runs on", 1, "manufacturer", x.Manufacturer, "model", x.Model, "firmware", x.Firmware)
+	}
 	gauge := func(name, help string, v float64) { m.Add("axion_system_"+name, metrics.Gauge, help, v) }
 	gauge("uptime_seconds", "Time since the start", float64(i.Uptime))
 	gauge("memory_total_bytes", "Installed memory", float64(i.MemoryTotal))

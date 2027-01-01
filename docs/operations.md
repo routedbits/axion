@@ -160,6 +160,7 @@ monitor interfaces              bandwidth
 monitor bgp                     sessions, routes, updates per second
 monitor firewall                packets per second and term
 show system                     version, memory, CPU
+show system hardware            manufacturer, model, firmware, network cards
 show system services            BIRD and the daemon: health, memory, restarts
 show system cpu                 what each processor does
 show system processes           all processes, the busiest first

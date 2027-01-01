@@ -67,6 +67,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system memory` | Memory, and what was done to protect it | yes |
 | `show system packages` | Software in the image: versions and licenses | yes |
 | `show system services` | Processes and parts of the management daemon, and their health; one of them with its log | yes |
+| `show system hardware` | Manufacturer, model, firmware, processor and network cards; serial numbers for operators | yes |
 | `show system disks` | Installation targets | yes |
 | `show system version` | Version of axion and its main parts | yes |
 | `show system software` | Installed system images | yes |

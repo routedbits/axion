@@ -90,7 +90,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		"GET /v1/dns/zones/ns1/example.net/history": ro, "POST /v1/dns/zones/ns1/example.net/rollback": su, "POST /v1/dns/zones/ns1/example.net/records": su,
 		"GET /v1/mac-addresses":  ro,
 		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": su, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
-		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
+		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "GET /v1/system/hardware": ro, "POST /v1/system/install": su, "GET /v1/system/software": ro,
 		"PUT /v1/system/software": su, "POST /v1/system/software/rollback": su, "POST /v1/system/software/boot": su,
 	}
 	docs, err := os.ReadFile("../../docs/api.md")
@@ -123,6 +123,15 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 			t.Errorf("%s as %s: %d %s", route, need, w.Code, w.Body)
 		}
 		r.Calls = nil
+	}
+}
+
+func TestSerialNumbersAreNotForEverybody(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	r.want(200, r.do(r.remote, "operator", "GET", "/v1/system/hardware", ""), `"serial_number":"S1"`)
+	if w := r.do(r.remote, "read-only", "GET", "/v1/system/hardware", ""); w.Code != 200 || strings.Contains(w.Body.String(), "serial") {
+		t.Errorf("read-only users see %d %s", w.Code, w.Body)
 	}
 }
 

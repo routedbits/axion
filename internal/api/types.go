@@ -21,6 +21,7 @@ import (
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
+	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
@@ -51,6 +52,8 @@ type Firewall interface {
 // Platform is the machine and its installed software.
 type Platform interface {
 	Info() (Info, error)
+	// Hardware describes the machine, with its serial numbers only if serials is set.
+	Hardware(serials bool) (hardware.Hardware, error)
 	// Packages lists the software of others in the running system.
 	Packages() ([]packages.Component, error)
 	Reboot() error
@@ -148,25 +151,27 @@ type BootRequest struct {
 
 // Info describes the system.
 type Info struct {
-	Hostname       string    `json:"hostname"`
-	Domain         string    `json:"domain,omitempty"`
-	Version        string    `json:"version"`
-	Kernel         string    `json:"kernel"`
-	Slot           string    `json:"slot"` // "" when running from the ISO
-	Container      bool      `json:"container"`
-	Uptime         int64     `json:"uptime_seconds"`
-	MemoryTotal    int64     `json:"memory_total_bytes"`
-	MemoryFree     int64     `json:"memory_available_bytes"`
-	SwapTotal      int64     `json:"swap_total_bytes"` // compressed, in memory
-	SwapFree       int64     `json:"swap_free_bytes"`
-	CPUs           int       `json:"cpus"`
-	CPUPercent     float64   `json:"cpu_percent"` // of all CPUs, over the last seconds
-	Load           float64   `json:"load"`        // over the last minute
-	Connections    int64     `json:"connections"` // tracked for the firewall
-	ConnectionsMax int64     `json:"connections_max"`
-	TLSFingerprint string    `json:"tls_fingerprint,omitempty"`
-	SSHFingerprint string    `json:"ssh_fingerprint,omitempty"`
-	CommitDeadline time.Time `json:"commit_confirm_deadline,omitzero"`
+	// Machine is missing in a container, as it is that of the host.
+	Machine        hardware.Identity `json:"machine,omitzero"`
+	Hostname       string            `json:"hostname"`
+	Domain         string            `json:"domain,omitempty"`
+	Version        string            `json:"version"`
+	Kernel         string            `json:"kernel"`
+	Slot           string            `json:"slot"` // "" when running from the ISO
+	Container      bool              `json:"container"`
+	Uptime         int64             `json:"uptime_seconds"`
+	MemoryTotal    int64             `json:"memory_total_bytes"`
+	MemoryFree     int64             `json:"memory_available_bytes"`
+	SwapTotal      int64             `json:"swap_total_bytes"` // compressed, in memory
+	SwapFree       int64             `json:"swap_free_bytes"`
+	CPUs           int               `json:"cpus"`
+	CPUPercent     float64           `json:"cpu_percent"` // of all CPUs, over the last seconds
+	Load           float64           `json:"load"`        // over the last minute
+	Connections    int64             `json:"connections"` // tracked for the firewall
+	ConnectionsMax int64             `json:"connections_max"`
+	TLSFingerprint string            `json:"tls_fingerprint,omitempty"`
+	SSHFingerprint string            `json:"ssh_fingerprint,omitempty"`
+	CommitDeadline time.Time         `json:"commit_confirm_deadline,omitzero"`
 }
 
 // Disk is a possible installation target.

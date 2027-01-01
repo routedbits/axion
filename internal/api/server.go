@@ -374,6 +374,9 @@ func (s *Server) Handler() http.Handler {
 		info.CommitDeadline = s.Engine.PendingUntil()
 		return info, err
 	})
+	s.route(mux, "GET /v1/system/hardware", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Platform.Hardware(identity(r).Class >= auth.Operator)
+	})
 	s.route(mux, "POST /v1/system/reboot", auth.Operator, func(http.ResponseWriter, *http.Request) (any, error) {
 		return nil, s.Platform.Reboot()
 	})
