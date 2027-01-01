@@ -28,7 +28,8 @@ type Monitor struct {
 	samples     []sample // oldest first
 	changed     map[string]time.Time
 	cages       map[string]cage // by interface
-	modulesRead bool            // all of them at least once
+	classNames  map[string][]string
+	modulesRead bool // all of them at least once
 }
 
 type sample struct {
@@ -110,6 +111,11 @@ func (m *Monitor) Links() ([]Link, error) {
 	defer m.mu.Unlock()
 	for i := range links {
 		l := &links[i]
+		if names := m.classNames[l.Name]; l.Shaping != nil && len(names) == len(l.Shaping.Classes) {
+			for j := range l.Shaping.Classes {
+				l.Shaping.Classes[j].Name = names[l.Shaping.Classes[j].place]
+			}
+		}
 		l.LastChange = m.changed[l.Name]
 		for _, s := range m.samples {
 			if old, ok := s.links[l.Name]; ok {
@@ -121,6 +127,13 @@ func (m *Monitor) Links() ([]Link, error) {
 		}
 	}
 	return links, nil
+}
+
+// NameClasses sets the names of configured classes by interface, which the kernel does not know.
+func (m *Monitor) NameClasses(names map[string][]string) {
+	m.mu.Lock()
+	m.classNames = names
+	m.mu.Unlock()
 }
 
 // rates returns nothing if the counters started again, because the interface

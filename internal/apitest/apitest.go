@@ -90,7 +90,13 @@ func (*Machine) Links() ([]netif.Link, error) {
 			},
 			Rates: &netif.Rates{Seconds: 30, RxBits: 1.5e9, TxBits: 12345, RxPackets: 250000, TxPackets: 12},
 		},
-		{Name: "eth0.200", Kind: netif.VLAN, MTU: 1500, Addresses: []netip.Prefix{}, VLAN: &netif.VLANTag{Parent: "eth0", ID: 100, Protocol: netif.Dot1Q, Outer: &netif.OuterTag{ID: 200, Protocol: netif.Dot1AD}}},
+		{Name: "eth0.200", Kind: netif.VLAN, MTU: 1500, Addresses: []netip.Prefix{},
+			Shaping: &netif.Shaping{Rate: 95e6, Dropped: 312, Classes: []netif.ShapingClass{
+				{Name: "other", Guaranteed: 95e4, Maximum: 95e6, Packets: 456789, Bytes: 327680000},
+				{Name: "server", Guaranteed: 3e7, Maximum: 95e6, Packets: 1234567, Bytes: 1610612736, Dropped: 312, Queued: 3000},
+				{Name: "control", Guaranteed: 475e4, Maximum: 2375e4, Packets: 8112, Bytes: 831898},
+			}},
+			VLAN: &netif.VLANTag{Parent: "eth0", ID: 100, Protocol: netif.Dot1Q, Outer: &netif.OuterTag{ID: 200, Protocol: netif.Dot1AD}}},
 		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
 	}, nil
 }

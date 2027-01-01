@@ -123,6 +123,19 @@ Network interfaces.
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
 | `interfaces <ethN|dumN|wgN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
 
+## class-of-service
+
+Who goes first when an interface has more to send than it may.
+
+| Statement | Meaning |
+|---|---|
+| `interface <ethN[.UNIT]|dumN|wgN>` | Interface with a shaping-rate that classes share. The limits are for IPv4, IPv6 and all routing instances |
+| `interface <ethN[.UNIT]|dumN|wgN> class <name>` | Traffic with a rate of its own |
+| `interface <ethN[.UNIT]|dumN|wgN> class <name> dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Marks of the packets in this class. One class can have none, it is for everything else |
+| `interface <ethN[.UNIT]|dumN|wgN> class <name> guaranteed-rate <bits per second, such as 500m or 1g>` | What it gets whenever it needs it, also on a full line |
+| `interface <ethN[.UNIT]|dumN|wgN> class <name> maximum-rate <bits per second, such as 500m or 1g>` | What it never exceeds, even if the line is free |
+| `interface <ethN[.UNIT]|dumN|wgN> class <name> priority high \| normal \| low` | Who gets first what others leave over. Default: normal |
+
 ## routing-options
 
 Settings shared by all routing protocols.

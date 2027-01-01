@@ -18,9 +18,11 @@ var dscpCodes = map[string]int{
 	"va": 44, "ef": 46,
 }
 
-var dscp = schema.Enum(slices.Sorted(maps.Keys(dscpCodes))...)
+// DSCP is a mark by its name.
+var DSCP = schema.Enum(slices.Sorted(maps.Keys(dscpCodes))...)
 
-func codes(names []string) []string {
+// Codes are the numbers of marks.
+func Codes(names []string) []string {
 	out := make([]string, len(names))
 	for i, n := range names {
 		out[i] = strconv.Itoa(dscpCodes[n])

@@ -144,6 +144,11 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 				m.Add("axion_interface_class_packets_total", metrics.Counter, "Packets for the queue by class, with those dropped", float64(c.Packets), labels...)
 				m.Add("axion_interface_class_bytes_total", metrics.Counter, "Bytes for the queue by class, with those dropped", float64(c.Bytes), labels...)
 				m.Add("axion_interface_class_dropped_total", metrics.Counter, "Packets dropped to keep the limit, by class", float64(c.Dropped), labels...)
+				if c.Maximum > 0 { // the delay is not known
+					m.Add("axion_interface_class_guaranteed_bits_per_second", metrics.Gauge, "Rate that a configured class always gets", float64(c.Guaranteed), labels...)
+					m.Add("axion_interface_class_maximum_bits_per_second", metrics.Gauge, "Rate that a configured class cannot exceed", float64(c.Maximum), labels...)
+					continue
+				}
 				m.Add("axion_interface_class_delay_seconds", metrics.Gauge, "Time in the queue, average of the last packets that were sent", c.Delay.Seconds(), labels...)
 			}
 		}

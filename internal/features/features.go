@@ -11,6 +11,7 @@ import (
 	"github.com/routedbits/axion/internal/features/interfaces"
 	lldpfeature "github.com/routedbits/axion/internal/features/lldp"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/features/qos"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
@@ -43,6 +44,8 @@ type Backends struct {
 	Guest func(guest.Options)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
+	// Classes share what interfaces may send.
+	Classes *qos.Feature
 }
 
 // All returns the features in the order in which they are applied. The
@@ -58,6 +61,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		fw,
 		translation,
 		ifs,
+		b.Classes,
 		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways},
 		b.System,
 		b.Telemetry,

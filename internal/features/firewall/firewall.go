@@ -66,14 +66,14 @@ func (*Feature) Schema() []*schema.Node {
 					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "esp", "ah", "sctp")),
 					leafList("source-port", "TCP or UDP source port", schema.PortRange),
 					leafList("destination-port", "TCP or UDP destination port", schema.PortRange),
-					leafList("dscp", "Mark of its importance, see the manual of QoS", dscp),
+					leafList("dscp", "Mark of its importance, see the manual of QoS", DSCP),
 					leafList("state", "Connection state", schema.Enum("new", "established", "related", "invalid")),
 					{Name: "limit", Help: "Match at most this many packets per second", Kind: schema.Leaf, Type: schema.Uint(1, 10000000)},
 				}},
 				{Name: "then", Help: "Actions", Children: []*schema.Node{
 					flag("next-term", "Decide nothing, only count"),
 					flag("log", "Log matching packets"),
-					{Name: "dscp", Help: "Mark the packet with its importance, cs0 removes a mark", Kind: schema.Leaf, Type: dscp},
+					{Name: "dscp", Help: "Mark the packet with its importance, cs0 removes a mark", Kind: schema.Leaf, Type: DSCP},
 					{Name: "maximum-rate", Help: "Drop what exceeds this rate, of all packets of the term together", Kind: schema.Leaf, Type: schema.Bandwidth},
 					flag("accept", "Let the packet pass"),
 					flag("discard", "Drop the packet silently"),
@@ -274,7 +274,7 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 	}
 	match("ct state", "state")
 	if v := from.Strs("dscp"); len(v) > 0 {
-		common = append(common, dscpField+" "+nft.Set(codes(v)))
+		common = append(common, dscpField+" "+nft.Set(Codes(v)))
 	}
 	var out []string
 	if then.Has("maximum-rate") {
@@ -289,7 +289,7 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 		common = append(common, fmt.Sprintf("log prefix %q", logs.FirewallPrefix+prefix[:min(len(prefix), 100)]+": "))
 	}
 	if v := then.Str("dscp"); v != "" {
-		common = append(common, dscpField+" set "+codes([]string{v})[0])
+		common = append(common, dscpField+" set "+Codes([]string{v})[0])
 	}
 	if v := verdict[action(then)]; v != "" {
 		common = append(common, v)

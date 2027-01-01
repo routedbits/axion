@@ -25,14 +25,21 @@ type Shaping struct {
 
 // ShapingClass is traffic that the queue treats alike, by its DSCP.
 type ShapingClass struct {
-	Name string `json:"name"` // see shapingClasses
+	Name string `json:"name"` // see shapingClasses, or of the configuration
+	// Guaranteed and Maximum are the rates of configured classes, in bits per second.
+	Guaranteed uint64 `json:"guaranteed_rate,omitempty"`
+	Maximum    uint64 `json:"maximum_rate,omitempty"`
 	// Packets and Bytes have come to the queue. The kernel calls them sent, but those that
-	// it drops are among them.
-	Packets uint64        `json:"packets"`
-	Bytes   uint64        `json:"bytes"`
-	Dropped uint64        `json:"dropped_packets"`
-	Queued  uint64        `json:"queued_bytes"`
-	Delay   time.Duration `json:"delay_ns"` // in the queue, average of the last packets that were sent
+	// it drops are among them. In configured classes, they are not.
+	Packets uint64 `json:"packets"`
+	Bytes   uint64 `json:"bytes"`
+	Dropped uint64 `json:"dropped_packets"`
+	Queued  uint64 `json:"queued_bytes"`
+	// Delay is the time in the queue, average of the last packets that were sent. It is not known
+	// in configured classes.
+	Delay time.Duration `json:"delay_ns,omitempty"`
+
+	place int
 }
 
 // shapingClasses are those of CAKE in the mode diffserv4.
@@ -80,23 +87,32 @@ func (Kernel) SetShaping(name string, rate uint64) error {
 	})
 }
 
-// shapers lists the queues made by SetShaping by the index of the interface.
+// shapers lists the queues made by SetShaping and SetClasses by the index of the interface.
 func shapers() (map[int]*Shaping, error) {
 	msgs, err := shaperRequest(unix.RTM_GETQDISC, unix.NLM_F_DUMP, 0).Execute(unix.NETLINK_ROUTE, unix.RTM_NEWQDISC)
 	if err != nil {
 		return nil, fmt.Errorf("list queues: %w", err)
 	}
 	out := map[int]*Shaping{}
+	shared, queues := map[int]bool{}, map[int]map[uint32]ShapingClass{}
 	for _, m := range msgs {
 		tc := nl.DeserializeTcMsg(m)
-		if tc.Parent != netlink.HANDLE_ROOT {
-			continue
-		}
 		attrs, err := nl.ParseRouteAttrAsMap(m[nl.SizeofTcMsg:])
 		if err != nil {
 			return nil, fmt.Errorf("list queues: %w", err)
 		}
-		if strings.TrimRight(string(attrs[nl.TCA_KIND].Value), "\x00") != cake {
+		kind := strings.TrimRight(string(attrs[nl.TCA_KIND].Value), "\x00")
+		if kind == classQueue && tc.Parent >= firstClass && tc.Parent>>16 == 1 {
+			if queues[int(tc.Ifindex)] == nil {
+				queues[int(tc.Ifindex)] = map[uint32]ShapingClass{}
+			}
+			queues[int(tc.Ifindex)][tc.Parent] = queueOf(attrs[nl.TCA_STATS2].Value)
+		}
+		if tc.Parent != netlink.HANDLE_ROOT || kind != cake && kind != classes {
+			continue
+		}
+		if shared[int(tc.Ifindex)] = kind == classes; kind == classes {
+			out[int(tc.Ifindex)] = &Shaping{Queued: queueOf(attrs[nl.TCA_STATS2].Value).Queued}
 			continue
 		}
 		s := &Shaping{}
@@ -110,6 +126,13 @@ func shapers() (map[int]*Shaping, error) {
 			s.Classes = classesOf(o[nl.TCA_STATS_APP].Value)
 		}
 		out[int(tc.Ifindex)] = s
+	}
+	for index, s := range out {
+		if shared[index] {
+			if err := s.addClasses(index, queues[index]); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return out, nil
 }

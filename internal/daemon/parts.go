@@ -27,6 +27,7 @@ import (
 	"github.com/routedbits/axion/internal/features"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/features/qos"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
@@ -327,6 +328,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
 		Guest:     p.guest.Configure,
 		LLDP:      p.lldp.Configure,
+		Classes:   qos.New(netif.Kernel{}, nft.Exec, p.links.NameClasses),
 	}, p.firewall, p.nat)
 }
 

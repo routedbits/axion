@@ -221,7 +221,7 @@ func TestSmallMTU(t *testing.T) {
 	}
 	for _, text := range []string{"mtu 1500; family inet6 { address fe80::1/64; address 2001:db8::1/64; }", "mtu 1000;"} {
 		c := parse(t, "interfaces { dum9 { "+text+" } }")
-		if err := (Feature{Net: k}).configure("", List(c)[0]); err != nil {
+		if err := (Feature{Net: k}).configure("", List(c)[0], false); err != nil {
 			t.Errorf("%s: %v", text, err)
 		}
 	}

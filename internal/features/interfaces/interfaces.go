@@ -486,7 +486,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		}
 	}
 	for _, i := range wanted {
-		note(i.Name, f.configure(vrf.Of(c, i.Name), i))
+		note(i.Name, f.configure(vrf.Of(c, i.Name), i, c.Get("class-of-service").Entry("interface", i.Name) != nil))
 	}
 	note("dhcp", f.SetDHCP(Clients(c)))
 	return errors.Join(errs...)
@@ -579,7 +579,8 @@ func (f Feature) create(i Interface) error {
 	return f.Net.Create(i.Name, kindOf(i.Name))
 }
 
-func (f Feature) configure(instance string, i Interface) error {
+// configure sets up an interface. If shared, its queue belongs to classes.
+func (f Feature) configure(instance string, i Interface, shared bool) error {
 	kind := kindOf(i.Name)
 	// Read again each time: VLANs change with their parent.
 	links, err := f.Net.Links()
@@ -627,8 +628,11 @@ func (f Feature) configure(instance string, i Interface) error {
 		}
 		l.MTU = mtu
 	}
-	if err := f.shape(*l, i.Str("shaping-rate")); err != nil {
-		return err
+	// Classes have a queue of their own, see package qos.
+	if i.disabled() || !shared {
+		if err := f.shape(*l, i.Str("shaping-rate")); err != nil {
+			return err
+		}
 	}
 	v6 := i.Entry("family", "inet6")
 	if kind == netif.Ethernet || kind == netif.VLAN {

@@ -226,7 +226,8 @@ func TestInterfaceTables(t *testing.T) {
 func TestShowCommands(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
-		"show interfaces": {"eth0       up        1g/full  1500  1.50 Gbps  12.35 kbps     5/0    0/9", "dum0       disabled  -"},
+		"show interfaces":          {"eth0       up        1g/full  1500  1.50 Gbps  12.35 kbps     5/0    0/9", "dum0       disabled  -"},
+		"show interfaces eth0.200": {"Class      Rate ", "    server   30m-95m "},
 		"show interfaces eth0": {"eth0: enabled, link is up", "last change 1m3", "3 changes", "02:00:00:00:00:01 (card: 52:54:00:00:00:01)",
 			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4242", "crc 4", "collisions 11"},
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},

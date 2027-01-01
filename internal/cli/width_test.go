@@ -37,6 +37,7 @@ func (long) Links() ([]netif.Link, error) {
 	for _, name := range []string{"eth0", "eth10.4094"} {
 		out = append(out, netif.Link{Name: name, Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 9216, MAC: "02:00:00:00:00:01", Instance: "CUSTOMER-AB",
 			Addresses: []netip.Prefix{netip.MustParsePrefix(longAddress + "/64")}, LastChange: time.Now().Add(-1000 * time.Hour),
+			Shaping:  &netif.Shaping{Rate: 1e11, Dropped: 1e15, Classes: []netif.ShapingClass{{Name: longName, Guaranteed: 85e9, Maximum: 1e11, Packets: 1e15, Bytes: 1 << 55, Dropped: 1e15, Queued: 4 << 20}}},
 			Counters: netif.Counters{RxBytes: big, TxBytes: big, RxErrors: 12345, RxCRC: big, RxLength: big, TxDropped: 1234567, TxCarrier: big, TxAborted: big},
 			Hardware: &netif.Hardware{Slot: "0000:00:03.0", Driver: "mlx5_core", PermanentMAC: "52:54:00:00:00:01", LinkMode: netif.LinkMode{Speed: 100000, Duplex: "full"}},
 			Rates:    &netif.Rates{Seconds: 30, RxBits: 123.45e9, TxBits: 999.99e6, RxPackets: 12345678, TxPackets: 1}})

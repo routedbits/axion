@@ -196,6 +196,13 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 	})
 	if q := i.Shaping; q != nil && len(q.Classes) > 0 {
 		s.table(func(row func(...any)) {
+			if q.Classes[0].Maximum > 0 {
+				row("  Class", "Rate", "Packets", "Bytes", "Dropped", "Queued")
+				for _, c := range slices.Backward(q.Classes) {
+					row("    "+c.Name, bandwidth(c.Guaranteed)+"-"+bandwidth(c.Maximum), count(c.Packets), amount(c.Bytes), count(c.Dropped), amount(c.Queued))
+				}
+				return
+			}
 			row("  Class", "Packets", "Bytes", "Dropped", "Queued", "Delay")
 			for _, c := range slices.Backward(q.Classes) {
 				row("    "+c.Name, count(c.Packets), amount(c.Bytes), count(c.Dropped), amount(c.Queued), c.Delay.Round(time.Microsecond))
@@ -219,6 +226,19 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 }
 
 // speedName writes a speed like the configuration does.
+// bandwidth writes bits per second as in the configuration.
+func bandwidth(n uint64) string {
+	for _, u := range []struct {
+		size float64
+		name string
+	}{{1e9, "g"}, {1e6, "m"}, {1e3, "k"}} {
+		if v := float64(n) / u.size; v >= 1 {
+			return fmt.Sprintf("%.4g%s", v, u.name)
+		}
+	}
+	return fmt.Sprint(n)
+}
+
 func speedName(mbps int) string {
 	if mbps < 1000 {
 		return fmt.Sprintf("%dm", mbps)
