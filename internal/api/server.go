@@ -60,6 +60,7 @@ type Server struct {
 	CPU         CPU
 	Gateways    Gateways
 	LLDP        LLDP
+	VRRP        VRRP
 	Guest       Guest
 	DHCP        DHCP
 	Log         *slog.Logger

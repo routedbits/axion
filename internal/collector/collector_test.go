@@ -25,7 +25,7 @@ func text(t *testing.T, s collector.Sources) string {
 
 func sources(t *testing.T) (collector.Sources, *apitest.Machine) {
 	_, m := apitest.New(t)
-	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, LLDP: apitest.LLDP{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
+	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, LLDP: apitest.LLDP{}, VRRP: apitest.VRRP{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
 		return []auth.Source{{Source: "192.0.2.1", Failures: 9, LockedUntil: time.Now()}, {Source: "192.0.2.2", Failures: 1}}, 12
 	}, Log: slog.New(slog.DiscardHandler)}, m
 }
@@ -51,6 +51,7 @@ func TestCollect(t *testing.T) {
 		`axion_firewall_packets_total{filter="F",term="T"} 1`, `axion_nat_connections_total{direction="source",rule="LAN"} 42`,
 		`axion_wireguard_last_handshake_seconds{`,
 		`axion_lldp_neighbors{interface="eth0"} 1`,
+		`axion_vrrp_state{state="standby",interface="eth1",group="10",family="inet6"} 1`, `axion_vrrp_priority{interface="eth1",group="10",family="inet6"} 50`,
 		`axion_log_messages_total{source="kernel",level="error"} 1`,
 		`axion_collect_success{part="bgp"} 1`,
 	} {

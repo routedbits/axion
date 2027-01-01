@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -48,6 +49,7 @@ import (
 	"github.com/routedbits/axion/internal/supervise"
 	export "github.com/routedbits/axion/internal/telemetry"
 	"github.com/routedbits/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // parts are the parts of the daemon. To add one: create it in build, tell the
@@ -74,6 +76,7 @@ type parts struct {
 	cpu      *cpu.Meter
 	gateways *gateway.Tracker
 	lldp     *lldp.Agent
+	vrrp     *vrrp.Agent
 	names    *names.Cache
 
 	// Management.
@@ -110,6 +113,8 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
 	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version, p.tasks)
+	p.vrrp = vrrp.New(p.logOf("vrrp"), p.tasks, vrrp.Kernel{})
+	p.vrrp.HasRoute = p.hasRoute
 	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
 	p.names = names.New(p.logOf("server-names"), outbound.Resolver.LookupNetIP)
 	p.leases = &dhcp.Manager{
@@ -119,6 +124,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Parts:  tasks,
 	}
 	p.buildMachine(exit)
+	p.machine.Leaving = p.vrrp.GiveUp
 
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	p.backups = &backup.Manager{
@@ -242,6 +248,14 @@ func (p *parts) buildMachine(exit func()) {
 	}
 }
 
+// hasRoute tells whether a route to exactly this prefix is in use.
+func (p *parts) hasRoute(ctx context.Context, instance string, prefix netip.Prefix) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	l, err := p.router.Routes(ctx, bird.RouteQuery{For: prefix.String(), Instance: instance, Active: true, Limit: 1})
+	return len(l.Routes) > 0, err
+}
+
 // sources are what metrics are made of.
 func (p *parts) sources() collector.Sources {
 	return collector.Sources{
@@ -256,6 +270,7 @@ func (p *parts) sources() collector.Sources {
 		CPU:          p.cpu,
 		Gateways:     p.gateways,
 		LLDP:         p.lldp,
+		VRRP:         p.vrrp,
 		Logs:         p.logs,
 		Certificates: p.certificates,
 		Backups:      p.backups,
@@ -278,6 +293,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		CPU:            p.cpu,
 		Gateways:       p.gateways,
 		LLDP:           p.lldp,
+		VRRP:           p.vrrp,
 		Guest:          p.guest,
 		DHCP:           p.leases,
 		Log:            p.log,
@@ -327,6 +343,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
 		Guest:     p.guest.Configure,
 		LLDP:      p.lldp.Configure,
+		VRRP:      p.vrrp.Configure,
 	}, p.firewall, p.nat)
 }
 

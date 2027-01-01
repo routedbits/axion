@@ -42,6 +42,8 @@ type Machine struct {
 	Sys       string       // /sys
 	Assets    string       // see Root
 	Log       *slog.Logger // optional
+	// Leaving, if set, is called when the machine is about to go down.
+	Leaving func()
 
 	dial func(ctx context.Context, network, address string) (net.Conn, error) // in tests
 
@@ -222,6 +224,20 @@ func (m *Machine) cpu() float64 {
 }
 
 // later runs a command after the client got its answer.
+// Reboot restarts the machine after a moment.
+func (m *Machine) Reboot() error { return m.leave(m.System.Reboot) }
+
+// PowerOff turns the machine off after a moment.
+func (m *Machine) PowerOff() error { return m.leave(m.System.PowerOff) }
+
+func (m *Machine) leave(how func() error) error {
+	err := how()
+	if err == nil && m.Leaving != nil {
+		m.Leaving()
+	}
+	return err
+}
+
 func later(name string) error {
 	path, err := exec.LookPath(name)
 	if err != nil {

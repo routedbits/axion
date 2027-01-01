@@ -62,6 +62,8 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system version` | Version of axion and its main parts | yes |
 | `show system software` | Installed system images | yes |
 | `show users` | Who is logged in, and from where | yes |
+| `show vrrp` | Addresses that this router shares with others, and who has them | yes |
+| `show vrrp detail` | Also priorities, and why the state has changed | yes |
 | `show wireguard` | WireGuard tunnels | yes |
 | `monitor` | Watch the router in real time |  |
 | `monitor bgp` | Sessions and update rates |  |

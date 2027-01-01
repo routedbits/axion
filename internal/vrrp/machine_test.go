@@ -43,7 +43,7 @@ func (n *network) wait(d time.Duration) {
 	}
 }
 
-func router(priority uint8, last byte) *machine {
+func newMachine(priority uint8, last byte) *machine {
 	return &machine{id: 1, priority: priority, interval: time.Second, preempt: true, local: netip.AddrFrom4([4]byte{192, 0, 2, last})}
 }
 
@@ -58,7 +58,7 @@ func (n *network) want(t *testing.T, what string, active ...*machine) {
 
 func TestElection(t *testing.T) {
 	n := &network{now: time.Unix(0, 0), deaf: map[*machine]bool{}}
-	a, b, c := n.add(router(200, 1)), n.add(router(100, 2)), n.add(router(100, 3))
+	a, b, c := n.add(newMachine(200, 1)), n.add(newMachine(100, 2)), n.add(newMachine(100, 3))
 	n.wait(3 * time.Second)
 	n.want(t, "too early")
 	n.wait(time.Second)
@@ -92,7 +92,7 @@ func TestElection(t *testing.T) {
 // TestSamePriority: after both were active, the higher address stays.
 func TestSamePriority(t *testing.T) {
 	n := &network{now: time.Unix(0, 0), deaf: map[*machine]bool{}}
-	a, b := n.add(router(100, 1)), n.add(router(100, 2))
+	a, b := n.add(newMachine(100, 1)), n.add(newMachine(100, 2))
 	n.deaf[a] = true
 	n.wait(5 * time.Second)
 	n.want(t, "apart", a, b)
@@ -103,9 +103,9 @@ func TestSamePriority(t *testing.T) {
 
 func TestPreemption(t *testing.T) {
 	n := &network{now: time.Unix(0, 0), deaf: map[*machine]bool{}}
-	b := n.add(router(100, 2))
+	b := n.add(newMachine(100, 2))
 	n.wait(5 * time.Second)
-	a := router(200, 1)
+	a := newMachine(200, 1)
 	a.delay = time.Minute
 	n.add(a)
 	n.wait(50 * time.Second)
@@ -122,7 +122,7 @@ func TestPreemption(t *testing.T) {
 	n.wait(15 * time.Second)
 	n.want(t, "after the delay again", a)
 
-	c := router(250, 3)
+	c := newMachine(250, 3)
 	c.preempt = false
 	n.add(c)
 	n.wait(time.Minute)
@@ -130,17 +130,12 @@ func TestPreemption(t *testing.T) {
 	n.deaf[a] = true
 	n.wait(5 * time.Second)
 	n.want(t, "but it helps out", a, c)
-
-	o := router(owner, 9)
-	n.add(o)
-	n.wait(time.Second)
-	n.want(t, "the address is its own", a, o)
 }
 
 // TestIntervals: a router believes the interval of the one that it hears.
 func TestIntervals(t *testing.T) {
 	n := &network{now: time.Unix(0, 0), deaf: map[*machine]bool{}}
-	a, b := router(200, 1), router(100, 2)
+	a, b := newMachine(200, 1), newMachine(100, 2)
 	a.interval = 5 * time.Second
 	n.add(b)
 	n.add(a)

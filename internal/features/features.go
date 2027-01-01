@@ -14,10 +14,12 @@ import (
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
+	vrrpfeature "github.com/routedbits/axion/internal/features/vrrp"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // Backends connect the features to the machine.
@@ -43,6 +45,8 @@ type Backends struct {
 	Guest func(guest.Options)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
+	// VRRP shares addresses with other routers.
+	VRRP func([]vrrp.Group)
 }
 
 // All returns the features in the order in which they are applied. The
@@ -64,5 +68,6 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		backupfeature.Feature{Configure: b.Backup.Configure},
 		guestfeature.Feature{Configure: b.Guest},
 		lldpfeature.Feature{Configure: b.LLDP},
+		vrrpfeature.Feature{Configure: b.VRRP},
 	}
 }

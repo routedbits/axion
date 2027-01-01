@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// owner is the priority of a router whose own address is the shared one.
-const owner = 255
-
 // action is what a machine wants its owner to do, in this order.
 type action struct {
 	// Active means to take the address, Passive to give it up.
@@ -42,11 +39,14 @@ type machine struct {
 func (m *machine) start(now time.Time) action {
 	m.patient = now.Add(m.delay)
 	m.peerInterval = m.interval
-	if m.priority == owner {
-		return m.take(now, "the address is its own")
-	}
 	m.next = now.Add(m.down())
 	return action{}
+}
+
+// resume is start for a router that was the active one until a moment ago.
+func (m *machine) resume(now time.Time) action {
+	m.patient, m.peerInterval = now, m.interval
+	return m.take(now, "it was active before the daemon restarted")
 }
 
 // skew makes the one with the highest priority the first to notice.
@@ -87,10 +87,6 @@ func (m *machine) tick(now time.Time) action {
 
 // hear is called for each valid packet with the same number from the same network.
 func (m *machine) hear(now time.Time, a advertisement, from netip.Addr) action {
-	if m.priority == owner {
-		// Two owners are a mistake in a configuration. Both go on.
-		return action{}
-	}
 	m.peer, m.peerPriority = from, a.priority
 	if !m.active {
 		switch {

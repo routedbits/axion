@@ -32,8 +32,8 @@ func docker(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// link connects interfaces, such as "r1:eth1" and "r2:eth1".
-type link [2]string
+// link connects interfaces, such as "r1:eth1" and "r2:eth1", and more like a switch.
+type link []string
 
 // network is what a test works with.
 type network struct{ t *testing.T }
@@ -90,7 +90,7 @@ func start(t *testing.T, routers map[string]string, links ...link) network {
 }
 
 func (network) link(l link) string {
-	return prefix + strings.ReplaceAll(l[0]+"-"+l[1], ":", "-")
+	return prefix + strings.ReplaceAll(strings.Join(l, "-"), ":", "-")
 }
 
 // silence makes a router drop everything, as if it had died: its neighbors hear

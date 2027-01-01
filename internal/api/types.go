@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // Routing gives access to the state of the routing daemon.
@@ -303,6 +304,9 @@ type Gateways interface{ Status() []gateway.Status }
 
 // LLDP hears the other ends of cables.
 type LLDP interface{ Neighbors() []lldp.Neighbor }
+
+// VRRP shares addresses with other routers.
+type VRRP interface{ Status() []vrrp.Status }
 
 // Clock follows NTP servers.
 type Clock interface {

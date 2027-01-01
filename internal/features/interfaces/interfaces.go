@@ -486,7 +486,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		}
 	}
 	for _, i := range wanted {
-		note(i.Name, f.configure(vrf.Of(c, i.Name), i))
+		note(i.Name, f.configure(vrf.Of(c, i.Name), i, shared(c, i.Name)))
 	}
 	note("dhcp", f.SetDHCP(Clients(c)))
 	return errors.Join(errs...)
@@ -578,7 +578,18 @@ func (f Feature) create(i Interface) error {
 	return f.Net.Create(i.Name, kindOf(i.Name))
 }
 
-func (f Feature) configure(instance string, i Interface) error {
+// shared lists the addresses that an interface shares with other routers. They come and go
+// without a change of the configuration, so a commit leaves them alone.
+func shared(c *config.Node, name string) (out []netip.Addr) {
+	for _, g := range c.Get("protocols", "vrrp").Entry("interface", name).Entries("group") {
+		for _, a := range g.Strs("virtual-address") {
+			out = append(out, netip.MustParseAddr(a))
+		}
+	}
+	return out
+}
+
+func (f Feature) configure(instance string, i Interface, shared []netip.Addr) error {
 	kind := kindOf(i.Name)
 	// Read again each time: VLANs change with their parent.
 	links, err := f.Net.Links()
@@ -652,7 +663,7 @@ func (f Feature) configure(instance string, i Interface) error {
 		if i.disabled() {
 			break
 		}
-		if a.Addr().Is4() && i.Entry("family", "inet").Has("dhcp") || a.Addr().Is6() && (v6.Has("dhcp") || v6.Has("autoconf")) {
+		if slices.Contains(shared, a.Addr()) || a.Addr().Is4() && i.Entry("family", "inet").Has("dhcp") || a.Addr().Is6() && (v6.Has("dhcp") || v6.Has("autoconf")) {
 			want = append(want, a)
 		}
 	}

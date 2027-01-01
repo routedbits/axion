@@ -221,7 +221,7 @@ func TestSmallMTU(t *testing.T) {
 	}
 	for _, text := range []string{"mtu 1500; family inet6 { address fe80::1/64; address 2001:db8::1/64; }", "mtu 1000;"} {
 		c := parse(t, "interfaces { dum9 { "+text+" } }")
-		if err := (Feature{Net: k}).configure("", List(c)[0]); err != nil {
+		if err := (Feature{Net: k}).configure("", List(c)[0], nil); err != nil {
 			t.Errorf("%s: %v", text, err)
 		}
 	}
@@ -673,5 +673,20 @@ func TestShaping(t *testing.T) {
 	}
 	if errs := f.Validate(parse(t, `interfaces { dum0 { shaping-rate 1g; } }`)); len(errs) != 1 {
 		t.Errorf("errs = %v", errs)
+	}
+}
+
+// TestSharedAddress: a commit does not take an address away that another router has passed on.
+func TestSharedAddress(t *testing.T) {
+	shared, old := netip.MustParsePrefix("192.0.2.1/32"), netip.MustParsePrefix("192.0.2.7/32")
+	n := &fakeNet{links: []netif.Link{{Name: "eth1", Kind: netif.Ethernet, Up: true, MTU: 1500, Addresses: []netip.Prefix{shared, old}, Dynamic: []netip.Prefix{shared, old}}}}
+	c := testutil.Config(t, append(Feature{}.Schema(), schema.NewContainer("protocols", "x", schema.NewContainer("vrrp", "x", schema.NewList("interface", "x", NameType,
+		schema.NewList("group", "x", schema.Uint(1, 255), schema.NewLeafList("virtual-address", "x", schema.Address)))))),
+		"interfaces { eth1 { family inet { address 192.0.2.2/24; } } } protocols { vrrp { interface eth1 { group 1 { virtual-address 192.0.2.1; } } } }")
+	if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if l := n.links[0].Addresses; !slices.Contains(l, shared) || slices.Contains(l, old) {
+		t.Errorf("%v", l)
 	}
 }
