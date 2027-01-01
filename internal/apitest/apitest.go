@@ -41,6 +41,7 @@ import (
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/sflow"
 	"github.com/routedbits/axion/internal/vrrp"
 )
 
@@ -423,9 +424,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -478,6 +479,19 @@ func (VRRP) Status() []vrrp.Status {
 			Since: now.Add(-time.Minute), Reason: "fe80::5054:ff:fe12:3456 has a higher priority", Changes: 3, Missing: []string{"interface eth0", "route 2001:db8::/32"}},
 		{Interface: "eth2.100", Group: 1, Family: "inet", Addresses: []netip.Addr{netip.MustParseAddr("198.51.100.1")}, State: vrrp.Down, Priority: 100, Configured: 100, Since: now.Add(-time.Minute), Reason: "the interface is down"},
 	}
+}
+
+// SFlow implements api.SFlow, with a collector that works and one that does not.
+type SFlow struct{}
+
+// Status implements api.SFlow.
+func (SFlow) Status() sflow.Status {
+	return sflow.Status{Agent: "192.0.2.1", Lost: 12,
+		Interfaces: []sflow.InterfaceStatus{{Name: "eth0", Index: 2, Rate: 1000, Samples: 81234}, {Name: "eth1.100", Rate: 100}},
+		Collectors: []sflow.CollectorStatus{
+			{Name: "flows", Address: netip.MustParseAddrPort("192.0.2.50:6343"), Datagrams: 13539},
+			{Name: "billing", Address: netip.MustParseAddrPort("[2001:db8:1234:5678:9abc:def0:1234:5678]:6343"), Instance: "CUSTOMER-A", Datagrams: 5, Failed: 7, Error: "connect: network is unreachable"},
+		}}
 }
 
 // LLDP implements api.LLDP, with a switch that says a lot and one that says nothing.

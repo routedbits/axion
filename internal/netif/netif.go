@@ -20,7 +20,9 @@ const (
 
 // Link is the state of an interface.
 type Link struct {
-	Name      string         `json:"name"`
+	Name string `json:"name"`
+	// Index is the number that the kernel gives to it, until it is removed.
+	Index     int            `json:"index"`
 	Kind      string         `json:"kind"`
 	Up        bool           `json:"up"`      // administratively enabled
 	Carrier   bool           `json:"carrier"` // able to pass traffic

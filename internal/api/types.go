@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/sflow"
 	"github.com/routedbits/axion/internal/vrrp"
 )
 
@@ -307,6 +308,9 @@ type LLDP interface{ Neighbors() []lldp.Neighbor }
 
 // VRRP shares addresses with other routers.
 type VRRP interface{ Status() []vrrp.Status }
+
+// SFlow samples the traffic.
+type SFlow interface{ Status() sflow.Status }
 
 // Clock follows NTP servers.
 type Clock interface {

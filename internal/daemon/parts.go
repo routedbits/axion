@@ -29,6 +29,7 @@ import (
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/features/routing"
+	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/gateway"
@@ -45,6 +46,7 @@ import (
 	"github.com/routedbits/axion/internal/privileged"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/sflow"
 	"github.com/routedbits/axion/internal/sshd"
 	"github.com/routedbits/axion/internal/supervise"
 	export "github.com/routedbits/axion/internal/telemetry"
@@ -77,6 +79,7 @@ type parts struct {
 	gateways *gateway.Tracker
 	lldp     *lldp.Agent
 	vrrp     *vrrp.Agent
+	sflow    *sflow.Agent
 	names    *names.Cache
 
 	// Management.
@@ -115,6 +118,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version, p.tasks)
 	p.vrrp = vrrp.New(p.logOf("vrrp"), p.tasks, vrrp.Kernel{})
 	p.vrrp.HasRoute = p.hasRoute
+	p.sflow = sflow.New(p.logOf("sflow"), func() ([]sflow.Counters, error) { return sflowfeature.Counters(netif.Kernel{}.Links) })
 	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
 	p.names = names.New(p.logOf("server-names"), outbound.Resolver.LookupNetIP)
 	p.leases = &dhcp.Manager{
@@ -271,6 +275,7 @@ func (p *parts) sources() collector.Sources {
 		Gateways:     p.gateways,
 		LLDP:         p.lldp,
 		VRRP:         p.vrrp,
+		SFlow:        p.sflow,
 		Logs:         p.logs,
 		Certificates: p.certificates,
 		Backups:      p.backups,
@@ -294,6 +299,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Gateways:       p.gateways,
 		LLDP:           p.lldp,
 		VRRP:           p.vrrp,
+		SFlow:          p.sflow,
 		Guest:          p.guest,
 		DHCP:           p.leases,
 		Log:            p.log,
@@ -344,6 +350,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Guest:     p.guest.Configure,
 		LLDP:      p.lldp.Configure,
 		VRRP:      p.vrrp.Configure,
+		SFlow:     sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
 	}, p.firewall, p.nat)
 }
 
