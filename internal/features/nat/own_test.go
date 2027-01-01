@@ -65,6 +65,15 @@ func TestOwnConnections(t *testing.T) {
 			check(k.AddAddress(x[0], netip.MustParsePrefix(p)))
 		}
 	}
+	// Some hosts drop packets from addresses without a route back (rp_filter).
+	back, err := netlink.LinkByName("eth84")
+	check(err)
+	server, err := netlink.LinkByName("vrf-natserver")
+	check(err)
+	check(netlink.RouteAdd(&netlink.Route{
+		LinkIndex: back.Attrs().Index, Table: int(server.(*netlink.Vrf).Table),
+		Dst: &net.IPNet{IP: net.IPv4(10, 87, 9, 1), Mask: net.CIDRMask(32, 32)},
+	}))
 	f := New(nft.Exec)
 	defer func() { check(f.Apply(context.Background(), parse(t, ""))) }()
 	check(f.Apply(context.Background(), parse(t, `interfaces { eth83; eth87; } nat { source {
