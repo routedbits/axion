@@ -196,6 +196,8 @@ func TestDNS(t *testing.T) {
 	if err := put("main", "ns A 192.0.2\n"); !errors.As(err, &refused) || refused.Status != http.StatusUnprocessableEntity || refused.Message != "line 4: invalid IPv4 address" {
 		t.Errorf("%v", err)
 	}
+	var edited api.ZoneChange
+	check(t, c.Do(ctx, http.MethodPost, "/v1/dns/zones/main/main.example/records", nil, api.RecordsRequest{Change: dns.AddRecords, Records: dns.Records{Name: "www", Type: "A"}, Values: dns.Values{Values: []string{"192.0.2.3"}}}, &edited))
 
 	knots := func() map[int]cpu.Process {
 		l, err := client.Get[[]cpu.Process](ctx, c, "/v1/system/processes", nil)
@@ -233,4 +235,7 @@ func TestDNS(t *testing.T) {
 	boot(t, machine...)
 	c = remote(t, port)
 	both("after a restart of the router")
+	if v := status()["main"].Zones[0].Contents; v == nil || v.SHA256 != edited.SHA256 || !slices.Equal(v.Edited, []string{"www.main.example. A"}) {
+		t.Errorf("%+v instead of %+v", v, edited)
+	}
 }

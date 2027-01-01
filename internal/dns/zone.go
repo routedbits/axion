@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,19 +35,51 @@ func check(zone, text string) (size, error) {
 	if len(text) > MaxZone {
 		return size{}, ContentError{What: fmt.Sprintf("the zone is larger than %d bytes", MaxZone)}
 	}
+	c := newCounter()
+	_, err := walk(zone, text, func(e entry) error {
+		if signing[e.kind] {
+			return ContentError{e.line, e.kind + " is not possible here, the router makes these records itself"}
+		}
+		if err := c.add(e.owner, e.apex, e.origin, e.kind, e.words); err != nil {
+			return ContentError{e.line, err.Error()}
+		}
+		return nil
+	})
+	if err != nil {
+		return size{}, err
+	}
+	return c.size, nil
+}
+
+// entry is a record in the text of a zone.
+type entry struct {
+	start, end int // in the text, with the end of the line
+	line       int
+	blank      bool // it has the owner of the one before, and does not say so
+	owner      []string
+	apex       []string
+	origin     []string // for relative names
+	ttl        string   // that of $TTL, "" without one
+	kind       string
+	words      []string // without the owner
+}
+
+// walk calls a function for all records of a zone. It returns the origin at the end.
+func walk(zone, text string, f func(entry) error) (origin []string, err error) {
 	s := scanner{text: text, line: 1}
 	apex, err := labels(zone+".", nil)
 	if err != nil {
-		return size{}, ContentError{What: err.Error()}
+		return nil, ContentError{What: err.Error()}
 	}
-	origin, c := apex, newCounter()
+	origin = apex
 	var owner []string
+	ttl := ""
 	for !s.end() {
 		blank := s.text[s.at] == ' ' || s.text[s.at] == '\t'
-		line := s.line
+		start, line := s.at, s.line
 		words, err := s.entry()
 		if err != nil {
-			return size{}, err
+			return nil, err
 		}
 		if len(words) == 0 {
 			continue
@@ -54,43 +87,58 @@ func check(zone, text string) (size, error) {
 		if w := strings.ToUpper(words[0]); w[0] == '$' {
 			switch {
 			case w == "$TTL" && !blank:
+				ttl = strings.Join(words[1:], " ") // Knot knows what is wrong with it
 			case w == "$ORIGIN" && !blank && len(words) == 2:
 				if origin, err = labels(words[1], origin); err != nil {
-					return size{}, ContentError{line, err.Error()}
+					return nil, ContentError{line, err.Error()}
 				}
 			case w == "$INCLUDE":
-				return size{}, ContentError{line, "$INCLUDE is not possible, a zone is one text"}
+				return nil, ContentError{line, "$INCLUDE is not possible, a zone is one text"}
 			default:
-				return size{}, ContentError{line, words[0] + " is not possible here"}
+				return nil, ContentError{line, words[0] + " is not possible here"}
 			}
 			continue
 		}
 		if !blank {
 			if owner, err = labels(words[0], origin); err != nil {
-				return size{}, ContentError{line, err.Error()}
+				return nil, ContentError{line, err.Error()}
 			}
 			if !inside(owner, apex) {
-				return size{}, ContentError{line, fmt.Sprintf("%s is not in the zone %s", words[0], zone)}
+				return nil, ContentError{line, fmt.Sprintf("%s is not in the zone %s", words[0], zone)}
 			}
 			words = words[1:]
 		} else if owner == nil {
-			return size{}, ContentError{line, "the first record has no name"}
+			return nil, ContentError{line, "the first record has no name"}
 		}
-		t := recordType(words)
-		if signing[t] {
-			return size{}, ContentError{line, t + " is not possible here, the router makes these records itself"}
-		}
-		if err := c.add(owner, apex, origin, t, words); err != nil {
-			return size{}, ContentError{line, err.Error()}
+		if err := f(entry{start: start, end: s.at, line: line, blank: blank, owner: owner, apex: apex, origin: origin, ttl: ttl, kind: recordType(words), words: words}); err != nil {
+			return nil, err
 		}
 	}
-	return c.size, nil
+	return origin, nil
 }
 
 var signing = map[string]bool{"RRSIG": true, "NSEC": true, "NSEC3": true, "NSEC3PARAM": true, "DNSKEY": true}
 
 // numbered are other names for the same types (RFC 3597).
-var numbered = map[string]string{"TYPE46": "RRSIG", "TYPE47": "NSEC", "TYPE48": "DNSKEY", "TYPE50": "NSEC3", "TYPE51": "NSEC3PARAM"}
+var numbered = map[string]string{
+	"TYPE1": "A", "TYPE2": "NS", "TYPE5": "CNAME", "TYPE6": "SOA", "TYPE12": "PTR", "TYPE13": "HINFO", "TYPE14": "MINFO", "TYPE15": "MX", "TYPE16": "TXT",
+	"TYPE17": "RP", "TYPE18": "AFSDB", "TYPE21": "RT", "TYPE25": "KEY", "TYPE28": "AAAA", "TYPE29": "LOC", "TYPE33": "SRV", "TYPE35": "NAPTR", "TYPE36": "KX",
+	"TYPE37": "CERT", "TYPE39": "DNAME", "TYPE42": "APL", "TYPE43": "DS", "TYPE44": "SSHFP", "TYPE45": "IPSECKEY", "TYPE46": "RRSIG", "TYPE47": "NSEC",
+	"TYPE48": "DNSKEY", "TYPE49": "DHCID", "TYPE50": "NSEC3", "TYPE51": "NSEC3PARAM", "TYPE52": "TLSA", "TYPE53": "SMIMEA", "TYPE59": "CDS", "TYPE60": "CDNSKEY",
+	"TYPE61": "OPENPGPKEY", "TYPE62": "CSYNC", "TYPE63": "ZONEMD", "TYPE64": "SVCB", "TYPE65": "HTTPS", "TYPE99": "SPF", "TYPE104": "NID", "TYPE105": "L32",
+	"TYPE106": "L64", "TYPE107": "LP", "TYPE108": "EUI48", "TYPE109": "EUI64", "TYPE256": "URI", "TYPE257": "CAA",
+}
+
+// typeName returns the usual name of a type. Knot ignores zeros in front of its number.
+func typeName(w string) string {
+	w = strings.ToUpper(w)
+	if n, ok := strings.CutPrefix(w, "TYPE"); ok {
+		if n = strings.TrimLeft(n, "0"); n != "" {
+			w = "TYPE" + n
+		}
+	}
+	return cmp.Or(numbered[w], w)
+}
 
 // recordType finds the type after the TTL and the class, which may have any order.
 func recordType(words []string) string {
@@ -99,10 +147,7 @@ func recordType(words []string) string {
 		if w[0] >= '0' && w[0] <= '9' || w == "IN" {
 			continue
 		}
-		if n, ok := numbered[w]; ok {
-			return n
-		}
-		return w
+		return typeName(w)
 	}
 	return ""
 }

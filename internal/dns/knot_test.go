@@ -412,3 +412,73 @@ func mix(t *testing.T, keys, rest string) (port string) {
 	_, port, _ = net.SplitHostPort(l.LocalAddr().String())
 	return port
 }
+
+// TestEmergency changes a record on the router, until the whole zone comes again.
+func TestEmergency(t *testing.T) {
+	t.Parallel()
+	r := newRouter(t)
+	const service = "192.0.2.84"
+	saved := atomic.Int32{}
+	r.Saved = func() { saved.Add(1) }
+	r.Configure([]dns.Server{server("sos", service, dns.Zone{Name: "example.net", Keys: []dns.Key{signer}})})
+	z := dns.Stored{Server: "sos", Zone: "example.net"}
+	www := dns.Records{Name: "www", Type: "A"}
+	if _, _, err := r.Edit(t.Context(), z, "jo", dns.SetRecords, www, dns.Values{Values: []string{"192.0.2.9"}}); !errors.Is(err, dns.ErrNothing) {
+		t.Error(err)
+	}
+	r.put("sos", "example.net", contents)
+	answers := func(want string) {
+		t.Helper()
+		r.until("answers "+want, func() bool { return resolve(service, "www.example.net.") == want })
+	}
+	answers("Success 192.0.2.80")
+	edited := func(want ...string) {
+		t.Helper()
+		if v := r.Status().Servers[0].Zones[0].Contents; !slices.Equal(v.Edited, want) {
+			t.Errorf("edited: %q", v.Edited)
+		}
+	}
+	v, changed, err := r.Edit(t.Context(), z, "jo", dns.SetRecords, www, dns.Values{Values: []string{"192.0.2.9"}})
+	if err != nil || !changed || v.User != "jo" {
+		t.Fatal(v, changed, err)
+	}
+	answers("Success 192.0.2.9")
+	edited("www.example.net. A")
+
+	// The same checks as for a whole zone.
+	for value, want := range map[string]string{"192.0.2": "invalid IPv4 address", "192.0.2.1 x": ""} {
+		if _, _, err := r.Edit(t.Context(), z, "jo", dns.SetRecords, www, dns.Values{Values: []string{value}}); err == nil || want != "" && err.Error() != want {
+			t.Errorf("%s: %v", value, err)
+		}
+	}
+	if _, _, err := r.Edit(t.Context(), z, "jo", dns.DeleteRecords, dns.Records{Name: "@", Type: "SOA"}, dns.Values{}); err == nil {
+		t.Error("the SOA record can be deleted")
+	}
+	if _, _, err := r.Edit(t.Context(), z, "jo", dns.DeleteRecords, dns.Records{Name: "ns", Type: "A"}, dns.Values{}); err == nil || !strings.Contains(err.Error(), "glue") {
+		t.Error(err)
+	}
+	edited("www.example.net. A")
+
+	// The contents before are those that were sent, and the ones after them are not.
+	if _, _, err := r.Rollback(t.Context(), z, 1, "jo"); err != nil {
+		t.Fatal(err)
+	}
+	edited()
+	if _, _, err := r.Rollback(t.Context(), z, 1, "jo"); err != nil {
+		t.Fatal(err)
+	}
+	edited("www.example.net. A")
+
+	// Whoever sends the whole zone decides, even if it is the same as now.
+	now, err := r.Text(z, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.put("sos", "example.net", now)
+	edited()
+	r.put("sos", "example.net", contents)
+	answers("Success 192.0.2.80")
+	if n := saved.Load(); n != 6 {
+		t.Errorf("told %d times", n)
+	}
+}

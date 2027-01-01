@@ -131,6 +131,10 @@ func Device(server string) string { return DevicePrefix + server }
 // DevicePrefix begins the names of interfaces that belong to this package.
 const DevicePrefix = "dns-"
 
+// File is the path of a zone in a backup. It has no extension, because the longest names
+// leave no room for one.
+func (z Stored) File() string { return "dns/" + z.Server + "/" + fileName(z.Zone) }
+
 // fileName is for names of zones, which may have a slash (RFC 2317) but no plus.
 func fileName(zone string) string { return strings.ReplaceAll(zone, "/", "+") }
 

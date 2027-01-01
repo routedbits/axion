@@ -108,6 +108,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `PUT /v1/dns/zones/{server}/{zone}` | super-user | Replace the contents with the text in the body. `changed` is false if they were the same. 422 if they are wrong |
 | `DELETE /v1/dns/zones/{server}/{zone}` | super-user | Forget the contents. 409 while the zone is configured |
 | `GET /v1/dns/zones/{server}/{zone}/history` | read-only | Versions, the newest first |
+| `POST /v1/dns/zones/{server}/{zone}/records` | super-user | Change single records, see [DNS](dns.md#change-a-record-in-an-emergency) |
 | `POST /v1/dns/zones/{server}/{zone}/rollback` | super-user | `{"version": 1}` returns to the contents before |
 | `GET /v1/vrrp` | read-only | Addresses that this router shares with others (VRRP) |
 | `GET /v1/dhcp` | read-only | Leases |
@@ -152,7 +153,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
 | `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
-| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories |
+| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories. `waiting` counts configurations, `waiting_files` contents of zones |
 | `POST /v1/system/backup/{name}/push` | super-user | Push now; `?adopt=true` replaces what somebody else has put into the directory of this router |
 | `GET /v1/system/certificates` | read-only | Names, issuer, validity |
 | `POST /v1/system/certificates/{name}/renew` | operator | Obtain it again now, only with ACME |

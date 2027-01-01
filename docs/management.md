@@ -426,6 +426,64 @@ system {
   such a backup, set them again. `include-secrets` stores them too: only use it
   with a private repository, as git never forgets.
 
+### Contents of zones
+
+With `include-zones`, the directory of a [DNS server](dns.md) also has the contents of its
+zones, exactly as they were sent:
+
+```axion
+system {
+    host-name edge1;
+    backup {
+        internal {
+            url https://git.example.net/network/routers.git;
+            password "access token";
+            include-zones;
+        }
+    }
+}
+dns {
+    server ns1 {
+        address 198.51.100.1;
+        zone example.net;
+        zone 0/25.2.0.192.in-addr.arpa;
+    }
+}
+interfaces {
+    eth0 {
+        family inet {
+            address 198.51.100.1/24;
+        }
+    }
+}
+```
+
+```
+edge1/axion.conf
+edge1/dns/ns1/example.net
+edge1/dns/ns1/0+25.2.0.192.in-addr.arpa
+```
+
+* **The repository must be private if the names in the zones are.** Git never forgets them.
+  Private keys are in the configuration only, where they are left out like all secrets.
+* A push follows each change, with the user who has made it. If a zone changes several times
+  while the server cannot be reached, only the last contents arrive.
+* Zones that are not configured any more stay until `request dns delete`. Contents that are
+  damaged on the disk never replace those in the repository.
+* If somebody else has changed a zone in the repository, or the router has forgotten what it
+  pushed and does not have these contents any more, **configurations wait too**, until you
+  allow it with `adopt`.
+* Without `include-zones`, the router does not touch the directory `dns` in its own. So if you
+  remove the statement, the last copies stay there; delete them yourself. `adopt`
+  only replaces them if the router does not recognize the rest of the directory.
+
+To restore a router, load its `axion.conf`, set the passwords and keys again and commit. Then
+send each zone with [`request dns load` or the API](dns.md): the files are what these expect.
+Until all zones are there, the backup reports that somebody else has changed the directory. Do
+not use `adopt` before, as it removes the other zones from the branch.
+
+### Access
+
 With **ssh** the router uses a key of its own. `show system backup` prints it;
 allow it to read and write, on GitHub under *Settings, Deploy keys*. Without `host-key`,
 the error message tells the key of the server: compare it with the one that the
@@ -587,7 +645,7 @@ telemetry {
 | `axion_gateway_up == 0` | The gateway of a static route does not answer |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
 | `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
-| `axion_backup_success == 0` | The configuration cannot be pushed to git |
+| `axion_backup_success == 0` | The configuration, or contents of zones, cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service or a part of the daemon failed |
 

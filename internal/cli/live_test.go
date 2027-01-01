@@ -183,11 +183,14 @@ func TestShowState(t *testing.T) {
 		"clear system lockout":                     {"Cleared"},
 		"show system backup":                       {"repo    failed", "ssh-ed25519 AAAA", "connection refused"},
 		"request system backup push repo adopt":    {"Started"},
-		"show system certificates":                 {"web          acme    valid", "CN=Fake CA", "new          acme    missing", "new: no address for r2.example.net, next attempt"},
-		"request system certificate renew web":     {"Started"},
-		"show rpki":                                {"cache  up Established", "192.0.2.9", "400,000", "lost", "Stopped until", "for want of memory"},
-		"show rpki server cache":                   {"cache, up Established", "192.0.2.9, port 3323, instance mgmt", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h0m", "in 1h58m, of 2h0m"},
-		"show rpki server":                         {"lost, down", "Stopped until", "never found in DNS"},
+		"show dns":                                 {"example.org", "edited", "example.org: changed here since it was sent: mail.example.net. MX,"},
+		"show dns history ns1 example.net":         {"Edited", "89abcdef89ab"},
+		"request dns record set ns1 example.net www A 192.0.2.9":  {"load complete"},
+		"show system certificates":                                {"web          acme    valid", "CN=Fake CA", "new          acme    missing", "new: no address for r2.example.net, next attempt"},
+		"request system certificate renew web":                    {"Started"},
+		"show rpki":                                               {"cache  up Established", "192.0.2.9", "400,000", "lost", "Stopped until", "for want of memory"},
+		"show rpki server cache":                                  {"cache, up Established", "192.0.2.9, port 3323, instance mgmt", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h0m", "in 1h58m, of 2h0m"},
+		"show rpki server":                                        {"lost, down", "Stopped until", "never found in DNS"},
 		"show rpki prefixes 192.0.2.0/24 as AS65001 server cache": {"192.0.2.0/24  /25    65001  cache"},
 		"show rpki prefixes as 0":                                 {"None.", "Stopped until"},
 		"show bmp":                                                {"collector  start"},
@@ -452,4 +455,25 @@ func TestJSON(t *testing.T) {
 
 func fingerprint(srv *httptest.Server) string {
 	return fmt.Sprintf("%x", sha256.Sum256(srv.Certificate().Raw))
+}
+
+// TestRecords: the value arrives as it would be in a zone, whatever the command line does
+// with quotes.
+func TestRecords(t *testing.T) {
+	r := newRig(t)
+	for line, want := range map[string]string{
+		"set ns1 example.net www A 192.0.2.9":                       `set www A ["192.0.2.9"]`,
+		"add ns1 example.net @ mx ttl 60 10 mail":                   `add @ mx 60 ["10 mail"]`,
+		"delete ns1 example.net www AAAA":                           `delete www AAAA []`,
+		`set ns1 example.net x TXT "v=spf1 -all; \"\\" plain`:       `set x TXT ["\"v=spf1 -all; \\\"\\\\\" \"plain\""]`,
+		`set ns1 example.net @ CAA 0 issue "ca.example; account=1"`: `set @ CAA ["0 issue \"ca.example; account=1\""]`,
+	} {
+		r.contains(r.run("request dns record "+line), "load complete")
+		if got := r.Calls[len(r.Calls)-1]; got != "zone ns1 example.net "+want {
+			t.Errorf("%s: %s", line, got)
+		}
+	}
+	r.fails("request dns record delete ns1 example.net www A 192.0.2.1", "usage")
+	r.fails("request dns record set ns1 example.net www A", "usage")
+	r.fails("request dns record set ns1 example.net www A ttl x 192.0.2.1", "number of seconds")
 }

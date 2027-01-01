@@ -132,7 +132,7 @@ asks for it with bad intentions.
 | `internal/sshd` | SSH server in the daemon; its sessions are the same command line |
 | `internal/dhcp` | Supervises the BusyBox DHCP clients and applies their leases |
 | `internal/certs` | Certificates from ACME servers; checks over HTTP, with port 80 open only meanwhile, or DNS |
-| `internal/backup` | Pushes saved configurations to git repositories. Each router has a directory of its own in a shared repository. It speaks only the part of git that this needs, which avoids a dependency |
+| `internal/backup` | Pushes saved configurations and the contents of zones to git repositories. Each router has a directory of its own in a shared repository. It speaks only the part of git that this needs, which avoids a dependency |
 | `internal/logs`, `telemetry` | One buffer for kernel, BIRD and daemon; shipping to Loki, syslog and remote write |
 | `internal/collector` | Metrics, for scraping and for remote write |
 | `internal/health` | Watchdog |

@@ -22,12 +22,13 @@ import (
 
 // Errors that callers may want to tell apart.
 var (
-	ErrUnknown  = errors.New("no such zone is configured on this server")
-	ErrNothing  = errors.New("there are no contents of this zone")
-	ErrInUse    = errors.New("the zone is configured, so its contents are in use")
-	errNoSpace  = errors.New("there is no room for the contents, even without the history of all zones. Contents of zones that are not configured can be deleted")
-	errDamaged  = errors.New("the file is damaged")
-	versionFile = "*.zone.gz"
+	ErrUnknown     = errors.New("no such zone is configured on this server")
+	ErrNothing     = errors.New("there are no contents of this zone")
+	ErrInUse       = errors.New("the zone is configured, so its contents are in use")
+	errNoSpace     = errors.New("there is no room for the contents, even without the history of all zones. Contents of zones that are not configured can be deleted")
+	ErrOnlyEarlier = errors.New("the newest contents are damaged on the disk, so single records cannot be changed")
+	errDamaged     = errors.New("the file is damaged")
+	versionFile    = "*.zone.gz"
 )
 
 // Version is one state of the contents of a zone.
@@ -38,6 +39,9 @@ type Version struct {
 	// routers that got the same.
 	SHA256 string `json:"sha256"`
 	Size   int    `json:"size"`
+	// Edited are names and types of records that were changed on this router since somebody
+	// has sent the contents as a whole.
+	Edited []string `json:"edited,omitempty"`
 }
 
 // Stored says for which zone there are contents.
@@ -45,6 +49,9 @@ type Stored struct {
 	Server string `json:"server"`
 	Zone   string `json:"zone"`
 }
+
+// maxHead is more than the first line of a file ever has.
+const maxHead = 1 << 20
 
 // store keeps the contents of zones on the disk. Each version has a file, so that a
 // write can never damage an earlier one.
@@ -60,15 +67,27 @@ func (s store) files(z Stored) []string {
 	return l
 }
 
-func (s store) all() (out []Stored) {
-	l, _ := filepath.Glob(filepath.Join(s.dir, "*", "*")) // the pattern is valid
-	for _, d := range l {
-		z := Stored{filepath.Base(filepath.Dir(d)), zoneOf(filepath.Base(d))}
-		if len(s.files(z)) > 0 {
-			out = append(out, z)
+// all returns the zones that have files. With an error, there may be more of them.
+func (s store) all() (out []Stored, err error) {
+	var errs []error
+	read := func(elem ...string) []fs.DirEntry {
+		l, err := os.ReadDir(filepath.Join(append([]string{s.dir}, elem...)...))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		return l
+	}
+	for _, server := range read() {
+		for _, zone := range read(server.Name()) {
+			if slices.ContainsFunc(read(server.Name(), zone.Name()), func(f fs.DirEntry) bool {
+				ok, _ := filepath.Match(versionFile, f.Name()) // the pattern is valid
+				return ok
+			}) {
+				out = append(out, Stored{server.Name(), zoneOf(zone.Name())})
+			}
 		}
 	}
-	return out
+	return out, errors.Join(errs...)
 }
 
 // readVersion reads a file and checks all of it. Without text, its contents are not kept.
@@ -87,8 +106,8 @@ func readVersion(file string, text *string) (v Version, err error) {
 	if err != nil {
 		return v, err
 	}
-	r := bufio.NewReaderSize(z, 1<<10)
-	head, err := r.ReadSlice('\n')
+	r := bufio.NewReaderSize(io.LimitReader(z, maxHead+MaxZone+1), 1<<10)
+	head, err := r.ReadBytes('\n')
 	if err != nil {
 		return v, err
 	}
@@ -100,7 +119,7 @@ func readVersion(file string, text *string) (v Version, err error) {
 	if text != nil {
 		to = io.MultiWriter(h, &b)
 	}
-	if _, err := io.Copy(to, io.LimitReader(r, MaxZone+1)); err != nil {
+	if _, err := io.Copy(to, r); err != nil {
 		return v, err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != v.SHA256 {
@@ -125,6 +144,16 @@ func (s store) versions(z Stored) (out []Version, files []string) {
 		}
 	}
 	return out, files
+}
+
+// newest tells whether a zone has files, and whether the newest of them can be read.
+func (s store) newest(z Stored) (files, good bool) {
+	all := s.files(z)
+	if len(all) == 0 {
+		return false, false
+	}
+	_, err := readVersion(all[0], nil)
+	return true, err == nil
 }
 
 // read returns a version: 0 is the newest, 1 the one before.
@@ -157,7 +186,8 @@ func (s store) makeRoom(bytes int64) error {
 		info fs.FileInfo
 	}
 	var history []file
-	for _, z := range s.all() {
+	zones, _ := s.all() // what cannot be read cannot be forgotten either
+	for _, z := range zones {
 		_, good := s.versions(z)
 		for _, f := range s.files(z) {
 			if i, err := os.Stat(f); err == nil && (len(good) == 0 || f != good[0]) {
@@ -186,7 +216,8 @@ func (s store) makeRoom(bytes int64) error {
 	return nil
 }
 
-// add saves contents as the newest version and forgets the oldest ones.
+// add saves contents as the newest version and forgets the oldest ones. But the last ones
+// that were sent as a whole stay: changes of records never leave only changed contents.
 func (s store) add(z Stored, v Version, text string) error {
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)
@@ -218,11 +249,20 @@ func (s store) add(z Stored, v Version, text string) error {
 	if err := engine.WriteFileAtomic(filepath.Join(dir, fmt.Sprintf("%010d.zone.gz", next)), b.Bytes(), 0o600); err != nil {
 		return err
 	}
-	var errs []error
-	for i, f := range old {
-		if i >= keep-1 {
-			errs = append(errs, os.Remove(f))
+	stay := min(len(old), keep-1)
+	if len(v.Edited) > 0 && stay == keep-1 {
+		for i, f := range old {
+			if o, err := readVersion(f, nil); err == nil && len(o.Edited) == 0 {
+				if i >= stay {
+					old[stay-1], old[i] = old[i], old[stay-1]
+				}
+				break
+			}
 		}
+	}
+	var errs []error
+	for _, f := range old[stay:] {
+		errs = append(errs, os.Remove(f))
 	}
 	return errors.Join(errs...)
 }

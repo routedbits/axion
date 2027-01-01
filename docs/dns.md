@@ -61,7 +61,8 @@ curl -sk -H "Authorization: Bearer $TOKEN" --data-binary @example.net.zone \
 * All zones with their history have up to 16 MB, compressed. If that is full, the oldest
   history goes first.
 * Contents survive restarts and upgrades of the router. They are not part of the
-  configuration, so they are neither in its history nor in its [backups](management.md).
+  configuration and its history. A [backup to git](management.md#contents-of-zones) has them
+  with `include-zones`.
 
 Every router is independent and gets the contents from you. There are no zone transfers.
 
@@ -96,6 +97,53 @@ them again, and its address is not announced meanwhile.
 
 A zone that you remove from the configuration does not answer any more, but its contents
 stay until `request dns delete`.
+
+## Change a record in an emergency
+
+If whatever sends your zones does not work, change single records on the router:
+
+```
+axion> request dns record set ns1 example.net www AAAA 2001:db8:1::81
+load complete
+SHA-256: 91c07be2...
+axion> request dns record add ns1 example.net @ MX ttl 300 20 mail2
+axion> request dns record delete ns1 example.net old A
+```
+
+* `set` replaces all records with this name and type by the new one, `add` keeps the others,
+  and `delete` removes all of them. All records with the same name and type have one TTL, so
+  `add` with another `ttl` changes that of the others, too.
+* Names are like in a zone: `www`, `www.example.net.` or `@`. Behind the type comes the data
+  of the record. Put text with spaces in quotes.
+* Without `ttl`, the new record has that of the ones with this name and type, or else the
+  one that the zone has for all.
+* The checks and the limits are those for a whole zone, and everything else in its text
+  stays as it is. `request dns rollback` goes back. However many records you change, the
+  history keeps the last contents that were sent as a whole, unless the 16 MB are full.
+* Only this router changes. Do the same on the others that answer for the zone.
+
+Until somebody sends the whole zone again, `show dns` has the state `edited` and what was
+changed, and the checksum is another one than that of the text that was sent:
+
+```
+  Zone                     State        Changed     Signed until  SHA-256
+  example.net              edited       20s ago     2027-01-15    91c07be21d3f
+
+  example.net: changed here since it was sent: example.net. MX, www.example.net. AAAA
+```
+
+**The next whole zone replaces all of these changes**, also if it is the same as the last
+one. So automation that works again and sends its zones undoes them: make the change there,
+too. Up to 100 different names and types can be changed before.
+
+Programs use the API. `change` is `set`, `add` or `delete`, which has no `values`, and `ttl`
+is optional. The answer is 404 if there is nothing to delete, and 422 if something is wrong:
+
+```sh
+curl -sk -H "Authorization: Bearer $TOKEN" -X POST \
+    -d '{"change": "set", "name": "www", "type": "AAAA", "values": ["2001:db8:1::81"]}' \
+    https://192.0.2.1:8443/v1/dns/zones/ns1/example.net/records
+```
 
 ## The same address on several routers
 
@@ -328,6 +376,7 @@ and each change. Until then, a server that has started does not answer for this 
 | `axion_dns_zone_loaded` | 1 if the newest contents are in use |
 | `axion_dns_zone_contents_info` | The label `sha256` has the checksum of the contents |
 | `axion_dns_zone_changed_seconds` | When the contents were sent |
+| `axion_dns_zone_edited_records` | How many names and types were changed on the router since the whole zone was sent |
 | `axion_dns_signatures_expiry_seconds` | When the first signature expires |
 
 To find routers with other contents than the rest:

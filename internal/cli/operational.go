@@ -25,6 +25,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/netif"
 )
@@ -139,6 +140,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "dns", help: "Contents of zones", sub: []*command{
 				{name: "load", help: "Replace the contents of a zone, from the terminal", run: loadZone, ready: atLeast(2), complete: completeZone(false)},
 				{name: "rollback", help: "Return to earlier contents of a zone, the previous ones without a version", run: rollbackZone, ready: atLeast(2), complete: completeZone(false)},
+				{name: "record", help: "Change single records until somebody sends the whole zone again", sub: []*command{
+					{name: "set", help: "Replace all records with this name and type by one", run: changeRecords(dns.SetRecords), ready: atLeast(5), complete: completeRecord},
+					{name: "add", help: "Add a record to those with this name and type", run: changeRecords(dns.AddRecords), ready: atLeast(5), complete: completeRecord},
+					{name: "delete", help: "Delete all records with this name and type", run: changeRecords(dns.DeleteRecords), ready: atLeast(4), complete: completeRecord},
+				}},
 				{name: "delete", help: "Forget the contents of a zone that is not configured", run: deleteZone, ready: atLeast(2), complete: completeZone(true)},
 			}},
 			{name: "maintenance", help: "Take the router or a BGP neighbor out of service and back", sub: []*command{
