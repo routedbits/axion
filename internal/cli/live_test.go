@@ -215,7 +215,7 @@ func TestShowState(t *testing.T) {
 		"show system version":                                     {"Axion:    1.0", "BIRD:     3.4.1-r0", "Slot:     a", "SHA-256:  c0ffee"},
 		"show bgp summary":                                        {"Neighbors: 2, 1 established", "destinations", "192.0.2.2  65001  Established", "inet           4       3           2", "192.0.2.3  65002  Active"},
 		"show bgp neighbor":                                       {"192.0.2.2, AS 65001", "192.0.2.3, AS 65002"},
-		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "10.0.0.0/8, not active, static", "2 of 3 routes are shown."},
+		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "RPKI:                  valid", "10.0.0.0/8, not active, static", "Inactive reason:  lower preference", "2 of 3 routes are shown."},
 		"clear bgp neighbor 192.0.2.2 soft":                       {""},
 		"request system service restart bird":                     {""},
 	} {
