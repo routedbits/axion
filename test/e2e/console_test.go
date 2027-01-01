@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/logs"
 )
@@ -20,10 +21,13 @@ func TestNoSerialPort(t *testing.T) {
 	disk := drive(installed(t))
 	v := boot(t, args(disk, nic(port))...)
 	v.configure(management("serial1"))
-	v.run("set system console serial speed 9600", "commit", "exit")
+	v.run("exit")
 	v.send("exit\r") // a login that ends is offered again
 	v.console()
-	reboot(t, v, remote(t, port))
+	r := remote(t, port)
+	check(t, r.Load(ctx, "set", "merge", strings.NewReader("set system console serial speed 9600")))
+	check(t, r.Commit(ctx, api.CommitRequest{}))
+	reboot(t, v, r)
 
 	sock := filepath.Join(t.TempDir(), "qmp")
 	boot(t, args(disk, nic(port), []string{"-serial", "none", "-qmp", "unix:" + sock + ",server=on,wait=off"})...)
