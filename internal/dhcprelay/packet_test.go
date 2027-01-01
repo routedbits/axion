@@ -40,6 +40,7 @@ func TestRequest4(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"empty": nil, "short": discover[:100], "answer": message4(bootReply, nil), "another relay": relayed,
 		"with relay information": message4(bootRequest, []byte{82, 2, 1, 0}),
+		"lease query":            message4(bootRequest, []byte{53, 1, 10}),
 		"no end":                 discover[:offOptions+3],
 		"option too long":        append(bytes.Clone(discover[:offOptions]), 53, 9, 1),
 		"too large":              message4(bootRequest, bytes.Repeat([]byte{0xe0, 1, 1}, 600)),
@@ -84,6 +85,9 @@ func TestMessages6(t *testing.T) {
 	}
 	if _, err := request6(out, "eth1", link, client); err == nil {
 		t.Error("accepted another relay")
+	}
+	if _, err := request6([]byte{14, 1, 2, 3}, "eth1", link, client); err == nil {
+		t.Error("accepted a question for the leases of others")
 	}
 	if _, err := request6(solicit, "eth1", link, link); err == nil {
 		t.Error("accepted a host that is not on the cable")

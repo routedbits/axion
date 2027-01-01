@@ -20,6 +20,9 @@ const (
 	offOptions  = 240
 	optPad      = 0
 	optRelay    = 82 // RFC 3046
+	optKind     = 53
+	leaseQuery  = 10 // to lastQuery: about the leases of others, which is for relays
+	lastQuery   = 18
 	optEnd      = 255
 	subCircuit  = 1
 	subSelect   = 5 // the network to choose an address from, RFC 3527
@@ -78,6 +81,9 @@ func request4(b []byte, circuit string, gateway, network netip.Addr) ([]byte, er
 	if relayed != nil || !bytes.Equal(b[offGateway:offGateway+4], make([]byte, 4)) {
 		return nil, errForeign
 	}
+	if _, kind, err := options4(b, optKind); err != nil || len(kind) == 1 && kind[0] >= leaseQuery && kind[0] <= lastQuery {
+		return nil, errForeign
+	}
 	info := append([]byte{subCircuit, byte(len(circuit))}, circuit...)
 	if network.IsValid() {
 		info = append(append(info, subSelect, 4), network.AsSlice()...)
@@ -121,7 +127,9 @@ const (
 // Messages that only servers send, or only clients. Others are passed in both directions,
 // as there may be new ones (RFC 7283).
 var (
-	fromServer = []byte{0, 2, 7, 10, relayForward, relayReply}
+	fromServer = []byte{0, 2, 7, 10, relayForward, relayReply,
+		// Between servers and relays, such as questions for the leases of others.
+		14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36}
 	fromClient = []byte{0, 1, 3, 4, 5, 6, 8, 9, 11, relayForward, relayReply}
 )
 

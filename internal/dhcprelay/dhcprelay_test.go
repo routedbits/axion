@@ -179,6 +179,9 @@ func exchange(t *testing.T, a *Agent, f family4or6) {
 			t.Errorf("host got % x, %v", b, err)
 		}
 	}
+	for err = nil; err == nil; { // what was repeated may still be on its way
+		_, _, err = read(server, 300*time.Millisecond)
+	}
 	if _, err := host.WriteTo(f.foreign, to); err != nil {
 		t.Fatal(err)
 	}

@@ -166,7 +166,8 @@ protocols {
   `local-address` there. For IPv4, the server must then know the link selection of RFC 3527.
 * Only hosts on the cable are served. Messages that went through another relay are dropped,
   and so are those of switches that add option 82 (DHCP snooping).
-* Answers count only if they come from the address that was asked.
+* Answers count only if they come from the address that was asked. If they arrive on an
+  interface with a relay, the route to the server has to lead there.
 * With DHCPv6, prefixes can be delegated too, but the router adds no route for them.
 * `show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count messages.
 * If you write an [input filter](firewall.md) that discards by default, accept UDP to the
