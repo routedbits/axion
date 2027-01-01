@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/schema"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // Directions.
@@ -262,10 +263,30 @@ func tunnels(c *config.Node) string {
 			marks = append(marks, fmt.Sprintf("%#x", o.Mark()))
 		}
 	}
-	if len(marks) == 0 {
-		return ""
+	out := ""
+	if len(marks) > 0 {
+		out = "\t\tmeta mark " + nft.Set(marks) + " accept\n"
 	}
-	return "\t\tmeta mark " + nft.Set(marks) + " accept\n"
+	for _, t := range interfaces.Carriers(c) {
+		family := map[bool]string{true: "ip", false: "ip6"}[t.Remote.Is4()]
+		from := []string{family + " saddr " + t.Local.String()}
+		if !t.Local.IsValid() {
+			// The route decides: either the address of the interface that the
+			// packets leave by, or the one that is configured for all routes.
+			from[0] = "fib saddr . oif type local"
+			for _, i := range vrf.All(c) {
+				for _, a := range i.Node.Get("routing-options", "forwarding-table").Strs("source-address") {
+					if i.Name == t.Instance && netip.MustParseAddr(a).Is4() == t.Remote.Is4() {
+						from = append(from, family+" saddr "+a)
+					}
+				}
+			}
+		}
+		for _, f := range from {
+			out += fmt.Sprintf("\t\tmeta l4proto { gre, 4, 41 } %s %s daddr %s accept\n", f, family, t.Remote)
+		}
+	}
+	return out
 }
 
 func (r rule) render(v4 bool) string {
