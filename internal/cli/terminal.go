@@ -123,7 +123,10 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 		gone = gone || errors.Is(err, io.EOF)
 		return err == nil && !k.idled() && strings.EqualFold(strings.TrimSpace(l), "yes")
 	}
+	pasting := false
 	s.ReadBlock = func() (string, error) {
+		pasting = true
+		defer func() { pasting = false }()
 		t.SetPrompt("")
 		var b strings.Builder
 		for {
@@ -141,6 +144,9 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 	}
 	reading := false // keys mean something else while a command asks questions
 	t.AutoCompleteCallback = func(line string, pos int, key rune) (string, int, bool) {
+		if pasting && key == '\t' { // it would be dropped, but zones consist of them
+			return line[:pos] + "\t" + line[pos:], pos + 1, true
+		}
 		if !reading {
 			return "", 0, false
 		}

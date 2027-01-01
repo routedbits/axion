@@ -29,7 +29,7 @@ func FuzzServer(f *testing.F) {
 func answer() (id, in string) {
 	var p pack
 	other := []dirEntry{{mode: "100644", name: "README", id: rawName(p.add(objBlob, []byte("x")))}}
-	id = p.commit(revision{dir: "edge1", content: "text", author: "x", host: "y", message: "z"}, other, "")
+	id = p.commit(revision{dir: "edge1", tree: p.tree(blobs{file: blobOf("text")}), author: "x", host: "y", message: "z"}, other, "")
 	return id, packet("shallow "+id) + "0000" + packet("NAK\n") + string(p.bytes())
 }
 
@@ -38,7 +38,7 @@ func FuzzRepository(f *testing.F) {
 	f.Add([]byte(in))
 	f.Add([]byte(packet("ERR upload-pack: not our ref " + id)))
 	f.Fuzz(func(t *testing.T, in []byte) {
-		l, err := readTop(bytes.NewReader(in), id)
+		l, trees, err := readTop(bytes.NewReader(in), id)
 		if err != nil {
 			return
 		}
@@ -46,6 +46,7 @@ func FuzzRepository(f *testing.F) {
 		if len(l) != 2 || l[0].name != "README" || l[1].name != "edge1" {
 			t.Fatalf("got %+v", l)
 		}
+		_, _ = readTree(trees, l[1].id)
 	})
 }
 

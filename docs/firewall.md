@@ -14,6 +14,7 @@ filter:
 | Neighbor discovery (IPv6) | 1000 per second, dropped if it comes from another network |
 | Other ICMP | 200 per second |
 | WireGuard | Accepted, it protects itself. Dropped if it comes from another routing instance than that of the tunnel |
+| Questions to the [DNS servers](dns.md) of this router | 5000 per second |
 | GRE and IPIP | Accepted from the `remote-address` of a tunnel, in its routing instance. If there is a tunnel, dropped from anyone else |
 | Anything else | 2000 per second |
 
@@ -131,7 +132,10 @@ firewall {
 * What no term decides is discarded, unless `default-action` says otherwise.
 * `limit 100` matches at most 100 packets per second. Accept with a limit, then
   discard the rest in the next term.
+* `then maximum-rate 50m` drops what exceeds 50 Mbit/s, of all packets of the term together,
+  see [QoS](qos.md#limits-for-what-arrives).
 * `clamp-mss wg0` adapts TCP connections to a tunnel.
+* `dscp` matches and sets the mark for the importance of a packet, see [QoS](qos.md).
 
 A stateful filter, for a network that only makes outgoing connections:
 

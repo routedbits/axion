@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -66,12 +67,15 @@ func (*Feature) Schema() []*schema.Node {
 					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "ipip", "ipv6", "esp", "ah", "sctp")),
 					leafList("source-port", "TCP or UDP source port", schema.PortRange),
 					leafList("destination-port", "TCP or UDP destination port", schema.PortRange),
+					leafList("dscp", "Mark of its importance, see the manual of QoS", dscp),
 					leafList("state", "Connection state", schema.Enum("new", "established", "related", "invalid")),
 					{Name: "limit", Help: "Match at most this many packets per second", Kind: schema.Leaf, Type: schema.Uint(1, 10000000)},
 				}},
 				{Name: "then", Help: "Actions", Children: []*schema.Node{
 					flag("next-term", "Decide nothing, only count"),
 					flag("log", "Log matching packets"),
+					{Name: "dscp", Help: "Mark the packet with its importance, cs0 removes a mark", Kind: schema.Leaf, Type: dscp},
+					{Name: "maximum-rate", Help: "Drop what exceeds this rate, of all packets of the term together", Kind: schema.Leaf, Type: schema.Bandwidth},
 					flag("accept", "Let the packet pass"),
 					flag("discard", "Drop the packet silently"),
 					flag("reject", "Drop the packet and tell the sender"),
@@ -91,10 +95,19 @@ func (*Feature) Validate(c *config.Node) []error {
 		for _, t := range f.Entries("term") {
 			fail := func(msg string) { errs = append(errs, fmt.Errorf("firewall filter %s term %s: %s", f.Key, t.Key, msg)) }
 			from, then := t.Get("from"), t.Get("then")
-			if then == nil {
+			switch {
+			case then == nil:
 				fail("has no action")
-			} else if n := count(then, "accept", "discard", "reject", "next-term"); n > 1 {
+			case count(then, "accept", "discard", "reject", "next-term") > 1:
 				fail("accept, discard, reject and next-term exclude each other")
+			case then.Has("dscp") && count(then, "discard", "reject") > 0:
+				fail("dscp has no effect on packets that are dropped")
+			case then.Has("maximum-rate") && count(then, "discard", "reject") > 0:
+				fail("maximum-rate has no effect if all packets are dropped")
+			case then.Has("maximum-rate") && from.Has("limit"):
+				fail("limit and maximum-rate exclude each other")
+			case maximumRate(t) > 100e9: // the kernel overflows soon after
+				fail("maximum-rate can be up to 100g")
 			}
 			if count(from, "source-port", "destination-port") > 0 {
 				protos := from.Strs("protocol")
@@ -104,6 +117,9 @@ func (*Feature) Validate(c *config.Node) []error {
 			}
 			if f.Key == c.Get("firewall").Str("input") && from.Has("out-interface") {
 				fail("out-interface is never known in an input filter")
+			}
+			if fw := c.Get("firewall"); then.Has("dscp") && f.Key == fw.Str("input") && f.Key != fw.Str("forward") && f.Key != fw.Str("output") {
+				fail("dscp has no effect in an input filter, the packets stay here")
 			}
 			if f.Key == c.Get("firewall").Str("output") && from.Has("interface") {
 				fail("interface is never known in an output filter")
@@ -151,6 +167,7 @@ func render(c *config.Node) (string, []Filter) {
 	var filters []Filter
 	fw := c.Get("firewall")
 	var chains strings.Builder
+	renderOuterDevices(&chains, c)
 	if terms := renderSourceCheck(&b, &chains, c); len(terms) > 0 {
 		filters = append(filters, Filter{Name: SourceCheck, Terms: terms})
 	}
@@ -164,7 +181,14 @@ func render(c *config.Node) (string, []Filter) {
 		fmt.Fprintf(&chains, "\tchain f_%s {\n", f.Key)
 		for _, t := range f.Entries("term") {
 			fmt.Fprintf(&b, "\tcounter %s { }\n", counterName(f.Key, t.Key))
-			terms = append(terms, Term{Name: t.Key, Action: action(t.Get("then")), Log: t.Get("then").Has("log"), Limit: t.Get("from").Int("limit", 0)})
+			if n := t.Get("from").Int("limit", 0); n > 0 {
+				fmt.Fprintf(&b, "\tlimit %s { rate %d/second burst %d packets; }\n", limitName(f.Key, t.Key), n, n)
+			}
+			rate := maximumRate(t)
+			if rate > 0 {
+				fmt.Fprintf(&b, "\tlimit %s { rate over %d bytes/second burst %d bytes; }\n\tcounter %s { }\n", limitName(f.Key, t.Key), rate/8, burst, excessName(f.Key, t.Key))
+			}
+			terms = append(terms, Term{Name: t.Key, Action: action(t.Get("then")), Log: t.Get("then").Has("log"), Limit: t.Get("from").Int("limit", 0), MaximumRate: rate})
 			for _, r := range rules(c, f.Key, t) {
 				fmt.Fprintf(&chains, "\t\t%s\n", r)
 			}
@@ -195,8 +219,24 @@ func render(c *config.Node) (string, []Filter) {
 			fmt.Fprintf(&b, "\t\t%s\n\t\ticmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, %s } ip6 hoplimit 255 accept\n", dir, router)
 		}
 		fmt.Fprintf(&b, "\t\tjump f_%s\n\t}\n", name)
+		if h == "output" && marks(fw.Entry("filter", name)) {
+			b.WriteString(routingTraffic)
+		}
 	}
 	return b.String(), filters
+}
+
+// renderOuterDevices drops packets that have only the outer one of two tags. They arrive on a
+// device that is in no configuration, so no rule for an interface matches them. This comes
+// before fragments are put together (-400), or one of them could slip into a packet of the unit.
+func renderOuterDevices(chains *strings.Builder, root *config.Node) {
+	var names []string
+	for _, n := range interfaces.OuterDevices(root) {
+		names = append(names, strconv.Quote(n))
+	}
+	if len(names) > 0 {
+		fmt.Fprintf(chains, "\tchain outer_devices {\n\t\ttype filter hook prerouting priority -450; policy accept;\n\t\tiifname %s drop\n\t}\n", nft.Set(names))
+	}
 }
 
 // action is what a term decides, NextTerm if nothing.
@@ -214,8 +254,25 @@ var verdict = map[string]string{"accept": "accept", "discard": "drop", "reject":
 // counterName is that of a term, or of the default action without one.
 func counterName(filter, term string) string { return "c_" + filter + "/" + term }
 
+// excessName is the counter of what exceeds the rate of a term.
+func excessName(filter, term string) string { return "x_" + filter + "/" + term }
+
+func limitName(filter, term string) string { return "l_" + filter + "/" + term }
+
+// maximumRate is in bits per second, or 0.
+func maximumRate(t *config.Node) uint64 {
+	n, _ := schema.BitsPerSecond(t.Get("then").Str("maximum-rate")) // the schema has checked it
+	return n
+}
+
+// burst is how many bytes may come at once, in addition to what the rate allows in a second,
+// which the kernel always adds. Cards join packets to up to 64 KiB. They have to fit, however
+// low the rate is.
+const burst = 128 << 10
+
 // rules translates a term. It takes one rule per address family if the term
-// matches addresses, and none if it can never match.
+// matches addresses, and none if it can never match. What exceeds the rate of the term
+// is dropped by rules before these.
 func rules(root *config.Node, filter string, t *config.Node) []string {
 	from, then := t.Get("from"), t.Get("then")
 	var common []string
@@ -239,18 +296,32 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 		}
 	}
 	match("ct state", "state")
+	if v := from.Strs("dscp"); len(v) > 0 {
+		common = append(common, dscpField+" "+nft.Set(codes(v)))
+	}
+	var out []string
+	if then.Has("maximum-rate") {
+		out = matching(root, from, strings.Join(append(slices.Clone(common), "limit name "+limitName(filter, t.Key), "counter name "+excessName(filter, t.Key), "drop"), " "))
+	}
 	if n := from.Int("limit", 0); n > 0 {
-		common = append(common, fmt.Sprintf("limit rate %d/second burst %d packets", n, n))
+		common = append(common, "limit name "+limitName(filter, t.Key)) // together for all rules of the term
 	}
 	common = append(common, "counter name "+counterName(filter, t.Key))
 	if then.Has("log") {
 		prefix := filter + "/" + t.Key
 		common = append(common, fmt.Sprintf("log prefix %q", logs.FirewallPrefix+prefix[:min(len(prefix), 100)]+": "))
 	}
+	if v := then.Str("dscp"); v != "" {
+		common = append(common, dscpField+" set "+codes([]string{v})[0])
+	}
 	if v := verdict[action(then)]; v != "" {
 		common = append(common, v)
 	}
-	tail := strings.Join(common, " ")
+	return append(out, matching(root, from, strings.Join(common, " "))...)
+}
+
+// matching adds the conditions that may need several rules.
+func matching(root, from *config.Node, tail string) []string {
 	if !from.Has("interface") {
 		return addressRules(root, from, tail)
 	}
@@ -292,7 +363,10 @@ func addressRules(root, from *config.Node, tail string) []string {
 	}
 	if count(from, "source-address", "source-prefix-list", "destination-address", "destination-prefix-list") == 0 {
 		if family != "" {
-			tail = familyMatch(family == "inet") + " " + tail
+			return []string{familyMatch(family == "inet") + " " + inFamily(tail, family == "inet")}
+		}
+		if strings.Contains(tail, dscpField) { // both families have it, but in another place
+			return []string{familyMatch(true) + " " + inFamily(tail, true), familyMatch(false) + " " + inFamily(tail, false)}
 		}
 		return []string{tail}
 	}
@@ -316,7 +390,7 @@ func addressRules(root, from *config.Node, tail string) []string {
 			}
 		}
 		if possible {
-			out = append(out, strings.Join(append(rule, tail), " "))
+			out = append(out, strings.Join(append(rule, inFamily(tail, v4)), " "))
 		}
 	}
 	return out
@@ -355,6 +429,10 @@ type Term struct {
 	PerSource bool   `json:"per_source,omitempty"` // Limit is
 	Packets   uint64 `json:"packets"`
 	Bytes     uint64 `json:"bytes"`
+	// MaximumRate is in bits per second. What exceeds it is dropped, and not in Packets and Bytes.
+	MaximumRate   uint64 `json:"maximum_rate,omitempty"`
+	ExcessPackets uint64 `json:"excess_packets"`
+	ExcessBytes   uint64 `json:"excess_bytes"`
 }
 
 // Rules implements api.Firewall.
@@ -383,6 +461,10 @@ func (f *Feature) Filters(ctx context.Context) ([]Filter, error) {
 			}
 			c := counters[counterName(x.Name, name)]
 			t.Packets, t.Bytes = c.Packets, c.Bytes
+			if t.MaximumRate > 0 {
+				x := counters[excessName(x.Name, name)]
+				t.ExcessPackets, t.ExcessBytes = x.Packets, x.Bytes
+			}
 		}
 		out[i] = x
 	}

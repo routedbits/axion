@@ -82,7 +82,7 @@ func (long) Leases() []dhcp.Lease {
 }
 
 func (long) Filters(context.Context) ([]firewall.Filter, error) {
-	return []firewall.Filter{{Name: firewall.SourceCheck, Terms: []firewall.Term{{Name: "eth1000.4094/inet6", Action: "discard", Packets: 1e15, Bytes: 1 << 55}}}, {Name: firewall.ControlPlane, Terms: []firewall.Term{{Name: "management", Action: "discard", Limit: 10000000, PerSource: true, Packets: 1e15, Bytes: 1 << 55}}}, {Name: longName, Places: []string{"input", "forward", "output"}, Terms: []firewall.Term{{Name: longName, Action: "reject", Limit: 10000000, PerSource: true, Log: true, Packets: 1e15, Bytes: 1 << 55}}}}, nil
+	return []firewall.Filter{{Name: firewall.SourceCheck, Terms: []firewall.Term{{Name: "eth1000.4094/inet6", Action: "discard", Packets: 1e15, Bytes: 1 << 55}}}, {Name: firewall.ControlPlane, Terms: []firewall.Term{{Name: "management", Action: "discard", Limit: 10000000, PerSource: true, Packets: 1e15, Bytes: 1 << 55}}}, {Name: longName, Places: []string{"input", "forward", "output"}, Terms: []firewall.Term{{Name: longName, Action: "reject", Limit: 10000000, PerSource: true, Log: true, Packets: 1e15, Bytes: 1 << 55, MaximumRate: 100e9, ExcessPackets: 1e15, ExcessBytes: 1 << 55}}}}, nil
 }
 
 func (long) Status() []gateway.Status {
@@ -123,7 +123,7 @@ func TestWidth(t *testing.T) {
 		}
 		return out.String()
 	}
-	args := map[string]string{"advertised": " neighbor " + longAddress, "received": " neighbor " + longAddress, "filter": " " + longName, "mtr": " " + longAddress}
+	args := map[string]string{"advertised": " neighbor " + longAddress, "received": " neighbor " + longAddress, "filter": " " + longName, "mtr": " " + longAddress, "contents": " ns1 example.net", "history": " ns1 example.net"}
 	lines := []string{"show system services bird", "show interfaces detail", "show bgp neighbor " + longAddress + " detail", "show route detail", "mtr " + longAddress}
 	var visit func(prefix string, cmds []*command)
 	visit = func(prefix string, cmds []*command) {
