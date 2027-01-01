@@ -381,7 +381,7 @@ func (c *compiler) compile(use string, caller map[string]string, fail failFunc) 
 	body, prefix := c.terms(p, env, fail), "policy_"
 	key := body
 	if c.last != "" {
-		prefix, key = "drain_", "# "+body
+		prefix, key = "drain_", "# drained by "+u.policy+"\n"+body
 	}
 	if name, ok := c.byBody[key]; ok {
 		return name

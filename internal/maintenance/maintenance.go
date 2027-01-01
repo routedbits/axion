@@ -182,7 +182,7 @@ func (m *Manager) Start(ctx context.Context, t Target, text string, duration tim
 		if err != nil {
 			return err
 		}
-		w := Work{Target: t, Since: now.Truncate(time.Second)}
+		w := Work{Target: t, Since: now}
 		for _, s := range l {
 			if s.Up() && !s.Resends() && s.Of(t.Instance, t.Neighbor) && !drained(work, s) {
 				w.Kept = append(w.Kept, Target{s.Instance, s.Neighbor})
@@ -304,7 +304,7 @@ func (m *Manager) wall(t time.Time) time.Time {
 
 func (m *Manager) store(work []Work) error {
 	for i := range work {
-		work[i].Until = m.wall(work[i].Until)
+		work[i].Since, work[i].Until = m.wall(work[i].Since), m.wall(work[i].Until)
 	}
 	b, err := json.Marshal(work)
 	if err == nil {
@@ -335,7 +335,8 @@ func (m *Manager) Run(ctx context.Context) {
 
 func (m *Manager) expire(ctx context.Context) {
 	defer supervise.Busy(ctx)()
-	if slices.ContainsFunc(m.Work(), func(w Work) bool { return m.wall(w.Until).Round(0).Sub(w.Until.Round(0)).Abs() > time.Minute }) {
+	moved := func(t time.Time) bool { return m.wall(t).Round(0).Sub(t.Round(0)).Abs() > time.Minute }
+	if slices.ContainsFunc(m.Work(), func(w Work) bool { return moved(w.Since) || moved(w.Until) }) {
 		// The clock was set. What is stored has to be right after a reboot.
 		m.change.Lock()
 		if err := m.store(m.Work()); err != nil {
@@ -371,7 +372,7 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 		return nil, err
 	}
 	for _, w := range work {
-		w.Until = m.wall(w.Until).Truncate(time.Second)
+		w.Since, w.Until = m.wall(w.Since).Truncate(time.Second), m.wall(w.Until).Truncate(time.Second)
 		st := Status{Work: w, Sessions: []Session{}}
 		for _, s := range l {
 			if !s.Of(w.Instance, w.Neighbor) || strings.Contains(s.Neighbor, "/") { // a range is no session

@@ -21,6 +21,7 @@ policy-options {
   community ALL2 { members 1:1; }
   policy-statement CUSTOMERS { term transit { from local-preference 300; then reject; } term rest { then accept; } }
   policy-statement TRANSIT { term a { from local-preference 250-350; then { local-preference +50; } } term b { from local-preference 350; then accept; } }
+  policy-statement AGAIN { parameter pref { default 300; } term a { then { local-preference $pref; accept; } } }
   policy-statement VALID { term a { from rpki invalid; then reject; } }
   policy-statement PREPEND { term a { then { as-path-prepend 3; community { add PROVIDER; } } } }
 }
@@ -29,7 +30,7 @@ protocols { bgp {
   group up { type external; peer-as 64500; import IN; export OUT; neighbor 192.0.2.2; neighbor 192.0.2.3 { maintenance { export PREPEND; } } listen-range 198.51.100.0/24; neighbor fe80::1%eth0; }
   group none { type external; peer-as 64501; neighbor 192.0.2.4; }
   group core { type internal; neighbor 192.0.2.5; neighbor 192.0.2.6 { next-hop-self; } neighbor 192.0.2.7 { export TRANSIT; } neighbor 192.0.2.10 { export TRANSIT; maintenance { export PREPEND; } } }
-  group peers { type external; peer-as 64503; import IN(pref=150); export CUSTOMERS; neighbor 192.0.2.8; neighbor 192.0.2.9 { import IN(pref=200); maintenance { import VALID; } } listen-range fe80::/64; }
+  group peers { type external; peer-as 64503; import IN(pref=150); export CUSTOMERS; neighbor 192.0.2.8 { import AGAIN; } neighbor 192.0.2.9 { import IN(pref=200); maintenance { import VALID; } } listen-range fe80::/64; }
 } }
 routing-options { rpki { server a { address 192.0.2.99; } } forwarding-table { export TRANSIT; } }
 routing-instances { red { import-from default { policy TRANSIT; } protocols { bgp { maintenance { import PREPEND; } group x { type external; peer-as 64502; import IN; neighbor 192.0.2.2; } } } } }`
@@ -66,7 +67,7 @@ func TestDrain(t *testing.T) {
 	second := maintenance.Work{Target: maintenance.Target{Neighbor: "192.0.2.8"}}
 	alone := render(c, false, unknown, answering, []maintenance.Work{second})
 	both := render(c, false, unknown, answering, []maintenance.Work{second, {Target: maintenance.Target{Neighbor: "192.0.2.2"}}})
-	if a, b := protocol(alone, "bgp_192_0_2_8"), protocol(both, "bgp_192_0_2_8"); a != b || !strings.Contains(a, "drain_IN_") {
+	if a, b := protocol(alone, "bgp_192_0_2_8"), protocol(both, "bgp_192_0_2_8"); a != b || !strings.Contains(a, "drain_AGAIN_") {
 		t.Errorf("with another one in maintenance:\n%s\nalone:\n%s", b, a)
 	}
 	for _, tt := range []struct {
