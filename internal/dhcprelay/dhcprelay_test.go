@@ -97,15 +97,15 @@ func TestRelay(t *testing.T) {
 		all           bool   // hosts are everywhere, also where the server is
 	}{
 		{name: "default"}, {name: "hosts everywhere", all: true},
-		{name: "instance", hosts: "red", server: "red"}, {name: "instance, hosts everywhere", hosts: "red", server: "red", all: true},
-		{name: "server elsewhere", hosts: "red"}, {name: "hosts elsewhere", server: "red"},
+		{name: "instance", hosts: "relayed", server: "relayed"}, {name: "instance, hosts everywhere", hosts: "relayed", server: "relayed", all: true},
+		{name: "server elsewhere", hosts: "relayed"}, {name: "hosts elsewhere", server: "relayed"},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			k := netif.Kernel{}
-			if err := k.CreateInstance("red"); err != nil {
+			if err := k.CreateInstance("relayed"); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = k.Delete(vrf.Device("red")) })
+			t.Cleanup(func() { _ = k.Delete(vrf.Device("relayed")) })
 			cable(t, "lan9", x.hosts, []string{"10.99.0.1/24", "2001:db8:99::1/64"}, "pc9", "pc", []string{"10.99.0.50/24", "fe80::9/64"})
 			cable(t, "up9", x.server, []string{"198.51.100.1/24", "2001:db8:67::1/64"}, "srv9", "srv", []string{"198.51.100.67/24", "198.51.100.68/24", "2001:db8:67::67/64", "2001:db8:67::68/64"})
 			cable(t, "bad9", x.server, []string{"10.98.0.1/24", "2001:db8:98::1/64"}, "evil9", "evil", []string{"10.98.0.50/24", "198.51.100.67/32", "2001:db8:98::50/64", "2001:db8:67::67/128"})
