@@ -110,10 +110,11 @@ func TestBridgeMAC(t *testing.T) {
 		return find(n.links, "bridge1").MAC
 	}
 	const same, a, b = "52:54:00:12:34:56", "02:00:00:00:00:0a", "02:00:00:00:00:0b"
-	if mac(same, a) == mac(same, b) {
+	first, again, other := mac(same, a), mac(same, a), mac(same, b)
+	if first == other {
 		t.Error("two routers have the same address in one network")
 	}
-	if mac(same, a) != mac(same, a) {
+	if first != again {
 		t.Error("the address changes")
 	}
 }
