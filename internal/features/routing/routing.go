@@ -14,6 +14,7 @@ import (
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
 	"github.com/routedbits/axion/internal/gateway"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
@@ -37,6 +38,8 @@ type Feature struct {
 	Names Names
 	// Gateways, if set, knows which gateways do not answer.
 	Gateways Gateways
+	// Maintenance, if set, tells what is being taken out of service.
+	Maintenance func() []maintenance.Work
 }
 
 // Gateways watches the gateways of static routes.
@@ -58,7 +61,7 @@ func (Feature) Name() string { return "routing" }
 
 // Check implements engine.Feature.
 func (f Feature) Check(ctx context.Context, c *config.Node) error {
-	return f.Daemon.Check(ctx, Render(c))
+	return f.Daemon.Check(ctx, render(c, false, unknown, answering, f.work()))
 }
 
 // Apply implements engine.Feature.
@@ -74,7 +77,14 @@ func (f Feature) Apply(ctx context.Context, c *config.Node) error {
 		f.Gateways.Configure(gatewayChecks(c))
 		down = f.Gateways.Down
 	}
-	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down))
+	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down, f.work()))
+}
+
+func (f Feature) work() []maintenance.Work {
+	if f.Maintenance == nil {
+		return nil
+	}
+	return f.Maintenance()
 }
 
 func unknown(string) netip.Addr { return netip.Addr{} }
@@ -144,6 +154,7 @@ func sessionNodes() []*schema.Node {
 		flag("keep-filtered", "Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory)"),
 		calls("import", "Policies for received routes, tried in order (external sessions accept nothing without)"),
 		calls("export", "Policies for advertised routes, tried in order (external sessions advertise nothing without)"),
+		maintenanceNode(),
 		flag("next-hop-self", "Advertise this router as next hop"),
 		flag("next-hop-unchanged", "Advertise the next hop as received, for external neighbors"),
 		leaf("cluster-id", "Cluster of this route reflector (default: the router-id)", schema.IPv4),
@@ -285,6 +296,7 @@ func protocols() *schema.Node {
 	group[0].Required = true
 	return box("protocols", "Routing protocols",
 		box("bgp", "Border Gateway Protocol",
+			maintenanceNode(),
 			list("group", "Neighbors with common settings", schema.Name,
 				append(group,
 					list("neighbor", "BGP neighbor", neighborType, neighbor...),
@@ -411,6 +423,7 @@ func (v validator) instance(i instance, fail func(string, ...any)) {
 			validateNeighbor(s, i.option("autonomous-system"), where, fail)
 			for _, dir := range []string{"import", "export"} {
 				v.calls(s.strs(dir), s.env(), where+": "+dir, fail)
+				v.calls(s.maintenance(dir), s.env(), where+": maintenance "+dir, fail)
 			}
 		}
 	}

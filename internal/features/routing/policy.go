@@ -12,6 +12,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/schema"
 )
 
@@ -268,6 +269,8 @@ type compiler struct {
 	byBody map[string]string // function names
 	count  map[string]int    // functions per policy
 	stack  []string          // policies being compiled
+	work   []maintenance.Work
+	last   string // statements for routes that a policy accepts
 }
 
 func newCompiler(root *config.Node) *compiler {
@@ -278,13 +281,20 @@ func newCompiler(root *config.Node) *compiler {
 // rejected. Without policies nothing is exchanged with external neighbors
 // (RFC 8212).
 func (c *compiler) chain(s session, dir, internalDefault string, env map[string]string) string {
-	policies := s.strs(dir)
+	policies, last := s.strs(dir), c.drain(s, dir, env)
 	if len(policies) == 0 {
-		if s.internal() {
+		switch {
+		case !s.internal():
+			return "none"
+		case last == "":
 			return internalDefault
+		case dir == "export":
+			last = "if source != RTS_BGP then reject; " + last
 		}
-		return "none"
+		return "filter { " + last + "accept; }"
 	}
+	c.last = last
+	defer func() { c.last = "" }()
 	out := "filter { "
 	if dir == "export" && slices.ContainsFunc(interfaces.List(c.root), func(i interfaces.Interface) bool {
 		return slices.ContainsFunc(i.Entries("family"), learned)
@@ -656,6 +666,9 @@ func (c *compiler) actions(then *config.Node, env map[string]string, fail failFu
 	}
 	for _, v := range []string{"accept", "reject"} {
 		if then.Has(v) {
+			if v == "accept" {
+				v = c.last + v
+			}
 			out = append(out, v)
 		}
 	}

@@ -1,0 +1,350 @@
+// Package maintenance takes the router or a neighbor out of service and back. Traffic is moved
+// away first, while all sessions stay up, and only a second step ends them.
+//
+// It is a state and not part of the configuration, which stays as it is. The features ask for it
+// when they are applied.
+package maintenance
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/supervise"
+)
+
+// interval is how often the time is compared with the end of the work.
+const interval = 5 * time.Second
+
+// ErrRequest marks what cannot be done because of what was asked for.
+var ErrRequest = errors.New("bad request")
+
+type refused struct{ error }
+
+func (refused) Is(target error) bool { return target == ErrRequest }
+
+// Target is what is taken out of service. The zero value is the whole router.
+type Target struct {
+	Instance string `json:"instance,omitempty"`
+	// Neighbor is the address of a BGP neighbor, with the interface if it is link-local, or the
+	// prefix of a listen-range.
+	Neighbor string `json:"neighbor,omitempty"`
+}
+
+func (t Target) String() string {
+	switch {
+	case t.Neighbor == "":
+		return "the router"
+	case t.Instance != "":
+		return "neighbor " + t.Neighbor + " in " + t.Instance
+	}
+	return "neighbor " + t.Neighbor
+}
+
+// Work is a target in maintenance.
+type Work struct {
+	Target
+	Text  string    `json:"text,omitempty"`
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until,omitzero"` // ends by itself
+	// Shutdown tells that the sessions are closed and not only without traffic.
+	Shutdown bool `json:"shutdown"`
+	// Kept are the neighbors that cannot send their routes again. Another preference would need
+	// a new session, so they keep the one that they have.
+	Kept []Target `json:"import_unchanged,omitempty"`
+}
+
+// Session is the state of one that is in maintenance.
+type Session struct {
+	Target
+	State string `json:"state"`
+	// Active are the routes that are used although others are preferred: there is no other way.
+	Active     uint64 `json:"active_routes"`
+	Advertised uint64 `json:"advertised_routes"`
+	// Interface is missing if the neighbor is not directly connected. Its traffic is that of all
+	// neighbors there.
+	Interface string       `json:"interface,omitempty"`
+	Rates     *netif.Rates `json:"interface_rates,omitempty"`
+}
+
+// Status is a target in maintenance and how far it is.
+type Status struct {
+	Work
+	Sessions []Session `json:"sessions"`
+}
+
+// Routing is the part of BIRD that is needed.
+type Routing interface {
+	Sessions(ctx context.Context) ([]*bird.Session, error)
+	Shutdown(ctx context.Context, instance, neighbor, text string) error
+}
+
+// Manager remembers what is in maintenance.
+type Manager struct {
+	File    string // survives a reboot
+	Log     *slog.Logger
+	Routing Routing
+	Links   func() ([]netif.Link, error)
+	// Find returns the target that somebody means, or an error if there is none.
+	Find func(Target) (Target, error)
+	// Apply makes the features ask for Work.
+	Apply func(ctx context.Context) error
+
+	now func() time.Time // for tests
+
+	change sync.Mutex // one at a time
+	mu     sync.Mutex
+	work   []Work
+}
+
+// Load reads what was in maintenance before. It must run before the configuration is applied.
+func (m *Manager) Load() {
+	b, err := os.ReadFile(m.File)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	var work []Work
+	if err == nil {
+		err = json.Unmarshal(b, &work)
+	}
+	if err != nil {
+		m.Log.Error("cannot read what was in maintenance", "error", err)
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.work = work
+}
+
+// Work returns what is in maintenance.
+func (m *Manager) Work() []Work {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.work)
+}
+
+func (m *Manager) time() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
+}
+
+func index(work []Work, t Target) int {
+	return slices.IndexFunc(work, func(w Work) bool { return w.Target == t })
+}
+
+// Start moves traffic away. What is in maintenance already gets another text and end. With a
+// duration, it ends by itself.
+func (m *Manager) Start(ctx context.Context, t Target, text string, duration time.Duration) error {
+	if err := bird.CheckShutdownText(text); err != nil {
+		return refused{err}
+	}
+	if duration < 0 {
+		return refused{errors.New("it cannot end before it starts")}
+	}
+	t, err := m.Find(t)
+	if err != nil {
+		return refused{err}
+	}
+	m.change.Lock()
+	defer m.change.Unlock()
+	ctx = context.WithoutCancel(ctx) // whoever asked may be gone
+	now := m.time().Truncate(time.Second)
+	work := m.Work()
+	n := index(work, t)
+	if n < 0 {
+		l, err := m.Routing.Sessions(ctx)
+		if err != nil {
+			return err
+		}
+		w := Work{Target: t, Since: now}
+		for _, s := range l {
+			if s.Up() && !s.Resends() && s.Of(t.Instance, t.Neighbor) {
+				w.Kept = append(w.Kept, Target{s.Instance, s.Neighbor})
+			}
+		}
+		n, work = len(work), append(work, w)
+	}
+	w := &work[n]
+	w.Text, w.Until = text, time.Time{}
+	if duration > 0 {
+		w.Until = now.Add(duration)
+	}
+	if err := m.set(ctx, work); err != nil {
+		return err
+	}
+	m.Log.Info("maintenance starts", "of", t.String(), "text", text, "minutes", int(duration.Minutes()))
+	return nil
+}
+
+// Shutdown ends the sessions of what is in maintenance.
+func (m *Manager) Shutdown(ctx context.Context, t Target) error {
+	t, n, unlock, err := m.existing(t)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	ctx = context.WithoutCancel(ctx)
+	work := m.Work()
+	if work[n].Shutdown {
+		return nil
+	}
+	work[n].Shutdown = true
+	// Only this way the neighbors get the text. The configuration then keeps the sessions down.
+	if err := m.Routing.Shutdown(ctx, t.Instance, t.Neighbor, work[n].Text); err != nil {
+		m.Log.Warn("cannot tell all neighbors about the maintenance", "error", err)
+	}
+	if err := m.set(ctx, work); err != nil {
+		return err
+	}
+	m.Log.Info("sessions are closed for maintenance", "of", t.String(), "text", work[n].Text)
+	return nil
+}
+
+// Stop returns to service.
+func (m *Manager) Stop(ctx context.Context, t Target) error {
+	t, n, unlock, err := m.existing(t)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := m.set(context.WithoutCancel(ctx), slices.Delete(m.Work(), n, n+1)); err != nil {
+		return err
+	}
+	m.Log.Info("maintenance is over", "of", t.String())
+	return nil
+}
+
+// existing finds what is in maintenance, also if it is not configured any more, and keeps
+// others from changing it.
+func (m *Manager) existing(t Target) (_ Target, n int, unlock func(), err error) {
+	if x, err := m.Find(t); err == nil {
+		t = x
+	}
+	m.change.Lock()
+	if n = index(m.Work(), t); n < 0 {
+		m.change.Unlock()
+		return t, 0, nil, refused{fmt.Errorf("%s is not in maintenance", t)}
+	}
+	return t, n, m.change.Unlock, nil
+}
+
+// set needs the lock for changes. If something fails, everything stays as it was.
+func (m *Manager) set(ctx context.Context, work []Work) error {
+	old := m.Work()
+	err := m.store(work)
+	if err == nil {
+		err = m.Apply(ctx)
+	}
+	if err == nil {
+		return nil
+	}
+	if again := errors.Join(m.store(old), m.Apply(ctx)); again != nil {
+		m.Log.Error("cannot undo a change of the maintenance", "error", again)
+	}
+	return err
+}
+
+func (m *Manager) store(work []Work) error {
+	b, err := json.Marshal(work)
+	if err == nil {
+		err = engine.WriteFileAtomic(m.File, b, 0o600)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot save what is in maintenance: %w", err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.work = work
+	return nil
+}
+
+// Run ends what has an end, until ctx does.
+func (m *Manager) Run(ctx context.Context) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		m.expire(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (m *Manager) expire(ctx context.Context) {
+	defer supervise.Busy(ctx)()
+	for _, w := range m.Work() {
+		if w.Until.IsZero() || m.time().Before(w.Until) {
+			continue
+		}
+		if err := m.Stop(ctx, w.Target); err != nil && !errors.Is(err, ErrRequest) {
+			m.Log.Error("cannot end the maintenance, trying again", "of", w.String(), "error", err)
+		}
+	}
+}
+
+// Status returns what is in maintenance and how much traffic is left.
+func (m *Manager) Status(ctx context.Context) ([]Status, error) {
+	out := []Status{}
+	work := m.Work()
+	if len(work) == 0 {
+		return out, nil
+	}
+	l, err := m.Routing.Sessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	links, err := m.Links()
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range work {
+		st := Status{Work: w, Sessions: []Session{}}
+		for _, s := range l {
+			if !s.Of(w.Instance, w.Neighbor) || strings.Contains(s.Neighbor, "/") { // a range is no session
+				continue
+			}
+			x := Session{Target: Target{s.Instance, s.Neighbor}, State: s.State}
+			for _, f := range s.Families {
+				x.Active, x.Advertised = x.Active+f.Active, x.Advertised+f.Exported
+			}
+			if i := connected(links, x.Target); i != nil {
+				x.Interface, x.Rates = i.Name, i.Rates
+			}
+			st.Sessions = append(st.Sessions, x)
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+// connected returns the interface that a neighbor is on, or nil if there is none.
+func connected(links []netif.Link, t Target) *netif.Link {
+	a, err := netip.ParseAddr(t.Neighbor)
+	if err != nil {
+		return nil
+	}
+	for n, l := range links {
+		if l.Instance != t.Instance {
+			continue
+		}
+		if l.Name == a.Zone() || a.Zone() == "" && slices.ContainsFunc(l.Addresses, func(p netip.Prefix) bool { return p.Contains(a) }) {
+			return &links[n]
+		}
+	}
+	return nil
+}

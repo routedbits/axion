@@ -534,7 +534,7 @@ routing-options { router-id 10.0.0.1; autonomous-system 65000; }
 func TestHeldForWantOfMemory(t *testing.T) {
 	c := parse(t, `routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 198.51.100.0/24 { discard; } } rpki { server a { address 192.0.2.9; } } }
 protocols { bgp { group g { type internal; neighbor 192.0.2.2; listen-range 203.0.113.0/24; } } }`)
-	got := render(c, true, unknown, answering)
+	got := render(c, true, unknown, answering, nil)
 	if strings.Count(got, "\tdisabled;") != 3 || !strings.Contains(got, "198.51.100.0/24") {
 		t.Errorf("rendered:\n%s", got)
 	}

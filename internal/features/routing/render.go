@@ -13,6 +13,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/gateway"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/vrf"
@@ -27,12 +28,12 @@ func (w *writer) line(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\
 
 // Render writes the complete BIRD configuration, in which servers with a name
 // are disabled.
-func Render(c *config.Node) string { return render(c, false, unknown, answering) }
+func Render(c *config.Node) string { return render(c, false, unknown, answering, nil) }
 
 // lookup returns the address of a name, or the zero address if it is unknown.
 type lookup func(name string) netip.Addr
 
-func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool) string {
+func render(c *config.Node, held bool, address lookup, down func(gateway.Check) bool, work []maintenance.Work) string {
 	w := &writer{held: held}
 	opts := c.Get("routing-options")
 	id := opts.Str("router-id")
@@ -49,6 +50,7 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 	renderRPKI(w, opts.Get("rpki").Entries("server"), address)
 	renderBMP(w, c, address)
 	pc, protocols := newCompiler(c), &writer{held: held}
+	pc.work = work
 	// Tables come first, because instances may import from each other.
 	for _, i := range instances(c) {
 		if i.Name != "" {
@@ -395,7 +397,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		// BIRD strings have no escapes.
 		w.line("\tdescription \"%s\";", strings.ReplaceAll(d, `"`, "'"))
 	}
-	if s.neighbor.Has("disable") || w.held {
+	if s.neighbor.Has("disable") || w.held || pc.maintained(s).shutdown {
 		w.line("\tdisabled;")
 	}
 	local := ""
