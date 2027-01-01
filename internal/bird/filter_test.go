@@ -67,7 +67,11 @@ protocol static blue { ipv4 { table ` + TableName("Blue", true) + `; }; ` + tabl
 	d := start(t, conf)
 	ctx := context.Background()
 	for range 50 {
-		if p, err := d.Routes(ctx, RouteQuery{Count: true}); err == nil && p.Total == 10 {
+		// The RPKI tables are filled on their own, maybe after the routes. Only one route of
+		// each family stays unknown.
+		all, err := d.Routes(ctx, RouteQuery{Count: true})
+		unknown, err2 := d.Routes(ctx, RouteQuery{Count: true, RPKI: "unknown"})
+		if err == nil && err2 == nil && all.Total == 10 && unknown.Total == 2 {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
