@@ -96,6 +96,13 @@ Network interfaces.
 | `interfaces <ethN|dumN|wgN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN only) |
 | `interfaces <ethN|dumN|wgN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
 | `interfaces <ethN|dumN|wgN> duplex full \| half` | Duplex mode for a fixed speed |
+| `interfaces <ethN|dumN|wgN> offload` | What the network card does for the processors, if its defaults do not fit (ethN only) |
+| `interfaces <ethN|dumN|wgN> offload no-receive-checksum` | Check the checksums of received packets with the processor |
+| `interfaces <ethN|dumN|wgN> offload no-transmit-checksum` | Calculate the checksums of sent packets with the processor |
+| `interfaces <ethN|dumN|wgN> offload no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
+| `interfaces <ethN|dumN|wgN> offload no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
+| `interfaces <ethN|dumN|wgN> offload queues <1..1024>` | Number of queues, which different processors serve (default: that of the driver) |
+| `interfaces <ethN|dumN|wgN> offload ring-size <16..65536>` | Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver) |
 | `interfaces <ethN|dumN|wgN> family inet \| inet6` | Protocol family |
 | `interfaces <ethN|dumN|wgN> family inet \| inet6 address <address/length>` | Interface address |
 | `interfaces <ethN|dumN|wgN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN and its units only) |
@@ -393,6 +400,11 @@ Routing protocols.
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
+| `dhcp-relay` | Pass DHCP messages between hosts and servers on other networks |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN>` | ethN or a unit of it, where the hosts are |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN> server [ <address> ]` | Address of a DHCP server. All of them are asked, those with an IPv6 address for DHCPv6 |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN> routing-instance <instance>` | Routing instance of the servers. Default: that of the interface |
+| `dhcp-relay interface <ethN[.UNIT]|dumN|wgN> local-address [ <address> ]` | Address of this router that servers answer to, one per family. Default: that of the interface |
 | `lldp` | Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances |
 | `lldp interface <all|ethN>` | Network card, or all of them |
 | `lldp interface <all|ethN> disable` | Neither send nor receive, to except it from all |

@@ -17,6 +17,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show rpki prefixes` | Which AS may announce which prefixes, or only what counts for one address or prefix | yes |
 | `show rpki server` | Connection to one cache, or to all of them: timers, protocol, amount of data | yes |
 | `show dhcp` | Addresses from DHCP servers | yes |
+| `show dhcp relay` | Messages passed between hosts and DHCP servers | yes |
 | `show firewall` | Filters: what each term does, and how many packets it has matched | yes |
 | `show firewall control-plane` | Protection of the router against floods, before any filter | yes |
 | `show firewall filter` | One filter | yes |
@@ -28,6 +29,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show instances` | Routing instances (VRF) | yes |
 | `show interfaces` | Interface state | yes |
 | `show interfaces addresses` | Addresses of all interfaces | yes |
+| `show interfaces offload` | What the network card does by itself, its queues, and the processors behind them | yes |
 | `show interfaces router-advertisement` | Interfaces where hosts are told about this router | yes |
 | `show interfaces pluggables` | Modules in all interfaces: type, light levels, temperature | yes |
 | `show lldp neighbors` | Who is connected where | yes |

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/nft"
@@ -58,8 +59,17 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 			rule("udp dport %s accept", t.Port)
 		}
 	}
-	// An instance with BFD has a socket of its own.
+	// An instance with BFD or a DHCP relay has a socket of its own. Without one, its packets
+	// must not come to that of the default instance.
 	for _, i := range instances {
+		for _, r := range []struct {
+			v6   bool
+			port int
+		}{{false, 67}, {true, 547}} {
+			if len(dhcprelay.Interfaces(root, r.v6)) > 0 && !dhcprelay.Uses(root, i.Name, r.v6) {
+				rule("iifname %q udp dport %d drop", vrf.Device(i.Name), r.port)
+			}
+		}
 		if !routing.UsesBFD(i) {
 			rule("iifname %q %s drop", vrf.Device(i.Name), bfdPorts)
 		}

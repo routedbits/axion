@@ -28,6 +28,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/collector"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -138,8 +139,8 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) (bird.Page, error
 	}
 	return bird.Page{Total: 3, Truncated: true, Routes: []*bird.Route{
 		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP",
-			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true},
-		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 200},
+			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true, RPKI: "valid"},
+		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 50, InactiveReason: bird.ByPreference},
 	}}, nil
 }
 
@@ -271,6 +272,18 @@ func (m *Machine) ClearCache(_ context.Context, server string) error {
 // Neighbors implements api.Status.
 func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 	return []netif.Neighbor{{Address: netip.MustParseAddr("192.0.2.2"), MAC: "02:00:00:00:00:02", Interface: "eth0", State: "reachable"}}, nil
+}
+
+// Offloading implements api.Status.
+func (*Machine) Offloading(name string) ([]netif.Offloading, error) {
+	if name != "" && name != "eth0" {
+		return []netif.Offloading{}, nil
+	}
+	return []netif.Offloading{{
+		Interface: "eth0", Driver: "e1000", Queues: netif.Amount{Have: 2, Max: 4}, RxRing: netif.Amount{Have: 256, Max: 4096},
+		Features: []netif.Feature{{Name: "rx-checksum", On: true}, {Name: "tx-checksum-ipv4"}, {Name: "tx-tcp-segmentation", On: true}, {Name: "rx-gro", On: true}, {Name: "rx-lro", Fixed: true}},
+		Counters: []netif.QueueCounters{{Queue: 0, RxPackets: new(uint64(1234567)), RxDropped: new(uint64(8))}, {Queue: 1, TxPackets: new(uint64(3))}}, Interrupts: []uint64{9, 0},
+	}}, nil
 }
 
 // Pluggables implements api.Status.
@@ -424,9 +437,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -464,6 +477,17 @@ func (f Memory) Resume(context.Context) error { return f.M.call("resume") }
 // Packages implements api.Platform.
 func (*Machine) Packages() ([]packages.Component, error) {
 	return []packages.Component{{Name: "bird", Version: "3.4.1-r0", Kind: "alpine", License: "GPL-2.0-or-later"}, {Name: "stdlib", Version: "1.27.1", Kind: "go"}}, nil
+}
+
+// DHCPRelay implements api.DHCPRelay.
+type DHCPRelay struct{}
+
+// Status implements api.DHCPRelay.
+func (DHCPRelay) Status() []dhcprelay.Status {
+	return []dhcprelay.Status{
+		{Interface: "eth1", Family: "inet", Servers: []netip.Addr{netip.MustParseAddr("192.0.2.67"), netip.MustParseAddr("192.0.2.68")}, Requests: 12, Replies: 11, Dropped: 1},
+		{Interface: "eth1", Family: "inet6", Instance: "red", Servers: []netip.Addr{netip.MustParseAddr("2001:db8:1234:5678:9abc:def0:1234:5678")}, Requests: 3, Replies: 3},
+	}
 }
 
 // VRRP implements api.VRRP, with a group of each state.

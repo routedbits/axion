@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -257,6 +258,25 @@ func TestOperations(t *testing.T) {
 		check(t, err)
 		if len(l) == 0 {
 			t.Error("the log is empty")
+		}
+	})
+
+	t.Run("offloads", func(t *testing.T) {
+		before, err := ssh.run(nil, "show interfaces eth1 offload")
+		check(t, err)
+		if !strings.Contains(before, "GRO on") || !strings.Contains(before, "Interrupts") {
+			t.Fatalf("unexpected defaults:\n%s", before)
+		}
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("interfaces { eth1 { offload { no-receive-merge; ring-size 128; } } }")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		ssh.eventually(t, "show interfaces eth1 offload", "GRO off")
+		ssh.eventually(t, "show interfaces eth1 offload", "128 of")
+		ssh.eventually(t, "ping 192.0.2.2 instance red count 2 size 1400", "2 received")
+		check(t, c.Load(ctx, "set", "merge", strings.NewReader("delete interfaces eth1 offload")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		ring := regexp.MustCompile(`Ring size.*`)
+		if after, _ := ssh.run(nil, "show interfaces eth1 offload"); !strings.Contains(after, "GRO on") || ring.FindString(after) != ring.FindString(before) {
+			t.Errorf("the defaults are not back:\n%s\n%s", before, after)
 		}
 	})
 

@@ -1,6 +1,10 @@
 package cli
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/routedbits/axion/internal/bird"
+)
 
 func TestRouteToName(t *testing.T) {
 	r := newRig(t)
@@ -11,4 +15,14 @@ func TestRouteToName(t *testing.T) {
 	r.contains(r.run("show route www.example.com count"), "4\n")
 	r.contains(r.run("show route half.example.com"), "The lookup for inet6 failed\n\n")
 	r.fails("show route no.example.com", "no.example.com has no address")
+}
+
+// TestInactiveReasons: there are words for all of them.
+func TestInactiveReasons(t *testing.T) {
+	for _, r := range []string{bird.ByPreference, bird.ByNextHop, bird.ByStale, bird.ByLocalPreference, bird.ByAIGP, bird.ByPathLength, bird.ByOrigin,
+		bird.ByMED, bird.ByExternal, bird.ByIGPMetric, bird.ByRouterID, bird.ByClusterList, bird.ByAddress} {
+		if inactive[r] == "" {
+			t.Errorf("%s has none", r)
+		}
+	}
 }

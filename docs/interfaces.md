@@ -117,7 +117,8 @@ protocols {
   that.
 * `default-lifetime 0` tells the prefix, but not that this is a default router. With
   several routers, `preference` says which one hosts should use.
-* `managed` and `other-config` send hosts to a DHCPv6 server, which this router is not.
+* `managed` and `other-config` send hosts to a DHCPv6 server. This router is none, but can
+  pass the questions on to one.
 * When it is removed from the configuration, hosts are told that this router is none any
   more. They keep their addresses and name servers until the lifetimes end.
 * A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
@@ -126,6 +127,57 @@ protocols {
 * It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
   the statement is always here.
 * There is nothing like it for IPv4.
+
+### DHCP relay
+
+Hosts ask for an address with messages that no router passes on. A relay does, to DHCP
+servers on other networks:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.2/24;
+        }
+    }
+    eth1 {
+        family inet {
+            address 10.1.0.1/24;
+        }
+        family inet6 {
+            address 2001:db8:1::1/64;
+        }
+    }
+}
+protocols {
+    dhcp-relay {
+        interface eth1 {
+            server [ 192.0.2.67 2001:db8::67 ];
+        }
+    }
+}
+```
+
+* All servers are asked. Those with an IPv4 address get DHCPv4, the others DHCPv6.
+* The server needs a route back to the address of the interface, and learns from it which
+  network the host is in. It is the first one of each family.
+* The server also gets the name of the interface: option 82, or the Interface-ID of DHCPv6.
+* Servers in another [routing instance](vrf.md) need `routing-instance` and a
+  `local-address` there. For IPv4, the server must then know the link selection of RFC 3527.
+* Only hosts on the cable are served. Messages that went through another relay are dropped,
+  and so are those of switches that add option 82 (DHCP snooping).
+* Answers count only if they come from the address that was asked. If they arrive on an
+  interface with a relay, the route to the server has to lead there.
+* Questions for the leases of others are not passed on, and neither is the registration of
+  IPv6 addresses (RFC 9686).
+* Hosts with an IPv4 address renew it at the server directly, so they need a route there.
+  Without one, they ask through the relay again shortly before the address expires.
+* If several interfaces have the same `local-address`, the server must repeat option 82 in
+  its answers. Most do.
+* With DHCPv6, prefixes can be delegated too, but the router adds no route for them.
+* `show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count messages.
+* If you write an [input filter](firewall.md) that discards by default, accept UDP to the
+  ports 67 and 547.
 
 ## VLANs
 
@@ -301,6 +353,44 @@ marked as important go first. BGP packets are marked this way.
 Received traffic cannot be shaped: it has already used the line. See
 [Firewall](firewall.md) for what protects the router itself.
 
+## What the network card does
+
+Cards check and calculate checksums, split and join packets, and spread what
+arrives over several queues, each with a processor of its own. Drivers turn on what
+they can, so there is normally nothing to configure. `show interfaces eth0 offload`
+shows it. All packets of one connection use the same queue.
+
+If a driver or a virtual machine has a bug, or the defaults do not fit:
+
+```axion
+interfaces {
+    eth0 {
+        offload {
+            no-transmit-checksum;
+            no-receive-merge;
+            no-transmit-segmentation;
+            queues 4;
+            ring-size 1024;
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `no-receive-checksum` | The processor checks received packets. Virtual cards often cannot turn this off |
+| `no-transmit-checksum` | The processor calculates the checksums of sent packets. The card then cannot split packets either |
+| `no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
+| `no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
+| `queues` | More than the router has processors are of no use |
+| `ring-size` | Packets that wait in each queue. More of them survive a burst, and need memory. Some drivers round it, others only take powers of two |
+
+* A card that cannot do what is configured fails the commit. If this happens when the router
+  starts, such as with another card, the interface works without it.
+* Without a statement, the card gets back what it had before.
+* Many cards lose the link for a moment when `queues` or `ring-size` change. Other
+  commits do not touch them.
+
 ## LLDP
 
 Which switch and port does this cable go to? LLDP tells, if both sides use it:
@@ -350,6 +440,7 @@ show interfaces                  all: rates, errors and drops (in/out), descript
 show interfaces addresses        one line for each address
 show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed
+show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND

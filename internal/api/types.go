@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
@@ -290,6 +291,7 @@ type Status interface {
 	Links() ([]netif.Link, error)
 	Tunnels() ([]netif.TunnelStatus, error)
 	Neighbors() ([]netif.Neighbor, error)
+	Offloading(name string) ([]netif.Offloading, error)
 	// Pluggables may know of more modules soon after somebody looks.
 	Pluggables(name string, looks bool) ([]netif.Pluggable, error)
 }
@@ -302,6 +304,9 @@ type Memory interface {
 
 // Gateways watches the gateways of static routes.
 type Gateways interface{ Status() []gateway.Status }
+
+// DHCPRelay serves hosts that ask for an address.
+type DHCPRelay interface{ Status() []dhcprelay.Status }
 
 // LLDP hears the other ends of cables.
 type LLDP interface{ Neighbors() []lldp.Neighbor }
