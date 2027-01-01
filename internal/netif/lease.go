@@ -40,7 +40,7 @@ func table(instance string) int {
 // Dynamic implements dhcp.Net.
 func (Kernel) Dynamic(name string) (out []netip.Prefix, err error) {
 	err = withLink(name, func(l netlink.Link) error {
-		addrs, err := whole(func() ([]netlink.Addr, error) { return netlink.AddrList(l, netlink.FAMILY_ALL) })
+		addrs, err := listAddresses(l)
 		for _, a := range addrs {
 			if dynamic(a) {
 				out = append(out, toPrefix(*a.IPNet))
@@ -58,7 +58,7 @@ func dynamic(a netlink.Addr) bool { return a.Flags&unix.IFA_F_PERMANENT == 0 }
 func (k Kernel) SetLease(d dhcp.Lease) error {
 	return withLink(d.Interface, func(l netlink.Link) error {
 		n := toIPNet(d.Address)
-		static, err := whole(func() ([]netlink.Addr, error) { return netlink.AddrList(l, netlink.FAMILY_ALL) })
+		static, err := listAddresses(l)
 		if err != nil {
 			return err
 		}

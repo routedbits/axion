@@ -328,6 +328,81 @@ protocols {
 There is no OSPF or IS-IS. Loopbacks must be reachable by static routes, or by
 external BGP between directly connected routers.
 
+## Maintenance
+
+[`request maintenance start`](operations.md#take-a-router-out-of-service) moves traffic away
+from a router or a neighbor. By default, advertised routes get the community
+`graceful-shutdown` and received ones the local preference 0. Policies replace that, here
+for a provider that does not know the community:
+
+```axion
+routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64496;
+}
+policy-options {
+    community GRACEFUL_SHUTDOWN {
+        members graceful-shutdown;
+    }
+    policy-statement IMPORT {
+        term maintenance {
+            from {
+                community GRACEFUL_SHUTDOWN;
+            }
+            then {
+                local-preference 0;
+                accept;
+            }
+        }
+        term all {
+            then accept;
+        }
+    }
+    policy-statement EXPORT {
+        term own {
+            from {
+                protocol static;
+            }
+            then accept;
+        }
+    }
+    policy-statement PREPEND {
+        term all {
+            then {
+                as-path-prepend 3;
+            }
+        }
+    }
+}
+protocols {
+    bgp {
+        group provider {
+            type external;
+            peer-as 64500;
+            import IMPORT;
+            export EXPORT;
+            maintenance {
+                export PREPEND;
+            }
+            neighbor 198.51.100.1;
+        }
+    }
+}
+```
+
+`maintenance` can be in a neighbor, in a group or directly in `bgp`; the closest one
+counts. Its policies get the routes that the normal ones accept. A route that they neither
+accept nor reject is used with what they changed. With `reject`, it is withdrawn.
+
+If an `import` policy for maintenance sets a local preference and the `export` policy of an
+internal group sets another one, the other routers of the AS see the latter. A policy for
+maintenance that matches `rpki` needs memory for a copy of what the neighbor sent, also
+while there is no maintenance.
+
+The first term of `IMPORT` is the other side of it: when a neighbor wants its traffic
+moved away, its routes are only used if there are no others. This is not done without a
+policy, because it lets the neighbor decide where your traffic goes.
+
 ## The routes of a neighbor
 
 ```
@@ -448,6 +523,39 @@ show route summary             size of the tables, memory of BIRD
 show route after 10.0.0.0/8    routes behind a prefix
 monitor bgp                    sessions and update rates, live
 ```
+
+### Why a route is not the active one
+
+`show route 192.0.2.1 detail` tells for each path that is not active what the active one is better
+at, as `Inactive reason`. Paths are compared in this order, and the first difference decides:
+
+1. Preference: static routes before BGP, for example
+2. There is a route to the next hop
+3. Not stale, which is what `long-lived-graceful-restart-time` keeps of a neighbor that is gone
+4. Higher local preference
+5. Lower accumulated IGP metric (AIGP)
+6. Shorter AS path; a set counts as one AS
+7. Origin: IGP, EGP, incomplete
+8. Lower MED, between paths from the same neighbor AS
+9. From an external neighbor
+10. Lower metric to the next hop
+11. Lower router ID of the neighbor, or originator ID
+12. Shorter cluster list
+13. Lower address of the neighbor
+
+With `multipath` in `routing-options forwarding-table`, paths also carry traffic that differ from
+the active one only in AIGP or in 11 to 13. They are shown as not active nevertheless.
+
+The reason is missing where it is not certain: if only some of the routes are asked for, such as
+those of one neighbor, or if an AS path is too long to be shown. The same goes for paths that are
+equal up to 8 if a session is down, or if both are from the same neighbor.
+
+With RPKI servers, `RPKI` tells whether the origin of a path is valid. It is there if one address
+or prefix is asked for, without `orlonger`.
+
+In the API and JSON, these are `inactive_reason` and `rpki`. The reasons there are, in the order
+above: `preference`, `next-hop`, `stale`, `local-preference`, `aigp`, `as-path-length`, `origin`,
+`metric`, `external`, `igp-metric`, `router-id`, `cluster-list-length` and `neighbor-address`.
 
 ### Find routes
 

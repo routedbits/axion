@@ -22,14 +22,16 @@ import (
 
 // fakeNet is an in-memory kernel that logs every change made to it.
 type fakeNet struct {
-	links   []netif.Link
-	tunnels map[string]netif.Tunnel
-	log     []string
-	fail    string // operation that fails
-	listErr error
-	clients []dhcp.Client
-	marks   map[uint32]string
-	receive bool
+	links    []netif.Link
+	tunnels  map[string]netif.Tunnel
+	log      []string
+	fail     string // operation that fails
+	listErr  error
+	refuses  bool // to negotiate, like a virtual card
+	clients  []dhcp.Client
+	offloads map[string]netif.Offloads
+	marks    map[uint32]string
+	receive  bool
 }
 
 func (f *fakeNet) setDHCP(c []dhcp.Client) error { f.clients = c; return nil }
@@ -75,14 +77,45 @@ func (f *fakeNet) CreateVLAN(n string, tag netif.VLANTag) error {
 	f.links = append(f.links, netif.Link{Name: n, Kind: netif.VLAN, MTU: find(f.links, tag.Parent).MTU, VLAN: &tag})
 	return f.do("create "+tag.Protocol, n, func(*netif.Link) {})
 }
+func (f *fakeNet) CreateCarrier(n, k string, c netif.Carrier) error {
+	f.links = append(f.links, netif.Link{Name: n, Kind: k, MTU: 1400, Tunnel: &c})
+	return f.do("tunnel to "+c.Remote.String(), n, func(*netif.Link) {})
+}
 func (f *fakeNet) CreateInstance(n string) error { return f.Create("vrf-"+n, netif.VRF) }
 func (f *fakeNet) SetInstance(n, instance string) error {
 	return f.do("instance", n, func(l *netif.Link) { l.Instance = instance })
 }
 func (f *fakeNet) Delete(n string) error {
 	err := f.do("delete", n, func(*netif.Link) {})
+	for i := range f.links {
+		if l := &f.links[i]; l.Member != nil && l.Member.Bundle == n {
+			l.Member, l.Up, l.MAC = nil, false, l.Hardware.PermanentMAC
+		}
+	}
 	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool { return l.Name == n || l.VLAN != nil && l.VLAN.Parent == n })
 	return err
+}
+func (f *fakeNet) CreateBundle(n string, b netif.Bundling) error {
+	f.links = append(f.links, netif.Link{Name: n, Kind: netif.Bundle, MTU: 1500, Bundled: &netif.BundleState{Bundling: b}})
+	return f.do(fmt.Sprintf("create %+v", b), n, func(*netif.Link) {})
+}
+func (f *fakeNet) SetMinimum(n string, m int) error {
+	return f.do(fmt.Sprintf("minimum %d", m), n, func(l *netif.Link) { l.Bundled = &netif.BundleState{Bundling: l.Bundled.Bundling, Minimum: m} })
+}
+func (f *fakeNet) Join(n, bundle string) error {
+	b := find(f.links, bundle)
+	if b == nil {
+		return errors.New("no bundle")
+	}
+	return f.do("join "+bundle, n, func(l *netif.Link) {
+		if b.MAC == "" {
+			b.MAC = l.MAC
+		}
+		l.Member, l.Up, l.MAC = &netif.Member{Bundle: bundle}, true, b.MAC
+	})
+}
+func (f *fakeNet) Leave(n string) error {
+	return f.do("leave", n, func(l *netif.Link) { l.Member, l.Up, l.MAC = nil, false, l.Hardware.PermanentMAC })
 }
 func (f *fakeNet) SetMTU(n string, m int) error {
 	return f.do("mtu", n, func(l *netif.Link) { l.MTU = m })
@@ -106,10 +139,12 @@ func (f *fakeNet) SetMAC(n, mac string) error {
 	})
 }
 func (f *fakeNet) SetLinkMode(n string, m netif.LinkMode) error {
-	if l := find(f.links, n); l == nil || l.Hardware == nil {
+	if l := find(f.links, n); l == nil || l.Hardware == nil || f.refuses && m.Autoneg {
 		return netif.ErrLinkMode
 	}
-	return f.do("mode", n, func(l *netif.Link) { l.Hardware = &netif.Hardware{PermanentMAC: l.Hardware.PermanentMAC, LinkMode: m} })
+	return f.do("mode", n, func(l *netif.Link) {
+		l.Hardware = &netif.Hardware{PermanentMAC: l.Hardware.PermanentMAC, Driver: l.Hardware.Driver, LinkMode: m}
+	})
 }
 func (f *fakeNet) AddAddress(n string, a netip.Prefix) error {
 	return f.do("add", n, func(l *netif.Link) { l.Addresses = append(l.Addresses, a) })
@@ -132,6 +167,13 @@ func (f *fakeNet) RouteMarks(m map[uint32]string, prune bool) error {
 func (f *fakeNet) ReceiveFromInstances(on bool) error     { f.receive = on; return nil }
 func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
 func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
+func (f *fakeNet) SetOffloads(n string, o netif.Offloads) error {
+	if o == f.offloads[n] {
+		return nil
+	}
+	return f.do("offload", n, func(*netif.Link) { f.offloads = map[string]netif.Offloads{n: o} })
+}
+func (*fakeNet) Offloading(string) ([]netif.Offloading, error) { return nil, nil }
 
 func prefixes(s ...string) (out []netip.Prefix) {
 	for _, p := range s {
@@ -574,7 +616,7 @@ func TestValidate(t *testing.T) {
 		"vlans":          {vlans, nil},
 		"no tag":         {"interfaces { eth0 { unit 5; } }", []string{"eth0: unit 5 needs either vlan-id or vlan-tags"}},
 		"both kinds":     {"interfaces { eth0 { unit 5 { vlan-id 5; vlan-tags { outer 5; } } } }", []string{"unit 5 needs either"}},
-		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN interfaces can have units"}},
+		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN and bondN interfaces can have units"}},
 		"same tag":       {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"same tags":      {"interfaces { eth0 { unit 1 { vlan-tags { outer 5; inner 6; } } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"one and two":    {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"the only tag of unit 1 is also the outer one of unit 2"}},
@@ -713,6 +755,30 @@ func TestShaping(t *testing.T) {
 	}
 }
 
+func TestOffload(t *testing.T) {
+	n := newKernel()
+	const text = "interfaces { eth0 { offload { no-transmit-checksum; queues 4; ring-size 512; } } }"
+	for _, tt := range []struct {
+		text string
+		want netif.Offloads
+	}{{text, netif.Offloads{NoTxChecksum: true, Queues: 4, RingSize: 512}}, {"interfaces { eth0 { offload { no-receive-merge; } } }", netif.Offloads{NoRxMerge: true}}, {"interfaces { eth0; }", netif.Offloads{}}, {text, netif.Offloads{NoTxChecksum: true, Queues: 4, RingSize: 512}}, {"", netif.Offloads{}}} {
+		if err := apply(t, n, tt.text); err != nil {
+			t.Fatal(err)
+		}
+		if got := n.offloads["eth0"]; got != tt.want {
+			t.Errorf("%s: got %+v", tt.text, got)
+		}
+	}
+	// The configuration is from another machine, whose card could do it.
+	n = newKernel()
+	n.fail = "offload"
+	err := apply(t, n, "interfaces { eth0 { offload { queues 4; } family inet { address 192.0.2.1/24; } } }")
+	if l := find(n.links, "eth0"); err == nil || !l.Up || !slices.Contains(l.Addresses, netip.MustParsePrefix("192.0.2.1/24")) {
+		t.Errorf("%v, and the interface is %+v", err, l)
+	}
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, "interfaces { dum0 { offload { queues 2; } } }")), "offload is only possible on ethN")
+}
+
 // TestSharedAddress: a commit does not take an address away that another router has passed on.
 func TestSharedAddress(t *testing.T) {
 	shared, old := netip.MustParsePrefix("192.0.2.1/32"), netip.MustParsePrefix("192.0.2.7/32")
@@ -780,4 +846,67 @@ interfaces { eth0 { family inet { address 192.0.2.1/24; } } dum1;
 		}
 		marks[mark] = true
 	}
+}
+
+func TestCarrier(t *testing.T) {
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	const base = `interfaces { eth0 { family inet { address 192.0.2.1/24; } } dum0 { family inet { address 10.0.0.1/32; } family inet6 { address 2001:db8::1/128; } } }
+routing-instances { red { interface eth0; } } `
+	config := func(text string) *config.Node {
+		return testutil.Config(t, append(Feature{}.Schema(), node), base+"interfaces { "+text+" }")
+	}
+	tunnel := func(name, settings string) string {
+		return name + " { family inet6; tunnel { " + settings + " } } "
+	}
+	for name, tt := range map[string]struct{ in, want string }{
+		"v4":                {tunnel("gre1", "remote-address 198.51.100.1; local-interface dum0; key 4294967295;"), ""},
+		"v6":                {tunnel("ipip1", "remote-address 2001:db8:1::1; local-interface dum0;"), ""},
+		"any source":        {tunnel("gre1", "remote-address 198.51.100.1;"), ""},
+		"instance":          {tunnel("gre1", "remote-address 198.51.100.1; local-address 192.0.2.1; routing-instance red;"), ""},
+		"two with keys":     {tunnel("gre1", "remote-address 198.51.100.1; key 1;") + tunnel("gre2", "remote-address 198.51.100.1; key 2;"), ""},
+		"two instances":     {tunnel("gre1", "remote-address 198.51.100.1;") + tunnel("gre2", "remote-address 198.51.100.1; routing-instance red;"), ""},
+		"same ends":         {tunnel("gre1", "remote-address 198.51.100.1;") + tunnel("gre2", "remote-address 198.51.100.1;"), "gre2: the tunnel has the same ends as gre1, which need different keys"},
+		"v6 without source": {tunnel("gre1", "remote-address 2001:db8:1::1;"), "needs a local-address"},
+		"small":             {"ipip1 { mtu 1000; tunnel { remote-address 198.51.100.1; } }", "needs at least 1280"},
+		"small over v6":     {"ipip1 { mtu 1000; tunnel { remote-address 2001:db8:1::1; local-interface dum0; } }", ""},
+		"ipip in the default instance and another": {tunnel("ipip1", "remote-address 198.51.100.1;") + tunnel("ipip2", "remote-address 198.51.100.1; routing-instance red;"), "ipip2: ipip1 has the same remote-address"},
+		"wrong family":      {tunnel("gre1", "remote-address 198.51.100.1; local-address 2001:db8::1;"), "not of the same family"},
+		"no such family":    {tunnel("gre1", "remote-address 2001:db8:1::1; local-interface eth0; routing-instance red;"), "no address of the same family"},
+		"other instance":    {tunnel("gre1", "remote-address 198.51.100.1; local-address 192.0.2.1;"), "not an address of this router in the default"},
+		"itself":            {tunnel("gre1", "remote-address 10.0.0.1;"), "belongs to this router"},
+		"multicast":         {tunnel("gre1", "remote-address 224.0.0.1;"), "cannot be the other end"},
+		"key of ipip":       {tunnel("ipip1", "remote-address 198.51.100.1; key 1;"), "only greN interfaces can have a key"},
+		"no section":        {"gre1;", "tunnel section is missing"},
+		"section of a card": {"eth0 { tunnel { remote-address 198.51.100.1; } }", "only greN and ipipN"},
+	} {
+		errs := Feature{}.Validate(config(tt.in))
+		if tt.want == "" && len(errs) > 0 || tt.want != "" && (len(errs) == 0 || !strings.Contains(errors.Join(errs...).Error(), tt.want)) {
+			t.Errorf("%s: %v", name, errs)
+		}
+	}
+	if _, err := NameType.Parse("gre0"); err == nil {
+		t.Error("gre0 belongs to the kernel")
+	}
+
+	n := newKernel()
+	step := func(text string, mtu int, want ...string) {
+		t.Helper()
+		n.log = nil
+		if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(context.Background(), config(text)); err != nil {
+			t.Fatal(err)
+		}
+		got := slices.DeleteFunc(n.log, func(s string) bool { return !strings.HasSuffix(s, " gre1") })
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+		if l := find(n.links, "gre1"); mtu > 0 && (l == nil || l.MTU != mtu || !l.Up) {
+			t.Errorf("%s: %+v", text, l)
+		}
+	}
+	step(tunnel("gre1", "remote-address 198.51.100.1;"), 1476, "tunnel to 198.51.100.1 gre1", "mtu gre1", "up gre1")
+	step(tunnel("gre1", "remote-address 198.51.100.1;"), 1476)
+	step(tunnel("gre1", "remote-address 198.51.100.1; key 5;"), 1472, "delete gre1", "tunnel to 198.51.100.1 gre1", "mtu gre1", "up gre1")
+	step(tunnel("gre1", "remote-address 2001:db8:1::1; local-interface dum0;"), 1456, "delete gre1", "tunnel to 2001:db8:1::1 gre1", "mtu gre1", "up gre1")
+	step("", 0, "delete gre1")
 }

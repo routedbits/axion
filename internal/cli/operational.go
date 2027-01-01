@@ -47,7 +47,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "prefixes", help: "Which AS may announce which prefixes, or only what counts for one address or prefix", run: showOrigins, data: true, options: originOptions, complete: originOptions.completer(completeOrigin)},
 				{name: "server", help: "Connection to one cache, or to all of them: timers, protocol, amount of data", run: showCache, data: true, complete: completeCache},
 			}},
-			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true},
+			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true, sub: []*command{
+				{name: "relay", help: "Messages passed between hosts and DHCP servers", run: noArgs(showDHCPRelay), data: true},
+			}},
 			{name: "dns", help: "DNS servers and their zones", run: noArgs(showDNS), data: true, sub: []*command{
 				{name: "contents", help: "Contents of a zone, as somebody has sent them", run: showZone, ready: atLeast(2), data: true, options: versionOptions, complete: completeVersion},
 				{name: "history", help: "Versions of the contents of a zone", run: showZoneHistory, ready: atLeast(2), data: true, complete: completeZone(false)},
@@ -58,9 +60,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
 				{name: "addresses", help: "Addresses of all interfaces", run: noArgs(showAddresses), data: true},
+				{name: offload, help: offloadHelp, run: noArgs(func(s *Shell, ctx context.Context) error { return showOffload(s, ctx, "") }), data: true},
 				{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
 				{name: pluggables, help: "Modules in all interfaces: type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
 			}},
+			{name: "maintenance", help: "What is out of service for maintenance, and how much is still in use", run: noArgs(showMaintenance), data: true},
 			{name: "lldp", help: "What the other ends of cables say about themselves", sub: []*command{
 				{name: "neighbors", help: "Who is connected where", run: noArgs(showLLDP(false)), data: true, sub: []*command{
 					{name: "detail", help: "Also descriptions and addresses", run: noArgs(showLLDP(true)), data: true},
@@ -136,6 +140,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "load", help: "Replace the contents of a zone, from the terminal", run: loadZone, ready: atLeast(2), complete: completeZone(false)},
 				{name: "rollback", help: "Return to earlier contents of a zone, the previous ones without a version", run: rollbackZone, ready: atLeast(2), complete: completeZone(false)},
 				{name: "delete", help: "Forget the contents of a zone that is not configured", run: deleteZone, ready: atLeast(2), complete: completeZone(true)},
+			}},
+			{name: "maintenance", help: "Take the router or a BGP neighbor out of service and back", sub: []*command{
+				{name: "start", help: "Move traffic away while all sessions stay up; again for another text or end", run: maintain("start", startOptions), options: startOptions, complete: startOptions.completer(nil)},
+				{name: "shutdown", help: "Close the sessions of what is in maintenance", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
+				{name: "stop", help: "Return to service", run: maintain("stop", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
 			}},
 			{name: "system", help: "System actions", sub: []*command{
 				{name: "backup", help: "Manage copies of the configuration", sub: []*command{

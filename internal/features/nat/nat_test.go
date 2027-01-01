@@ -10,6 +10,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/testutil"
@@ -17,7 +18,24 @@ import (
 
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
-	return testutil.Config(t, slices.Concat((&Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema()), text)
+	return testutil.Config(t, slices.Concat((&Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), routing.Feature{}.Schema()), text)
+}
+
+const carriers = `interfaces { eth1;
+  gre1 { tunnel { remote-address 198.51.100.1; routing-instance red; } }
+  gre2 { tunnel { remote-address 2001:db8::9; local-address 2001:db8::1; } } }
+routing-instances { red { interface eth1; routing-options { forwarding-table { source-address [ 10.9.9.1 2001:db8::7 ]; } } } }
+nat { source { rule A { from { out-interface eth1; source-address 0.0.0.0/0; } then address 203.0.113.9; } } }`
+
+// TestCarriers: the packets that carry a tunnel keep their address, whoever chose it.
+func TestCarriers(t *testing.T) {
+	got := Render(parse(t, carriers))
+	const on = "\t\tmeta l4proto { gre, 4, 41 } "
+	if want := "\t\tfib saddr type local accept\n" +
+		on + "fib saddr . oif type local ip daddr 198.51.100.1 accept\n" + on + "ip saddr 10.9.9.1 ip daddr 198.51.100.1 accept\n" +
+		on + "ip6 saddr 2001:db8::1 ip6 daddr 2001:db8::9 accept\n\t\toifname"; !strings.Contains(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
 }
 
 const full = `nat {
@@ -134,7 +152,7 @@ func TestRealNFT(t *testing.T) {
 		t.Skip("nft is not installed")
 	}
 	ctx, f := context.Background(), New(nft.Exec)
-	for _, text := range []string{"", full, ""} {
+	for _, text := range []string{"", carriers, full, ""} {
 		c := parse(t, text)
 		if err := f.Check(ctx, c); err != nil {
 			t.Fatalf("%v\n%s", err, Render(c))

@@ -11,6 +11,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	dnsserver "github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
@@ -36,6 +37,7 @@ const bfdPorts = "udp dport { 3784, 3785, 4784 }"
 const (
 	icmpRate       = 200
 	neighborRate   = 1000 // neighbor discovery
+	dhcpRate       = 200  // of hosts that want an address
 	managementRate = 20   // new connections per source
 	dnsRate        = 5000 // questions to DNS servers, which cost little
 	otherRate      = 2000
@@ -109,6 +111,28 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 		rule("%s limit rate %d/second burst %d packets accept", match, n, n)
 		rule("%s counter name %s drop", match, counterName(ControlPlane, "dns"))
 	}
+	// Before the connections below: to the kernel, a host that got an answer has one.
+	relayed := false
+	for _, v6 := range []bool{false, true} {
+		to, source := " udp dport 67", "ip saddr "
+		if v6 {
+			to, source = " udp dport 547", "ip6 saddr "
+		}
+		for _, name := range dhcprelay.Interfaces(root, v6) { // a flood on one leaves the others alone
+			for _, match := range incoming(root, []string{name}) {
+				// Servers may be there, too, and hosts must not use up their share.
+				for _, match := range []string{match + " " + source + addresses(dhcprelay.Servers(root, v6)) + to, match + to} {
+					rule("%s limit rate %d/second burst %d packets accept", match, dhcpRate, dhcpRate)
+					if !relayed {
+						drop(match, "dhcp-relay", dhcpRate)
+					} else {
+						rule("%s counter name %s drop", match, counterName(ControlPlane, "dhcp-relay"))
+					}
+					relayed = true
+				}
+			}
+		}
+	}
 	// Connections of the router's own, such as downloads. Dropped packets
 	// leave no trace in the connection table, so a flood cannot fill it.
 	rule("meta l4proto { tcp, udp } ct state established accept")
@@ -141,6 +165,12 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	if len(ports) > 0 {
 		// WireGuard protects itself, and whole networks may be behind it.
 		rule("udp dport %s accept", nft.Ports(ports))
+	}
+	if carriers := carrierMatches(root); len(carriers) > 0 {
+		for _, match := range carriers {
+			rule("%s accept", match)
+		}
+		drop("meta l4proto { gre, 4, 41 }", "tunnel-unknown-peer", 0)
 	}
 	if services := append(system.Ports(root), telemetry.Ports(root)...); len(services) > 0 {
 		match := "tcp dport " + nft.Ports(services) + " tcp flags & (syn | ack) == syn"
@@ -206,6 +236,14 @@ func arriving(root *config.Node) (out []string) {
 		}
 	}
 	return out
+}
+
+func addresses(l []netip.Addr) string {
+	var nets []netip.Prefix
+	for _, a := range l {
+		nets = append(nets, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return nft.Prefixes(nets)
 }
 
 // renderForwarding writes what concerns traffic that passes through.

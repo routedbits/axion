@@ -25,7 +25,7 @@ func text(t *testing.T, s collector.Sources) string {
 
 func sources(t *testing.T) (collector.Sources, *apitest.Machine) {
 	_, m := apitest.New(t)
-	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, LLDP: apitest.LLDP{}, VRRP: apitest.VRRP{}, DNS: apitest.DNS{M: m}, SFlow: apitest.SFlow{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
+	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, DHCPRelay: apitest.DHCPRelay{}, Maintenance: apitest.Maintenance{M: m}, LLDP: apitest.LLDP{}, VRRP: apitest.VRRP{}, DNS: apitest.DNS{M: m}, SFlow: apitest.SFlow{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Backups: apitest.Backups{M: m}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
 		return []auth.Source{{Source: "192.0.2.1", Failures: 9, LockedUntil: time.Now()}, {Source: "192.0.2.2", Failures: 1}}, 12
 	}, Log: slog.New(slog.DiscardHandler)}, m
 }
@@ -38,6 +38,8 @@ func TestCollect(t *testing.T) {
 		`axion_service_healthy{service="axion"} 0`, `axion_service_restarts_total{service="ntp"} 1`, `axion_service_memory_ends_total{service="bird"} 1`,
 		`axion_interface_up{interface="eth0",instance="default"} 1`,
 		`axion_interface_up{interface="dum0",instance="default"} 0`,
+		`axion_bundle_member_active{interface="eth2",bundle="bond0"} 1`,
+		`axion_bundle_member_active{interface="eth3",bundle="bond0"} 0`,
 		`axion_pluggable_info{interface="eth0",type="SFP",vendor="ACME",part="LR",serial="S1"} 1`,
 		`axion_pluggable_state{interface="eth0",reading="rx_power",lane="1"} 1`,
 		`axion_pluggable_state{interface="eth0",reading="temperature"`,
@@ -50,6 +52,7 @@ func TestCollect(t *testing.T) {
 		`axion_routes_destinations{instance="red",family="inet6"} 1`,
 		`axion_firewall_packets_total{filter="F",term="T"} 1`, `axion_firewall_excess_packets_total{filter="F",term="CUSTOMER"} 4711`, `axion_firewall_excess_bytes_total{filter="F",term="CUSTOMER"} 6.291456e+06`, `axion_nat_connections_total{direction="source",rule="LAN"} 42`,
 		`axion_wireguard_last_handshake_seconds{`,
+		`axion_dhcp_relay_messages_total{interface="eth1",family="inet",kind="request"} 12`,
 		`axion_lldp_neighbors{interface="eth0"} 1`,
 		`axion_dns_up{server="ns2"} 0`,
 		`axion_dns_announced{server="ns1"} 1`,

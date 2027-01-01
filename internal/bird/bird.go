@@ -505,6 +505,55 @@ func (d Daemon) Advertisements(ctx context.Context) ([]Advertisement, error) {
 	return out, err
 }
 
+// Of tells whether a session is the one with a neighbor, or one of a range if neighbor is a
+// prefix. Without a neighbor, it is any session of the router.
+func (s *Session) Of(instance, neighbor string) bool {
+	if neighbor == "" {
+		return true
+	}
+	if p, err := netip.ParsePrefix(neighbor); err == nil {
+		name := RangeName(instance, p)
+		return s.protocol == name || strings.HasPrefix(s.protocol, name+"_")
+	}
+	a, err := netip.ParseAddr(neighbor)
+	return err == nil && s.Instance == instance && SameNeighbor(s.Neighbor, a)
+}
+
+// Up tells whether the session exchanges routes.
+func (s *Session) Up() bool { return s.State == "Established" }
+
+// Resends tells whether the neighbor can send its routes again without a new session.
+func (s *Session) Resends() bool {
+	return slices.ContainsFunc(s.Capabilities, func(c *Capability) bool { return c.Name == "Route refresh" })
+}
+
+// shutdownText has no character that ends a string of BIRD, and a length that all neighbors
+// accept (RFC 9003).
+var shutdownText = regexp.MustCompile(`^[ !#-~]{0,128}$`)
+
+// CheckShutdownText tells what is wrong with a text for neighbors.
+func CheckShutdownText(s string) error {
+	if !shutdownText.MatchString(s) {
+		return queryError("the text must have up to 128 ASCII characters, without quotation marks")
+	}
+	return nil
+}
+
+// Shutdown ends sessions, see Session.Of, and tells the neighbors a text. They start again with
+// a configuration that does not disable them.
+func (d Daemon) Shutdown(ctx context.Context, instance, neighbor, text string) error {
+	if err := CheckShutdownText(text); err != nil {
+		return err
+	}
+	l, err := d.Sessions(ctx)
+	for _, s := range l {
+		if s.Up() && s.Of(instance, neighbor) {
+			err = errors.Join(err, d.command(ctx, "disable "+s.protocol+` "`+text+`"`, func(line) bool { return true }))
+		}
+	}
+	return err
+}
+
 // Clear restarts the session with a neighbor. If soft is set, both sides only
 // send their routes again and the session stays up.
 func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool) error {
@@ -657,6 +706,18 @@ type Route struct {
 	AIGP                string `json:"aigp,omitempty"`
 	// Other are attributes without a field above, as BIRD writes them.
 	Other []string `json:"other,omitempty"`
+
+	// RPKI is the result of origin validation: valid, invalid or unknown. Only known for the
+	// routes to a single destination.
+	RPKI string `json:"rpki,omitempty"`
+	// InactiveReason is one of the constants ByPreference and so on. Only known if all routes to
+	// the prefix were looked at.
+	InactiveReason string `json:"inactive_reason,omitempty"`
+
+	session string // protocol that it is from
+	stale   bool   // kept by long-lived graceful restart
+	metric  string // to the next hop, with the accumulated one
+	origin  string // last AS of the path, 0 if it is empty or ends in a set
 }
 
 // Families of routes, in the words of the configuration.
@@ -691,6 +752,8 @@ type RouteQuery struct {
 	OrLonger bool
 	// Count asks for the number of routes only.
 	Count bool
+	// Brief leaves out Route.RPKI and Route.InactiveReason, which take further questions.
+	Brief bool
 
 	// Protocol is BGP or empty for all.
 	Protocol string
@@ -716,7 +779,12 @@ const (
 	Received = "received"
 )
 
-var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+))?\]( \*)?.*?\((\d+)`)
+// pathLine is the first line of a route, such as
+//
+//	10.0.0.0/8  unicast [bgp_a 2027-01-01T10:00:00Z from 192.0.2.1] * (100s/20) [AS65002i]
+//
+// BIRD cuts long attributes in the lines below, but not what is in this one.
+var pathLine = regexp.MustCompile(`^(\S*)\s+(\S+) \[(\S+) (\S+)(?: from ([^\]]+))?\]( \*)?.*?\((\d+)-?(s?)(?:/(\d+|[-?]))?\)(?: \[(?:AS(\d+))?)?`)
 
 func queryError(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrQuery}, args...)...)
@@ -835,6 +903,14 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	if !q.Brief { // what fails here is missing, but the routes are known
+		if which != "" && !q.OrLonger {
+			d.validate(ctx, page.Routes)
+		}
+		if q.View == "" && !q.Active && q.Neighbor == "" && !q.Filters() {
+			d.explain(ctx, page.Routes)
+		}
+	}
 	if q.View == Received {
 		for _, r := range page.Routes {
 			// The next hop has not been looked up yet.
@@ -877,6 +953,7 @@ func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
 			pref, _ := strconv.Atoi(m[7])
 			routes = append(routes, &Route{
 				Prefix: prefix, Type: m[2], Age: m[4], From: m[5], Active: m[6] != "", Preference: pref, NextHops: []string{},
+				session: m[3], stale: m[8] != "", metric: m[9], origin: cmp.Or(m[10], "0"),
 			})
 		default:
 			if !strings.HasPrefix(l.text, "\t\t") { // else it is the rest of a long list
@@ -943,6 +1020,9 @@ func (r *Route) detail(text string) {
 		r.AIGP = val
 	case "preference", "from", "Internal route handling values": // known, or of no use
 	default:
+		if strings.HasPrefix(key, "axion_") {
+			return // notes of the configuration to itself
+		}
 		r.Other = append(r.Other, text)
 	}
 }
