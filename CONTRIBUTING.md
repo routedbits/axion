@@ -6,7 +6,7 @@ is downloaded with locked versions.
 ## Your first change
 
 ```sh
-git clone git@github.com:routedbits/axion.git && cd axion
+gh repo fork routedbits/axion --clone && cd axion   # maintainers clone it directly
 go test ./...            # seconds; skips what needs BIRD or a network of its own
 make container           # a router to play with, see docs/containers.md
 git switch -c my-change
@@ -20,8 +20,8 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
 
 ## How we work together
 
-* **`main` always works.** Changes come as pull requests, and are merged when all checks pass and
-  somebody else has had a look.
+* **`main` always works.** Changes come as pull requests, and maintainers merge them when all
+  checks pass.
 * **Your changes get the license of axion**, GPL version 3 or later. Submit only what you may
   give away under it.
 * **One subject per pull request.** The title follows the rules for commit messages, because

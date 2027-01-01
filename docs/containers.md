@@ -18,14 +18,6 @@ docker exec -it r1 axion
 | The file of a release | `docker load < axion-1.2.3-container.tar.gz` for machines that cannot reach the registry. The image is then called `axion:1.2.3` |
 | The source | `make container` builds `axion:latest` |
 
-While the repository is private, the registry asks for a login. Create a
-[personal access token (classic)](https://github.com/settings/tokens) with the scope
-`read:packages` and enter it as the password:
-
-```sh
-docker login ghcr.io -u <your GitHub name>
-```
-
 The images in the registry are not signed. Files of a release have checksums next to them.
 
 ## Good to know
