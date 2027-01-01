@@ -3,6 +3,7 @@ package interfaces
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
@@ -158,15 +159,20 @@ func (f Feature) configureBridge(links []netif.Link, l netif.Link, i Interface) 
 	return f.setIPv6(i.Name, !closed(i.Node))
 }
 
-// bridgeMAC stays the same whatever the members are. The first card makes it differ from that
-// of other routers.
+// bridgeMAC stays the same whatever the members are. All cards together make it differ from
+// that of other routers: one alone may have the default address of a hypervisor.
 func bridgeMAC(links []netif.Link, name string) string {
-	for _, l := range links { // in the order of their names
+	var cards []string
+	for _, l := range links {
 		if h := l.Hardware; h != nil && h.PermanentMAC != "" {
-			return netif.MadeUpMAC(h.PermanentMAC, name)
+			cards = append(cards, h.PermanentMAC)
 		}
 	}
-	return "" // it keeps the one that it was created with
+	if len(cards) == 0 {
+		return "" // it keeps the one that it was created with
+	}
+	slices.Sort(cards)
+	return netif.MadeUpMAC(strings.Join(cards, " "), name)
 }
 
 // connect makes an interface a member of a bridge.

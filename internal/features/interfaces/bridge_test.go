@@ -1,6 +1,7 @@
 package interfaces
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -93,6 +94,27 @@ func TestBridgeInContainer(t *testing.T) {
 	run("interfaces { eth1 { family inet { address 192.0.2.1/24; } } }")
 	if !n.without["eth1"] {
 		t.Error("turned IPv6 on that nobody asked for")
+	}
+}
+
+// TestBridgeMAC: virtual machines at two sites may have the same first card.
+func TestBridgeMAC(t *testing.T) {
+	mac := func(cards ...string) string {
+		n := &fakeNet{}
+		for i, c := range cards {
+			n.links = append(n.links, cable(fmt.Sprintf("eth%d", i), c))
+		}
+		if err := apply(t, n, "interfaces { bridge1 { bridge { member eth1; } } }"); err != nil {
+			t.Fatal(err)
+		}
+		return find(n.links, "bridge1").MAC
+	}
+	const same, a, b = "52:54:00:12:34:56", "02:00:00:00:00:0a", "02:00:00:00:00:0b"
+	if mac(same, a) == mac(same, b) {
+		t.Error("two routers have the same address in one network")
+	}
+	if mac(same, a) != mac(same, a) {
+		t.Error("the address changes")
 	}
 }
 
