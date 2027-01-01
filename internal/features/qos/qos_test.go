@@ -201,6 +201,17 @@ func TestShare(t *testing.T) {
 	}
 }
 
+// only hides the interfaces of other tests, which run at the same time.
+type only struct {
+	netif.Kernel
+	name string
+}
+
+func (o only) Links() ([]netif.Link, error) {
+	links, err := o.Kernel.Links()
+	return slices.DeleteFunc(links, func(l netif.Link) bool { return l.Name != o.name }), err
+}
+
 // TestOwner changes between the queues of both packages, as commits and rollbacks do, and
 // starts from what a crash leaves.
 func TestOwner(t *testing.T) {
@@ -211,13 +222,13 @@ func TestOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	k := netif.Kernel{}
+	k := only{name: "eth66"}
 	check(netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth66"}, PeerName: "eth67"}))
 	t.Cleanup(func() { _ = k.Delete("eth66") })
 	card, err := netlink.LinkByName("eth66")
 	check(err)
 	index := card.Attrs().Index
-	monitor := netif.NewMonitor(k)
+	monitor := netif.NewMonitor(netif.Kernel{})
 	ifs := interfaces.Feature{Net: k, Shared: map[string]bool{}, SetDHCP: func([]dhcp.Client) error { return nil }}
 	f := New(k, nft.Exec, monitor.NameClasses)
 	t.Cleanup(func() { _ = f.Apply(context.Background(), parse(t, "")) })
