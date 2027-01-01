@@ -64,7 +64,7 @@ func (*Feature) Schema() []*schema.Node {
 					plist("source-prefix-list", "Source prefix list"),
 					leafList("destination-address", "Destination prefix", schema.Prefix),
 					plist("destination-prefix-list", "Destination prefix list"),
-					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "esp", "ah", "sctp")),
+					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "ipip", "ipv6", "esp", "ah", "sctp")),
 					leafList("source-port", "TCP or UDP source port", schema.PortRange),
 					leafList("destination-port", "TCP or UDP destination port", schema.PortRange),
 					leafList("dscp", "Mark of its importance, see the manual of QoS", dscp),
@@ -282,7 +282,14 @@ func rules(root *config.Node, filter string, t *config.Node) []string {
 		}
 	}
 	match("oifname", "out-interface")
-	match("meta l4proto", "protocol")
+	if v := from.Strs("protocol"); len(v) > 0 {
+		names := slices.Clone(v)
+		for i, name := range names {
+			// IPv4 and IPv6 inside of another packet, which nft calls otherwise.
+			names[i] = cmp.Or(map[string]string{"ipip": "4", "ipv6": "41"}[name], name)
+		}
+		common = append(common, "meta l4proto "+nft.Set(names))
+	}
 	for _, p := range []struct{ expr, name string }{{"th sport", "source-port"}, {"th dport", "destination-port"}} {
 		if v := from.Strs(p.name); len(v) > 0 {
 			common = append(common, p.expr+" "+nft.Ports(v))

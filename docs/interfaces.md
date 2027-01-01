@@ -4,8 +4,11 @@
 |---|---|
 | `eth0`, `eth1`, ... | Network cards |
 | `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
+| `bond0`, ... | Several cards as one, see [Bundles](#bundles). They have units, too |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
 | `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
+| `gre1`, ... | [GRE tunnels](#gre-and-ipip). Up to 12 digits. There is no `gre0` |
+| `ipip1`, ... | [IPIP tunnels](#gre-and-ipip). Up to 11 digits. There is no `ipip0` |
 
 A name belongs to a PCI slot. At the first start, cards are numbered in the
 order of their slots; from then on a slot keeps its name, across reboots,
@@ -117,15 +120,67 @@ protocols {
   that.
 * `default-lifetime 0` tells the prefix, but not that this is a default router. With
   several routers, `preference` says which one hosts should use.
-* `managed` and `other-config` send hosts to a DHCPv6 server, which this router is not.
+* `managed` and `other-config` send hosts to a DHCPv6 server. This router is none, but can
+  pass the questions on to one.
 * When it is removed from the configuration, hosts are told that this router is none any
   more. They keep their addresses and name servers until the lifetimes end.
 * A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
   domain two more than its characters.
 * `show interfaces router-advertisement` tells where they are sent.
-* It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
+* It works on `ethN`, `bondN` and their units. In a [routing instance](vrf.md), the interface decides:
   the statement is always here.
 * There is nothing like it for IPv4.
+
+### DHCP relay
+
+Hosts ask for an address with messages that no router passes on. A relay does, to DHCP
+servers on other networks:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.2/24;
+        }
+    }
+    eth1 {
+        family inet {
+            address 10.1.0.1/24;
+        }
+        family inet6 {
+            address 2001:db8:1::1/64;
+        }
+    }
+}
+protocols {
+    dhcp-relay {
+        interface eth1 {
+            server [ 192.0.2.67 2001:db8::67 ];
+        }
+    }
+}
+```
+
+* All servers are asked. Those with an IPv4 address get DHCPv4, the others DHCPv6.
+* The server needs a route back to the address of the interface, and learns from it which
+  network the host is in. It is the first one of each family.
+* The server also gets the name of the interface: option 82, or the Interface-ID of DHCPv6.
+* Servers in another [routing instance](vrf.md) need `routing-instance` and a
+  `local-address` there. For IPv4, the server must then know the link selection of RFC 3527.
+* Only hosts on the cable are served. Messages that went through another relay are dropped,
+  and so are those of switches that add option 82 (DHCP snooping).
+* Answers count only if they come from the address that was asked. If they arrive on an
+  interface with a relay, the route to the server has to lead there.
+* Questions for the leases of others are not passed on, and neither is the registration of
+  IPv6 addresses (RFC 9686).
+* Hosts with an IPv4 address renew it at the server directly, so they need a route there.
+  Without one, they ask through the relay again shortly before the address expires.
+* If several interfaces have the same `local-address`, the server must repeat option 82 in
+  its answers. Most do.
+* With DHCPv6, prefixes can be delegated too, but the router adds no route for them.
+* `show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count messages.
+* If you write an [input filter](firewall.md) that discards by default, accept UDP to the
+  ports 67 and 547.
 
 ## VLANs
 
@@ -185,6 +240,73 @@ routing-instances {
 * A change of the tags interrupts the unit.
 * The virtual network of most providers drops packets with tags. VLANs are for
   hosts where you decide about the network, and for real hardware.
+
+## Bundles
+
+Several cables to the same switch or router work as one interface, for more bandwidth and
+because one of them may fail:
+
+```axion
+interfaces {
+    bond0 {
+        bundle {
+            member [ eth1 eth2 ];
+            lacp-rate fast;
+        }
+        family inet {
+            address 192.0.2.1/24;
+        }
+        unit 100 {
+            vlan-id 100;
+            family inet6 {
+                address 2001:db8:100::1/64;
+            }
+        }
+    }
+    eth1 {
+        description "switch1 port 7";
+    }
+}
+```
+
+* Everything that `ethN` can have belongs to `bond0`: addresses, units, `mtu`,
+  `mac-address`, `shaping-rate`, the routing instance. A member itself can only have
+  `description`, `speed`, `duplex`, `offload` and `disable`, which takes it out of use.
+* Both sides have to be configured. They ask each other with LACP (802.3ad), so that a cable
+  that leads somewhere else, or to a dead switch with a signal, is not used. If nobody
+  answers on any of them, the bundle is down.
+  `lacp-rate fast` notices that after 3 seconds, `slow`, the default, after 90. A cable
+  without a signal is noticed at once with both.
+* `lacp-passive` waits for the other side to begin. One of the two has to be active.
+* `no-lacp` is for switches that do not speak it. All members with a signal are then used.
+* `minimum-members` takes the whole bundle down if fewer work, for routers that have a
+  better way then. It needs LACP.
+* Packets are spread by address and port. Those of one connection use the same cable, so a
+  single one is never faster than that.
+* The bundle has the MAC address of its first member, unless `mac-address` says otherwise.
+* Members can be added and removed while it works. Another first one changes the MAC
+  address, which neighbors notice. Turning LACP on or off, or changing how
+  it is spoken, makes a new bundle and interrupts it for some seconds.
+* LACP needs the speed of a card, which virtio cards do not know. Members get `10g` then,
+  unless `speed` says otherwise. The bridge of a hypervisor does not pass LACP on.
+* To move the interface that you are connected through, use `commit confirmed`.
+* Firewall, NAT, routing and everything else refer to `bond0`. Only LLDP belongs to the
+  members.
+* In a container, the kernel of the host needs the module `bonding`, and the cards have to
+  belong to the container. Load it there with `max_bonds=0`. With an older kernel, the
+  bundle stays up if nobody answers.
+
+```
+axion> show interfaces bond0
+bond0: enabled, link is up (last change 2h ago, 1 changes)
+  Type:         bond, MTU 1500
+  Bundle:       LACP, fast, at least 1 working
+  Partner:      02:00:5e:00:53:01
+    eth1:       active, 0 failures
+    eth2:       no link, 1 failures
+```
+
+The metric `axion_bundle_member_active` is 1 for members that carry traffic.
 
 ## WireGuard
 
@@ -285,6 +407,91 @@ routing-instances {
   instance do.
 * Each tunnel needs a `listen-port` of its own, also in different instances.
 
+## GRE and IPIP
+
+These tunnels put a header in front of each packet and nothing else. They are for
+other ends that do not speak WireGuard, such as scrubbing services and tunnel
+brokers.
+
+**Nothing is encrypted, and nobody proves who they are.** Whoever can send packets
+with the address of the other end can send packets into the tunnel. The `key` is
+a number in the clear, not a password.
+
+```axion
+interfaces {
+    eth1 {
+        family inet {
+            address 192.0.2.2/24;
+        }
+    }
+    gre1 {
+        description "Scrubbing service";
+        family inet {
+            address 10.99.0.1/30;
+        }
+        family inet6 {
+            address 2001:db8:99::1/64;
+        }
+        tunnel {
+            remote-address 203.0.113.20;
+            local-address 192.0.2.2;
+            key 42;
+        }
+    }
+    ipip1 {
+        family inet6 {
+            address 2001:db8:98::2/64;
+        }
+        tunnel {
+            remote-address 203.0.113.30;
+            local-interface eth1;
+        }
+    }
+}
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 192.0.2.1;
+        }
+    }
+}
+firewall {
+    clamp-mss [ gre1 ipip1 ];
+}
+```
+
+| | |
+|---|---|
+| `remote-address` | The other end, IPv4 or IPv6. This decides what carries the tunnel |
+| `local-address`, `local-interface` | The source address, as for [WireGuard](#which-way-the-encrypted-packets-go). Required over IPv6. Over IPv4 it may be missing: the route decides then, usually for the address of its interface, and the tunnel accepts packets to any address of the router |
+| `routing-instance` | Where the packets that carry the tunnel are sent and accepted, the default instance if it is missing |
+| `key` | Tells several GRE tunnels between the same addresses apart. Both ends need the same |
+
+Both kinds carry IPv4 and IPv6, over either of them. `ipip` over IPv4 is what
+others call IPIP (protocol 4) for IPv4 inside, and SIT or 6in4 (protocol 41) for
+IPv6 inside.
+
+Both ends need the same `mtu`. The default is what fits into 1500 bytes:
+
+| | Over IPv4 | Over IPv6 |
+|---|---|---|
+| `gre` | 1476 | 1456 |
+| `gre` with a `key` | 1472 | 1452 |
+| `ipip` | 1480 | 1460 |
+
+* The packets that carry a tunnel are never split on the way. If there is a smaller
+  MTU between the ends, set the `mtu` of the tunnel, and use `clamp-mss`.
+* The link is up as soon as the tunnel exists, whether the other end answers
+  or not. Keepalives of GRE are not supported. BGP, or BFD with it, notices when the
+  other end is gone.
+* The route to the `remote-address` must not lead into the tunnel. This
+  happens if the other end announces a more specific route to its own address
+  through the tunnel. Filter it, or carry the tunnel in another instance.
+* `ipip` tunnels over IPv4 to the same `remote-address` cannot be in the default instance
+  and in another one at once.
+* After a change of the ends or the key, the tunnel is created again.
+* The firewall accepts these protocols only from a configured `remote-address`.
+
 ## Shaping
 
 `shaping-rate 500m` limits what an interface sends. Use it slightly below what
@@ -300,6 +507,44 @@ marked as important go first. BGP packets are marked this way.
 
 Received traffic cannot be shaped: it has already used the line. See
 [Firewall](firewall.md) for what protects the router itself.
+
+## What the network card does
+
+Cards check and calculate checksums, split and join packets, and spread what
+arrives over several queues, each with a processor of its own. Drivers turn on what
+they can, so there is normally nothing to configure. `show interfaces eth0 offload`
+shows it. All packets of one connection use the same queue.
+
+If a driver or a virtual machine has a bug, or the defaults do not fit:
+
+```axion
+interfaces {
+    eth0 {
+        offload {
+            no-transmit-checksum;
+            no-receive-merge;
+            no-transmit-segmentation;
+            queues 4;
+            ring-size 1024;
+        }
+    }
+}
+```
+
+| | |
+|---|---|
+| `no-receive-checksum` | The processor checks received packets. Virtual cards often cannot turn this off |
+| `no-transmit-checksum` | The processor calculates the checksums of sent packets. The card then cannot split packets either |
+| `no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
+| `no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
+| `queues` | More than the router has processors are of no use |
+| `ring-size` | Packets that wait in each queue. More of them survive a burst, and need memory. Some drivers round it, others only take powers of two |
+
+* A card that cannot do what is configured fails the commit. If this happens when the router
+  starts, such as with another card, the interface works without it.
+* Without a statement, the card gets back what it had before.
+* Many cards lose the link for a moment when `queues` or `ring-size` change. Other
+  commits do not touch them.
 
 ## LLDP
 
@@ -335,7 +580,7 @@ sends nothing.
 * `management-address` adds addresses under which this router can be managed.
 * `interface all` means all network cards, also those that are added later. What an
   interface says itself takes precedence, such as `disable`.
-* It belongs to the cable: there is none for VLANs, tunnels and routing instances.
+* It belongs to the cable: members of a bundle speak it each, and there is none for VLANs, tunnels and routing instances.
 * What others say is not verified, and is believed for an hour at most. Up to 8 neighbors
   for each interface are kept. The metric `axion_lldp_neighbors` counts them.
 * Some network cards, such as those of Intel with the drivers `i40e` and `ice`, answer LLDP
@@ -350,6 +595,7 @@ show interfaces                  all: rates, errors and drops (in/out), descript
 show interfaces addresses        one line for each address
 show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed
+show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND

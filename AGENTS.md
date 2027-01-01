@@ -40,6 +40,7 @@ before a change that crosses packages.
 | `internal/clock` | NTP client |
 | `internal/cpu` | What the processors do, and which processes use them |
 | `internal/gateway` | Pings the gateways of static routes |
+| `internal/dhcprelay` | Passes messages between hosts and DHCP servers |
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
 | `internal/vrrp` | Shares addresses with other routers |

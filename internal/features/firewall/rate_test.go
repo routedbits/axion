@@ -78,14 +78,14 @@ func TestRateOfFragments(t *testing.T) {
 	k := netif.Kernel{}
 	check(netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth48"}, PeerName: "eth49"}))
 	t.Cleanup(func() { _ = k.Delete("eth48") })
-	check(netlink.LinkAdd(&netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "eth58"}}))
-	t.Cleanup(func() { _ = k.Delete("eth58") })
-	for _, name := range []string{"eth49", "eth48", "eth58"} {
+	check(netlink.LinkAdd(&netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "eth47"}}))
+	t.Cleanup(func() { _ = k.Delete("eth47") })
+	for _, name := range []string{"eth49", "eth48", "eth47"} {
 		check(k.SetUp(name, true))
 	}
 	eth48, eth49 := must1(netlink.LinkByName("eth48")), must1(netlink.LinkByName("eth49"))
 	check(k.AddAddress("eth48", netip.MustParsePrefix("10.9.48.1/24")))
-	check(k.AddAddress("eth58", netip.MustParsePrefix("10.9.58.1/24")))
+	check(k.AddAddress("eth47", netip.MustParsePrefix("10.9.47.1/24")))
 	check(netlink.AddrAdd(eth48, &netlink.Addr{IPNet: &net.IPNet{IP: net.ParseIP("2001:db8:48::1"), Mask: net.CIDRMask(64, 128)}, Flags: unix.IFA_F_NODAD}))
 
 	s, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW|unix.SOCK_CLOEXEC, 0)
@@ -130,7 +130,7 @@ func TestRateOfFragments(t *testing.T) {
 		return append(b, data...)
 	}
 	t.Cleanup(func() { _ = New(nft.Exec).Apply(t.Context(), parse(t, "")) })
-	for _, x := range []struct{ hook, to string }{{"forward", "10.9.58.2"}, {"input", "2001:db8:48::1"}, {"input", "10.9.48.1"}} {
+	for _, x := range []struct{ hook, to string }{{"forward", "10.9.47.2"}, {"input", "2001:db8:48::1"}, {"input", "10.9.48.1"}} {
 		if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); x.hook == "forward" && (err != nil || string(b) != "1\n") {
 			t.Log("the container does not forward packets")
 			continue

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/routedbits/axion/internal/config"
@@ -38,7 +37,7 @@ func (Feature) Schema() []*schema.Node {
 	}
 	return []*schema.Node{schema.NewContainer("protocols", "Routing protocols",
 		schema.NewContainer(name, "Share the address of a gateway with other routers, of which one has it (VRRP version 3). The routing instance is that of the interface",
-			schema.NewList("interface", "ethN or a unit of it, where the hosts are", interfaces.NameType,
+			schema.NewList("interface", "ethN, bondN or a unit of them, where the hosts are", interfaces.NameType,
 				schema.NewList("group", "Number that all routers with the same address use", schema.Uint(1, 255),
 					schema.NewLeafList("virtual-address", "Shared address. With IPv6, one of them has to be link-local, such as fe80::1", schema.Address),
 					schema.NewLeaf("priority", "The router with the highest one has the address. Default: 100", schema.Uint(1, 254)),
@@ -105,8 +104,8 @@ func (Feature) Validate(c *config.Node) []error {
 	var errs []error
 	for _, i := range c.Get("protocols", name).Entries("interface") {
 		at := "protocols " + name + " interface " + i.Key
-		if !strings.HasPrefix(i.Key, "eth") {
-			errs = append(errs, fmt.Errorf("%s: only ethN and its units have hosts with a gateway", at))
+		if !interfaces.HasHosts(i.Key) {
+			errs = append(errs, fmt.Errorf("%s: only ethN, bondN and their units have hosts with a gateway", at))
 			continue
 		}
 		own := interfaces.Find(c, i.Key)

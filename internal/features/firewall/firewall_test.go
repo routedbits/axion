@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
@@ -30,7 +31,7 @@ import (
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, slices.Concat((&Feature{}).Schema(),
-		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema()), text)
+		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema(), (dhcprelay.Feature{}).Schema()), text)
 }
 
 // one renders a filter with a single term and returns its rules.
@@ -187,7 +188,7 @@ func TestRealNFT(t *testing.T) {
 	}
 	ctx := context.Background()
 	f := New(nft.Exec)
-	for _, text := range []string{"", full, protected, checked, tunnels, ""} {
+	for _, text := range []string{"", full, protected, checked, tunnels, carriers, ""} {
 		c := parse(t, text)
 		if err := f.Check(ctx, c); err != nil {
 			t.Fatalf("%v\n%s", err, Render(c))
@@ -260,6 +261,14 @@ func TestControlPlane(t *testing.T) {
 	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "iifname != \"vrf-*\" meta nfproto ipv4 tcp dport 179 accept") {
 		t.Errorf("listening everywhere:\n%s", got)
 	}
+	got = Render(parse(t, "interfaces { eth1; eth2; } routing-instances { red { interface eth2; } } protocols { dhcp-relay { interface eth1 { server [ 192.0.2.1 2001:db8::1 ]; } interface eth2 { server 192.0.2.1; } } }"))
+	established := strings.Index(got, "meta l4proto { tcp, udp } ct state established accept")
+	for _, match := range []string{"iifname { eth1 } ip saddr { 192.0.2.1/32 } udp dport 67", "iifname { eth1 } udp dport 67", "iifname { eth1 } ip6 saddr { 2001:db8::1/128 } udp dport 547", "iifname { eth1 } udp dport 547", "meta sdifname { eth2 } udp dport 67"} {
+		at := strings.Index(got, match+" limit rate 200/second burst 200 packets accept")
+		if at < 0 || at > established || !strings.Contains(got, match+" counter name c_control-plane/dhcp-relay drop") {
+			t.Errorf("missing %q in:\n%s", match, got)
+		}
+	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
 }
 
@@ -331,6 +340,25 @@ func TestTunnels(t *testing.T) {
 // TestQuestionsInInstance: the router asks something over UDP in an instance,
 // such as the time, while a tunnel uses one. Both ends of a cable are here, each
 // in an instance of its own.
+// TestRelayOfAnotherInstance: with a tunnel between instances, the kernel gives packets of
+// an instance to sockets without one.
+func TestRelayOfAnotherInstance(t *testing.T) {
+	const instances = `routing-instances { red { interface eth2; } blue { interface eth3; } servers { interface eth4; } } interfaces { eth1; eth2; eth3; eth4; } `
+	got := Render(parse(t, instances+`protocols { dhcp-relay { interface eth1 { server 192.0.2.1; routing-instance servers; } interface eth2 { server [ 192.0.2.1 2001:db8::1 ]; } } }`))
+	for rule, want := range map[string]bool{
+		`iifname "vrf-blue" udp dport 67 drop`: true, `iifname "vrf-blue" udp dport 547 drop`: true,
+		`iifname "vrf-red" udp dport 67 drop`: false, `iifname "vrf-red" udp dport 547 drop`: false,
+		`iifname "vrf-servers" udp dport 67 drop`: false, `iifname "vrf-servers" udp dport 547 drop`: true,
+	} {
+		if strings.Contains(got, rule) != want {
+			t.Errorf("%q: want %v in\n%s", rule, want, got)
+		}
+	}
+	if got := Render(parse(t, instances)); strings.Contains(got, "udp dport 67 drop") {
+		t.Errorf("without a relay:\n%s", got)
+	}
+}
+
 func TestQuestionsInInstance(t *testing.T) {
 	testutil.RequireNamespace(t)
 	check := func(err error) {
@@ -426,6 +454,102 @@ routing-instances { ask { interface eth81; } answer { interface eth82; } }`)))
 	check(c.SetReadDeadline(time.Now().Add(3 * time.Second)))
 	if _, err := c.Read(make([]byte, 10)); err != nil {
 		t.Errorf("no answer: %v", err)
+	}
+}
+
+const carriers = `
+interfaces { eth1; gre1 { tunnel { remote-address 198.51.100.1; routing-instance red; } } ipip1 { tunnel { remote-address 2001:db8::9; } } }
+routing-instances { red { interface eth1; } }
+firewall { input IN; filter IN { term t { from { protocol [ gre ipip ipv6 ]; } then accept; } } }`
+
+func TestCarriers(t *testing.T) {
+	got := Render(parse(t, carriers))
+	const red, other = "\t\tiifname \"vrf-red\" ip saddr 198.51.100.1 meta l4proto gre @th,0,1 0 @th,2,1 0 accept\n", "\t\tiifname != \"vrf-*\" ip6 saddr 2001:db8::9 meta l4proto { 4, 41 } accept\n"
+	// Once to keep the instances apart, and once without a limit.
+	if strings.Count(got, red+other) != 2 || !strings.Contains(got, other+"\t\tmeta l4proto { gre, 4, 41 } drop") ||
+		!strings.Contains(got, "meta l4proto { gre, 4, 41 } counter") || !strings.Contains(got, "meta l4proto { gre, 4, 41 } counter name c_IN/t accept") {
+		t.Errorf("got:\n%s", got)
+	}
+	if got := Render(parse(t, protected)); strings.Contains(got, "gre") {
+		t.Errorf("there is no tunnel:\n%s", got)
+	}
+}
+
+// TestCarrierOfAnotherInstance: two tunnels to the same address, in two
+// instances, differ by their keys only. A packet with the key of the one arrives
+// in the instance of the other, where the kernel finds no tunnel for it.
+func TestCarrierOfAnotherInstance(t *testing.T) {
+	testutil.RequireNamespace(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := netif.Kernel{}
+	if err := k.CreateInstance("carry"); errors.Is(err, unix.EOPNOTSUPP) {
+		t.Skip("this kernel has no VRF module loaded")
+	} else {
+		check(err)
+	}
+	defer func() { check(k.Delete("vrf-carry")) }()
+	check(k.CreateInstance("away"))
+	defer func() { check(k.Delete("vrf-away")) }()
+	a := netlink.NewLinkAttrs()
+	a.Name = "eth81"
+	check(netlink.LinkAdd(&netlink.Veth{LinkAttrs: a, PeerName: "eth82"}))
+	defer func() { check(k.Delete("eth81")) }()
+	here, there := netip.MustParseAddr("10.84.0.1"), netip.MustParseAddr("10.84.0.2")
+	address := func(name, instance, prefix string) {
+		t.Helper()
+		if instance != "" {
+			check(k.SetInstance(name, instance))
+		}
+		check(k.SetUp(name, true))
+		check(k.AddAddress(name, netip.MustParsePrefix(prefix)))
+	}
+	address("eth81", "carry", "10.84.0.1/24")
+	address("eth82", "away", "10.84.0.2/24")
+	for name, c := range map[string]netif.Carrier{
+		"gre1": {Remote: there, Key: 1}, "gre2": {Remote: there, Key: 2, Instance: "carry"},
+		"gre11": {Local: there, Remote: here, Key: 1, Instance: "away"}, "gre12": {Local: there, Remote: here, Key: 2, Instance: "away"},
+	} {
+		check(k.CreateCarrier(name, netif.GRE, c))
+		defer func() { check(k.Delete(name)) }()
+	}
+	address("gre1", "", "10.85.1.1/24")
+	address("gre2", "carry", "10.85.2.1/24")
+	address("gre11", "away", "10.85.1.2/24")
+	address("gre12", "away", "10.85.2.2/24")
+
+	f := New(nft.Exec)
+	defer func() { check(f.Apply(context.Background(), parse(t, ""))) }()
+	check(f.Apply(context.Background(), parse(t, `interfaces { eth81; gre1 { tunnel { remote-address 10.84.0.2; key 1; } } gre2 { tunnel { remote-address 10.84.0.2; key 2; routing-instance carry; } } }
+routing-instances { carry { interface [ eth81 gre2 ]; } }`)))
+	received := func(name string) uint64 {
+		l, err := netlink.LinkByName(name)
+		check(err)
+		return l.Attrs().Statistics.RxPackets
+	}
+	// IPv6 has sent packets of its own before there was a firewall.
+	before := map[string]uint64{"gre1": received("gre1"), "gre2": received("gre2")}
+	d := net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {
+		var err error
+		return errors.Join(c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), "vrf-away") }), err)
+	}}
+	for _, to := range []string{"10.85.1.1:9", "10.85.2.1:9"} {
+		c, err := d.Dial("udp", to)
+		check(err)
+		for range 3 {
+			_, _ = c.Write([]byte("x"))
+			time.Sleep(20 * time.Millisecond)
+		}
+		check(c.Close())
+	}
+	for name, want := range map[string]bool{"gre1": false, "gre2": true} {
+		if n := received(name) - before[name]; n > 0 != want {
+			t.Errorf("%s has received %d packets", name, n)
+		}
 	}
 }
 

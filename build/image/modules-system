@@ -20,8 +20,13 @@ evdev
 # Interfaces
 dummy
 wireguard
+ip_gre
+ip6_gre
+sit
+ip6_tunnel
 vrf
 8021q
+bonding
 # Packet capture
 af_packet
 # TCP MD5 for BGP

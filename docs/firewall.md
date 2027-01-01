@@ -15,6 +15,7 @@ filter:
 | Other ICMP | 200 per second |
 | WireGuard | Accepted, it protects itself. Dropped if it comes from another routing instance than that of the tunnel |
 | Questions to the [DNS servers](dns.md) of this router | 5000 per second |
+| GRE and IPIP | Accepted from the `remote-address` of a tunnel, in its routing instance. If there is a tunnel, dropped from anyone else |
 | Anything else | 2000 per second |
 
 It adapts as you add neighbors and services. Change the limits under
