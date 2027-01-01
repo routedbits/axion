@@ -156,6 +156,33 @@ func TestMovingAround(t *testing.T) {
 	}
 }
 
+func TestLoadFromURL(t *testing.T) {
+	r := newRig(t)
+	const from = "https://config.example.net/"
+	r.Files = map[string]string{
+		from + "a": "system { host-name one; }", from + "b": "system { domain-name example.net; }", from + "c": "set system host-name two\n",
+		from + "wrong": "system {\n host-name x;\n bogus;\n}", from + "login": "\n<!DOCTYPE html><title>Login</title>", from + "empty": "\n", from + "comment": "# nothing\n", "https://[2001:db8::1]/a?b": "system { host-name six; }", from + "sum" + "c0ffee": "system { host-name three; }",
+	}
+	r.run("configure", "load replace "+from+"a", "load merge "+from+"b")
+	r.contains(r.run("show"), "host-name one", "domain-name example.net")
+	r.contains(r.run("load set "+from+"c"), "load complete")
+	r.contains(r.run("show"), "host-name two", "domain-name example.net")
+	r.fails("load replace "+from+"wrong", "line 3")
+	r.fails("load replace "+from+"login", "a web page")
+	r.fails("load replace "+from+"none", "404")
+	r.fails("load replace "+from+"empty", "no configuration")
+	r.fails("load replace "+from+"comment", "no configuration")
+	r.fails("load replace sha256 c0ffee", "usage")
+	r.fails("load replace "+from+"a "+from+"b", "unexpected")
+	r.contains(r.run("show"), "host-name two", "domain-name example.net") // a failure changes nothing
+	r.run("load replace " + from + "sum sha256 c0ffee")
+	r.run("load merge " + from + "empty")
+	if s := r.run("show"); !strings.Contains(s, "three") || strings.Contains(s, "domain-name") {
+		t.Errorf("not replaced: %s", s)
+	}
+	r.contains(r.run(`load merge "https://[2001:db8::1]/a?b"`, "show"), "host-name six")
+}
+
 func TestLoad(t *testing.T) {
 	r := newRig(t)
 	r.block = "system { host-name a; }"
@@ -304,11 +331,11 @@ func TestCompletion(t *testing.T) {
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system reb", "request system reboot ")
-	tab("show route ", "show route ", "<enter>", "advertised", "bgp", "checks", "filtered", "received", "summary", "<address|prefix>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "|")
-	tab("show route bgp ", "show route bgp ", "<enter>", "<address|prefix>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
+	tab("show route ", "show route ", "<enter>", "advertised", "bgp", "checks", "filtered", "received", "summary", "<address|prefix|name>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "|")
+	tab("show route bgp ", "show route bgp ", "<enter>", "<address|prefix|name>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
 	tab("show bgp neighbor 192.0.2.2 ", "show bgp neighbor 192.0.2.2 ", "<enter>", "detail", "vrf", "routes", "received-routes", "advertised-routes", "|")
 	tab("show bgp neighbor 192.0.2.2 rec", "show bgp neighbor 192.0.2.2 received-routes ")
-	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix>", "inet", "inet6", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
+	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix|name>", "inet", "inet6", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
 	tab("show route neighbor ", "show route neighbor 192.0.2.")
 	tab("show route 10.0.0.0/8 v", "show route 10.0.0.0/8 vrf ")
 	tab("request system software add ", "request system software add ", "<url|file|->")

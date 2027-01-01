@@ -419,7 +419,7 @@ var (
 	neighborRouteOptions = slices.Concat(options{{name: bird.Inet, help: "Only IPv4"}, {name: bird.Inet6, help: "Only IPv6"}}, anyRoute, bgpFilters)
 )
 
-var completeRoute = hint("<address|prefix>", "Best match for an address, or an exact prefix")
+var completeRoute = hint("<address|prefix|name>", "Best match for an address or for those of a name, or an exact prefix")
 
 func showRoute(view, protocol string, known options) func(*Shell, context.Context, []string) error {
 	return func(s *Shell, ctx context.Context, args []string) error {
@@ -428,7 +428,7 @@ func showRoute(view, protocol string, known options) func(*Shell, context.Contex
 			return err
 		}
 		if (view == bird.Advertised || view == bird.Received) && o["neighbor"] == "" {
-			return fmt.Errorf("usage: show route %s [<address|prefix>] neighbor <address> [vrf <instance>]", view)
+			return fmt.Errorf("usage: show route %s [<address|prefix|name>] neighbor <address> [vrf <instance>]", view)
 		}
 		if o[bird.Inet]+o[bird.Inet6]+o["neighbor"] == "" && len(dest) == 0 {
 			family := map[bool]string{true: bird.Inet6, false: bird.Inet}[strings.Contains(o["after"], ":")]
@@ -454,12 +454,18 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 		s.printf("%d\n", r.Total)
 		return nil
 	}
-	if view == bird.Filtered && len(r.Routes) == 0 && q.After == "" && !q.Filters() && !s.json {
+	if view == bird.Filtered && r.Lookup == nil && len(r.Routes) == 0 && q.After == "" && !q.Filters() && !s.json {
 		s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
 		return nil
 	}
 	if s.json {
 		return s.show(r, nil)
+	}
+	if r.Lookup != nil {
+		s.lookup(*r.Lookup, len(r.Routes) > 0)
+		if len(r.Routes) == 0 {
+			return nil
+		}
 	}
 	for shown, rest := 0, endPages; ; {
 		if o["detail"] != "" {
@@ -489,6 +495,31 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 		if r, err = s.Client.Routes(ctx, q); err != nil {
 			return err
 		}
+	}
+}
+
+// lookup tells which addresses the routes are for.
+func (s *Shell) lookup(l api.Lookup, found bool) {
+	list := func(l []netip.Addr) string {
+		var out []string
+		for _, a := range l {
+			out = append(out, a.String())
+		}
+		return strings.Join(out, ", ")
+	}
+	more := ""
+	if l.More > 0 {
+		more = fmt.Sprintf(" and %d more", l.More)
+	}
+	s.paragraph(l.Name + " is " + list(l.Addresses) + more)
+	for _, f := range l.Failed {
+		s.printf("The lookup for %s failed\n", f)
+	}
+	if len(l.Without) > 0 {
+		s.paragraph("No route found for " + list(l.Without))
+	}
+	if found {
+		s.printf("\n")
 	}
 }
 

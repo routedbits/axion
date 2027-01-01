@@ -26,6 +26,7 @@ import (
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/outbound"
 )
 
 // Machine is the running system, as far as it takes no special rights. The
@@ -293,7 +294,7 @@ func (m *Root) Slots() ([]image.Slot, error) { return m.SlotSet.List() }
 
 // Upgrade implements System.
 func (m *Root) Upgrade(r io.Reader, o api.UpgradeOptions) (*image.Manifest, error) {
-	want, err := checksum(o.SHA256)
+	want, err := outbound.Checksum(o.SHA256)
 	if err != nil {
 		return nil, err
 	}

@@ -90,6 +90,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/config/schema` | read-only | Explains the statement `path=...`, from the top or by its name |
 | `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after`, and `rename` and `copy` with the new path in `to`. After `rename`, `references` has the statements that changed as well |
 | `PUT /v1/config/candidate` | super-user | A whole configuration, `mode`, `format` |
+| `POST /v1/config/candidate/fetch` | super-user | The same from a `url`, with `sha256`, `mode` and `format`. The router downloads it |
 | `POST /v1/config/check` | super-user | Check the candidate |
 | `GET /v1/config/lock` | read-only | Who has locked the configuration, or `null` |
 | `POST /v1/config/lock` | super-user | Lock it for as long as this request lasts, see above |
@@ -104,7 +105,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |
 | `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
-| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000), `after=<prefix>`. Ordered by prefix, with the `total`. All paths to a prefix are together, also if they are more than `limit`. If the answer is `truncated`, continue with the last prefix as `after`. Filters are those of [`show route`](bgp.md#find-routes): `orlonger=true`, `protocol=bgp`, `origin-as`, `through-as`, `neighbor-as`, `as-path`, `as-path-length`, `community`, `rpki`; `count=true` returns only the `total` |
+| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000), `after=<prefix>`. Ordered by prefix, with the `total`. `for` is an address, a prefix or a name with a dot: then `lookup` has the addresses that DNS told this router, up to 8, those `without_route`, and `failed` families. `limit` counts for each address then, and there are no further pages. All paths to a prefix are together, also if they are more than `limit`. If the answer is `truncated`, continue with the last prefix as `after`. Filters are those of [`show route`](bgp.md#find-routes): `orlonger=true`, `protocol=bgp`, `origin-as`, `through-as`, `neighbor-as`, `as-path`, `as-path-length`, `community`, `rpki`; `count=true` returns only the `total` |
 | `GET /v1/routes/checks` | read-only | Whether the gateways of static routes answer |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |

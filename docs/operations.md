@@ -103,6 +103,26 @@ rename group UPSTREAMS neighbor 192.0.2.1 to group OTHERS neighbor 192.0.2.1
   card. For a certificate that the router gets by itself, it asks for a new one.
   Policies, filters and groups can be renamed while they are in use.
 
+## Load a configuration from a URL
+
+```
+load merge https://config.example.net/edge1.conf
+load replace https://config.example.net/edge1.conf
+load set https://config.example.net/commands.txt
+```
+
+* Only the candidate changes: look at it with `show | compare` before the `commit`. If
+  something fails, it stays as it was.
+* `https` checks the certificate. `http` needs the checksum of the file at the end:
+  `sha256 <checksum>`.
+* The router downloads the file by itself, up to 8 MB. It does not ask itself or
+  link-local addresses. Its `management-instance` applies.
+* A configuration has secrets. For files with a login, `https://user:password@...`
+  works. The log only has the name of the server, but the terminal shows what you type.
+  Another way is to [send the file](#backup) with SSH.
+* A URL with `?`, `;`, `[` or `]` has to be in quotes:
+  `load merge "https://[2001:db8::1]/edge1.conf"`.
+
 ## More than one administrator
 
 The candidate is shared: everybody edits the same one, and a `commit` activates the
@@ -155,7 +175,7 @@ show system processes           all processes, the busiest first
 | Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers; `×` in the history is a lost packet |
 | Which way do packets take? | `traceroute 1.1.1.1`, shown while it runs |
 | Does the MTU fit? | `ping 192.0.2.1 size 1472 do-not-fragment` |
-| Which way does a packet go? | `show route 192.0.2.1` |
+| Which way does a packet go? | `show route 192.0.2.1`, or with a name: `show route www.example.com` |
 | Why is a session down? | `show bgp neighbor 192.0.2.1`, `show log source bird match 192.0.2.1` |
 | Do packets arrive at all? | `monitor traffic eth0 filter "tcp port 179"` |
 | Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |

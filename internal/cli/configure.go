@@ -36,11 +36,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 			n := len(args)
 			return n >= 4 && (args[n-2] == "before" || args[n-2] == "after")
 		}, complete: here},
-		{name: "load", help: "Read a configuration from the terminal", sub: []*command{
+		{name: "load", help: "Read a configuration from the terminal, or from a URL", sub: []*command{
 			{name: "certificate", help: "A certificate and its private key, PEM in any order", run: runLoadCertificate, ready: atLeast(1), complete: completeCertificate},
-			{name: "merge", help: "Add to the candidate", run: runLoad("text", "merge")},
-			{name: "replace", help: "Replace the candidate", run: runLoad("text", "replace")},
-			{name: "set", help: "Run set and delete commands", run: runLoad("set", "merge")},
+			{name: "merge", help: "Add to the candidate, from the terminal or a URL", run: runLoad("text", "merge"), options: loadOptions, complete: completeLoad},
+			{name: "replace", help: "Replace the candidate, from the terminal or a URL", run: runLoad("text", "replace"), options: loadOptions, complete: completeLoad},
+			{name: "set", help: "Run set and delete commands, from the terminal or a URL", run: runLoad("set", "merge"), options: loadOptions, complete: completeLoad},
 		}},
 		{name: "rename", help: "Give another name, also where it is used: rename <path> to <path>", run: runTransfer("rename"), ready: transferReady, complete: completeTransfer},
 		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: completeCommits},
@@ -259,8 +259,25 @@ func runCommit(s *Shell, ctx context.Context, args []string) error {
 	return nil
 }
 
+var loadOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file; required for http"}}
+
+var completeLoad = loadOptions.after(hint("<url>", "Download it with https or http; without a URL, the terminal is read"))
+
 func runLoad(format, mode string) func(*Shell, context.Context, []string) error {
-	return noArgs(func(s *Shell, ctx context.Context) error {
+	return func(s *Shell, ctx context.Context, args []string) error {
+		o, from, err := loadOptions.parse(args, 1)
+		if err != nil {
+			return err
+		}
+		if len(from) > 0 {
+			if err := s.changed(s.Client.Do(ctx, http.MethodPost, "/v1/config/candidate/fetch", nil, api.ConfigFetchRequest{URL: from[0], SHA256: o["sha256"], Format: format, Mode: mode}, nil)); err != nil {
+				return err
+			}
+			s.printf("load complete\n")
+			return nil
+		} else if len(o) > 0 {
+			return errors.New("usage: load merge|replace|set [<url> [sha256 <checksum>]]")
+		}
 		s.printf("[Type ^D at a new line to end input]\n")
 		in, err := s.ReadBlock()
 		if err != nil {
@@ -271,7 +288,7 @@ func runLoad(format, mode string) func(*Shell, context.Context, []string) error 
 		}
 		s.printf("load complete\n")
 		return nil
-	})
+	}
 }
 
 func runLoadCertificate(s *Shell, ctx context.Context, args []string) error {
