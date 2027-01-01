@@ -126,9 +126,12 @@ func (Kernel) Links() ([]Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := map[int]string{}
+	names, bundles := map[int]string{}, map[int]*BundleState{}
 	for _, l := range links {
 		names[l.Attrs().Index] = l.Attrs().Name
+		if b, ok := l.(*netlink.Bond); ok {
+			bundles[b.Index] = bundleState(b)
+		}
 	}
 	var out []Link
 	for _, l := range links {
@@ -140,6 +143,10 @@ func (Kernel) Links() ([]Link, error) {
 			Name: a.Name, Index: a.Index, Kind: kind(l), Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
 			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
+			Bundled: bundles[a.Index],
+		}
+		if s, ok := a.Slave.(*netlink.BondSlave); ok && bundles[a.MasterIndex] != nil {
+			link.Member = member(s, names[a.MasterIndex], bundles[a.MasterIndex].LACP)
 		}
 		if v, ok := l.(*netlink.Vlan); ok {
 			link.VLAN = &VLANTag{Parent: names[a.ParentIndex], ID: v.VlanId, Protocol: Dot1Q}
@@ -199,12 +206,15 @@ func LinkLocal(mac string) netip.Prefix {
 	return netip.PrefixFrom(netip.AddrFrom16([16]byte{0: 0xfe, 1: 0x80, 8: m[0] ^ 2, 9: m[1], 10: m[2], 11: 0xff, 12: 0xfe, 13: m[3], 14: m[4], 15: m[5]}), 64)
 }
 
-// order puts VLANs behind the card that they belong to.
+// order puts VLANs behind the card or bundle that they belong to.
 func order(l Link) int {
 	if l.Kind == VLAN {
+		if l.VLAN != nil && strings.HasPrefix(l.VLAN.Parent, Bundle) {
+			return order(Link{Kind: Bundle})
+		}
 		return order(Link{Kind: Ethernet})
 	}
-	return slices.Index([]string{Ethernet, Dummy, WireGuard, VRF}, l.Kind)
+	return slices.Index([]string{Ethernet, Bundle, Dummy, WireGuard, VRF}, l.Kind)
 }
 
 // compareNames compares numbers in names by their value: eth0, eth0.5,
@@ -217,7 +227,7 @@ func compareNames(a, b string) int {
 
 func kind(l netlink.Link) string {
 	switch l.Type() {
-	case Dummy, WireGuard, VRF, VLAN:
+	case Dummy, WireGuard, VRF, VLAN, Bundle:
 		return l.Type()
 	case "device", "veth", "macvlan": // the latter in containers
 		return Ethernet

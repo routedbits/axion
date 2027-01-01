@@ -4,6 +4,7 @@
 |---|---|
 | `eth0`, `eth1`, ... | Network cards |
 | `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
+| `bond0`, ... | Several cards as one, see [Bundles](#bundles). They have units, too |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
 | `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
 
@@ -124,7 +125,7 @@ protocols {
 * A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
   domain two more than its characters.
 * `show interfaces router-advertisement` tells where they are sent.
-* It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
+* It works on `ethN`, `bondN` and their units. In a [routing instance](vrf.md), the interface decides:
   the statement is always here.
 * There is nothing like it for IPv4.
 
@@ -237,6 +238,73 @@ routing-instances {
 * A change of the tags interrupts the unit.
 * The virtual network of most providers drops packets with tags. VLANs are for
   hosts where you decide about the network, and for real hardware.
+
+## Bundles
+
+Several cables to the same switch or router work as one interface, for more bandwidth and
+because one of them may fail:
+
+```axion
+interfaces {
+    bond0 {
+        bundle {
+            member [ eth1 eth2 ];
+            lacp-rate fast;
+        }
+        family inet {
+            address 192.0.2.1/24;
+        }
+        unit 100 {
+            vlan-id 100;
+            family inet6 {
+                address 2001:db8:100::1/64;
+            }
+        }
+    }
+    eth1 {
+        description "switch1 port 7";
+    }
+}
+```
+
+* Everything that `ethN` can have belongs to `bond0`: addresses, units, `mtu`,
+  `mac-address`, `shaping-rate`, the routing instance. A member itself can only have
+  `description`, `speed`, `duplex`, `offload` and `disable`, which takes it out of use.
+* Both sides have to be configured. They ask each other with LACP (802.3ad), so that a cable
+  that leads somewhere else, or to a dead switch with a signal, is not used. If nobody
+  answers on any of them, the bundle is down.
+  `lacp-rate fast` notices that after 3 seconds, `slow`, the default, after 90. A cable
+  without a signal is noticed at once with both.
+* `lacp-passive` waits for the other side to begin. One of the two has to be active.
+* `no-lacp` is for switches that do not speak it. All members with a signal are then used.
+* `minimum-members` takes the whole bundle down if fewer work, for routers that have a
+  better way then. It needs LACP.
+* Packets are spread by address and port. Those of one connection use the same cable, so a
+  single one is never faster than that.
+* The bundle has the MAC address of its first member, unless `mac-address` says otherwise.
+* Members can be added and removed while it works. Another first one changes the MAC
+  address, which neighbors notice. Turning LACP on or off, or changing how
+  it is spoken, makes a new bundle and interrupts it for some seconds.
+* LACP needs the speed of a card, which virtio cards do not know. Members get `10g` then,
+  unless `speed` says otherwise. The bridge of a hypervisor does not pass LACP on.
+* To move the interface that you are connected through, use `commit confirmed`.
+* Firewall, NAT, routing and everything else refer to `bond0`. Only LLDP belongs to the
+  members.
+* In a container, the kernel of the host needs the module `bonding`, and the cards have to
+  belong to the container. Load it there with `max_bonds=0`. With an older kernel, the
+  bundle stays up if nobody answers.
+
+```
+axion> show interfaces bond0
+bond0: enabled, link is up (last change 2h ago, 1 changes)
+  Type:         bond, MTU 1500
+  Bundle:       LACP, fast, at least 1 working
+  Partner:      02:00:5e:00:53:01
+    eth1:       active, 0 failures
+    eth2:       no link, 1 failures
+```
+
+The metric `axion_bundle_member_active` is 1 for members that carry traffic.
 
 ## WireGuard
 
@@ -425,7 +493,7 @@ sends nothing.
 * `management-address` adds addresses under which this router can be managed.
 * `interface all` means all network cards, also those that are added later. What an
   interface says itself takes precedence, such as `disable`.
-* It belongs to the cable: there is none for VLANs, tunnels and routing instances.
+* It belongs to the cable: members of a bundle speak it each, and there is none for VLANs, tunnels and routing instances.
 * What others say is not verified, and is believed for an hour at most. Up to 8 neighbors
   for each interface are kept. The metric `axion_lldp_neighbors` counts them.
 * Some network cards, such as those of Intel with the drivers `i40e` and `ice`, answer LLDP

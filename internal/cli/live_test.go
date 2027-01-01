@@ -200,6 +200,8 @@ func TestShowState(t *testing.T) {
 		"show system services bird":                               {"all BGP sessions", "5.0 MiB", "64.0 MiB, 25% used", "Ended by the kernel   1"},
 		"request system service restart ntp":                      {""},
 		"show interfaces eth0.200":                                {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
+		"show interfaces bond0":                                   {"LACP, fast, at least 1 working", "02:00:5e:00:53:01", "eth2:   active, 0 failures", "eth3:   disabled, 2 failures", "eth4:   standby, no LACP from the other side, 0 failures"},
+		"show interfaces eth3":                                    {"Member of:  bond0"},
 		"show interfaces eth0 plug":                               {"eth0: SFP ACME LR"},
 		"show interfaces eth0 offload":                            {"received on, sent off", "TCP on, other not possible", "GRO on, LRO not possible", "2 of 4", "256 of 4,096", "0      1,234,567  8        -", "0          9\n"},
 		"show interfaces offload":                                 {"eth0:"},

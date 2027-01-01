@@ -170,16 +170,7 @@ func (m *Manager) Set(clients []Client) error {
 	if m.running == nil {
 		m.running = map[Client]*run{}
 	}
-	var errs []error
-	for c, r := range m.running {
-		if !slices.Contains(clients, c) {
-			r.stop() // it does not wait for the lock
-			if r.lease != nil {
-				errs = append(errs, m.Net.DropLease(*r.lease))
-			}
-			delete(m.running, c)
-		}
-	}
+	err := m.stop(func(c Client) bool { return !slices.Contains(clients, c) })
 	for _, c := range clients {
 		if m.running[c] == nil {
 			m.running[c] = &run{stop: m.Parts.Go(context.Background(), supervise.Part{
@@ -187,6 +178,27 @@ func (m *Manager) Set(clients []Client) error {
 				Help: "Address from a DHCP server",
 				Run:  func(ctx context.Context) error { return m.keep(ctx, c) },
 			}).Stop}
+		}
+	}
+	return err
+}
+
+// Stop stops the clients of some interfaces, until Set starts them again.
+func (m *Manager) Stop(match func(name string) bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stop(func(c Client) bool { return match(c.Interface) })
+}
+
+func (m *Manager) stop(match func(Client) bool) error {
+	var errs []error
+	for c, r := range m.running {
+		if match(c) {
+			r.stop() // it does not wait for the lock
+			if r.lease != nil {
+				errs = append(errs, m.Net.DropLease(*r.lease))
+			}
+			delete(m.running, c)
 		}
 	}
 	return errors.Join(errs...)

@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/cli"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
@@ -325,7 +326,7 @@ func nameCards(e *engine.Engine, log *slog.Logger) {
 	if err != nil {
 		log.Warn("cannot read the saved configuration to reserve interface names", "error", err)
 	}
-	reserved := func(name string) bool { return err != nil || saved.Entry("interfaces", name) != nil }
+	reserved := func(name string) bool { return err != nil || interfaces.Uses(saved, name) }
 	if err := netif.NameCards("/sys", filepath.Join(configDir, "cards.json"), reserved); err != nil {
 		log.Error("interface names may have changed", "error", err)
 	}

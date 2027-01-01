@@ -38,6 +38,8 @@ func TestCollect(t *testing.T) {
 		`axion_service_healthy{service="axion"} 0`, `axion_service_restarts_total{service="ntp"} 1`, `axion_service_memory_ends_total{service="bird"} 1`,
 		`axion_interface_up{interface="eth0",instance="default"} 1`,
 		`axion_interface_up{interface="dum0",instance="default"} 0`,
+		`axion_bundle_member_active{interface="eth2",bundle="bond0"} 1`,
+		`axion_bundle_member_active{interface="eth3",bundle="bond0"} 0`,
 		`axion_pluggable_info{interface="eth0",type="SFP",vendor="ACME",part="LR",serial="S1"} 1`,
 		`axion_pluggable_state{interface="eth0",reading="rx_power",lane="1"} 1`,
 		`axion_pluggable_state{interface="eth0",reading="temperature"`,
