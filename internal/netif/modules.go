@@ -36,10 +36,21 @@ type module struct {
 	Pluggable
 }
 
-// doubtful tells whether the limits are missing. Some drivers give zeros for what they
-// could not read.
+// doubtful tells whether limits are missing. Some drivers give zeros for what they could
+// not read, and all limits of a reading are the same then.
 func (x *module) doubtful() bool {
-	return x.Temperature != nil && x.Temperature.Limits != nil && *x.Temperature.Limits == Limits{}
+	readings := []*Reading{x.Temperature, x.Voltage}
+	if len(x.Lanes) > 0 {
+		l := &x.Lanes[0]
+		readings = append(readings, &l.Bias, &l.TxPower, &l.RxPower)
+	}
+	return slices.ContainsFunc(readings, func(r *Reading) bool {
+		if r == nil || r.Limits == nil {
+			return false
+		}
+		l := *r.Limits
+		return l == Limits{l.LowAlarm, l.LowAlarm, l.LowAlarm, l.LowAlarm}
+	})
 }
 
 // cage is a card and what is known about its module.
@@ -54,11 +65,15 @@ type cage struct {
 	next   time.Time // zero: only when somebody asks or the link changes
 	failed int       // in a row
 	same   int       // readings since all of it was read
+	doubts int       // in a row
+	wanted bool      // somebody asks for it
+	none   bool      // the driver says that it has no cage
 }
 
 // Pluggables lists the modules of all network cards that have some, or only the one of
-// the named interface, as of the last reading.
-func (m *Monitor) Pluggables(name string) ([]Pluggable, error) {
+// the named interface, as of the last reading. If somebody looks, and not only collects
+// metrics, empty cages are tried again. That holds up some cards, so not too often.
+func (m *Monitor) Pluggables(name string, looks bool) ([]Pluggable, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
@@ -68,7 +83,9 @@ func (m *Monitor) Pluggables(name string) ([]Pluggable, error) {
 			continue
 		}
 		if c.module == nil {
-			if now.Sub(c.tried) >= moduleInterval {
+			if (looks || c.none) && now.Sub(c.tried) >= moduleInterval {
+				c.wanted = true
+				m.cages[n] = c
 				signal(m.asked)
 			}
 			continue
@@ -94,11 +111,10 @@ func signal(c chan struct{}) {
 // RunModules reads the modules until the context ends, as some cards take seconds for it.
 // Without any, it only waits.
 func (m *Monitor) RunModules(ctx context.Context) {
-	for asked := false; ; {
+	for {
 		done := supervise.Busy(ctx)
-		next := m.readModules(ctx, asked)
+		next := m.readModules(ctx)
 		done()
-		asked = false
 		var due <-chan time.Time
 		if !next.IsZero() {
 			due = time.After(max(next.Sub(m.now()), time.Second))
@@ -109,14 +125,13 @@ func (m *Monitor) RunModules(ctx context.Context) {
 		case <-due:
 		case <-m.plugged:
 		case <-m.asked:
-			asked = true
 		}
 	}
 }
 
 // readModules reads the modules whose time has come, and returns when the next one is due,
 // if any.
-func (m *Monitor) readModules(ctx context.Context, asked bool) (next time.Time) {
+func (m *Monitor) readModules(ctx context.Context) (next time.Time) {
 	links, err := m.Backend.Links()
 	if err != nil {
 		return m.now().Add(moduleRetry)
@@ -141,10 +156,10 @@ func (m *Monitor) readModules(ctx context.Context, asked bool) (next time.Time) 
 			c = cage{next: now}
 		case c.changes != l.CarrierChanges:
 			c.next, c.failed, c.same = c.tried.Add(changeInterval), 0, rereadAll // maybe another one
-		case asked && c.module == nil && now.Sub(c.tried) >= moduleInterval:
+		case c.wanted:
 			c.next = now
 		}
-		c.mac, c.changes = l.MAC, l.CarrierChanges
+		c.mac, c.changes, c.wanted = l.MAC, l.CarrierChanges, false
 		if !c.next.IsZero() && !c.next.After(now) {
 			c = m.readCage(l.Name, c)
 		}
@@ -167,7 +182,7 @@ func (m *Monitor) readModules(ctx context.Context, asked bool) (next time.Time) 
 // readCage reads a module and decides when to do so again.
 func (m *Monitor) readCage(name string, c cage) cage {
 	known := c.module
-	if c.same >= rereadAll || known != nil && known.doubtful() {
+	if c.same >= rereadAll || known != nil && c.doubts > 0 && c.doubts <= moduleRetries {
 		known = nil
 	}
 	x, err := m.readModule(name, known)
@@ -177,12 +192,15 @@ func (m *Monitor) readCage(name string, c cage) cage {
 		if c.same++; known == nil {
 			c.same = 0
 		}
-		c.module, c.failed, c.next = x, 0, c.tried.Add(moduleInterval)
+		c.module, c.failed, c.none, c.next = x, 0, false, c.tried.Add(moduleInterval)
+		if c.doubts++; !x.doubtful() {
+			c.doubts = 0 // else some have no limits at all, and it is no use to go on
+		}
 		return c
 	}
-	c.module, c.same = nil, 0
+	c.module, c.same, c.doubts, c.none = nil, 0, 0, errors.Is(err, unix.EOPNOTSUPP)
 	switch c.failed++; {
-	case errors.Is(err, unix.EOPNOTSUPP):
+	case c.none:
 		// It has no cage, or is one of the few that say so of an empty one.
 		c.next = time.Time{}
 	case c.failed <= moduleRetries:

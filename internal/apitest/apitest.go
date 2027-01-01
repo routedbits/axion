@@ -260,7 +260,7 @@ func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 }
 
 // Pluggables implements api.Status.
-func (*Machine) Pluggables(name string) ([]netif.Pluggable, error) {
+func (*Machine) Pluggables(name string, _ bool) ([]netif.Pluggable, error) {
 	if name != "" && name != "eth0" {
 		return []netif.Pluggable{}, nil
 	}

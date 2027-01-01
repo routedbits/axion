@@ -65,7 +65,7 @@ func with(t *testing.T, c *cages, f func(m *Monitor, seen func() string, reads f
 		f(m, func() string {
 			t.Helper()
 			begin := time.Now()
-			l, err := m.Pluggables("")
+			l, err := m.Pluggables("", true)
 			must(t, err)
 			if time.Since(begin) > 0 {
 				t.Error("waited for the modules")
@@ -109,14 +109,14 @@ func TestModules(t *testing.T) {
 		serials: map[string]string{"eth0": "A", "eth1": "", "eth10": "C"}, slow: 2 * time.Second}
 	with(t, c, func(m *Monitor, seen func() string, reads func() int) {
 		time.Sleep(time.Second)
-		if _, err := m.Pluggables(""); !errors.Is(err, errModulesUnread) {
+		if _, err := m.Pluggables("", true); !errors.Is(err, errModulesUnread) {
 			t.Errorf("before the first reading: %v", err)
 		}
 		time.Sleep(50 * time.Second)
 		if got := seen(); got != "eth0=A eth10=C " {
 			t.Errorf("first reading: %s", got)
 		}
-		if l, err := m.Pluggables("eth10"); err != nil || len(l) != 1 {
+		if l, err := m.Pluggables("eth10", true); err != nil || len(l) != 1 {
 			t.Errorf("one: %+v, %v", l, err)
 		}
 		if n := reads(); n != 7 { // three times more for the empty cage
@@ -179,7 +179,7 @@ func TestBadReading(t *testing.T) {
 			t.Errorf("after a failure: %s", got)
 		}
 		time.Sleep(moduleInterval)
-		if l, err := m.Pluggables("eth0"); err != nil || l[0].Temperature.State() != "ok" {
+		if l, err := m.Pluggables("eth0", true); err != nil || l[0].Temperature.State() != "ok" {
 			t.Errorf("%+v, %v", l, err)
 		}
 	})
@@ -202,4 +202,48 @@ func TestNoModules(t *testing.T) {
 			t.Errorf("a new card: %s", got)
 		}
 	})
+}
+
+// TestCollectedModules: metrics do not keep empty cages busy, but find a module in those
+// that seemed to be none.
+func TestCollectedModules(t *testing.T) {
+	c := &cages{fakeBackend: fakeBackend{links: []Link{card("eth0"), card("eth1")}}, serials: map[string]string{"eth0": ""}}
+	with(t, c, func(m *Monitor, _ func() string, _ func() int) {
+		for range 4 * 60 {
+			_, _ = m.Pluggables("", false)
+			time.Sleep(15 * time.Second)
+		}
+		c.set(func() {
+			empty := 0
+			for _, name := range c.reads {
+				if name == "eth0" {
+					empty++
+				}
+			}
+			if empty > 11 {
+				t.Errorf("an empty cage was tried %d times in an hour", empty)
+			}
+			c.serials["eth1"] = "A"
+		})
+		for range 5 {
+			_, _ = m.Pluggables("", false)
+			time.Sleep(15 * time.Second)
+		}
+		if l, err := m.Pluggables("", false); err != nil || len(l) != 1 {
+			t.Errorf("%+v, %v", l, err)
+		}
+	})
+}
+
+func TestDoubtful(t *testing.T) {
+	good, missing := &Limits{-20, -18, 1, 3}, &Limits{noLight, noLight, noLight, noLight}
+	for want, rx := range map[bool]*Limits{false: good, true: missing} {
+		x := module{Pluggable: Pluggable{Temperature: &Reading{Limits: good}, Lanes: []Lane{{Bias: Reading{Limits: good}, TxPower: Reading{Limits: good}, RxPower: Reading{Limits: rx}}}}}
+		if x.doubtful() != want {
+			t.Errorf("limits %+v: doubtful %v", rx, !want)
+		}
+	}
+	if (&module{Pluggable: Pluggable{Lanes: []Lane{{}}}}).doubtful() {
+		t.Error("without limits")
+	}
 }
