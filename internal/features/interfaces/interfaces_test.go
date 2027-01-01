@@ -22,14 +22,15 @@ import (
 
 // fakeNet is an in-memory kernel that logs every change made to it.
 type fakeNet struct {
-	links   []netif.Link
-	tunnels map[string]netif.Tunnel
-	log     []string
-	fail    string // operation that fails
-	listErr error
-	clients []dhcp.Client
-	marks   map[uint32]string
-	receive bool
+	links    []netif.Link
+	tunnels  map[string]netif.Tunnel
+	log      []string
+	fail     string // operation that fails
+	listErr  error
+	clients  []dhcp.Client
+	offloads map[string]netif.Offloads
+	marks    map[uint32]string
+	receive  bool
 }
 
 func (f *fakeNet) setDHCP(c []dhcp.Client) error { f.clients = c; return nil }
@@ -132,6 +133,13 @@ func (f *fakeNet) RouteMarks(m map[uint32]string, prune bool) error {
 func (f *fakeNet) ReceiveFromInstances(on bool) error     { f.receive = on; return nil }
 func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
 func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
+func (f *fakeNet) SetOffloads(n string, o netif.Offloads) error {
+	if o == f.offloads[n] {
+		return nil
+	}
+	return f.do("offload", n, func(*netif.Link) { f.offloads = map[string]netif.Offloads{n: o} })
+}
+func (*fakeNet) Offloading(string) ([]netif.Offloading, error) { return nil, nil }
 
 func prefixes(s ...string) (out []netip.Prefix) {
 	for _, p := range s {
@@ -690,6 +698,30 @@ func TestShaping(t *testing.T) {
 	if errs := f.Validate(parse(t, `interfaces { dum0 { shaping-rate 1g; } }`)); len(errs) != 1 {
 		t.Errorf("errs = %v", errs)
 	}
+}
+
+func TestOffload(t *testing.T) {
+	n := newKernel()
+	const text = "interfaces { eth0 { offload { no-transmit-checksum; queues 4; ring-size 512; } } }"
+	for _, tt := range []struct {
+		text string
+		want netif.Offloads
+	}{{text, netif.Offloads{NoTxChecksum: true, Queues: 4, RingSize: 512}}, {"interfaces { eth0 { offload { no-receive-merge; } } }", netif.Offloads{NoRxMerge: true}}, {"interfaces { eth0; }", netif.Offloads{}}, {text, netif.Offloads{NoTxChecksum: true, Queues: 4, RingSize: 512}}, {"", netif.Offloads{}}} {
+		if err := apply(t, n, tt.text); err != nil {
+			t.Fatal(err)
+		}
+		if got := n.offloads["eth0"]; got != tt.want {
+			t.Errorf("%s: got %+v", tt.text, got)
+		}
+	}
+	// The configuration is from another machine, whose card could do it.
+	n = newKernel()
+	n.fail = "offload"
+	err := apply(t, n, "interfaces { eth0 { offload { queues 4; } family inet { address 192.0.2.1/24; } } }")
+	if l := find(n.links, "eth0"); err == nil || !l.Up || !slices.Contains(l.Addresses, netip.MustParsePrefix("192.0.2.1/24")) {
+		t.Errorf("%v, and the interface is %+v", err, l)
+	}
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, "interfaces { dum0 { offload { queues 2; } } }")), "offload is only possible on ethN")
 }
 
 // TestSharedAddress: a commit does not take an address away that another router has passed on.

@@ -24,6 +24,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
 	"github.com/routedbits/axion/internal/features/firewall"
@@ -79,6 +80,7 @@ type parts struct {
 	nat         *nat.Feature
 	cpu         *cpu.Meter
 	gateways    *gateway.Tracker
+	dhcp        *dhcprelay.Agent
 	lldp        *lldp.Agent
 	vrrp        *vrrp.Agent
 	sflow       *sflow.Agent
@@ -117,6 +119,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	}
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
+	p.dhcp = &dhcprelay.Agent{Log: p.logOf("dhcp-relay"), Parts: p.tasks}
 	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version, p.tasks)
 	p.vrrp = vrrp.New(p.logOf("vrrp"), p.tasks, vrrp.Kernel{})
 	p.vrrp.HasRoute = p.hasRoute
@@ -286,6 +289,7 @@ func (p *parts) sources() collector.Sources {
 		CPU:          p.cpu,
 		Gateways:     p.gateways,
 		Maintenance:  p.maintenance,
+		DHCPRelay:    p.dhcp,
 		LLDP:         p.lldp,
 		VRRP:         p.vrrp,
 		SFlow:        p.sflow,
@@ -311,6 +315,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		CPU:            p.cpu,
 		Gateways:       p.gateways,
 		Maintenance:    p.maintenance,
+		DHCPRelay:      p.dhcp,
 		LLDP:           p.lldp,
 		VRRP:           p.vrrp,
 		SFlow:          p.sflow,
@@ -363,6 +368,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Backup:      p.backups,
 		Telemetry:   telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
 		Guest:       p.guest.Configure,
+		DHCPRelay:   p.dhcp.Configure,
 		LLDP:        p.lldp.Configure,
 		VRRP:        p.vrrp.Configure,
 		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),

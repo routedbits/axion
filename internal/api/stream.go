@@ -304,7 +304,7 @@ func (s *Server) describe(ctx context.Context, a netip.Addr, instance string) Ho
 	h := Host{Address: a}
 	// Both are nice to have. BIRD comes first, because a DNS server that does
 	// not answer uses up the time.
-	if page, err := s.Routing.Routes(ctx, bird.RouteQuery{For: a.WithZone("").String(), Instance: instance, Limit: 1}); err == nil && len(page.Routes) > 0 {
+	if page, err := s.Routing.Routes(ctx, bird.RouteQuery{For: a.WithZone("").String(), Instance: instance, Limit: 1, Brief: true}); err == nil && len(page.Routes) > 0 {
 		if path := strings.Fields(page.Routes[0].ASPath); len(path) > 0 && !strings.HasSuffix(path[len(path)-1], bird.Cut) {
 			h.AS = path[len(path)-1]
 		}
@@ -377,9 +377,13 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/probe", auth.Operator, s.probe)
 	s.route(mux, "GET /v1/capture", auth.Operator, s.capture)
 	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
+	s.route(mux, "GET /v1/offloads", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Status.Offloading(r.URL.Query().Get("interface"))
+	})
 	s.route(mux, "GET /v1/pluggables", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Status.Pluggables(r.URL.Query().Get("interface"), true)
 	})
+	s.route(mux, "GET /v1/dhcp/relay", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCPRelay.Status(), nil })
 	s.route(mux, "GET /v1/dhcp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCP.Leases(), nil })
 	s.route(mux, "GET /v1/system/certificates", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Certificates.Status(), nil })
 	s.route(mux, "POST /v1/system/certificates/{name}/renew", auth.Operator, func(_ http.ResponseWriter, r *http.Request) (any, error) {

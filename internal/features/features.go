@@ -6,8 +6,10 @@ import (
 
 	"github.com/routedbits/axion/internal/backup"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/engine"
 	backupfeature "github.com/routedbits/axion/internal/features/backup"
+	relayfeature "github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/firewall"
 	guestfeature "github.com/routedbits/axion/internal/features/guest"
 	"github.com/routedbits/axion/internal/features/interfaces"
@@ -49,6 +51,8 @@ type Backends struct {
 	Telemetry telemetry.Feature
 	// Guest sets what the host of a virtual machine may do.
 	Guest func(guest.Options)
+	// DHCPRelay serves hosts that ask for an address.
+	DHCPRelay func([]dhcprelay.Relay)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
 	// VRRP shares addresses with other routers.
@@ -75,6 +79,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},
 		guestfeature.Feature{Configure: b.Guest},
+		relayfeature.Feature{Configure: b.DHCPRelay},
 		lldpfeature.Feature{Configure: b.LLDP},
 		vrrpfeature.Feature{Configure: b.VRRP},
 		b.SFlow,

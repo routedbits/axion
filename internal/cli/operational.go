@@ -47,12 +47,15 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "prefixes", help: "Which AS may announce which prefixes, or only what counts for one address or prefix", run: showOrigins, data: true, options: originOptions, complete: originOptions.completer(completeOrigin)},
 				{name: "server", help: "Connection to one cache, or to all of them: timers, protocol, amount of data", run: showCache, data: true, complete: completeCache},
 			}},
-			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true},
+			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true, sub: []*command{
+				{name: "relay", help: "Messages passed between hosts and DHCP servers", run: noArgs(showDHCPRelay), data: true},
+			}},
 			{name: "firewall", help: "Filters: what each term does, and how many packets it has matched", run: noArgs(func(s *Shell, ctx context.Context) error { return showFirewall(s, ctx, scope{}) }), data: true,
 				sub: append(scoped(true, showFirewall), &command{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))})},
 			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
 				{name: "addresses", help: "Addresses of all interfaces", run: noArgs(showAddresses), data: true},
+				{name: offload, help: offloadHelp, run: noArgs(func(s *Shell, ctx context.Context) error { return showOffload(s, ctx, "") }), data: true},
 				{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
 				{name: pluggables, help: "Modules in all interfaces: type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
 			}},

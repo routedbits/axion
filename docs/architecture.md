@@ -137,6 +137,7 @@ asks for it with bad intentions.
 | `internal/cpu` | Load of the processors and processes |
 | `internal/supervise` | Runs the parts of the daemon, and starts those again that fail |
 | `internal/gateway` | Pings the gateways of static routes |
+| `internal/dhcprelay` | Passes messages between hosts and DHCP servers |
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
 | `internal/vrrp` | Shares addresses with other routers |

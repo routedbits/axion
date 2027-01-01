@@ -60,6 +60,7 @@ type Server struct {
 	Clock       Clock
 	CPU         CPU
 	Gateways    Gateways
+	DHCPRelay   DHCPRelay
 	LLDP        LLDP
 	VRRP        VRRP
 	SFlow       SFlow

@@ -231,4 +231,9 @@ type Backend interface {
 	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
+	// SetOffloads changes what a network card does by itself. Whatever is not
+	// set returns to what it was before the first change.
+	SetOffloads(name string, o Offloads) error
+	// Offloading returns the state of it, for all cards without a name.
+	Offloading(name string) ([]Offloading, error)
 }
