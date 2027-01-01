@@ -226,6 +226,11 @@ func (*Machine) Connections(context.Context) ([]*bird.Connection, error) {
 		{Kind: bird.BMP, Name: "collector", State: "start"}}, nil
 }
 
+// Advertisements implements api.Routing.
+func (*Machine) Advertisements(context.Context) ([]bird.Advertisement, error) {
+	return []bird.Advertisement{{Interface: "eth1", Lifetime: 1800, Sent: "2026-01-02T03:04:05Z", Next: 205.2}, {Interface: "eth1.30", Next: 9}}, nil
+}
+
 func number(n int) *int { return &n }
 
 // Origins implements api.Routing.
@@ -358,6 +363,7 @@ func (m *Machine) BootSlot(slot string) (*image.Manifest, error) {
 // Filters implements api.Firewall.
 func (*Machine) Filters(context.Context) ([]firewall.Filter, error) {
 	return []firewall.Filter{
+		{Name: firewall.SourceCheck, Terms: []firewall.Term{{Name: "eth1/inet6", Action: "discard", Packets: 3, Bytes: 180}}},
 		{Name: firewall.ControlPlane, Terms: []firewall.Term{{Name: "icmp", Action: "discard", Limit: 200}, {Name: "management", Action: "discard", Limit: 20, PerSource: true, Packets: 5, Bytes: 300}}},
 		{Name: "F", Places: []string{"input", "output"}, Terms: []firewall.Term{{Name: "T", Action: "accept", Log: true, Limit: 7, Packets: 1, Bytes: 60}, {Name: firewall.DefaultTerm, Action: "discard", Packets: 1204331, Bytes: 5 << 30}}},
 		{Name: "SPARE", Terms: []firewall.Term{{Name: firewall.DefaultTerm, Action: "accept"}}},

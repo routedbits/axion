@@ -53,6 +53,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
 			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
 				{name: "addresses", help: "Addresses of all interfaces", run: noArgs(showAddresses), data: true},
+				{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
 				{name: pluggables, help: "Modules in all interfaces: type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
 			}},
 			{name: "lldp", help: "What the other ends of cables say about themselves", sub: []*command{
@@ -427,6 +428,7 @@ func showVersion(s *Shell, ctx context.Context) error {
 		if v.Built != nil {
 			built = v.Built.Format(time.DateTime)
 		}
+		s.drawLogo()
 		s.facts([][2]string{{"Axion", v.Axion}, {"BIRD", v.BIRD}, {"Kernel", v.Kernel}, {"Slot", v.Slot}, {"Built", built}, {"SHA-256", v.SHA256}})
 	})
 }

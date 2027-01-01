@@ -38,6 +38,10 @@ type link [2]string
 // network is what a test works with.
 type network struct{ t *testing.T }
 
+// host is what plays a computer instead of a router: nothing but a kernel that listens to
+// router advertisements.
+const host = "host"
+
 // start runs a router for each configuration, named by the key, with all links in
 // place. Everything is removed when the test ends.
 func start(t *testing.T, routers map[string]string, links ...link) network {
@@ -50,7 +54,11 @@ func start(t *testing.T, routers map[string]string, links ...link) network {
 		docker(t, "network", "create", "--subnet", "10.98."+strconv.Itoa(100+i)+".0/24", "--ipv6", "--subnet", "fd98:100:"+id+"::/64", n)
 		for _, end := range l {
 			router, name, _ := strings.Cut(end, ":")
-			interfaces[router] = append(interfaces[router], "--network", "name="+n+",driver-opt=com.docker.network.endpoint.ifname="+name)
+			options := "name=" + n + ",driver-opt=com.docker.network.endpoint.ifname=" + name
+			if routers[router] == host { // it cannot be written later
+				options += ",driver-opt=com.docker.network.endpoint.sysctls=net.ipv6.conf.IFNAME.accept_ra=2"
+			}
+			interfaces[router] = append(interfaces[router], "--network", options)
 		}
 	}
 	for r, conf := range routers {
@@ -62,8 +70,12 @@ func start(t *testing.T, routers map[string]string, links ...link) network {
 			}
 			_ = exec.Command("docker", "rm", "-fv", name).Run()
 		})
+		command := []string{image}
+		if conf == host {
+			command = []string{"--entrypoint", "sleep", image, "infinity"}
+		}
 		docker(t, slices.Concat([]string{"create", "--name", name, "--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST",
-			"--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv6.conf.all.forwarding=1"}, interfaces[r], []string{image})...)
+			"--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv6.conf.all.forwarding=1"}, interfaces[r], command)...)
 		// Copied and not mounted: the Docker daemon may run somewhere else.
 		file := filepath.Join(t.TempDir(), "startup.conf")
 		if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
@@ -111,6 +123,16 @@ func (n network) cut(l link) {
 func (n network) run(router, command string) string {
 	b, _ := exec.Command("docker", append([]string{"exec", prefix + router, "axion"}, strings.Fields(command)...)...).CombinedOutput()
 	return string(b)
+}
+
+// configure changes the configuration of a router.
+func (n network) configure(router string, commands ...string) {
+	n.t.Helper()
+	c := exec.Command("docker", "exec", "-i", prefix+router, "axion")
+	c.Stdin = strings.NewReader("configure\n" + strings.Join(commands, "\n") + "\ncommit\n")
+	if out, err := c.CombinedOutput(); err != nil {
+		n.t.Fatalf("%s: %v\n%s", router, err, out)
+	}
 }
 
 // until waits for something to become true, and returns how long it took.

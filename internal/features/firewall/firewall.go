@@ -51,6 +51,7 @@ func (*Feature) Schema() []*schema.Node {
 		hook("output", "Filter for packets sent by this router"),
 		leafList("clamp-mss", "Limit TCP segments to the MTU of the path through these interfaces, for tunnels", interfaces.NameType),
 		controlPlaneSchema(),
+		sourceCheckSchema(),
 		{Name: "filter", Help: "Ordered list of terms", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "default-action", Help: "For packets no term decides on (default: discard)", Kind: schema.Leaf, Type: schema.Enum("accept", "discard", "reject")},
 			{Name: "term", Help: "Rule", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
@@ -82,9 +83,9 @@ func (*Feature) Schema() []*schema.Node {
 
 // Validate implements engine.Feature.
 func (*Feature) Validate(c *config.Node) []error {
-	var errs []error
+	errs := validateSourceCheck(c)
 	for _, f := range c.Get("firewall").Entries("filter") {
-		if f.Key == ControlPlane {
+		if f.Key == ControlPlane || f.Key == SourceCheck {
 			errs = append(errs, fmt.Errorf("firewall filter %s: this name is reserved", f.Key))
 		}
 		for _, t := range f.Entries("term") {
@@ -150,6 +151,9 @@ func render(c *config.Node) (string, []Filter) {
 	var filters []Filter
 	fw := c.Get("firewall")
 	var chains strings.Builder
+	if terms := renderSourceCheck(&b, &chains, c); len(terms) > 0 {
+		filters = append(filters, Filter{Name: SourceCheck, Terms: terms})
+	}
 	if terms := renderControlPlane(&b, &chains, c); len(terms) > 0 {
 		filters = append(filters, Filter{Name: ControlPlane, Terms: terms})
 	}
@@ -184,8 +188,10 @@ func render(c *config.Node) (string, []Filter) {
 		dir := map[string]string{"input": "iif lo accept", "output": "oif lo accept\n\t\toifname \"" + vrf.Pattern + "\" accept"}[h] // packets come again with the real interface
 		fmt.Fprintf(&b, "\tchain %s {\n\t\ttype filter hook %s priority filter; policy accept;\n", h, h)
 		if dir != "" {
-			// Without neighbor discovery IPv6 is dead, and it is too easy to forget.
-			fmt.Fprintf(&b, "\t\t%s\n\t\ticmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept\n", dir)
+			// Without neighbor discovery IPv6 is dead, and it is too easy to forget. Hosts also
+			// ask for a router, and this one answers if it is told to.
+			router := map[string]string{"input": "nd-router-solicit", "output": "nd-router-advert"}[h]
+			fmt.Fprintf(&b, "\t\t%s\n\t\ticmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, %s } ip6 hoplimit 255 accept\n", dir, router)
 		}
 		fmt.Fprintf(&b, "\t\tjump f_%s\n\t}\n", name)
 	}
@@ -324,8 +330,8 @@ const DefaultTerm = "(default)"
 // Filter is a filter and what it has done since the firewall was changed.
 type Filter struct {
 	Name string `json:"name"`
-	// Places are where it is used: input, forward or output. The control plane
-	// protection has none; it comes before input.
+	// Places are where it is used: input, forward or output. The check of source
+	// addresses and the control plane protection have none; they come before.
 	Places []string `json:"places,omitempty"`
 	Terms  []Term   `json:"terms"` // in their order, the last is the default action
 }

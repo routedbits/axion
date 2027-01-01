@@ -19,6 +19,10 @@ Packet filters.
 | `control-plane icmp-rate <1..10000000>` | ICMP packets per second (default: 200) |
 | `control-plane management-rate <1..10000000>` | New API connections per second and source (default: 20) |
 | `control-plane other-rate <1..10000000>` | Packets per second that belong to no known service (default: 2000) |
+| `source-check` | Drop packets whose source address the routing table says cannot be right |
+| `source-check interface <ethN[.UNIT]|dumN|wgN>` | Interface on which packets arrive, without its units |
+| `source-check interface <ethN[.UNIT]|dumN|wgN> inet strict \| loose` | IPv4; strict: the route back leaves here, loose: there is a route |
+| `source-check interface <ethN[.UNIT]|dumN|wgN> inet6 strict \| loose` | IPv6; strict: the route back leaves here, loose: there is a route |
 | `filter <name>` | Ordered list of terms |
 | `filter <name> default-action accept \| discard \| reject` | For packets no term decides on (default: discard) |
 | `filter <name> term <name>` | Rule |
@@ -368,6 +372,21 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `router-advertisement` | Tell hosts on connected networks their IPv6 prefix and router. IPv4 has nothing like it. The routing instance is that of the interface |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN>` | ethN or a unit of it |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length>` | Tell only these of the prefixes that the interface has an address in. Default: all of them |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> no-autonomous` | Hosts do not choose an address in it by themselves |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> no-on-link` | Hosts reach the others in it through this router |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Seconds that an address in it is valid. Default: 86400 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400, or the valid-lifetime if that is shorter |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> name-server [ <address> ]` | IPv6 address of a name server |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> search-domain [ <domain> ]` | Domain that hosts add to short names |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> managed` | Hosts get addresses with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> other-config` | Hosts get other settings with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> mtu <1280..9216>` | MTU that hosts use on this network |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
 | `lldp` | Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances |
 | `lldp interface <all|ethN>` | Network card, or all of them |
 | `lldp interface <all|ethN> disable` | Neither send nor receive, to except it from all |

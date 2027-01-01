@@ -289,3 +289,40 @@ func TestWireGuard(t *testing.T) {
 	n.established("b", 2)
 	n.reachesNetwork("a", 1, 2)
 }
+
+// TestRouterAdvertisements: hosts find their address and router by themselves, one of them
+// in a routing instance, and are told when the router is none any more.
+//
+//	h1 --- r1 --- h2
+func TestRouterAdvertisements(t *testing.T) {
+	n := start(t, map[string]string{
+		"r1": base(1, 12, 13) + `routing-instances { red { interface eth2; } }
+protocols { router-advertisement { interface eth1 { interval 4; default-lifetime 9000; } interface eth2 { interval 4; } } }
+`,
+		"h1": host, "h2": host,
+	}, link{"r1:eth1", "h1:eth1"}, link{"r1:eth2", "h2:eth1"})
+	// The kernel writes addresses without colons.
+	kernel := func(what, host, file, want string, there bool) {
+		t.Helper()
+		n.until(host+": "+what, func() (bool, string) {
+			out := docker(t, "exec", prefix+host, "cat", "/proc/net/"+file)
+			for l := range strings.Lines(out) {
+				if strings.HasPrefix(l, want) && strings.Contains(l, " eth1") {
+					return there, out
+				}
+			}
+			return !there, out
+		})
+	}
+	const zero = "00000000000000000000000000000000"
+	gateway := zero + " 00 " + zero + " 00 fe80"
+	kernel("address in the prefix", "h1", "if_inet6", "20010db800120000", true)
+	kernel("address in the prefix", "h2", "if_inet6", "20010db800130000", true)
+	kernel("default router", "h1", "ipv6_route", gateway, true)
+	kernel("default router", "h2", "ipv6_route", gateway, true)
+
+	// Without a goodbye, it would stay for hours.
+	n.configure("r1", "delete protocols router-advertisement interface eth1")
+	kernel("default router is gone", "h1", "ipv6_route", gateway, false)
+	kernel("default router is still there", "h2", "ipv6_route", gateway, true)
+}
