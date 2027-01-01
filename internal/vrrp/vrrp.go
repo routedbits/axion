@@ -119,6 +119,9 @@ const (
 	// repeat is how often a router tells everybody that it has the address. Single packets may
 	// be lost.
 	repeat = 3
+	// remind is how often it does so later. Its clock may have stood still together with it, so
+	// that it does not know that it was replaced for a moment.
+	remind = time.Minute
 	// refresh is how often addresses are told to stay.
 	refresh = 3 * time.Second
 	// away is how long this router keeps out after it has given up.
@@ -128,7 +131,7 @@ const (
 	patience = 3 * time.Second
 	// A router that runs already waits longer, as BIRD is busy after a commit.
 	runningPatience = 10 * time.Second
-	// deaf is how long a router goes on that does not hear others, until its listener is back.
+	// deaf is how long an active router goes on that does not hear others, until its listener is back.
 	deaf = 3 * time.Second
 	// maxLogs is how much each group may log in a minute. Anybody in the network can make
 	// the state change, and other messages must not get lost.
@@ -531,6 +534,8 @@ func (a *Agent) do(r *router, x action, now time.Time) {
 	}
 	if x.Claim {
 		r.tell = repeat
+	} else if r.tell == 0 && now.Sub(r.told) >= remind {
+		r.tell = 1
 	}
 	if r.tell > 0 && now.Sub(r.told) >= r.gap() {
 		r.tell--
@@ -706,7 +711,7 @@ func (a *Agent) watch(r *router, l *Link, now time.Time) {
 		a.halt(r, "the interface is down")
 		r.link = l
 		return
-	case !hears && (!r.running || now.Sub(r.deaf) >= deaf):
+	case !hears && (!r.running || !r.m.active || now.Sub(r.deaf) >= deaf):
 		a.halt(r, "cannot hear the other routers yet")
 		r.link = l
 		return

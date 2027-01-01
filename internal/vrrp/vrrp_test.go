@@ -387,6 +387,82 @@ func TestPartRestarts(t *testing.T) {
 	})
 }
 
+// TestStall: a router that stood still is active again, and hosts have to hear about it.
+func TestStall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		h1, h2 := s.host(11), s.host(12)
+		a, stop := daemon(t, h1, group(200))
+		_, stop2 := daemon(t, h2, group(100))
+		defer stop2()
+		time.Sleep(10 * time.Second)
+		for _, stall := range []time.Duration{5 * time.Second, 20 * time.Second} {
+			stop()
+			time.Sleep(stall)
+			if got := s.holders(gateway4); !slices.Contains(got, 12) {
+				t.Errorf("nobody has taken over after %v: %v", stall, got)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() { a.Run(ctx); close(done) }()
+			stop = func() { cancel(); <-done }
+			time.Sleep(5 * time.Second)
+			s.mu.Lock()
+			last := s.claims[len(s.claims)-1]
+			s.mu.Unlock()
+			if got := s.holders(gateway4); !slices.Equal(got, []int{11}) || last != h1.own[0].Addr() {
+				t.Errorf("after %v: %v has the address, hosts believe %v", stall, got, last)
+			}
+		}
+		// Now and then it says so again, in case its clock has stood still as well.
+		s.mu.Lock()
+		before := len(s.claims)
+		s.mu.Unlock()
+		time.Sleep(10 * time.Minute)
+		s.mu.Lock()
+		if n := len(s.claims) - before; n < 9*3 || n > 11*3 { // three addresses
+			t.Errorf("%d reminders in 10 minutes", n)
+		}
+		s.mu.Unlock()
+		stop()
+	})
+}
+
+// TestDeafStandby: who waits must not take the address because its listener has failed.
+func TestDeafStandby(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		h1, h2 := s.host(11), s.host(12)
+		fast := func(priority uint8) []Group {
+			l := group(priority)
+			for i := range l {
+				l[i].Interval = 100 * time.Millisecond
+			}
+			return l
+		}
+		_, stop1 := daemon(t, h1, fast(200))
+		defer stop1()
+		a, stop2 := daemon(t, h2, fast(100))
+		time.Sleep(10 * time.Second)
+		stop2() // together with its listeners
+		s.mu.Lock()
+		h2.down["listen"] = true
+		before := h2.changes
+		s.mu.Unlock()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { a.Run(ctx); close(done) }()
+		time.Sleep(5 * time.Second)
+		s.mu.Lock()
+		if h2.changes != before {
+			t.Error("it has taken the address")
+		}
+		s.mu.Unlock()
+		cancel()
+		<-done
+	})
+}
+
 // TestHostility: whoever makes the state change all the time does not fill the log.
 func TestHostility(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

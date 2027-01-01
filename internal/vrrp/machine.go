@@ -82,9 +82,12 @@ func (m *machine) tick(now time.Time) action {
 		}
 		return m.take(now, why)
 	}
+	// Whoever was silent for this long, such as a virtual machine that was moved, may have been
+	// replaced for a moment without hearing of it.
+	late := now.Sub(m.next) >= m.interval
 	m.next = now.Add(m.interval)
 	p := m.priority
-	return action{Send: &p}
+	return action{Send: &p, Claim: late}
 }
 
 // hear is called for each valid packet with the same number from the same network.
