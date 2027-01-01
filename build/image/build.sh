@@ -119,7 +119,7 @@ mksquashfs "$ROOT" "$WORK/axion.squashfs" -comp xz -all-root -no-xattrs -noappen
 say "ISO"
 mkdir -p "$WORK/iso/boot/grub"
 cp "$OUT/$NAME.img" "$WORK/iso/axion.img"
-sed "s/@VERSION@/$VERSION/" "$SRC/grub-iso.cfg" >"$WORK/iso/boot/grub/grub.cfg"
+sed "s/@VERSION@/$VERSION/g" "$SRC/grub-iso.cfg" >"$WORK/iso/boot/grub/grub.cfg"
 grub-mkrescue -o "$OUT/$NAME.iso" --locales= --fonts= --themes= --compress=xz \
 	"$WORK/iso" -- -volid AXION >"$WORK/iso.log" 2>&1 || { cat "$WORK/iso.log"; exit 1; }
 

@@ -34,13 +34,14 @@ partition() {
 	done
 }
 
-# The ISO as it is, or its files on a USB stick with FAT. The second file tells
-# such a stick from one that only carries an image for an upgrade.
+# The ISO as it is, or its files on a USB stick with FAT. Its boot menu has the
+# version that was started: another medium may carry an older one, or only an
+# image for an upgrade.
 mount_live() {
 	for type in iso9660 vfat; do
 		for d in $(disks); do
 			mount -t $type -o ro,nosuid,nodev,noexec "/dev/$d" /media 2>/dev/null || continue
-			[ -f /media/axion.img ] && [ -f /media/boot/grub/grub.cfg ] &&
+			[ -f /media/axion.img ] && grep -qF "axion.live=$(arg axion.live) " /media/boot/grub/grub.cfg 2>/dev/null &&
 				mount -t squashfs -o ro,loop,nodev /media/axion.img /newroot && return
 			umount /media
 		done
