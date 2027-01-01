@@ -100,6 +100,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/interfaces` | read-only | State, counters, rates |
 | `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
+| `GET /v1/sflow` | read-only | Samples of the traffic that were taken, sent and lost |
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
 | `GET /v1/dns` | read-only | DNS servers and their zones: state, checksums, keys |
 | `GET /v1/dns/zones/{server}/{zone}` | read-only | Contents of a zone, `version=1` for those before |

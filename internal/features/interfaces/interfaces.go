@@ -153,6 +153,16 @@ func devices(c *config.Node) (out []Interface) {
 	return out
 }
 
+// OuterDevices lists the devices that only exist to carry units with two tags.
+func OuterDevices(c *config.Node) (out []string) {
+	for _, i := range devices(c) {
+		if i.Node == nil {
+			out = append(out, i.Name)
+		}
+	}
+	return out
+}
+
 func outerTag(tags *config.Node) netif.OuterTag {
 	id, tagged := strings.CutPrefix(tags.Str("outer"), tpidDot1AD+".")
 	n, _ := strconv.Atoi(id) // valid by its type
@@ -247,7 +257,7 @@ func (Feature) Schema() []*schema.Node {
 				shaping,
 				family,
 			}},
-			{Name: "wireguard", Help: "WireGuard tunnel (wgN only)", Children: []*schema.Node{
+			{Name: "wireguard", Help: "WireGuard tunnel (wgN only)", Children: append([]*schema.Node{
 				{Name: "private-key", Help: "Private key of this router", Kind: schema.Leaf, Type: schema.Key32, Secret: true, Required: true},
 				{Name: "listen-port", Help: "UDP port", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
 				{Name: "peer", Help: "Remote end", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
@@ -257,7 +267,7 @@ func (Feature) Schema() []*schema.Node {
 					{Name: "allowed-ips", Help: "Prefixes routed to and accepted from the peer", Kind: schema.LeafList, Type: schema.Prefix},
 					{Name: "persistent-keepalive", Help: "Seconds between keepalives", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
 				}},
-			}},
+			}, outerSchema()...)},
 		},
 	}}
 }
@@ -340,6 +350,7 @@ func (Feature) Validate(c *config.Node) []error {
 			fail("the wireguard section is missing")
 			continue
 		}
+		validateOuter(c, i.Name, wg, fail)
 		keys, nets := map[string]string{}, map[string]string{}
 		for _, p := range wg.Entries("peer") {
 			if k := p.Str("public-key"); k != "" {
@@ -457,6 +468,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	}
 	links, err = f.dropServices(c, links)
 	note("dns", err)
+	note("tunnels", f.startOuters(c))
 	wanted := devices(c)
 	// The device of an outer tag takes those of the inner ones along.
 	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })
@@ -489,8 +501,9 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		}
 	}
 	for _, i := range wanted {
-		note(i.Name, f.configure(vrf.Of(c, i.Name), i))
+		note(i.Name, f.configure(c, i))
 	}
+	note("tunnels", f.finishOuters(c, len(errs) == 0))
 	note("dhcp", f.SetDHCP(Clients(c)))
 	return errors.Join(errs...)
 }
@@ -568,7 +581,8 @@ func (f Feature) shape(l netif.Link, rate string) error {
 	if l.Shaping != nil {
 		have = l.Shaping.Rate
 	}
-	if have == want {
+	// Without classes, it is from an older version, in the network of a container.
+	if have == want && (want == 0 || len(l.Shaping.Classes) > 0) {
 		return nil
 	}
 	if err := f.Net.SetShaping(l.Name, want); err != nil {
@@ -596,7 +610,8 @@ func (f Feature) create(i Interface) error {
 	return f.Net.Create(i.Name, kindOf(i.Name))
 }
 
-func (f Feature) configure(instance string, i Interface) error {
+func (f Feature) configure(c *config.Node, i Interface) error {
+	instance := vrf.Of(c, i.Name)
 	kind := kindOf(i.Name)
 	// Read again each time: VLANs change with their parent.
 	links, err := f.Net.Links()
@@ -634,7 +649,7 @@ func (f Feature) configure(instance string, i Interface) error {
 		return errors.New("does not exist anymore")
 	}
 	if kind == netif.WireGuard {
-		if err := f.Net.SetTunnel(i.Name, tunnel(i.Get("wireguard"))); err != nil {
+		if err := f.Net.SetTunnel(i.Name, tunnel(c, i)); err != nil {
 			return err
 		}
 	}
@@ -725,8 +740,9 @@ func (f Feature) syncAddresses(l netif.Link, want []netip.Prefix) error {
 	return errors.Join(errs...)
 }
 
-func tunnel(c *config.Node) netif.Tunnel {
-	t := netif.Tunnel{PrivateKey: c.Str("private-key"), ListenPort: c.Int("listen-port", 0)}
+func tunnel(root *config.Node, i Interface) netif.Tunnel {
+	c := i.Get("wireguard")
+	t := netif.Tunnel{Mark: outer(root, i.Name, c).Mark(), PrivateKey: c.Str("private-key"), ListenPort: c.Int("listen-port", 0)}
 	for _, p := range c.Entries("peer") {
 		peer := netif.Peer{
 			PublicKey: p.Str("public-key"), PresharedKey: p.Str("preshared-key"),

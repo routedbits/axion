@@ -32,6 +32,7 @@ type Sources struct {
 	Gateways     api.Gateways
 	LLDP         api.LLDP
 	DNS          api.DNS
+	SFlow        api.SFlow
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -67,7 +68,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp}, {"dns", s.dns},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp}, {"dns", s.dns}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -141,6 +142,13 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		if q := x.Shaping; q != nil {
 			m.Add("axion_interface_shaping_bits_per_second", metrics.Gauge, "Limit of what is sent", float64(q.Rate), labels...)
 			m.Add("axion_interface_shaping_dropped_total", metrics.Counter, "Packets dropped to keep the limit", float64(q.Dropped), labels...)
+			for _, c := range q.Classes {
+				labels := append(slices.Clone(labels), "class", c.Name)
+				m.Add("axion_interface_class_packets_total", metrics.Counter, "Packets for the queue by class, with those dropped", float64(c.Packets), labels...)
+				m.Add("axion_interface_class_bytes_total", metrics.Counter, "Bytes for the queue by class, with those dropped", float64(c.Bytes), labels...)
+				m.Add("axion_interface_class_dropped_total", metrics.Counter, "Packets dropped to keep the limit, by class", float64(c.Dropped), labels...)
+				m.Add("axion_interface_class_delay_seconds", metrics.Gauge, "Time in the queue, average of the last packets that were sent", c.Delay.Seconds(), labels...)
+			}
 		}
 		m.Add("axion_interface_carrier_changes_total", metrics.Counter, "How often the link went up or down", float64(x.CarrierChanges), labels...)
 		for _, c := range []struct {
@@ -196,6 +204,22 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	}
 	for _, k := range order {
 		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+	}
+	return nil
+}
+
+func (s Sources) sflow(_ context.Context, m *metrics.Set) error {
+	st := s.SFlow.Status()
+	if len(st.Collectors) == 0 { // not configured
+		return nil
+	}
+	for _, i := range st.Interfaces {
+		m.Add("axion_sflow_samples_total", metrics.Counter, "Packets that were sampled for sFlow", float64(i.Samples), "interface", i.Name)
+	}
+	m.Add("axion_sflow_lost_samples_total", metrics.Counter, "Samples that were lost, as there were too many", float64(st.Lost))
+	for _, c := range st.Collectors {
+		m.Add("axion_sflow_datagrams_total", metrics.Counter, "Datagrams sent to a collector", float64(c.Datagrams), "collector", c.Name)
+		m.Add("axion_sflow_failed_datagrams_total", metrics.Counter, "Datagrams that could not be sent", float64(c.Failed), "collector", c.Name)
 	}
 	return nil
 }
