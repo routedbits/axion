@@ -271,6 +271,14 @@ func (c *Client) Edit(ctx context.Context, ops ...api.Operation) error {
 	return c.Do(ctx, http.MethodPatch, "/v1/config/candidate", nil, api.EditRequest{Operations: ops}, nil)
 }
 
+// Rename gives a list entry of the candidate another path, and returns the statements that
+// refer to it.
+func (c *Client) Rename(ctx context.Context, path, to []string) ([]string, error) {
+	var out api.EditResult
+	err := c.Do(ctx, http.MethodPatch, "/v1/config/candidate", nil, api.EditRequest{Operations: []api.Operation{{Op: "rename", Path: path, To: to}}}, &out)
+	return out.References, err
+}
+
 // Load replaces the candidate or merges into it.
 func (c *Client) Load(ctx context.Context, format, mode string, r io.Reader) error {
 	return c.Do(ctx, http.MethodPut, "/v1/config/candidate", url.Values{"format": {format}, "mode": {mode}}, r, nil)
