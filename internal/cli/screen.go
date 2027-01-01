@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -239,6 +240,7 @@ func (s *Shell) live(ctx context.Context, interval time.Duration, draw func(ctx 
 // frame fits text to the screen and adds a status line.
 func (s *Shell) frame(text, status string) string {
 	columns, lines := size(s.screen)
+	status = cmp.Or(s.screen.keys.warning(), status)
 	var b strings.Builder
 	b.WriteString("\x1b[H")
 	n := 0

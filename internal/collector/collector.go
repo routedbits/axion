@@ -28,6 +28,7 @@ type Sources struct {
 	Clock        api.Clock
 	CPU          api.CPU
 	Gateways     api.Gateways
+	LLDP         api.LLDP
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -63,7 +64,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -192,6 +193,20 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	}
 	for _, k := range order {
 		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+	}
+	return nil
+}
+
+func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
+	// No names: strangers choose them, and each would be a new time series.
+	count, order := map[string]int{}, []string{}
+	for _, n := range s.LLDP.Neighbors() {
+		if count[n.Interface]++; count[n.Interface] == 1 {
+			order = append(order, n.Interface)
+		}
+	}
+	for _, name := range order {
+		m.Add("axion_lldp_neighbors", metrics.Gauge, "How many others this interface hears with LLDP", float64(count[name]), "interface", name)
 	}
 	return nil
 }
