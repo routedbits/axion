@@ -260,8 +260,15 @@ func (c *Client) Login(ctx context.Context, user, password string) (api.Session,
 }
 
 // Logout ends the session.
-func (c *Client) Logout(ctx context.Context) error {
-	err := c.Do(ctx, http.MethodPost, "/v1/logout", nil, nil, nil)
+func (c *Client) Logout(ctx context.Context) error { return c.logout(ctx, nil) }
+
+// LogoutIdle ends the session because nobody uses it.
+func (c *Client) LogoutIdle(ctx context.Context) error {
+	return c.logout(ctx, url.Values{"reason": {"idle"}})
+}
+
+func (c *Client) logout(ctx context.Context, q url.Values) error {
+	err := c.Do(ctx, http.MethodPost, "/v1/logout", q, nil, nil)
 	c.token = ""
 	return err
 }

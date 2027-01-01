@@ -21,6 +21,7 @@ import (
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
 )
 
@@ -175,6 +176,8 @@ type Session struct {
 	// For interactive sessions.
 	Message    string `json:"message,omitempty"`
 	HideStatus bool   `json:"hide_status,omitempty"`
+	// IdleMinutes without a key end them; 0 is never.
+	IdleMinutes int `json:"idle_minutes,omitempty"`
 }
 
 // Banner is what everyone may see before the login.
@@ -298,6 +301,9 @@ type Memory interface {
 
 // Gateways watches the gateways of static routes.
 type Gateways interface{ Status() []gateway.Status }
+
+// LLDP hears the other ends of cables.
+type LLDP interface{ Neighbors() []lldp.Neighbor }
 
 // Clock follows NTP servers.
 type Clock interface {
