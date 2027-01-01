@@ -61,6 +61,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "translations", help: "Active translations, or only those with an address or prefix", run: showTranslations, data: true, complete: hint("<address|prefix>", "Address before or after the translation")},
 			}},
 			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
+			{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
 			{name: "route", help: "Routing table", run: showRoute("", "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
 				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "bgp", help: "Routes from BGP, also by AS path, community and RPKI state", run: showRoute("", bird.BGP, bgpRouteOptions), data: true, options: bgpRouteOptions, complete: bgpRouteOptions.completer(completeRoute)},

@@ -297,7 +297,7 @@ func TestWireGuard(t *testing.T) {
 func TestRouterAdvertisements(t *testing.T) {
 	n := start(t, map[string]string{
 		"r1": base(1, 12, 13) + `routing-instances { red { interface eth2; } }
-protocols { router-advertisement { interface eth1 { interval 4; } interface eth2 { interval 4; } } }
+protocols { router-advertisement { interface eth1 { interval 4; default-lifetime 9000; } interface eth2 { interval 4; } } }
 `,
 		"h1": host, "h2": host,
 	}, link{"r1:eth1", "h1:eth1"}, link{"r1:eth2", "h2:eth1"})
@@ -321,6 +321,7 @@ protocols { router-advertisement { interface eth1 { interval 4; } interface eth2
 	kernel("default router", "h1", "ipv6_route", gateway, true)
 	kernel("default router", "h2", "ipv6_route", gateway, true)
 
+	// Without a goodbye, it would stay for hours.
 	n.configure("r1", "delete protocols router-advertisement interface eth1")
 	kernel("default router is gone", "h1", "ipv6_route", gateway, false)
 	kernel("default router is still there", "h2", "ipv6_route", gateway, true)

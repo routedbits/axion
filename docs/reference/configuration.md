@@ -374,7 +374,7 @@ Routing protocols.
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> no-autonomous` | Hosts do not choose an address in it by themselves |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> no-on-link` | Hosts reach the others in it through this router |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Seconds that an address in it is valid. Default: 86400 |
-| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400, or the valid-lifetime if that is shorter |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> name-server [ <address> ]` | IPv6 address of a name server |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> search-domain [ <domain> ]` | Domain that hosts add to short names |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> managed` | Hosts get addresses with DHCPv6 |

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/routedbits/axion/internal/testutil"
 	"github.com/routedbits/axion/test/feed"
 )
 
@@ -490,6 +491,39 @@ func start(t *testing.T, conf string) Daemon {
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	return d
+}
+
+func TestRouterAdvertisementState(t *testing.T) {
+	testutil.RequireNamespace(t)
+	for _, args := range []string{"link add ra9 type dummy", "link set ra9 up", "addr add 2001:db8:9::1/64 dev ra9"} {
+		if out, err := exec.Command("ip", strings.Fields(args)...).CombinedOutput(); err != nil {
+			t.Fatalf("ip %s: %v %s", args, err, out)
+		}
+	}
+	defer func() { _ = exec.Command("ip", "link", "del", "ra9").Run() }()
+	const conf = "router id 1.1.1.1;\ntimeformat protocol \"%FT%TZ\";\nprotocol device {}\n"
+	d := start(t, conf+"protocol radv ra_ra9 { interface \"ra9\" { max ra interval 30; default lifetime 90; }; }\n")
+	var l []Advertisement
+	var err error
+	for range 100 {
+		if l, err = d.Advertisements(t.Context()); err == nil && len(l) == 1 && l[0].Sent != "" {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil || len(l) != 1 || l[0].Interface != "ra9" || l[0].Lifetime != 90 || l[0].Sent == "" || l[0].Next <= 0 || l[0].Next > 30 {
+		t.Errorf("%+v, %v", l, err)
+	}
+	if err := d.Configure(t.Context(), conf); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 { // the protocol says goodbye first
+		if l, err = d.Advertisements(t.Context()); err == nil && len(l) == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Errorf("without any: %+v, %v", l, err)
 }
 
 // bmpMessages counts the messages of a BMP session by type. Reports about

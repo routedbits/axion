@@ -15,7 +15,47 @@ import (
 const (
 	advertisement = "router-advertisement"
 	raInterval    = 600 // seconds, the default of BIRD
+	raValid       = 86400
+	raPreferred   = 14400
+	// raSize is what fits into a message. BIRD stops at 1024 bytes and leaves out the rest.
+	// Some room is for prefixes that have gone, which hosts are told for a while.
+	raSize = 1024 - 4*raPrefix
+	// raPrefix is the size of a prefix in it.
+	raPrefix = 32
 )
+
+// advertised lists the prefixes of an interface, longest first.
+func advertised(own *config.Node) (out []netip.Prefix) {
+	for _, a := range own.Entry("family", "inet6").Entries("address") {
+		if p := netip.MustParsePrefix(a.Key).Masked(); !p.Addr().IsLinkLocalUnicast() && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b netip.Prefix) int { return b.Bits() - a.Bits() })
+	return out
+}
+
+// lifetimes returns how long addresses in a prefix are valid and preferred.
+func lifetimes(p *config.Node) (valid, preferred int) {
+	valid = p.Int("valid-lifetime", raValid)
+	return valid, p.Int("preferred-lifetime", min(raPreferred, valid))
+}
+
+// messageSize is the size of the message with all its options, which are multiples of 8.
+func messageSize(i *config.Node, prefixes int) int {
+	n := 16 + 8 + raPrefix*prefixes // with the MTU
+	if l := i.Strs("name-server"); len(l) > 0 {
+		n += 8 + 16*len(l)
+	}
+	if l := i.Strs("search-domain"); len(l) > 0 {
+		domains := 0
+		for _, d := range l {
+			domains += len(d) + 2
+		}
+		n += 8 + (domains+7)/8*8
+	}
+	return n
+}
 
 // advertisementNodes make this router the one that hosts find by themselves. It follows
 // the instance of the interface, so there are none in routing-instances.
@@ -28,7 +68,7 @@ func advertisementNodes() *schema.Node {
 					flag("no-autonomous", "Hosts do not choose an address in it by themselves"),
 					flag("no-on-link", "Hosts reach the others in it through this router"),
 					seconds("valid-lifetime", "Seconds that an address in it is valid. Default: 86400", 0, 4294967295),
-					seconds("preferred-lifetime", "Seconds that it is used for new connections. Default: 14400", 0, 4294967295)),
+					seconds("preferred-lifetime", "Seconds that it is used for new connections. Default: 14400, or the valid-lifetime if that is shorter", 0, 4294967295)),
 				leafList("name-server", "IPv6 address of a name server", schema.Address),
 				leafList("search-domain", "Domain that hosts add to short names", schema.Domain),
 				flag("managed", "Hosts get addresses with DHCPv6"),
@@ -54,21 +94,23 @@ func validateAdvertisements(c *config.Node, fail func(string, ...any)) {
 		v6 := own.Entry("family", "inet6")
 		if v6.Has("autoconf") || v6.Has("dhcp") {
 			fail("the interface gets its own address from another router or server, so it cannot be the router of this network")
+			continue
 		}
-		var has []string
-		for _, a := range v6.Entries("address") {
-			has = append(has, netip.MustParsePrefix(a.Key).Masked().String())
+		has := advertised(own)
+		if len(has) == 0 {
+			fail("the interface needs an IPv6 address that is not link-local")
+			continue
 		}
 		for _, p := range i.Entries("prefix") {
 			switch prefix := netip.MustParsePrefix(p.Key); {
 			case prefix.Addr().Is4():
 				fail("prefix %s: has to be IPv6", p.Key)
-			case !slices.Contains(has, p.Key):
+			case !slices.Contains(has, prefix):
 				fail("prefix %s: the interface has no address in it", p.Key)
 			case prefix.Bits() != 64 && !p.Has("no-autonomous"):
 				fail("prefix %s: hosts only choose addresses in a /64. Use no-autonomous for others", p.Key)
 			}
-			if p.Int("preferred-lifetime", 14400) > p.Int("valid-lifetime", 86400) {
+			if valid, preferred := lifetimes(p); preferred > valid {
 				fail("prefix %s: the preferred-lifetime must not be longer than the valid-lifetime", p.Key)
 			}
 		}
@@ -76,6 +118,13 @@ func validateAdvertisements(c *config.Node, fail func(string, ...any)) {
 			if ip := netip.MustParseAddr(a); ip.Is4() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLoopback() {
 				fail("name-server %s: has to be the IPv6 address of a host", a)
 			}
+		}
+		told := len(i.Entries("prefix"))
+		if told == 0 {
+			told = len(has)
+		}
+		if size := messageSize(i, told); size > raSize {
+			fail("the prefixes, name servers and search domains need %d bytes, and only %d fit into a message", size, raSize)
 		}
 		if d, interval := i.Int("default-lifetime", 3*raInterval), i.Int("interval", raInterval); i.Has("default-lifetime") && d != 0 && d < interval {
 			fail("default-lifetime must be 0 or at least the interval, which is %d", interval)
@@ -86,7 +135,12 @@ func validateAdvertisements(c *config.Node, fail func(string, ...any)) {
 // renderAdvertisements has one protocol for each interface, so that a change on one does
 // not concern the others. Hosts are told when one of them ends.
 func renderAdvertisements(w *writer, c *config.Node) {
-	for _, i := range c.Get("protocols", advertisement).Entries("interface") {
+	all := c.Get("protocols", advertisement).Entries("interface")
+	if len(all) > 0 {
+		// Each would otherwise look at all changes of the routing table.
+		w.line("ipv6 table ra_none;")
+	}
+	for _, i := range all {
 		var b strings.Builder
 		add := func(format string, a ...any) { fmt.Fprintf(&b, " "+format+";", a...) }
 		interval := i.Int("interval", raInterval)
@@ -105,13 +159,19 @@ func renderAdvertisements(w *writer, c *config.Node) {
 		if mtu := i.Str("mtu"); mtu != "" {
 			add("link mtu %s", mtu)
 		}
-		prefixes := i.Entries("prefix")
-		for _, p := range prefixes {
+		// The first rule that an address is in counts, so there is one for each prefix.
+		for _, prefix := range advertised(interfaces.Find(c, i.Key)) {
+			if len(i.Entries("prefix")) == 0 {
+				break
+			}
+			p := i.Entry("prefix", prefix.String())
+			if p == nil {
+				add("prefix %s { skip; }", prefix)
+				continue
+			}
+			valid, preferred := lifetimes(p)
 			add("prefix %s { autonomous %s; onlink %s; valid lifetime %d; preferred lifetime %d; }", p.Key, yes(!p.Has("no-autonomous")), yes(!p.Has("no-on-link")),
-				p.Int("valid-lifetime", 86400), p.Int("preferred-lifetime", 14400))
-		}
-		if len(prefixes) > 0 {
-			add("prefix ::/0 { skip; }")
+				valid, preferred)
 		}
 		for _, a := range i.Strs("name-server") {
 			add("rdnss %s", a)
@@ -120,7 +180,7 @@ func renderAdvertisements(w *writer, c *config.Node) {
 			add("dnssl %q", d)
 		}
 		in := instance{Instance: vrf.Instance{Name: vrf.Of(c, i.Key)}}
-		w.line("protocol radv ra_%s { %s interface %q {%s }; }", strings.ReplaceAll(i.Key, ".", "_"), in.vrf(), i.Key, b.String())
+		w.line("protocol radv ra_%s { %s ipv6 { table ra_none; export none; }; interface %q {%s }; }", strings.ReplaceAll(i.Key, ".", "_"), in.vrf(), i.Key, b.String())
 	}
 }
 

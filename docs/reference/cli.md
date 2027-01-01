@@ -33,6 +33,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show nat` | Rules that translate addresses | yes |
 | `show nat translations` | Active translations, or only those with an address or prefix | yes |
 | `show neighbors` | Hosts on connected networks (ARP, ND) | yes |
+| `show router-advertisement` | Interfaces where hosts are told about this router | yes |
 | `show route` | Routing table | yes |
 | `show route advertised` | Routes that are sent to a neighbor | yes |
 | `show route bgp` | Routes from BGP, also by AS path, community and RPKI state | yes |

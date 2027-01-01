@@ -225,6 +225,11 @@ func (*Machine) Connections(context.Context) ([]*bird.Connection, error) {
 		{Kind: bird.BMP, Name: "collector", State: "start"}}, nil
 }
 
+// Advertisements implements api.Routing.
+func (*Machine) Advertisements(context.Context) ([]bird.Advertisement, error) {
+	return []bird.Advertisement{{Interface: "eth1", Lifetime: 1800, Sent: "2026-01-02T03:04:05Z", Next: 205.2}, {Interface: "eth1.30", Next: 9}}, nil
+}
+
 func number(n int) *int { return &n }
 
 // Origins implements api.Routing.

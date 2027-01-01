@@ -458,6 +458,44 @@ func (d Daemon) Connections(ctx context.Context) ([]*Connection, error) {
 	return out, err
 }
 
+// Advertisement is the state of router advertisements on an interface.
+type Advertisement struct {
+	Interface string `json:"interface"`
+	// Lifetime is how long hosts use this router as their default, in seconds.
+	Lifetime int    `json:"lifetime"`
+	Sent     string `json:"sent,omitempty"` // the last one, RFC 3339
+	// Next is when the next one is due, in seconds.
+	Next float64 `json:"next"`
+}
+
+// Advertisements lists the interfaces where hosts are told about this router. Those
+// without a link are missing.
+func (d Daemon) Advertisements(ctx context.Context) ([]Advertisement, error) {
+	out := []Advertisement{}
+	err := d.command(ctx, "show radv interfaces", func(l line) bool {
+		f := strings.Fields(l.text)
+		if len(f) != 4 {
+			return true // a heading
+		}
+		lifetime, err := strconv.Atoi(f[1])
+		if err != nil {
+			return true
+		}
+		a := Advertisement{Interface: f[0], Lifetime: lifetime}
+		if _, err := time.Parse(time.RFC3339, f[2]); err == nil {
+			a.Sent = f[2]
+		}
+		a.Next, _ = strconv.ParseFloat(f[3], 64)
+		out = append(out, a)
+		return true
+	})
+	var none *Error
+	if errors.As(err, &none) && strings.HasPrefix(none.Text, "There is no RAdv") {
+		err = nil
+	}
+	return out, err
+}
+
 // Clear restarts the session with a neighbor. If soft is set, both sides only
 // send their routes again and the session stays up.
 func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool) error {

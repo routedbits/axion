@@ -119,7 +119,10 @@ protocols {
   several routers, `preference` says which one hosts should use.
 * `managed` and `other-config` send hosts to a DHCPv6 server, which this router is not.
 * When it is removed from the configuration, hosts are told that this router is none any
-  more.
+  more. They keep their addresses and name servers until the lifetimes end.
+* A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
+  domain two more than its characters.
+* `show router-advertisement` tells where they are sent.
 * It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
   the statement is always here.
 * There is nothing like it for IPv4.
