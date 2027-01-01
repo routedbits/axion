@@ -123,7 +123,9 @@ func TestRateOfFragments(t *testing.T) {
 		if first {
 			binary.BigEndian.PutUint16(data[2:], 7)
 			binary.BigEndian.PutUint16(data[4:], 2800)
-			data[6] = 1 // a checksum that is wrong, which nobody looks at before the filter
+			if !to.Is4() {
+				data[6] = 1 // a checksum that is wrong. It may only be missing with IPv4
+			}
 		}
 		return append(b, data...)
 	}
