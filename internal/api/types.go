@@ -189,11 +189,19 @@ type EditRequest struct {
 
 // Operation is one change.
 type Operation struct {
-	// Op is set, delete, before or after. The last two move a list entry
-	// next to the entry named by Ref.
+	// Op is set, delete, before, after, rename or copy. before and after move a list
+	// entry next to the entry named by Ref. rename and copy need To.
 	Op   string   `json:"op"`
 	Path []string `json:"path"`
 	Ref  string   `json:"ref,omitempty"`
+	// To is the new path of a list entry, in the same list or in another of its kind.
+	To []string `json:"to,omitempty"`
+}
+
+// EditResult is the answer to an edit that renamed something.
+type EditResult struct {
+	// References are the statements that had the old name and now have the new one.
+	References []string `json:"references"`
 }
 
 // CommitRequest activates the candidate.
@@ -277,7 +285,8 @@ type Status interface {
 	Links() ([]netif.Link, error)
 	Tunnels() ([]netif.TunnelStatus, error)
 	Neighbors() ([]netif.Neighbor, error)
-	Pluggables(name string) ([]netif.Pluggable, error)
+	// Pluggables may know of more modules soon after somebody looks.
+	Pluggables(name string, looks bool) ([]netif.Pluggable, error)
 }
 
 // Memory is the protection against its exhaustion.

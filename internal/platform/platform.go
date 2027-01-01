@@ -11,6 +11,7 @@ import (
 	"github.com/routedbits/axion/internal/packages"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -35,11 +36,12 @@ type Machine struct {
 	// System does what needs root.
 	System
 	Version   string
-	Slot      string // that is running, or ""
-	Container bool   // its images and the disks belong to the host
-	Proc      string // /proc
-	Sys       string // /sys
-	Assets    string // see Root
+	Slot      string       // that is running, or ""
+	Container bool         // its images and the disks belong to the host
+	Proc      string       // /proc
+	Sys       string       // /sys
+	Assets    string       // see Root
+	Log       *slog.Logger // optional
 
 	dial func(ctx context.Context, network, address string) (net.Conn, error) // in tests
 
@@ -47,6 +49,10 @@ type Machine struct {
 	sample cpuSample
 	name   string // that is configured, or ""
 	domain string // the same
+
+	serialMu  sync.Mutex
+	serial    *int   // the speed that was asked for last
+	serialErr string // what was logged about it
 }
 
 // System is what only root can do. Whoever may ask for it can neither run
@@ -63,6 +69,9 @@ type System interface {
 	Reboot() error
 	PowerOff() error
 	SetHostname(name string) error
+	// SetSerialSpeed sets the speed of the serial console in baud, now and for the next
+	// starts. Zero is the default.
+	SetSerialSpeed(baud int) error
 	// Freeze stops writing to the disk until Thaw, or for guest.FreezeLimit.
 	// They return the number of file systems.
 	Freeze() (int, error)
@@ -78,9 +87,13 @@ type Root struct {
 	Config  string // configuration partition
 	Work    string // for temporary mounts; nobody else may write there
 	SlotSet *image.Slots
+	// RecoveryBaud is the speed of the serial console in recovery mode, which has no
+	// configuration.
+	RecoveryBaud int
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
 
+	mounting   sync.Mutex // Work has one place for it
 	freezing   sync.Mutex
 	thaw       *time.Timer                         // while frozen
 	freezeFunc func(dir string, frozen bool) error // in tests
@@ -351,6 +364,8 @@ func (d device) Sync() error {
 
 // mounted runs f with a file system mounted.
 func (m *Root) mounted(dev, fstype string, f func(dir string) error) error {
+	m.mounting.Lock()
+	defer m.mounting.Unlock()
 	dir := filepath.Join(m.Work, "mnt")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

@@ -30,6 +30,9 @@ type Link struct {
 	// Dynamic are the addresses with a limited lifetime, from DHCP or router
 	// advertisements.
 	Dynamic []netip.Prefix `json:"dynamic_addresses,omitempty"`
+	// Assigned are the link-local IPv6 addresses that this router was told to add. The
+	// others are from the kernel.
+	Assigned []netip.Prefix `json:"-"`
 	// Instance is the routing instance, empty for the default one.
 	Instance string   `json:"instance,omitempty"`
 	VLAN     *VLANTag `json:"vlan,omitempty"`
@@ -226,5 +229,4 @@ type Backend interface {
 	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
-	Pluggables(name string) ([]Pluggable, error)
 }
