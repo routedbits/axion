@@ -111,7 +111,7 @@ func (m *Monitor) Links() ([]Link, error) {
 	defer m.mu.Unlock()
 	for i := range links {
 		l := &links[i]
-		if names := m.classNames[l.Name]; l.Shaping != nil && len(names) == len(l.Shaping.Classes) {
+		if names := m.classNames[l.Name]; l.Shaping != nil && l.Shaping.Shared && len(names) == len(l.Shaping.Classes) {
 			for j := range l.Shaping.Classes {
 				l.Shaping.Classes[j].Name = names[l.Shaping.Classes[j].place]
 			}

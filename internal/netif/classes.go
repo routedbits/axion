@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"syscall"
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netlink/nl"
+	"golang.org/x/sys/unix"
 )
 
 // QueueClass is a part of what an interface sends, with a rate of its own.
@@ -22,34 +25,61 @@ type QueueClass struct {
 
 const (
 	classes    = "htb"
-	classQueue = "fq_codel"
 	classRoot  = 1<<16 | 1
 	firstClass = 1<<16 | 0x10
-	// classMemory limits what waits in each class, in bytes.
-	classMemory = 4 << 20
 	// sharing is how many bytes a class sends before it is the turn of the next one with the
 	// same priority.
 	sharing = 10 * 1514
+
+	// The queue of a class. Cards join packets to up to 64 KiB. On a slow line, all others would
+	// wait while such a one is sent. CAKE splits them, but needs ten times the memory.
+	fairQueue = "fq_codel"
+	slow      = 100e6 // bits per second
+
+	fqCodelMemory  = 9 // TCA_FQ_CODEL_MEMORY_LIMIT
+	cakeMemory     = 10
+	cakeBestEffort = 3 // one class is enough
 )
 
 // ClassID is what packets need as their priority to get into a class, by its place.
 func ClassID(i int) string { return fmt.Sprintf("1:%x", 0x10+i) }
 
+// bytesPerSecond converts a rate. The kernel refuses those whose lower 32 bits are zero.
+func bytesPerSecond(bits uint64) uint64 {
+	n := bits / 8
+	if n > 0 && n%(1<<32) == 0 {
+		n--
+	}
+	return n
+}
+
 // SetClasses limits what an interface sends and shares it among classes. What belongs to none
-// goes to the last one. Nothing is lost if only numbers change. It returns the number of the
-// interface, which another one with the same name does not have.
-func (k Kernel) SetClasses(name string, rate uint64, want []QueueClass) (index int, err error) {
+// goes to the last one. Nothing is lost if only numbers change. Whatever is missing since a
+// crash is added. It returns the number of the interface, which another one with the same name
+// does not have.
+func (Kernel) SetClasses(name string, rate uint64, want []QueueClass) (index int, err error) {
 	err = withLink(name, func(l netlink.Link) error {
 		index = l.Attrs().Index
+		queues, err := listQueues()
+		if err != nil {
+			return err
+		}
 		have, err := classesOn(index)
 		if err != nil {
 			return err
 		}
+		leaves, shared := map[uint32]string{}, false
+		for _, q := range queues {
+			if q.index == index {
+				leaves[q.parent] = q.kind
+				shared = shared || q.parent == netlink.HANDLE_ROOT && q.kind == classes
+			}
+		}
 		root := netlink.NewHtb(netlink.QdiscAttrs{LinkIndex: index, Handle: 1 << 16, Parent: netlink.HANDLE_ROOT})
 		root.Defcls = 0x10 + uint32(len(want)) - 1
-		build := len(have) != len(want)+1
+		build := !shared || len(have) != len(want)+1
 		if build {
-			if len(have) > 0 {
+			if shared {
 				if err := netlink.QdiscDel(root); err != nil {
 					return fmt.Errorf("remove the old queue: %w", err)
 				}
@@ -57,9 +87,9 @@ func (k Kernel) SetClasses(name string, rate uint64, want []QueueClass) (index i
 			if err := netlink.QdiscReplace(root); err != nil {
 				return fmt.Errorf("queue: %w", err)
 			}
-			have = nil // gone with the old queue
+			have, leaves = nil, nil // gone with the old queue
 		}
-		err = k.fillClasses(index, rate, want, have, build)
+		err = fillClasses(index, rate, want, have, leaves)
 		if err != nil && build {
 			err = errors.Join(err, netlink.QdiscDel(root)) // it would stop everything without its classes
 		}
@@ -68,41 +98,85 @@ func (k Kernel) SetClasses(name string, rate uint64, want []QueueClass) (index i
 	return index, err
 }
 
-func (Kernel) fillClasses(index int, rate uint64, want []QueueClass, have map[uint32]*netlink.HtbClass, build bool) error {
-	set := func(handle, parent uint32, c QueueClass) error {
-		if h := have[handle]; h != nil && h.Rate == c.Guaranteed/8 && h.Ceil == c.Maximum/8 && h.Prio == c.Priority {
-			return nil
+func fillClasses(index int, rate uint64, want []QueueClass, have map[uint32]*netlink.HtbClass, leaves map[uint32]string) error {
+	set := func(handle, parent uint32, c QueueClass) (changed bool, err error) {
+		least, most := bytesPerSecond(c.Guaranteed), bytesPerSecond(c.Maximum)
+		if h := have[handle]; h != nil && h.Rate == least && h.Ceil == most && h.Prio == c.Priority {
+			return false, nil
 		}
 		// What may be sent at once: a millisecond of the rate.
-		burst := func(rate uint64) uint32 { return uint32(max(rate/8/1000, 1600)) }
+		burst := func(bytes uint64) uint32 { return uint32(max(bytes/1000, 1600)) }
 		if err := netlink.ClassReplace(netlink.NewHtbClass(netlink.ClassAttrs{LinkIndex: index, Handle: handle, Parent: parent}, netlink.HtbClassAttrs{
-			Rate: c.Guaranteed, Ceil: c.Maximum, Buffer: burst(c.Guaranteed), Cbuffer: burst(c.Maximum), Quantum: sharing, Prio: c.Priority,
+			Rate: least * 8, Ceil: most * 8, Buffer: burst(least), Cbuffer: burst(most), Quantum: sharing, Prio: c.Priority,
 		})); err != nil {
-			return fmt.Errorf("class %s: %w", c.Name, err)
+			return false, fmt.Errorf("class %s: %w", c.Name, err)
 		}
-		return nil
+		return true, nil
 	}
-	if err := set(classRoot, 1<<16, QueueClass{Name: "of the interface", Guaranteed: rate, Maximum: rate}); err != nil {
+	changed, err := set(classRoot, 1<<16, QueueClass{Name: "of the interface", Guaranteed: rate, Maximum: rate})
+	if err != nil {
 		return err
+	}
+	kind := fairQueue
+	if rate < slow {
+		kind = cake
 	}
 	for i, c := range want {
 		handle := uint32(firstClass + i)
-		if err := set(handle, classRoot, c); err != nil {
+		if _, err := set(handle, classRoot, c); err != nil {
 			return err
 		}
-		if !build {
+		if !changed && leaves[handle] == kind {
 			continue
 		}
-		q := netlink.NewFqCodel(netlink.QdiscAttrs{LinkIndex: index, Parent: handle})
-		// Packets may wait for 5 ms, or for as long as it takes to send one.
-		q.Target = uint32(min(max(5000, 1514*8*1_500_000/c.Guaranteed), 100_000))
-		q.Interval = q.Target + 95_000
-		q.MemoryLimit = classMemory
-		if err := netlink.QdiscReplace(q); err != nil {
+		if err := setLeaf(index, handle, kind, rate); err != nil {
 			return fmt.Errorf("queue of class %s: %w", c.Name, err)
 		}
 	}
 	return nil
+}
+
+// setLeaf gives a class its queue, or changes that.
+func setLeaf(index int, class uint32, kind string, rate uint64) error {
+	req := shaperRequest(unix.RTM_NEWQDISC, unix.NLM_F_CREATE|unix.NLM_F_REPLACE|unix.NLM_F_ACK, index, class)
+	req.AddData(nl.NewRtAttr(nl.TCA_KIND, nl.ZeroTerminated(kind)))
+	options := nl.NewRtAttr(nl.TCA_OPTIONS, nil)
+	// No more waits than what the whole line can send in a quarter of a second.
+	memory := uint32(min(max(rate/8/4, 256<<10), 4<<20))
+	if kind == cake {
+		options.AddRtAttr(cakeDiffserv, nl.Uint32Attr(cakeBestEffort))
+		options.AddRtAttr(cakeMemory, nl.Uint32Attr(memory))
+	} else {
+		options.AddRtAttr(fqCodelMemory, nl.Uint32Attr(memory))
+	}
+	req.AddData(options)
+	_, err := req.Execute(unix.NETLINK_ROUTE, 0)
+	return err
+}
+
+// queue is one that the kernel has.
+type queue struct {
+	index  int
+	parent uint32
+	kind   string
+	attrs  map[uint16]syscall.NetlinkRouteAttr
+}
+
+func listQueues() ([]queue, error) {
+	msgs, err := shaperRequest(unix.RTM_GETQDISC, unix.NLM_F_DUMP, 0, netlink.HANDLE_ROOT).Execute(unix.NETLINK_ROUTE, unix.RTM_NEWQDISC)
+	if err != nil {
+		return nil, fmt.Errorf("list queues: %w", err)
+	}
+	out := make([]queue, 0, len(msgs))
+	for _, m := range msgs {
+		tc := nl.DeserializeTcMsg(m)
+		attrs, err := nl.ParseRouteAttrAsMap(m[nl.SizeofTcMsg:])
+		if err != nil {
+			return nil, fmt.Errorf("list queues: %w", err)
+		}
+		out = append(out, queue{int(tc.Ifindex), tc.Parent, strings.TrimRight(string(attrs[nl.TCA_KIND].Value), "\x00"), attrs})
+	}
+	return out, nil
 }
 
 // classesOn lists the classes of an interface by their handle.

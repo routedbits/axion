@@ -225,7 +225,6 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 	s.paragraph(fmt.Sprintf("  Output errors: carrier %d, aborted %d, overrun %d; collisions %d", i.TxCarrier, i.TxAborted, i.TxOverrun, i.Collisions))
 }
 
-// speedName writes a speed like the configuration does.
 // bandwidth writes bits per second as in the configuration.
 func bandwidth(n uint64) string {
 	for _, u := range []struct {
@@ -239,6 +238,7 @@ func bandwidth(n uint64) string {
 	return fmt.Sprint(n)
 }
 
+// speedName writes a speed like the configuration does.
 func speedName(mbps int) string {
 	if mbps < 1000 {
 		return fmt.Sprintf("%dm", mbps)

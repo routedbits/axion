@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/nft"
@@ -33,10 +34,12 @@ class-of-service { interface eth0 { class voice { dscp [ ef cs5 ]; guaranteed-ra
   interface eth0.5 { class voice { dscp ef; } class other { guaranteed-rate 4m; } } }`))
 	testutil.WantErrors(t, validate(`interfaces { eth0 { shaping-rate 10m; } eth1; eth3 { shaping-rate 10m; } }
 class-of-service { interface eth1 { class a; } interface eth2 { class a; } interface eth3; interface eth0 {
-  class a { dscp [ ef cs6 ]; guaranteed-rate 5m; maximum-rate 4m; } class b { dscp ef; guaranteed-rate 4m; maximum-rate 11m; }
+  class a { dscp ef; guaranteed-rate 5m; maximum-rate 4m; } class b { dscp ef; guaranteed-rate 4m; maximum-rate 11m; }
   class control { dscp af41; } class other { dscp af42; } class c; class d; } }`),
-		"eth1: needs a shaping-rate", "eth2: the interface is not configured", "eth3: needs at least one class", "class a: dscp cs6 is for routing protocols", "class a: the maximum-rate is below",
+		"eth1: needs a shaping-rate", "eth2: the interface is not configured", "eth3: needs at least one class", "class a: the maximum-rate is below",
 		"dscp ef is in class a and class b", "class b: the maximum-rate is above", "class control: this name is reserved", "class other is for everything else", "class c and class d have no dscp", "more than 85 %")
+	testutil.WantErrors(t, validate(`interfaces { eth0 { shaping-rate 64k; } } class-of-service { interface eth0 { class a { dscp ef; } class b { dscp af41; }
+  class c { dscp af42; } class d { dscp af43; } class e { dscp af31; } class f { dscp af32; } class g { dscp af33; } } }`), "the shaping-rate is too low")
 }
 
 // TestShare fills a line and looks at who gets what.
@@ -91,9 +94,9 @@ func TestShare(t *testing.T) {
 		}
 		return out
 	}
-	dial := func(to string, dscp int) net.Conn {
+	dial := func(to, port string, dscp int) net.Conn {
 		t.Helper()
-		c, err := net.Dial("udp", net.JoinHostPort(to, "9"))
+		c, err := net.Dial("udp", net.JoinHostPort(to, port))
 		check(err)
 		t.Cleanup(func() { _ = c.Close() })
 		raw, err := c.(*net.UDPConn).SyscallConn()
@@ -115,7 +118,7 @@ func TestShare(t *testing.T) {
 		var all sync.WaitGroup
 		for _, to := range []string{"10.9.68.2", "2001:db8:68::2"} {
 			for _, d := range dscp {
-				c := dial(to, d)
+				c := dial(to, "9", d)
 				all.Go(func() {
 					for time.Since(start) < 2*time.Second {
 						_, _ = c.Write(make([]byte, 1200))
@@ -123,9 +126,9 @@ func TestShare(t *testing.T) {
 				})
 			}
 		}
-		bgp := dial("10.9.68.2", 48)
+		bfd := dial("10.9.68.2", "3784", 48)
 		for time.Since(start) < 1800*time.Millisecond {
-			_, _ = bgp.Write(make([]byte, 100))
+			_, _ = bfd.Write(make([]byte, 100))
 			time.Sleep(20 * time.Millisecond)
 		}
 		after, took := now(), time.Since(start).Seconds()
@@ -145,9 +148,12 @@ func TestShare(t *testing.T) {
 			t.Errorf("%s: %.1f Mbit/s, not %.1f", what, got/1e6, want/1e6)
 		}
 	}
-	got := fill(34, 8, 0)
+	got := fill(34, 8, 0, 48) // with a mark that anybody can set
 	t.Logf("a full line: %v", got)
 	near("limited", got["bulk"], 2e6) // although it goes first
+	if got[control] > 2e5 {
+		t.Errorf("others are in the class of routing protocols: %v", got)
+	}
 	if got["gold"] < 4.9e6 {
 		t.Errorf("guaranteed 5 Mbit/s, got %.1f", got["gold"]/1e6)
 	}
@@ -192,6 +198,96 @@ func TestShare(t *testing.T) {
 	check(k.SetShaping("eth68", 0))
 	if c := now(); len(c) > 0 {
 		t.Errorf("still shaped: %+v", c)
+	}
+}
+
+// TestOwner changes between the queues of both packages, as commits and rollbacks do, and
+// starts from what a crash leaves.
+func TestOwner(t *testing.T) {
+	testutil.RequireNamespace(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := netif.Kernel{}
+	check(netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth66"}, PeerName: "eth67"}))
+	t.Cleanup(func() { _ = k.Delete("eth66") })
+	card, err := netlink.LinkByName("eth66")
+	check(err)
+	index := card.Attrs().Index
+	monitor := netif.NewMonitor(k)
+	ifs := interfaces.Feature{Net: k, Shared: map[string]bool{}, SetDHCP: func([]dhcp.Client) error { return nil }}
+	f := New(k, nft.Exec, monitor.NameClasses)
+	t.Cleanup(func() { _ = f.Apply(context.Background(), parse(t, "")) })
+	apply := func(text, want string) {
+		t.Helper()
+		c := parse(t, text)
+		check(f.Check(t.Context(), c))
+		check(ifs.Apply(t.Context(), c))
+		check(f.Apply(t.Context(), c))
+		links, err := monitor.Links()
+		check(err)
+		var got []string
+		for _, l := range links {
+			if l.Name == "eth66" && l.Shaping != nil {
+				for _, x := range l.Shaping.Classes {
+					got = append(got, x.Name)
+				}
+			}
+		}
+		slices.Sort(got)
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s: classes %q", text, got)
+		}
+	}
+	// queues lists the kinds of those in classes.
+	queues := func() (kinds []string) {
+		t.Helper()
+		all, err := netlink.QdiscList(card)
+		check(err)
+		for _, q := range all {
+			if q.Attrs().Parent != netlink.HANDLE_ROOT {
+				kinds = append(kinds, q.Type())
+			}
+		}
+		return kinds
+	}
+	const (
+		with    = "interfaces { eth66 { shaping-rate 10m; } } class-of-service { interface eth66 { class gold { dscp ef; } } }"
+		without = "interfaces { eth66 { shaping-rate 10m; } }"
+		plain   = "background normal video voice"
+	)
+	apply(with, "control gold other")
+	apply(without, plain)
+	apply(with, "control gold other")
+	apply(strings.Replace(with, "gold", "silver", 1), "control other silver")
+	apply(strings.Replace(with, "shaping-rate", "disable; shaping-rate", 1), plain)
+	apply(with, "control gold other")
+	apply("interfaces { eth66; }", "")
+
+	apply(with, "control gold other")
+	check(netlink.QdiscDel(&netlink.GenericQdisc{QdiscAttrs: netlink.QdiscAttrs{LinkIndex: index, Parent: netlink.MakeHandle(1, 0x12)}, QdiscType: "cake"}))
+	apply(with, "control gold other")
+	if got := queues(); !slices.Equal(got, []string{"cake", "cake", "cake"}) {
+		t.Errorf("after a crash: %v", got)
+	}
+	for _, text := range []string{with, "interfaces { eth66; }"} {
+		check(k.SetShaping("eth66", 0))
+		check(netlink.QdiscReplace(netlink.NewHtb(netlink.QdiscAttrs{LinkIndex: index, Handle: 1 << 16, Parent: netlink.HANDLE_ROOT})))
+		want := ""
+		if text == with {
+			want = "control gold other"
+		}
+		apply(text, want)
+	}
+
+	// Fast lines get the small queue, also if they were slow. The kernel refuses this number.
+	apply(with, "control gold other")
+	apply(strings.Replace(with, "10m", "34359738368", 1), "control gold other")
+	if got := queues(); !slices.Equal(got, []string{"fq_codel", "fq_codel", "fq_codel"}) {
+		t.Errorf("a fast line: %v", got)
 	}
 }
 

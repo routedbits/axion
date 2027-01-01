@@ -3,9 +3,7 @@ package netif
 import (
 	"cmp"
 	"encoding/binary"
-	"fmt"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -21,6 +19,8 @@ type Shaping struct {
 	Queued  uint64 `json:"queued_bytes"`
 	// Classes are in the order of their importance, the least one first.
 	Classes []ShapingClass `json:"classes,omitempty"`
+	// Shared means that SetClasses has made it, and not SetShaping.
+	Shared bool `json:"-"`
 }
 
 // ShapingClass is traffic that the queue treats alike, by its DSCP.
@@ -61,9 +61,9 @@ const (
 	cakeTinDelay   = 19 // TCA_CAKE_TIN_STATS_AVG_DELAY_US
 )
 
-func shaperRequest(command, flags, index int) *nl.NetlinkRequest {
+func shaperRequest(command, flags, index int, parent uint32) *nl.NetlinkRequest {
 	req := nl.NewNetlinkRequest(command, flags)
-	req.AddData(&nl.TcMsg{Family: nl.FAMILY_ALL, Ifindex: int32(index), Parent: netlink.HANDLE_ROOT})
+	req.AddData(&nl.TcMsg{Family: nl.FAMILY_ALL, Ifindex: int32(index), Parent: parent})
 	return req
 }
 
@@ -74,7 +74,7 @@ func (Kernel) SetShaping(name string, rate uint64) error {
 		if rate == 0 {
 			command, flags = unix.RTM_DELQDISC, unix.NLM_F_ACK // the default queue returns
 		}
-		req := shaperRequest(command, flags, l.Attrs().Index)
+		req := shaperRequest(command, flags, l.Attrs().Index, netlink.HANDLE_ROOT)
 		if rate > 0 {
 			req.AddData(nl.NewRtAttr(nl.TCA_KIND, nl.ZeroTerminated(cake)))
 			options := nl.NewRtAttr(nl.TCA_OPTIONS, nil)
@@ -89,30 +89,24 @@ func (Kernel) SetShaping(name string, rate uint64) error {
 
 // shapers lists the queues made by SetShaping and SetClasses by the index of the interface.
 func shapers() (map[int]*Shaping, error) {
-	msgs, err := shaperRequest(unix.RTM_GETQDISC, unix.NLM_F_DUMP, 0).Execute(unix.NETLINK_ROUTE, unix.RTM_NEWQDISC)
+	all, err := listQueues()
 	if err != nil {
-		return nil, fmt.Errorf("list queues: %w", err)
+		return nil, err
 	}
-	out := map[int]*Shaping{}
-	shared, queues := map[int]bool{}, map[int]map[uint32]ShapingClass{}
-	for _, m := range msgs {
-		tc := nl.DeserializeTcMsg(m)
-		attrs, err := nl.ParseRouteAttrAsMap(m[nl.SizeofTcMsg:])
-		if err != nil {
-			return nil, fmt.Errorf("list queues: %w", err)
-		}
-		kind := strings.TrimRight(string(attrs[nl.TCA_KIND].Value), "\x00")
-		if kind == classQueue && tc.Parent >= firstClass && tc.Parent>>16 == 1 {
-			if queues[int(tc.Ifindex)] == nil {
-				queues[int(tc.Ifindex)] = map[uint32]ShapingClass{}
+	out, inClasses := map[int]*Shaping{}, map[int]map[uint32]ShapingClass{}
+	for _, q := range all {
+		if q.parent >= firstClass && q.parent>>16 == 1 {
+			if inClasses[q.index] == nil {
+				inClasses[q.index] = map[uint32]ShapingClass{}
 			}
-			queues[int(tc.Ifindex)][tc.Parent] = queueOf(attrs[nl.TCA_STATS2].Value)
+			inClasses[q.index][q.parent] = queueOf(q.attrs[nl.TCA_STATS2].Value)
 		}
-		if tc.Parent != netlink.HANDLE_ROOT || kind != cake && kind != classes {
+		if q.parent != netlink.HANDLE_ROOT || q.kind != cake && q.kind != classes {
 			continue
 		}
-		if shared[int(tc.Ifindex)] = kind == classes; kind == classes {
-			out[int(tc.Ifindex)] = &Shaping{Queued: queueOf(attrs[nl.TCA_STATS2].Value).Queued}
+		attrs := q.attrs
+		if q.kind == classes {
+			out[q.index] = &Shaping{Shared: true, Queued: queueOf(attrs[nl.TCA_STATS2].Value).Queued}
 			continue
 		}
 		s := &Shaping{}
@@ -121,15 +115,15 @@ func shapers() (map[int]*Shaping, error) {
 		}
 		// struct gnet_stats_queue: qlen, backlog, drops, ...
 		if o, err := nl.ParseRouteAttrAsMap(attrs[nl.TCA_STATS2].Value); err == nil && len(o[nl.TCA_STATS_QUEUE].Value) >= 12 {
-			q := o[nl.TCA_STATS_QUEUE].Value
-			s.Queued, s.Dropped = uint64(binary.NativeEndian.Uint32(q[4:])), uint64(binary.NativeEndian.Uint32(q[8:]))
+			b := o[nl.TCA_STATS_QUEUE].Value
+			s.Queued, s.Dropped = uint64(binary.NativeEndian.Uint32(b[4:])), uint64(binary.NativeEndian.Uint32(b[8:]))
 			s.Classes = classesOf(o[nl.TCA_STATS_APP].Value)
 		}
-		out[int(tc.Ifindex)] = s
+		out[q.index] = s
 	}
 	for index, s := range out {
-		if shared[index] {
-			if err := s.addClasses(index, queues[index]); err != nil {
+		if s.Shared {
+			if err := s.addClasses(index, inClasses[index]); err != nil {
 				return nil, err
 			}
 		}

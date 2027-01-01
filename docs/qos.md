@@ -464,15 +464,18 @@ firewall {
   `maximum-rate`, or it can take all that is left.
 * Packets with other marks, or none, are in the class `other`. To set its rates, make a class
   without `dscp`, of any name.
-* **Routing protocols have a class of their own**, `control`, with the marks `cs6` and `cs7`
-  and what finds the neighbors on the network (ARP). It goes first, gets 5 %, and never more
-  than 25 %, so that nobody can take the line with these marks.
+* **The router has a class of its own**, `control`, for the BGP, BFD, neighbor discovery and
+  ARP that it sends itself. It goes first, gets 5 %, and never more than 25 %. Nobody else gets
+  into it, whatever the mark: forwarded packets with `cs6` or `cs7` are in `other`, or in the
+  class that has these marks.
 * The guaranteed rates together can be up to 85 % of the `shaping-rate`.
 * Within a class, connections share the rate fairly.
 * An interface can have up to 8 classes. A card with classes also sees what its units send,
   and units can have their own in addition.
-* A change of rates or priorities loses no packets. If the number of classes changes, those
-  that wait are lost.
+* In a container on a host with an older Linux, such as 6.1, what units with two VLAN tags send
+  is in `other` on the card. Make the classes on these units instead.
+* A change of rates or priorities loses no packets. If classes are added, removed or renamed,
+  those that wait are lost and the counters start again.
 
 `show interfaces` has the classes with their rates:
 
