@@ -3,6 +3,14 @@
 For whoever builds the images. To install a new image on a router, see
 [Upgrade](operations.md#upgrade).
 
+* [What is locked](#what-is-locked): versions of everything that ships
+* [Is anything vulnerable?](#is-anything-vulnerable): the audit
+* [Update](#update): move the versions
+* [Testing an upgrade](#testing-an-upgrade): from an older image
+* [Pull requests](#pull-requests): what GitHub checks
+* [Release](#release): how a version is published
+* [Replace the signing key](#replace-the-signing-key): if it is lost or stolen
+
 ## What is locked
 
 The same commit always builds from the same parts:

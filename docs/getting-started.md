@@ -1,5 +1,12 @@
 # Getting started
 
+From the source to a router that can be reached.
+
+* [Build](#build): the images
+* [Boot and install](#boot-and-install): from the ISO, or a finished disk
+* [First configuration](#first-configuration): an address, a user, SSH
+* [Commit and rollback](#commit-and-rollback): and how not to lock yourself out
+
 ## Build
 
 You need Docker and make.
@@ -155,7 +162,7 @@ candidate: look at it with `show | compare`, change it further if you want, and
 `commit`. That is a new commit, so nothing is ever lost by going back.
 
 Commits are kept on the router. To keep them [in a git
-repository](management.md#backup-to-git) as well takes a few lines.
+repository](backup.md) as well takes a few lines.
 
 Until then, the prompt of configuration mode shows how much time is left.
 

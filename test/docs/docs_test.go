@@ -7,12 +7,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	manual "github.com/routedbits/axion/docs"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,12 +65,30 @@ func TestCommandReference(t *testing.T) {
 	generated(t, "cli.md", "# Command reference\n\nCommands can be shortened as long as they are unique. Commands with JSON take `| display json`.\n"+cli.Reference())
 }
 
+// guides explain the statements that the reference only lists.
+var guides = map[string][]string{
+	"firewall": {"firewall"}, "nat": {"nat"}, "interfaces": {"interfaces", "addresses", "bridges", "tunnels"}, "class-of-service": {"qos"},
+	"routing-options": {"static", "bgp", "policy"}, "policy-options": {"policy"}, "protocols": {"bgp", "vrrp", "addresses", "interfaces"}, "routing-instances": {"vrf"},
+	"system": {"management", "certificates", "backup", "operations"}, "telemetry": {"monitoring"}, "dns": {"dns"},
+}
+
 func TestConfigurationReference(t *testing.T) {
 	_, n := all(t)
 	var b strings.Builder
 	b.WriteString("# Configuration reference\n\n`<...>` stands for a value, `[ ... ]` for one or more. **!** marks what must be set.\n")
 	for _, top := range n.Children {
-		fmt.Fprintf(&b, "\n## %s\n\n%s.\n\n| Statement | Meaning |\n|---|---|\n", top.Name, top.Help)
+		var links []string
+		for _, name := range guides[top.Name] {
+			i := slices.IndexFunc(manual.Pages(), func(p manual.Page) bool { return p.Name == name })
+			if i < 0 {
+				t.Fatalf("there is no page %s", name)
+			}
+			links = append(links, fmt.Sprintf("[%s](../%s.md)", manual.Pages()[i].Title, name))
+		}
+		if len(links) == 0 {
+			t.Errorf("no page explains %s", top.Name)
+		}
+		fmt.Fprintf(&b, "\n## %s\n\n%s. Explained in %s.\n\n| Statement | Meaning |\n|---|---|\n", top.Name, top.Help, strings.Join(links, ", "))
 		describe(&b, top, "", true)
 	}
 	generated(t, "configuration.md", b.String())
@@ -161,19 +181,104 @@ func TestExamples(t *testing.T) {
 	}
 }
 
-var link = regexp.MustCompile(`\]\(([^)#:]+)(#[^)]*)?\)`)
+var (
+	link    = regexp.MustCompile(`\]\(([^)#:]*)(?:#([^)]*))?\)`)
+	heading = regexp.MustCompile(`^(#+) (.+)$`)
+	noSlug  = regexp.MustCompile(`[^\p{L}\p{N} _-]`)
+)
+
+type section struct {
+	level  int
+	name   string
+	anchor string // as GitHub makes it
+	line   int
+}
+
+func sections(text string) (out []section) {
+	code := false
+	seen := map[string]int{}
+	for i, l := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			code = !code
+		}
+		m := heading.FindStringSubmatch(l)
+		if code || m == nil {
+			continue
+		}
+		a := strings.ReplaceAll(strings.ToLower(noSlug.ReplaceAllString(m[2], "")), " ", "-")
+		n := seen[a]
+		if seen[a]++; n > 0 {
+			a = fmt.Sprintf("%s-%d", a, n)
+		}
+		out = append(out, section{len(m[1]), m[2], a, i})
+	}
+	return out
+}
+
+func markdown(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, pattern := range []string{"*.md", "docs/*.md", "docs/reference/*.md"} {
+		l, _ := filepath.Glob(root + pattern)
+		for _, path := range l {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[path] = string(b)
+		}
+	}
+	return out
+}
 
 func TestLinks(t *testing.T) {
-	docs, _ := filepath.Glob(root + "docs/*.md")
-	for _, path := range append(docs, root+"README.md", root+"AGENTS.md") {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range link.FindAllStringSubmatch(string(b), -1) {
-			if _, err := os.Stat(filepath.Join(filepath.Dir(path), m[1])); err != nil {
-				t.Errorf("%s: broken link %s", path, m[1])
+	pages := markdown(t)
+	for path, text := range pages {
+		for _, m := range link.FindAllStringSubmatch(text, -1) {
+			to := path
+			if m[1] != "" {
+				to = filepath.Join(filepath.Dir(path), m[1])
 			}
+			if _, err := os.Stat(to); err != nil {
+				t.Errorf("%s: broken link %s", path, m[1])
+				continue
+			}
+			if m[2] == "" || !strings.HasSuffix(to, ".md") {
+				continue
+			}
+			if !slices.ContainsFunc(sections(pages[to]), func(s section) bool { return s.anchor == m[2] }) {
+				t.Errorf("%s: %s has no section #%s", path, to, m[2])
+			}
+		}
+	}
+}
+
+// TestContents: a page with several sections lists all of them at its top, in their order.
+func TestContents(t *testing.T) {
+	for path, text := range markdown(t) {
+		if !strings.HasPrefix(path, root+"docs/") || strings.Contains(path, "reference") {
+			continue
+		}
+		var want []string
+		first := 0
+		for _, s := range sections(text) {
+			if s.level == 2 {
+				if want = append(want, s.anchor); first == 0 {
+					first = s.line
+				}
+			}
+		}
+		if len(want) < 4 {
+			continue
+		}
+		var got []string
+		for _, l := range strings.Split(text, "\n")[:first] {
+			if m := link.FindStringSubmatch(l); m != nil && m[1] == "" && strings.HasPrefix(l, "* [") {
+				got = append(got, m[2])
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the list at its top has %q, the sections are %q", path, got, want)
 		}
 	}
 }

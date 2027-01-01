@@ -10,7 +10,7 @@ curl --cacert edge1.pem -H "Authorization: Bearer $TOKEN" $AXION/v1/bgp/sessions
 ```
 
 The certificate is self-signed unless you
-[configure one](management.md#certificates). Fetch it once, compare its SHA-256
+[configure one](certificates.md). Fetch it once, compare its SHA-256
 fingerprint with `show system`, then trust exactly this one with `--cacert`.
 
 A token comes from `request api-token` and stays valid until it is removed from
@@ -101,7 +101,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/offloads` | read-only | What network cards do by themselves, their queues and interrupts. `?interface=eth0` for one |
 | `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
-| `GET /v1/mac-addresses` | read-only | Hosts behind the members of [bridges](interfaces.md#bridges) and the ends of [VXLAN](interfaces.md#vxlan). `interface` is a member or bridge, `mac` an address |
+| `GET /v1/mac-addresses` | read-only | Hosts behind the members of [bridges](bridges.md#bridges) and the ends of [VXLAN](tunnels.md#vxlan). `interface` is a member or bridge, `mac` an address |
 | `GET /v1/sflow` | read-only | Samples of the traffic that were taken, sent and lost |
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
 | `GET /v1/dns` | read-only | DNS servers and their zones: state, checksums, keys |

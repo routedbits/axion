@@ -3,6 +3,13 @@
 A policy is a list of terms. A route goes through them in order until one
 accepts or rejects it. If none does, the next policy in `import` or `export` is
 tried, and after the last one the route is rejected.
+All statements are in the [reference](reference/configuration.md#policy-options).
+
+* [Parameters and variables](#parameters-and-variables): one policy for many neighbors
+* [Conditions](#conditions): what a term can ask for
+* [Communities](#communities): set, add, remove
+* [Actions](#actions): what a term can change
+* [What the kernel gets](#what-the-kernel-gets): a policy for it, and a check for wrong routes
 
 ```
 policy-statement NAME {

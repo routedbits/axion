@@ -1,6 +1,7 @@
 # Static routes
 
 IPv4 and IPv6 routes are in the same place; the prefix tells which one it is.
+All statements are in the [reference](reference/configuration.md#routing-options).
 
 ```axion
 interfaces {
@@ -58,7 +59,7 @@ set routing-options static ::/0 interface eth0
 * Routes of a VRF are below `routing-instances <name> routing-options static`, see
   [Routing instances](vrf.md).
 * A default route from DHCP or router advertisements needs no static one, see
-  [Interfaces](interfaces.md#addresses-from-the-provider).
+  [Addresses](addresses.md#addresses-from-the-provider).
 * BGP announces static routes only if an export policy accepts them:
   `from protocol static`, see [Policy](policy.md).
 

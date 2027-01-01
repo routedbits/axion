@@ -1,5 +1,14 @@
 # Firewall
 
+The router protects itself without any configuration. Filters decide about everything else.
+All statements are in the [reference](reference/configuration.md#firewall).
+
+* [What is protected without any configuration](#what-is-protected-without-any-configuration): the router itself
+* [Filters](#filters): terms, and where they apply
+* [Source addresses that cannot be right](#source-addresses-that-cannot-be-right): drop forged packets
+* [State](#state): counters, and what was dropped
+* [Under attack](#under-attack): what helps
+
 ## What is protected without any configuration
 
 Packets to the router itself pass the *control plane protection* before any
@@ -26,7 +35,7 @@ have your own DNS name for a neighbor that changes its address, there is no way
 around a `listen-range`.
 
 **Packets between the members of a bridge are not filtered**, only those that the router
-routes. See [Bridges](interfaces.md#bridges).
+routes. See [Bridges](bridges.md#bridges).
 
 **Traffic that passes through the router is not affected.** It is forwarded unless
 a `forward` filter of yours stops it. It is not tracked as

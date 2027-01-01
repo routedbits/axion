@@ -3,6 +3,13 @@
 Axion is a small, immutable software router for x86-64. The goals,
 in priority order: correct and recoverable, small (disk and RAM), easy to extend.
 
+* [Decisions](#decisions): what was chosen, and why
+* [Image and disk](#image-and-disk): slots, upgrades
+* [Management plane](#management-plane): from a statement to the kernel
+* [Running system](#running-system): what fails alone, and who is root
+* [Variants](#variants): other ways to run it
+* [Deliberately not included](#deliberately-not-included): and why
+
 ## Decisions
 
 | Topic | Choice | Alternatives and why not |
