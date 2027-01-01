@@ -10,15 +10,12 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/client"
-	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/maintenance"
 )
 
 var (
 	maintenanceOptions = options{{name: "neighbor", value: "<address|prefix>", help: "Only this BGP neighbor or listen-range, instead of the whole router",
-		dynamic: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
-			return completeNeighbor(s, ctx, args)
-		}}, instanceOption}
+		dynamic: completeNeighbor}, instanceOption}
 	startOptions = append(options{
 		{name: "minutes", value: "<number>", help: "End by itself after this time"},
 		{name: "text", value: "<text>", help: "Reason for the log, and for the neighbors when their sessions are closed"},
