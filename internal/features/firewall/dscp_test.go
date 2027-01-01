@@ -42,7 +42,7 @@ func TestMarks(t *testing.T) {
   term video { from { dscp ef; destination-port 5060; protocol udp; family inet6; } then { dscp af41; accept; } }
   term calls-are-done { from dscp ef; then accept; }
   term rest { then { dscp cs1; accept; } } } }`)))
-	t.Cleanup(func() { _ = New(nft.Exec).Apply(t.Context(), parse(t, "")) })
+	t.Cleanup(func() { unload(t) })
 	count := func(class string) uint64 {
 		t.Helper()
 		links, err := k.Links()
