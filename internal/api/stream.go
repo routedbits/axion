@@ -373,6 +373,9 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/probe", auth.Operator, s.probe)
 	s.route(mux, "GET /v1/capture", auth.Operator, s.capture)
 	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
+	s.route(mux, "GET /v1/offloads", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Status.Offloading(r.URL.Query().Get("interface"))
+	})
 	s.route(mux, "GET /v1/pluggables", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Status.Pluggables(r.URL.Query().Get("interface"), true)
 	})
