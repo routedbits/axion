@@ -153,6 +153,16 @@ func devices(c *config.Node) (out []Interface) {
 	return out
 }
 
+// OuterDevices lists the devices that only exist to carry units with two tags.
+func OuterDevices(c *config.Node) (out []string) {
+	for _, i := range devices(c) {
+		if i.Node == nil {
+			out = append(out, i.Name)
+		}
+	}
+	return out
+}
+
 func outerTag(tags *config.Node) netif.OuterTag {
 	id, tagged := strings.CutPrefix(tags.Str("outer"), tpidDot1AD+".")
 	n, _ := strconv.Atoi(id) // valid by its type
