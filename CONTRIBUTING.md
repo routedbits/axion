@@ -26,6 +26,9 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
   give away under it.
 * **One subject per pull request.** The title follows the rules for commit messages, because
   the release notes are made of titles. Say what a user notices, and how you tested it.
+* **Test before you open a pull request**: `make lint test` has to pass on your machine, or
+  `go test ./test/docs` if only documentation changes. The checks on GitHub are there to confirm
+  it, not to find out. Say what you could not run, such as virtual machines.
 * **Ask first** in an issue if a change is large, breaks existing configurations or adds a
   dependency.
 * **One part must not take others down.** Background work runs under `internal/supervise`, and says
