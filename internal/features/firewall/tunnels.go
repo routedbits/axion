@@ -31,8 +31,10 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	var source strings.Builder
 	tunnels := interfaces.Outers(root)
 	for _, t := range tunnels {
+		// Only these: if the packets go through another tunnel, the ones that
+		// carry them there get a copy of the mark.
 		for _, a := range t.Sources {
-			fmt.Fprintf(&source, "\t\tmeta mark %#x %s saddr set %s\n", t.Mark(), map[bool]string{true: "ip", false: "ip6"}[a.Is4()], a)
+			fmt.Fprintf(&source, "\t\tmeta l4proto udp meta mark %#x %s saddr set %s\n", t.Mark(), map[bool]string{true: "ip", false: "ip6"}[a.Is4()], a)
 		}
 	}
 	if source.Len() > 0 {
