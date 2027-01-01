@@ -163,7 +163,7 @@ func TestRoutes(t *testing.T) {
 		{Prefix: "2001:db8::/48", Active: true, Type: "unicast", Protocol: "device", Preference: 240, NextHops: []string{"dev eth0"}, Age: "00:49:12.886"},
 	}
 	for _, r := range got.Routes {
-		r.session, r.metric = "", ""
+		r.session, r.metric, r.origin = "", "", ""
 	}
 	if !reflect.DeepEqual(got.Routes, want) {
 		for _, r := range got.Routes {
@@ -198,7 +198,7 @@ protocol bgp b { local 127.0.0.2 port 17904 as 65001; neighbor 127.0.0.1 port 17
 	if len(l) != 1 {
 		t.Fatalf("routes: %+v", l)
 	}
-	l[0].Age, l[0].session, l[0].metric = "", "", ""
+	l[0].Age, l[0].session, l[0].metric, l[0].origin = "", "", "", ""
 	want := &Route{Prefix: "10.0.0.0/8", Type: "unreachable", Protocol: "BGP", Preference: 100, From: "127.0.0.2", NextHops: []string{}, ASPath: "65009 65010",
 		Origin: "EGP", LocalPref: "300", MED: "50", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", BGPNextHop: "127.0.0.2", ResolvedVia: "127.0.0.2"}
 	want.Active = l[0].Active

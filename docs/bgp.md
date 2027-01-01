@@ -449,7 +449,7 @@ show route after 10.0.0.0/8    routes behind a prefix
 monitor bgp                    sessions and update rates, live
 ```
 
-### Why a route is not used
+### Why a route is not the active one
 
 `show route 192.0.2.1 detail` tells for each path that is not active what the active one is better
 at, as `Inactive reason`. Paths are compared in this order, and the first difference decides:
@@ -468,11 +468,19 @@ at, as `Inactive reason`. Paths are compared in this order, and the first differ
 12. Shorter cluster list
 13. Lower address of the neighbor
 
-The reason is missing if only some of the routes are asked for, such as those of one neighbor.
-In the API and JSON it is `inactive_reason`.
+With `multipath` in `routing-options forwarding-table`, paths also carry traffic that differ from
+the active one only in AIGP or in 11 to 13. They are shown as not active nevertheless.
 
-With RPKI servers, `RPKI` is the state of the path, for an address or a prefix without `orlonger`.
-It is also there for `show route filtered` and the routes of a neighbor.
+The reason is missing where it is not certain: if only some of the routes are asked for, such as
+those of one neighbor, if the session is down, if both paths are from the same neighbor, or if an
+AS path is too long to be shown.
+
+With RPKI servers, `RPKI` tells whether the origin of a path is valid. It is there if one address
+or prefix is asked for, without `orlonger`.
+
+In the API and JSON, these are `inactive_reason` and `rpki`. The reasons there are, in the order
+above: `preference`, `next-hop`, `stale`, `local-preference`, `aigp`, `as-path-length`, `origin`,
+`metric`, `external`, `igp-metric`, `router-id`, `cluster-list-length` and `neighbor-address`.
 
 ### Find routes
 

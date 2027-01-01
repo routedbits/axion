@@ -3,7 +3,6 @@ package bird
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"net/netip"
@@ -33,11 +32,8 @@ const (
 // fromBGP is the Protocol of routes from BGP.
 const fromBGP = "BGP"
 
-// staleCommunity marks routes of a neighbor that is gone (RFC 9494).
-const staleCommunity = "65535:6"
-
 // explain sets the reasons. The routes must include all to each of their prefixes.
-func (d Daemon) explain(ctx context.Context, routes []*Route) error {
+func (d Daemon) explain(ctx context.Context, routes []*Route) {
 	var sessions map[string]*Session // not always needed
 	for len(routes) > 0 {
 		n := slices.IndexFunc(routes, func(r *Route) bool { return r.Prefix != routes[0].Prefix })
@@ -59,7 +55,7 @@ func (d Daemon) explain(ctx context.Context, routes []*Route) error {
 				if sessions == nil {
 					l, err := d.Sessions(ctx)
 					if err != nil {
-						return err
+						return
 					}
 					sessions = map[string]*Session{}
 					for _, s := range l {
@@ -71,7 +67,6 @@ func (d Daemon) explain(ctx context.Context, routes []*Route) error {
 			r.InactiveReason = why
 		}
 	}
-	return nil
 }
 
 // decide returns the first reason that makes a difference. It is empty if there is none, or if
@@ -94,6 +89,23 @@ type step struct {
 	order  int
 }
 
+// unknown is an order that gives no reason.
+const unknown = 1
+
+// cut is the end of a path that was too long for BIRD to write.
+const cut = "..."
+
+func comparePaths(active, other string) int {
+	a, b := pathLength(active), pathLength(other)
+	switch {
+	case strings.HasSuffix(other, cut) && !strings.HasSuffix(active, cut) && a < b:
+		return -1 // and even more so with the rest
+	case strings.HasSuffix(other, cut), strings.HasSuffix(active, cut):
+		return unknown
+	}
+	return cmp.Compare(a, b)
+}
+
 // compare looks at what the routes themselves tell.
 func compare(active, r *Route) (reason string, undecided bool) {
 	if reason, same := decide([]step{{ByPreference, cmp.Compare(r.Preference, active.Preference)}}); !same {
@@ -109,17 +121,20 @@ func compare(active, r *Route) (reason string, undecided bool) {
 		return 0
 	}
 	unreachable := func(r *Route) int { return no(r.Type == "unreachable") }
-	stale := func(r *Route) int { return no(slices.Contains(strings.Fields(r.Communities), staleCommunity)) }
 	steps := []step{
 		{ByNextHop, unreachable(active) - unreachable(r)},
-		{ByStale, stale(active) - stale(r)},
+		{ByStale, no(active.stale) - no(r.stale)},
 		{ByLocalPreference, cmp.Compare(number(r.LocalPref, 100), number(active.LocalPref, 100))},
 		{ByAIGP, cmp.Compare(active.aigp(), r.aigp())},
-		{ByPathLength, cmp.Compare(pathLength(active.ASPath), pathLength(r.ASPath))},
+		{ByPathLength, comparePaths(active.ASPath, r.ASPath)},
 		{ByOrigin, slices.Index(origins, active.Origin) - slices.Index(origins, r.Origin)},
 	}
-	if firstAS(active.ASPath) == firstAS(r.ASPath) { // else it means nothing
-		steps = append(steps, step{ByMED, cmp.Compare(number(active.MED, 0), number(r.MED, 0))})
+	if from := firstAS(active.ASPath); from == firstAS(r.ASPath) { // else it means nothing
+		med := cmp.Compare(number(active.MED, 0), number(r.MED, 0))
+		if from == "" && med != 0 {
+			med = unknown // BIRD takes the local AS of the session, which is not known here
+		}
+		steps = append(steps, step{ByMED, med})
 	}
 	return decide(steps)
 }
@@ -211,36 +226,26 @@ func firstAS(path string) string {
 
 // validate sets the RPKI state of routes, if there are RPKI servers. It asks BIRD once for each
 // prefix and origin, so it is for few routes only.
-func (d Daemon) validate(ctx context.Context, routes []*Route) error {
+func (d Daemon) validate(ctx context.Context, routes []*Route) {
 	known := map[string]string{}
 	for _, r := range routes {
 		p, err := netip.ParsePrefix(r.Prefix)
 		if r.Protocol != fromBGP || err != nil {
 			continue
 		}
-		f := strings.Fields(r.ASPath)
-		origin := uint64(0) // what BIRD takes for an empty path, and one that ends in a set
-		if len(f) > 0 && !strings.HasSuffix(f[len(f)-1], "}") && !strings.HasSuffix(f[len(f)-1], "})") {
-			origin, _ = strconv.ParseUint(strings.Trim(f[len(f)-1], "()"), 10, 32)
-		}
-		question := fmt.Sprintf("eval roa_check(%s, %s, %d)", originTable(p.Addr().Is4()), p, origin)
+		question := fmt.Sprintf("eval roa_check(%s, %s, %s)", originTable(p.Addr().Is4()), p, r.origin)
 		state, ok := known[question]
 		if !ok {
-			err := d.command(ctx, question, func(l line) bool {
+			if err := d.command(ctx, question, func(l line) bool {
 				if i := strings.LastIndex(l.text, ")"); i >= 0 {
 					state = map[string]string{"0": "unknown", "1": "valid", "2": "invalid"}[l.text[i+1:]]
 				}
 				return true
-			})
-			if e := (*Error)(nil); errors.As(err, &e) {
-				return nil // there are no servers
-			}
-			if err != nil {
-				return err
+			}); err != nil {
+				return // mostly because there are no servers
 			}
 			known[question] = state
 		}
 		r.RPKI = state
 	}
-	return nil
 }
