@@ -228,6 +228,7 @@ func TestCable(t *testing.T) {
 		copy(address.Addr[:], to)
 		must(out.control(func(fd int) error { return unix.Sendto(fd, stranger, 0, address) }))
 	}
+	must(out.send(l.Index, nil)) // an empty frame does not end it
 	neighbor := announcement{mac: net.HardwareAddr{2, 0, 0, 0, 0, 2}, port: "near", ttl: hold}.bytes()
 	must(out.send(l.Index, neighbor))
 	eventually("the neighbor is missing", func() bool { return len(b.Neighbors()) == 2 })

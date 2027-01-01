@@ -86,13 +86,29 @@ func (s *socket) control(f func(fd int) error) error {
 	return failure
 }
 
+// read returns the length of a frame, which is 0 if it has no content or is not for us. An
+// os.File would take an empty one for the end.
 func (s *socket) read(b []byte) (n int, err error) {
-	for {
-		// An interface that goes down says so once, and may come back.
-		if n, err = s.file.Read(b); !errors.Is(err, unix.ENETDOWN) {
-			return n, err
+	var failure error
+	err = s.raw.Read(func(fd uintptr) bool {
+		for {
+			var from unix.Sockaddr
+			n, from, failure = unix.Recvfrom(int(fd), b, 0)
+			switch failure {
+			case unix.EAGAIN:
+				return false
+			case unix.EINTR, unix.ENETDOWN: // an interface that goes down says so once, and may come back
+				continue
+			case nil:
+				// That of a VLAN without an interface is for somebody else.
+				if l, ok := from.(*unix.SockaddrLinklayer); !ok || l.Pkttype != unix.PACKET_MULTICAST {
+					n = 0
+				}
+			}
+			return true
 		}
-	}
+	})
+	return n, errors.Join(err, failure)
 }
 
 func (s *socket) send(index int, b []byte) error {
