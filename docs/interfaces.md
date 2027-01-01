@@ -164,8 +164,10 @@ protocols {
 * The server also gets the name of the interface: option 82, or the Interface-ID of DHCPv6.
 * Servers in another [routing instance](vrf.md) need `routing-instance` and a
   `local-address` there. For IPv4, the server must then know the link selection of RFC 3527.
-* Only hosts on the cable are served, no other relays. Answers count only if they come from
-  the address that was asked.
+* Only hosts on the cable are served. Messages that went through another relay are dropped,
+  and so are those of switches that add option 82 (DHCP snooping).
+* Answers count only if they come from the address that was asked.
+* With DHCPv6, prefixes can be delegated too, but the router adds no route for them.
 * `show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count messages.
 * If you write an [input filter](firewall.md) that discards by default, accept UDP to the
   ports 67 and 547.

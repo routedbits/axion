@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/nft"
-	"slices"
+	"net/netip"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
@@ -92,6 +92,28 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 			}
 		}
 	}
+	// Before the connections below: to the kernel, a host that got an answer has one.
+	relayed := false
+	for _, v6 := range []bool{false, true} {
+		to, source := " udp dport 67", "ip saddr "
+		if v6 {
+			to, source = " udp dport 547", "ip6 saddr "
+		}
+		for _, name := range dhcprelay.Interfaces(root, v6) { // a flood on one leaves the others alone
+			for _, match := range incoming(root, []string{name}) {
+				// Servers may be there, too, and hosts must not use up their share.
+				for _, match := range []string{match + " " + source + addresses(dhcprelay.Servers(root, v6)) + to, match + to} {
+					rule("%s limit rate %d/second burst %d packets accept", match, dhcpRate, dhcpRate)
+					if !relayed {
+						drop(match, "dhcp-relay", dhcpRate)
+					} else {
+						rule("%s counter name %s drop", match, counterName(ControlPlane, "dhcp-relay"))
+					}
+					relayed = true
+				}
+			}
+		}
+	}
 	// Connections of the router's own, such as downloads. Dropped packets
 	// leave no trace in the connection table, so a flood cannot fill it.
 	rule("meta l4proto { tcp, udp } ct state established accept")
@@ -106,25 +128,6 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 		}
 	}
 	drop("tcp dport 179", "bgp-unknown-neighbor", 0)
-	var hosts []string
-	for v6, ports := range map[bool]string{false: " udp sport 68 udp dport 67", true: " udp sport 546 udp dport 547"} {
-		for _, name := range dhcprelay.Interfaces(root, v6) { // a flood on one leaves the others alone
-			for _, match := range incoming(root, []string{name}) {
-				hosts = append(hosts, match+ports)
-			}
-		}
-	}
-	slices.Sort(hosts)
-	for _, match := range hosts {
-		rule("%s limit rate %d/second burst %d packets accept", match, dhcpRate, dhcpRate)
-	}
-	for i, match := range hosts {
-		if i == 0 {
-			drop(match, "dhcp-relay", dhcpRate)
-		} else {
-			rule("%s counter name %s drop", match, counterName(ControlPlane, "dhcp-relay"))
-		}
-	}
 	drop(bfd, "bfd-unknown-neighbor", 0)
 	// These only count from the same network, which nobody else can pretend: a
 	// router on the way would have lowered the hop limit. Others must not use
@@ -156,6 +159,14 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	police("", "other", cp.Int("other-rate", otherRate))
 	chains.WriteString("\t}\n")
 	return terms
+}
+
+func addresses(l []netip.Addr) string {
+	var nets []netip.Prefix
+	for _, a := range l {
+		nets = append(nets, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return nft.Prefixes(nets)
 }
 
 // renderForwarding writes what concerns traffic that passes through.

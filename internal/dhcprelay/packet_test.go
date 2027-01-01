@@ -69,16 +69,16 @@ func TestMessages6(t *testing.T) {
 	}
 	back := bytes.Clone(out)
 	back[0] = relayReply
-	if _, _, _, err := reply6(back); err == nil {
+	if _, _, _, _, err := reply6(back); err == nil {
 		t.Error("a host must not get a request")
 	}
 	back[bytes.Index(back, solicit)] = 2
-	got, circuit, to, err := reply6(back)
-	if err != nil || circuit != "eth1" || to != client || len(got) != len(solicit) {
+	got, circuit, on, to, err := reply6(back)
+	if err != nil || circuit != "eth1" || to != client || on != link || len(got) != len(solicit) {
 		t.Errorf("% x %q %v, %v", got, circuit, to, err)
 	}
 	for name, b := range map[string][]byte{"empty": nil, "cut": back[:len(back)-1], "request": out, "header": back[:offRelayed]} {
-		if _, _, _, err := reply6(b); err == nil {
+		if _, _, _, _, err := reply6(b); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -108,6 +108,6 @@ func FuzzMessages(f *testing.F) {
 			}
 		}
 		_, _ = request6(b, "eth1", link, client)
-		_, _, _, _ = reply6(b)
+		_, _, _, _, _ = reply6(b)
 	})
 }

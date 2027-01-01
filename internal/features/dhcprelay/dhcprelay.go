@@ -2,9 +2,11 @@
 package dhcprelay
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
@@ -51,6 +53,35 @@ func Interfaces(c *config.Node, v6 bool) (out []string) {
 		}
 	}
 	return out
+}
+
+// Servers lists all servers of one family, in order.
+func Servers(c *config.Node, v6 bool) (out []netip.Addr) {
+	for _, i := range relays(c) {
+		out = append(out, servers(i, v6)...)
+	}
+	slices.SortFunc(out, netip.Addr.Compare)
+	return slices.Compact(out)
+}
+
+// own lists the addresses of this router in an instance, and tells whether these are all,
+// as others come from DHCP or router advertisements.
+func own(c *config.Node, instance string) (out []netip.Addr, all bool) {
+	all = true
+	for _, i := range interfaces.List(c) {
+		if vrf.Of(c, i.Name) != instance {
+			continue
+		}
+		for _, f := range i.Entries("family") {
+			all = all && !f.Has("dhcp") && !f.Has("autoconf")
+			for _, a := range f.Entries("address") {
+				if ip := netip.MustParsePrefix(a.Key).Addr(); !ip.IsLinkLocalUnicast() {
+					out = append(out, ip)
+				}
+			}
+		}
+	}
+	return out, all
 }
 
 func servers(i *config.Node, v6 bool) (out []netip.Addr) {
@@ -117,11 +148,23 @@ func (Feature) Validate(c *config.Node) []error {
 			}
 		}
 		hosts, others := instances(c, i)
+		addresses, all := own(c, others)
+		for _, s := range i.Strs("server") {
+			if slices.Contains(addresses, netip.MustParseAddr(s)) {
+				fail("server %s: is an address of this router", s)
+			}
+		}
 		for _, v6 := range []bool{false, true} {
 			kind, count := map[bool]string{false: "IPv4", true: "IPv6"}[v6], 0
 			for _, s := range i.Strs("local-address") {
-				if netip.MustParseAddr(s).Is6() == v6 {
-					count++
+				a := netip.MustParseAddr(s)
+				if a.Is6() != v6 {
+					continue
+				}
+				if count++; len(servers(i, v6)) == 0 {
+					fail("local-address %s: there is no %s server", s, kind)
+				} else if all && !slices.Contains(addresses, a) {
+					fail("local-address %s: no interface in the routing instance %s of the servers has it", s, cmp.Or(others, vrf.Default))
 				}
 			}
 			if count > 1 {
@@ -148,13 +191,13 @@ func (Feature) Check(context.Context, *config.Node) error { return nil }
 func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	var out []dhcprelay.Relay
 	for _, i := range relays(c) {
-		_, instance := instances(c, i)
+		inside, instance := instances(c, i)
 		for _, v6 := range []bool{false, true} {
 			l := servers(i, v6)
 			if len(l) == 0 {
 				continue
 			}
-			r := dhcprelay.Relay{Interface: i.Key, Servers: l, Instance: instance, Network: network(c, i.Key, v6), Source: local(i, v6)}
+			r := dhcprelay.Relay{Interface: i.Key, Inside: inside, Servers: l, Instance: instance, Network: network(c, i.Key, v6), Source: local(i, v6)}
 			if !r.Source.IsValid() {
 				r.Source = r.Network
 			}

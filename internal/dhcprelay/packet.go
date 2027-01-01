@@ -118,15 +118,21 @@ const (
 	optInterface = 18
 )
 
-// Messages that clients send, and those that they get.
+// Messages that only servers send, or only clients. Others are passed in both directions,
+// as there may be new ones (RFC 7283).
 var (
-	fromClient = []byte{1, 3, 4, 5, 6, 8, 9, 11}
-	toClient   = []byte{2, 7, 10}
+	fromServer = []byte{0, 2, 7, 10, relayForward, relayReply}
+	fromClient = []byte{0, 1, 3, 4, 5, 6, 8, 9, 11, relayForward, relayReply}
 )
+
+// isReply tells whether a message is for relays from servers.
+func isReply(b []byte, v6 bool) bool {
+	return len(b) > 0 && (v6 && b[0] == relayReply || !v6 && b[0] == bootReply)
+}
 
 // request6 wraps the message of a client for a server.
 func request6(b []byte, circuit string, link, client netip.Addr) ([]byte, error) {
-	if len(b) < 4 || !slices.Contains(fromClient, b[0]) || len(b) > maxPacket-offRelayed-8-len(circuit) {
+	if len(b) < 4 || slices.Contains(fromServer, b[0]) || len(b) > maxPacket-offRelayed-8-len(circuit) {
 		return nil, errInvalid
 	}
 	if !client.IsLinkLocalUnicast() {
@@ -145,18 +151,19 @@ func request6(b []byte, circuit string, link, client netip.Addr) ([]byte, error)
 }
 
 // reply6 unwraps the answer of a server.
-func reply6(b []byte) (out []byte, circuit string, client netip.Addr, err error) {
+func reply6(b []byte) (out []byte, circuit string, link, client netip.Addr, err error) {
 	if len(b) < offRelayed || b[0] != relayReply {
-		return nil, "", client, errInvalid
+		return nil, "", link, client, errInvalid
 	}
+	link, _ = netip.AddrFromSlice(b[2:offPeer])
 	client, _ = netip.AddrFromSlice(b[offPeer:offRelayed])
 	for o := b[offRelayed:]; len(o) > 0; {
 		if len(o) < 4 {
-			return nil, "", client, errInvalid
+			return nil, "", link, client, errInvalid
 		}
 		code, n := binary.BigEndian.Uint16(o), 4+int(binary.BigEndian.Uint16(o[2:]))
 		if len(o) < n {
-			return nil, "", client, errInvalid
+			return nil, "", link, client, errInvalid
 		}
 		switch code {
 		case optInterface:
@@ -166,11 +173,11 @@ func reply6(b []byte) (out []byte, circuit string, client netip.Addr, err error)
 		}
 		o = o[n:]
 	}
-	if len(out) < 4 || !slices.Contains(toClient, out[0]) {
-		return nil, "", client, errInvalid
+	if len(out) < 4 || slices.Contains(fromClient, out[0]) {
+		return nil, "", link, client, errInvalid
 	}
 	if !client.IsLinkLocalUnicast() {
-		return nil, "", client, errForeign
+		return nil, "", link, client, errForeign
 	}
-	return out, circuit, client, nil
+	return out, circuit, link, client, nil
 }

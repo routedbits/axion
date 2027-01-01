@@ -795,13 +795,13 @@ func showDHCPRelay(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.table(func(row func(...any)) {
-			row("Interface", "Server", "Requests", "Replies", optional(1, "Dropped"), optional(2, "Instance"))
+			row("Interface", "Server", "Requests", "Replies", "Failed", optional(1, "Dropped"), optional(2, "Instance"))
 			for _, x := range l {
 				for i, a := range x.Servers {
 					if i == 0 {
-						row(x.Interface, a, x.Requests, x.Replies, x.Dropped, cmp.Or(x.Instance, "default"))
+						row(x.Interface, a, x.Requests, x.Replies, x.Failed, x.Dropped, cmp.Or(x.Instance, "default"))
 					} else {
-						row("", a, "", "", "", "")
+						row("", a, "", "", "", "", "")
 					}
 				}
 			}

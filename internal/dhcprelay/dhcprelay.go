@@ -12,11 +12,13 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 
+	"github.com/vishvananda/netlink"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 	"golang.org/x/sys/unix"
@@ -29,7 +31,9 @@ import (
 // Relay serves the hosts at one interface, for one family.
 type Relay struct {
 	Interface string
-	Servers   []netip.Addr // of one family
+	// Inside is the instance of the hosts.
+	Inside  string
+	Servers []netip.Addr // of one family
 	// Instance is the one of the servers.
 	Instance string
 	// Source is where servers answer to.
@@ -48,14 +52,18 @@ type Status struct {
 	Servers   []netip.Addr `json:"servers"`
 	Requests  uint64       `json:"requests"`
 	Replies   uint64       `json:"replies"`
-	// Dropped are messages that were not valid or not from a host on the cable.
+	// Dropped are messages that were not valid, or from somebody else than a host on the
+	// cable or one of the servers.
 	Dropped uint64 `json:"dropped"`
+	// Failed are requests that could not be sent to any server.
+	Failed uint64 `json:"failed"`
 }
 
 type relay struct {
 	Relay
-	requests, replies, dropped atomic.Uint64
-	down                       net.PacketConn // towards the hosts
+	requests, replies, dropped, failed atomic.Uint64
+	down                               net.PacketConn // towards the hosts
+	problem                            string         // why requests fail
 }
 
 // side is where the servers are.
@@ -75,6 +83,7 @@ type Agent struct {
 
 	mu     sync.Mutex
 	relays []*relay
+	known  map[string]int // the same indexes
 	up     map[side]net.PacketConn
 }
 
@@ -106,7 +115,7 @@ func (a *Agent) Configure(l []Relay) {
 	a.running, a.indexes = nil, indexes
 	a.mu.Lock()
 	before := a.relays
-	a.relays, a.up = nil, map[side]net.PacketConn{}
+	a.relays, a.known, a.up = nil, indexes, map[side]net.PacketConn{}
 	sides := map[side]bool{}
 	for _, r := range l {
 		n := &relay{Relay: r}
@@ -115,6 +124,7 @@ func (a *Agent) Configure(l []Relay) {
 				n.requests.Store(o.requests.Load())
 				n.replies.Store(o.replies.Load())
 				n.dropped.Store(o.dropped.Load())
+				n.failed.Store(o.failed.Load())
 			}
 		}
 		a.relays = append(a.relays, n)
@@ -146,7 +156,7 @@ func (a *Agent) Status() []Status {
 	defer a.mu.Unlock()
 	out := []Status{}
 	for _, r := range a.relays {
-		out = append(out, Status{r.Interface, family(r.v6()), r.Instance, r.Servers, r.requests.Load(), r.replies.Load(), r.dropped.Load()})
+		out = append(out, Status{r.Interface, family(r.v6()), r.Instance, r.Servers, r.requests.Load(), r.replies.Load(), r.dropped.Load(), r.failed.Load()})
 	}
 	slices.SortStableFunc(out, func(x, y Status) int {
 		return cmp.Or(cmp.Compare(len(x.Interface), len(y.Interface)), strings.Compare(x.Interface, y.Interface))
@@ -174,12 +184,43 @@ func listen(ctx context.Context, device string, v6 bool) (net.PacketConn, error)
 	return lc.ListenPacket(ctx, "udp4", fmt.Sprintf("0.0.0.0:%d", server4))
 }
 
+// message is what arrived, and how.
+type message struct {
+	b        []byte
+	from, to netip.Addr
+	index    int // of the interface
+}
+
 // serve reads messages until ctx ends.
-func serve(ctx context.Context, c net.PacketConn, handle func(b []byte, from netip.AddrPort)) error {
+func serve(ctx context.Context, c net.PacketConn, v6 bool, handle func(message)) error {
 	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
+	p4, p6 := ipv4.NewPacketConn(c), ipv6.NewPacketConn(c)
+	var err error
+	if v6 {
+		err = p6.SetControlMessage(ipv6.FlagDst|ipv6.FlagInterface, true)
+	} else {
+		err = p4.SetControlMessage(ipv4.FlagDst|ipv4.FlagInterface, true)
+	}
+	if err != nil {
+		return err
+	}
 	buf := make([]byte, 4096)
 	for {
-		n, from, err := c.(*net.UDPConn).ReadFromUDPAddrPort(buf)
+		var n int
+		var from net.Addr
+		var to net.IP
+		m := message{}
+		if v6 {
+			var cm *ipv6.ControlMessage
+			if n, cm, from, err = p6.ReadFrom(buf); cm != nil {
+				to, m.index = cm.Dst, cm.IfIndex
+			}
+		} else {
+			var cm *ipv4.ControlMessage
+			if n, cm, from, err = p4.ReadFrom(buf); cm != nil {
+				to, m.index = cm.Dst, cm.IfIndex
+			}
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -189,9 +230,18 @@ func serve(ctx context.Context, c net.PacketConn, handle func(b []byte, from net
 		if err != nil {
 			return err
 		}
-		handle(buf[:n], netip.AddrPortFrom(from.Addr().Unmap(), from.Port()))
+		m.b, m.from = buf[:n], from.(*net.UDPAddr).AddrPort().Addr().Unmap()
+		m.to, _ = netip.AddrFromSlice(to)
+		m.to = m.to.Unmap()
+		handle(m)
 	}
 }
+
+// Where hosts ask. Nothing else is taken for a request.
+var (
+	broadcast = netip.AddrFrom4([4]byte{255, 255, 255, 255})
+	group     = netip.MustParseAddr("ff02::1:2")
+)
 
 // requests passes what hosts at an interface say to the servers.
 func (a *Agent) requests(ctx context.Context, r *relay) error {
@@ -205,7 +255,7 @@ func (a *Agent) requests(ctx context.Context, r *relay) error {
 		if err != nil {
 			return err
 		}
-		if err := ipv6.NewPacketConn(c).JoinGroup(i, &net.UDPAddr{IP: net.ParseIP("ff02::1:2")}); err != nil {
+		if err := ipv6.NewPacketConn(c).JoinGroup(i, &net.UDPAddr{IP: group.AsSlice()}); err != nil {
 			return fmt.Errorf("join the group of DHCP servers: %w", err)
 		}
 	}
@@ -217,35 +267,62 @@ func (a *Agent) requests(ctx context.Context, r *relay) error {
 		defer a.mu.Unlock()
 		r.down = nil
 	}()
-	return serve(ctx, c, func(b []byte, from netip.AddrPort) {
+	return serve(ctx, c, r.v6(), func(m message) {
+		if isReply(m.b, r.v6()) {
+			// Servers may be on this side as well, and the kernel prefers this socket.
+			a.answer(side{r.Inside, r.v6()}, m)
+			return
+		}
 		var out []byte
 		var err error
-		if r.v6() {
-			out, err = request6(b, r.Interface, r.Network, from.Addr())
-		} else {
+		switch {
+		case m.to != broadcast && m.to != group:
+			err = errForeign
+		case r.v6():
+			out, err = request6(m.b, r.Interface, r.Network, m.from)
+		default:
 			network := r.Network
 			if network == r.Source {
 				network = netip.Addr{}
 			}
-			out, err = request4(b, r.Interface, r.Source, network)
+			out, err = request4(m.b, r.Interface, r.Source, network)
 		}
 		if err != nil {
 			r.dropped.Add(1)
 			return
 		}
-		a.mu.Lock()
-		up := a.up[side{r.Instance, r.v6()}]
-		a.mu.Unlock()
-		if up == nil {
-			return // starts at the moment; the host asks again
-		}
-		r.requests.Add(1)
-		for _, s := range r.Servers {
-			if err := send(up, out, r.Source, s); err != nil {
-				a.Log.Debug("cannot ask a DHCP server", "interface", r.Interface, "server", s, "error", err)
-			}
-		}
+		a.ask(r, out)
 	})
+}
+
+// ask sends a request to all servers.
+func (a *Agent) ask(r *relay, b []byte) {
+	a.mu.Lock()
+	up := a.up[side{r.Instance, r.v6()}]
+	a.mu.Unlock()
+	if up == nil {
+		r.failed.Add(1) // it starts at the moment; the host asks again
+		return
+	}
+	sent, problem := false, ""
+	for _, s := range r.Servers {
+		if err := send(up, b, r.Source, s); err != nil {
+			problem = fmt.Sprintf("server %s from %s: %v", s, r.Source, err)
+		} else {
+			sent = true
+		}
+	}
+	if sent {
+		r.requests.Add(1)
+	} else {
+		r.failed.Add(1)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if problem != "" && r.problem == "" { // once until it works again
+		a.Log.Warn("cannot ask a DHCP server", "interface", r.Interface, "error", problem)
+	}
+	r.problem = problem
 }
 
 // send uses the source that servers answer to.
@@ -273,51 +350,85 @@ func (a *Agent) answers(ctx context.Context, s side) error {
 		defer a.mu.Unlock()
 		delete(a.up, s)
 	}()
-	return serve(ctx, c, func(b []byte, from netip.AddrPort) {
-		var out []byte
-		var circuit string
-		var gateway, client netip.Addr
-		var err error
-		if s.v6 {
-			out, circuit, client, err = reply6(b)
-		} else {
-			out, circuit, gateway, err = reply4(b)
+	return serve(ctx, c, s.v6, func(m message) {
+		if isReply(m.b, s.v6) { // requests of hosts are heard here as well
+			a.answer(s, m)
 		}
-		if err != nil {
-			return // requests of hosts are heard here as well
-		}
-		r, down := a.find(s, from.Addr(), circuit, gateway)
-		if down == nil {
-			return
-		}
-		to := netip.AddrPortFrom(netip.AddrFrom4([4]byte{255, 255, 255, 255}), client4) // it has no address yet
-		if s.v6 {
-			to = netip.AddrPortFrom(client.WithZone(r.Interface), client6)
-		}
-		if _, err := down.WriteTo(out, net.UDPAddrFromAddrPort(to)); err != nil {
-			a.Log.Debug("cannot answer a host", "interface", r.Interface, "error", err)
-			return
-		}
-		r.replies.Add(1)
 	})
 }
 
-// find returns the relay that an answer is for. It has to come from one of its servers.
-func (a *Agent) find(s side, server netip.Addr, circuit string, gateway netip.Addr) (*relay, net.PacketConn) {
+// answer passes what a server says to the host.
+func (a *Agent) answer(s side, m message) {
+	var out []byte
+	var circuit string
+	var network, client netip.Addr // the network is an address of this router in it
+	var err error
+	if s.v6 {
+		out, circuit, network, client, err = reply6(m.b)
+	} else {
+		out, circuit, network, err = reply4(m.b)
+	}
+	if err != nil {
+		return
+	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	r := a.find(s, m.to, network, circuit)
+	var down net.PacketConn
+	hosts, index := false, 0
+	if r != nil {
+		down, index = r.down, a.known[r.Interface]
+		for _, x := range a.relays { // whether it came from where hosts are
+			hosts = hosts || a.known[x.Interface] == m.index
+		}
+	}
+	a.mu.Unlock()
+	if r == nil {
+		return
+	}
+	// A host could send what looks like the answer of a server, for hosts elsewhere.
+	if !slices.Contains(r.Servers, m.from) || hosts && !leadsTo(m.from, s.instance, m.index) {
+		r.dropped.Add(1)
+		return
+	}
+	if down == nil {
+		return
+	}
+	to := netip.AddrPortFrom(broadcast, client4) // it has no address yet
+	if s.v6 {
+		// Go remembers the numbers of names, also if a card was replaced.
+		to = netip.AddrPortFrom(client.WithZone(strconv.Itoa(index)), client6)
+	}
+	if _, err := down.WriteTo(out, net.UDPAddrFromAddrPort(to)); err == nil {
+		r.replies.Add(1)
+	}
+}
+
+// find returns the relay that an answer is for.
+func (a *Agent) find(s side, to, network netip.Addr, circuit string) *relay {
 	var found *relay
 	for _, r := range a.relays {
-		if (side{r.Instance, r.v6()}) != s || !slices.Contains(r.Servers, server) || !s.v6 && gateway != r.Source || circuit != "" && circuit != r.Interface {
+		told := r.Source // for IPv4, servers repeat where they answer to
+		if s.v6 {
+			told = r.Network
+		}
+		if (side{r.Instance, r.v6()}) != s || to != r.Source || network != told || circuit != "" && circuit != r.Interface {
 			continue
 		}
 		if found != nil {
-			return nil, nil // the server did not say which one
+			return nil // the server did not say which one
 		}
 		found = r
 	}
-	if found == nil {
-		return nil, nil
+	return found
+}
+
+// leadsTo tells whether an interface is on the way to a server.
+func leadsTo(server netip.Addr, instance string, index int) bool {
+	l, err := netlink.RouteGetWithOptions(server.AsSlice(), &netlink.RouteGetOptions{VrfName: vrf.Device(instance), FIBMatch: true})
+	if err != nil {
+		return false
 	}
-	return found, found.down
+	return slices.ContainsFunc(l, func(r netlink.Route) bool {
+		return r.LinkIndex == index || slices.ContainsFunc(r.MultiPath, func(n *netlink.NexthopInfo) bool { return n.LinkIndex == index })
+	})
 }

@@ -202,7 +202,7 @@ func (s Sources) dhcpRelay(_ context.Context, m *metrics.Set) error {
 		for _, n := range []struct {
 			kind  string
 			count uint64
-		}{{"request", r.Requests}, {"reply", r.Replies}, {"dropped", r.Dropped}} {
+		}{{"request", r.Requests}, {"reply", r.Replies}, {"dropped", r.Dropped}, {"failed", r.Failed}} {
 			m.Add("axion_dhcp_relay_messages_total", metrics.Counter, "Messages between hosts and DHCP servers", float64(n.count), "interface", r.Interface, "family", r.Family, "kind", n.kind)
 		}
 	}

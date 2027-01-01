@@ -236,8 +236,10 @@ func TestControlPlane(t *testing.T) {
 		t.Errorf("listening everywhere:\n%s", got)
 	}
 	got = Render(parse(t, "interfaces { eth1; eth2; } routing-instances { red { interface eth2; } } protocols { dhcp-relay { interface eth1 { server [ 192.0.2.1 2001:db8::1 ]; } interface eth2 { server 192.0.2.1; } } }"))
-	for _, match := range []string{"iifname { eth1 } udp sport 68 udp dport 67", "iifname { eth1 } udp sport 546 udp dport 547", "meta sdifname { eth2 } udp sport 68 udp dport 67"} {
-		if !strings.Contains(got, match+" limit rate 200/second burst 200 packets accept") || !strings.Contains(got, match+" counter name c_control-plane/dhcp-relay drop") {
+	established := strings.Index(got, "meta l4proto { tcp, udp } ct state established accept")
+	for _, match := range []string{"iifname { eth1 } ip saddr { 192.0.2.1/32 } udp dport 67", "iifname { eth1 } udp dport 67", "iifname { eth1 } ip6 saddr { 2001:db8::1/128 } udp dport 547", "iifname { eth1 } udp dport 547", "meta sdifname { eth2 } udp dport 67"} {
+		at := strings.Index(got, match+" limit rate 200/second burst 200 packets accept")
+		if at < 0 || at > established || !strings.Contains(got, match+" counter name c_control-plane/dhcp-relay drop") {
 			t.Errorf("missing %q in:\n%s", match, got)
 		}
 	}
