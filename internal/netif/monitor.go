@@ -14,15 +14,18 @@ const (
 )
 
 // Monitor adds what needs observation over time to the links of a Backend:
-// rates and the time of the last carrier change. Its links are for users: VLANs
+// rates, the time of the last carrier change, and the modules of cards. Its links are for users: VLANs
 // have all of their tags.
 type Monitor struct {
 	Backend
-	now func() time.Time // replaced in tests
+	now        func() time.Time // replaced in tests, like the next
+	readModule func(name string, known *module) (*module, error)
+	plugged    chan struct{} // the link of a card has changed
 
 	mu      sync.Mutex
 	samples []sample // oldest first
 	changed map[string]time.Time
+	modules modules
 }
 
 type sample struct {
@@ -32,7 +35,7 @@ type sample struct {
 
 // NewMonitor returns a Monitor. Run must be called to collect samples.
 func NewMonitor(b Backend) *Monitor {
-	return &Monitor{Backend: b, now: time.Now, changed: map[string]time.Time{}}
+	return &Monitor{Backend: b, now: time.Now, readModule: readModule, plugged: make(chan struct{}, 1), changed: map[string]time.Time{}}
 }
 
 // Run takes samples until the context ends.
@@ -66,6 +69,12 @@ func (m *Monitor) sample() {
 		for name, l := range s.links {
 			if old, ok := m.samples[n-1].links[name]; ok && old.CarrierChanges != l.CarrierChanges {
 				m.changed[name] = s.at
+			}
+			if old, ok := m.samples[n-1].links[name]; l.Hardware != nil && (!ok || old.CarrierChanges != l.CarrierChanges || old.MAC != l.MAC) {
+				select {
+				case m.plugged <- struct{}{}:
+				default: // it will look at all of them
+				}
 			}
 		}
 	}

@@ -209,5 +209,4 @@ type Backend interface {
 	SetTunnel(name string, t Tunnel) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
-	Pluggables(name string) ([]Pluggable, error)
 }
