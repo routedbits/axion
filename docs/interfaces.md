@@ -715,8 +715,9 @@ they would go in circles. For a star, whose sites have a tunnel only to the cent
 **There is no spanning tree.** If two sites have a second connection on layer 2, or a cable
 leads back to the same switch, packets go in circles until the loop is removed. They can
 fill the connections and occupy the processor. `flood-rate` keeps broadcasts from
-multiplying, so that the router can still be managed. Messages of the spanning tree of switches pass through the bridge, so that switches
-at both ends can find it.
+multiplying, so that the router can still be managed. Afterwards, some hosts may not be
+reached for some seconds, until they send something. Messages of the spanning tree of
+switches pass through the bridge, so that switches at both ends can find it.
 
 ### Virtual machines
 

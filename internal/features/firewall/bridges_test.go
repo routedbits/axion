@@ -397,7 +397,13 @@ func TestBridge(t *testing.T) {
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("it took %v to remove the loop", d)
 	}
-	if err := reach(sites[1].hosts, "10.90.0.12", 100); err != nil {
+	// The routers may have learned their own hosts behind the tunnel. That ends once those send
+	// something, at the latest when their neighbors ask for them again.
+	err = reach(sites[1].hosts, "10.90.0.12", 100)
+	for end := time.Now().Add(20 * time.Second); err != nil && time.Now().Before(end); {
+		err = reach(sites[1].hosts, "10.90.0.12", 100)
+	}
+	if err != nil {
 		t.Errorf("after the loop: %v", err)
 	}
 }
