@@ -15,6 +15,7 @@ import (
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // Sources is where the state comes from.
@@ -30,6 +31,7 @@ type Sources struct {
 	CPU          api.CPU
 	Gateways     api.Gateways
 	LLDP         api.LLDP
+	VRRP         api.VRRP
 	SFlow        api.SFlow
 	Logs         *logs.Buffer
 	Certificates api.Certificates
@@ -66,7 +68,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp}, {"sflow", s.sflow},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -202,6 +204,22 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	}
 	for _, k := range order {
 		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+	}
+	return nil
+}
+
+func (s Sources) vrrp(_ context.Context, m *metrics.Set) error {
+	for _, g := range s.VRRP.Status() {
+		labels := []string{"interface", g.Interface, "group", strconv.Itoa(g.Group), "family", g.Family}
+		for _, state := range []string{vrrp.Active, vrrp.Standby, vrrp.Down} {
+			v := 0.
+			if g.State == state {
+				v = 1
+			}
+			m.Add("axion_vrrp_state", metrics.Gauge, "1 for the state of this router in a group", v, append([]string{"state", state}, labels...)...)
+		}
+		m.Add("axion_vrrp_priority", metrics.Gauge, "Priority, lowered by what is missing", float64(g.Priority), labels...)
+		m.Add("axion_vrrp_changes_total", metrics.Counter, "Changes of the state", float64(g.Changes), labels...)
 	}
 	return nil
 }
