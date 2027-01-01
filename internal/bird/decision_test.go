@@ -46,9 +46,9 @@ filter second {
 }
 filter inside { if net !~ [10.6.0.0/16, 10.8.0.0/16] then reject; bgp_path.prepend(65002); bgp_next_hop = 172.20.0.1; if net = 10.8.0.0/16 then bgp_next_hop = 203.0.113.9; accept; }
 template bgp n { neighbor 127.0.0.1 port 17911; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export filter { bgp_next_hop = 172.20.0.1; accept; }; }; }
-protocol bgp a from n { router id 2.2.2.2; local 127.0.0.2 as 65002; neighbor as 65001; }
-protocol bgp b from n { router id 3.3.3.3; local 127.0.0.3 as 65002; neighbor as 65001; ipv4 { export filter second; }; }
-protocol bgp c from n { router id 1.1.1.2; local 127.0.0.4 as 65001; neighbor as 65001; ipv4 { export filter inside; }; }
+protocol bgp a from n { router id 2.2.2.2; local 127.0.0.2 port 17912 as 65002; neighbor as 65001; }
+protocol bgp b from n { router id 3.3.3.3; local 127.0.0.3 port 17912 as 65002; neighbor as 65001; ipv4 { export filter second; }; }
+protocol bgp c from n { router id 1.1.1.2; local 127.0.0.4 port 17912 as 65001; neighbor as 65001; ipv4 { export filter inside; }; }
 `)
 	wants := map[string][2]string{ // reason, RPKI state
 		"10.1.0.0/16": {ByPreference, "valid"}, "10.2.0.0/16": {ByLocalPreference, "invalid"}, "10.3.0.0/16": {ByPathLength, "unknown"},
