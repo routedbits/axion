@@ -381,6 +381,21 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `router-advertisement` | Tell hosts on connected networks their IPv6 prefix and router. IPv4 has nothing like it. The routing instance is that of the interface |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | ethN or a unit of it |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length>` | Tell only these of the prefixes that the interface has an address in. Default: all of them |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> no-autonomous` | Hosts do not choose an address in it by themselves |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> no-on-link` | Hosts reach the others in it through this router |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Seconds that an address in it is valid. Default: 86400 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400, or the valid-lifetime if that is shorter |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> name-server [ <address> ]` | IPv6 address of a name server |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> search-domain [ <domain> ]` | Domain that hosts add to short names |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> managed` | Hosts get addresses with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> other-config` | Hosts get other settings with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> mtu <1280..9216>` | MTU that hosts use on this network |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
+| `router-advertisement interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
 
 ## routing-instances
 
