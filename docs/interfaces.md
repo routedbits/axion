@@ -219,7 +219,8 @@ interfaces {
   `mac-address`, `shaping-rate`, the routing instance. A member itself can only have
   `description`, `speed`, `duplex` and `disable`, which takes it out of use.
 * Both sides have to be configured. They ask each other with LACP (802.3ad), so that a cable
-  that leads somewhere else, or to a dead switch with a signal, is not used.
+  that leads somewhere else, or to a dead switch with a signal, is not used. If nobody
+  answers on any of them, the bundle is down.
   `lacp-rate fast` notices that after 3 seconds, `slow`, the default, after 90. A cable
   without a signal is noticed at once with both.
 * `lacp-passive` waits for the other side to begin. One of the two has to be active.
@@ -235,6 +236,8 @@ interfaces {
 * LACP needs the speed of a card, which virtio cards do not know. Members get `10g` then,
   unless `speed` says otherwise. The bridge of a hypervisor does not pass LACP on.
 * To move the interface that you are connected through, use `commit confirmed`.
+* Firewall, NAT, routing and everything else refer to `bond0`. Only LLDP belongs to the
+  members.
 * In a container, the kernel of the host needs the module `bonding`, and the cards have to
   belong to the container. Load it there with `max_bonds=0`.
 

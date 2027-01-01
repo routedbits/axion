@@ -481,6 +481,15 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	links = f.leave(links, member, note)
 	// The device of an outer tag takes those of the inner ones along.
 	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })
+	// A DHCP client does not notice that its interface is a new one.
+	clients := Clients(c)
+	replace := func(name string) {
+		clients = slices.DeleteFunc(clients, func(c dhcp.Client) bool {
+			return c.Interface == name || strings.HasPrefix(c.Interface, name+".")
+		})
+		note("dhcp", f.SetDHCP(slices.Clone(clients)))
+		note(name, f.Net.Delete(name))
+	}
 	for _, l := range links {
 		if l.Kind == netif.Ethernet && member[l.Name] != "" {
 			continue // comes with its bundle
@@ -489,10 +498,10 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			// The tag of an existing VLAN cannot change, so it is created again
 			// below. All go before the first comes back, as tags may be swapped.
 			if l.VLAN != nil && *l.VLAN != wanted[n].tag {
-				note(l.Name, f.Net.Delete(l.Name))
+				replace(l.Name)
 			}
 			if l.Bundled != nil && l.Bundled.Bundling != bundling(wanted[n].Get("bundle")) {
-				note(l.Name, f.Net.Delete(l.Name)) // the same: none of this can change
+				replace(l.Name) // the same: none of this can change
 			}
 			continue
 		}

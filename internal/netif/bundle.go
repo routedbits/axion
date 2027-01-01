@@ -3,7 +3,6 @@ package netif
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -41,8 +40,9 @@ type Member struct {
 const (
 	// miimon is how often the kernel looks for lost links, in milliseconds.
 	miimon = 100
-	// lacpActive is missing in the library.
+	// These are missing in the library.
 	lacpActive = 29 // IFLA_BOND_AD_LACP_ACTIVE
+	lacpStrict = 34 // IFLA_BOND_LACP_STRICT
 
 	portDefaulted = 1 << 6 // state of a port: nothing was heard from the other side
 )
@@ -66,11 +66,31 @@ func (Kernel) CreateBundle(name string, b Bundling) error {
 	} else if err != nil {
 		return err
 	}
-	if b.Passive {
-		return withLink(name, func(l netlink.Link) error { return setBond(l, lacpActive, []byte{0}) })
+	if !b.LACP {
+		return nil
 	}
-	return nil
+	return withLink(name, func(l netlink.Link) error {
+		// Otherwise, the kernel uses one of the members if nobody answers on any of them.
+		// Older kernels, which containers may have, ignore it.
+		if err := setBond(l, lacpStrict, []byte{1}); err != nil || !b.Passive {
+			return err
+		}
+		if err := setBond(l, lacpActive, []byte{0}); err != nil {
+			return err
+		}
+		if !isPassive(name) {
+			return errors.New("the kernel is too old for lacp-passive")
+		}
+		return nil
+	})
 }
+
+// bonding reads what the library does not.
+func bonding(bundle, option string) string {
+	return readLine(filepath.Join(sysfs, "class/net", bundle, "bonding", option))
+}
+
+func isPassive(bundle string) bool { return strings.HasPrefix(bonding(bundle, "lacp_active"), "off") }
 
 // SetMinimum implements Backend.
 func (Kernel) SetMinimum(name string, members int) error {
@@ -112,18 +132,18 @@ func bundleState(b *netlink.Bond) *BundleState {
 		return s
 	}
 	s.Fast = b.LacpRate == netlink.BOND_LACP_RATE_FAST
-	active, _ := os.ReadFile(filepath.Join(sysfs, "class/net", b.Name, "bonding/lacp_active"))
-	s.Passive = strings.HasPrefix(string(active), "off")
-	if i := b.AdInfo; i != nil && strings.Trim(i.PartnerMac.String(), "0:") != "" {
-		s.Partner = i.PartnerMac.String()
+	s.Passive = isPassive(b.Name)
+	if mac := bonding(b.Name, "ad_partner_mac"); strings.Trim(mac, "0:") != "" {
+		s.Partner = mac
 	}
 	return s
 }
 
 func member(s *netlink.BondSlave, bundle string, lacp bool) *Member {
+	up := s.MiiStatus == netlink.BondLinkUp
 	return &Member{
 		Bundle: bundle, Failures: s.LinkFailureCount,
-		Active:   s.State == netlink.BondStateActive && s.MiiStatus == netlink.BondLinkUp,
-		Answered: lacp && s.AdActorOperPortState&portDefaulted == 0,
+		Active:   up && s.State == netlink.BondStateActive,
+		Answered: up && lacp && s.AdActorOperPortState&portDefaulted == 0,
 	}
 }

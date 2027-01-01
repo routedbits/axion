@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/testutil"
 )
@@ -78,6 +79,45 @@ func TestBrokenMember(t *testing.T) {
 	}
 	if err := (Feature{Net: n}).Check(t.Context(), parse(t, "interfaces { bond0 { bundle { member eth7; } } }")); err == nil || !strings.Contains(err.Error(), "bond0: eth7 does not exist") {
 		t.Errorf("%v", err)
+	}
+}
+
+// TestUncleanMember: what could not be removed from a card is tried again.
+func TestUncleanMember(t *testing.T) {
+	card := cable("eth0", "02:00:00:00:00:10")
+	card.Addresses = prefixes("192.0.2.1/24")
+	n := &fakeNet{tunnels: map[string]netif.Tunnel{}, fail: "del eth0", links: []netif.Link{card}}
+	const text = "interfaces { bond0 { bundle { member eth0; } } }"
+	if err := apply(t, n, text); err == nil || find(n.links, "eth0").Member != nil {
+		t.Errorf("joined with an address: %v", err)
+	}
+	n.fail = ""
+	if err := apply(t, n, text); err != nil || find(n.links, "eth0").Member == nil || len(find(n.links, "eth0").Addresses) > 0 {
+		t.Errorf("%+v, %v", find(n.links, "eth0"), err)
+	}
+}
+
+// TestNewBundleAsksAgain: DHCP clients do not notice that an interface was replaced.
+func TestNewBundleAsksAgain(t *testing.T) {
+	n := &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{cable("eth0", "02:00:00:00:00:10"), cable("eth1", "02:00:00:00:00:11")}}
+	var asked [][]string
+	f := Feature{Net: n, SetDHCP: func(l []dhcp.Client) error {
+		names := []string{}
+		for _, c := range l {
+			names = append(names, c.Interface)
+		}
+		asked = append(asked, names)
+		return nil
+	}}
+	const text = "interfaces { eth1 { family inet { dhcp; } } bond0 { bundle { member eth0; %s } family inet { dhcp; } unit 5 { vlan-id 5; family inet { dhcp; } } } }"
+	for _, options := range []string{"", "", "lacp-rate fast;"} {
+		if err := f.Apply(t.Context(), parse(t, strings.Replace(text, "%s", options, 1))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := []string{"eth1", "bond0", "bond0.5"}
+	if want := [][]string{all, all, {"eth1"}, all}; !reflect.DeepEqual(asked, want) {
+		t.Errorf("%q, want %q", asked, want)
 	}
 }
 
