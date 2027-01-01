@@ -104,7 +104,10 @@ installation and upgrade, two routers, and too little memory. If it changes the 
 tests (`build/changes.sh` decides), all of them run, but on two of five kinds of disk. Nothing
 is left out after a merge and for a release. How much memory a full table needs is only
 measured by hand: `AXION_MEMORY=1024 make e2e E2E="-run TestFullTable"`. If only
-documentation changes, none of the container, topology and VM tests run.
+documentation changes, just its own tests run, and the other checks pass at once.
+
+All of this runs on machines of GitHub. Pull requests can contain anything, so never let them
+run on your own.
 
 GitHub enforces checks in private repositories with a paid plan only. With one, or once the
 repository is public, protect `main`: require a pull request with one approval and the checks
