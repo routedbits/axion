@@ -8,6 +8,7 @@ For whoever builds the images. To install a new image on a router, see
 * [Update](#update): move the versions
 * [Testing an upgrade](#testing-an-upgrade): from an older image
 * [Pull requests](#pull-requests): what GitHub checks
+* [Website](#website): this manual with GitHub Pages
 * [Release](#release): how a version is published
 * [Replace the signing key](#replace-the-signing-key): if it is lost or stolen
 
@@ -120,6 +121,16 @@ run on your own.
 Settings of the repository on GitHub: protect `main`, so that it requires a pull request and the
 checks *All passed* and *Title*, but no approval. Allow squash merges only, so that titles become
 the commits. Delete branches automatically once they are merged.
+
+## Website
+
+`make site` turns `docs/` into a website in `out/site`, with [mdBook](https://rust-lang.github.io/mdBook/).
+Look at it with any web server, such as `python3 -m http.server -d out/site`. Each change of
+`docs/` on `main` is published with GitHub Pages. That needs the setting *Pages*, *Source:
+GitHub Actions*.
+
+A new page goes into `build/site/SUMMARY.md`. The version of mdBook and its checksum are in
+`build/site/Dockerfile`; `make update` does not move them.
 
 ## Release
 
