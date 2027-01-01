@@ -13,7 +13,6 @@ import (
 	"github.com/routedbits/axion/internal/packages"
 	"io"
 	"log/slog"
-	"net"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -45,6 +44,8 @@ import (
 
 // Machine simulates the system below the API and records what is asked of it.
 type Machine struct {
+	// Names are what DNS knows, with a dot at the end.
+	Names          map[string][]string
 	Calls          []string
 	Upgraded       string
 	UpgradeOptions api.UpgradeOptions
@@ -54,11 +55,20 @@ type Machine struct {
 	Live           bool
 	Probed         probe.Options
 	Log            *logs.Buffer
+	Files          map[string]string // by URL
 }
 
 var manifest = &image.Manifest{Version: "9.9", Built: time.Unix(0, 0).UTC(), FileSHA256: "c0ffee"}
 
 func (m *Machine) call(s string) error { m.Calls = append(m.Calls, s); return nil }
+
+func (m *Machine) download(_ context.Context, address, sum string, limit int64) ([]byte, error) {
+	s, ok := m.Files[address+sum]
+	if !ok || int64(len(s)) > limit {
+		return nil, errors.New("404 Not Found")
+	}
+	return []byte(s), nil
+}
 
 // Links implements api.Status.
 func (*Machine) Links() ([]netif.Link, error) {
@@ -104,6 +114,12 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) (bird.Page, error
 	m.mu.Unlock()
 	if q.View == bird.Filtered {
 		return bird.Page{Routes: []*bird.Route{}}, nil
+	}
+	if a, err := netip.ParseAddr(q.For); err == nil && a.Is6() {
+		if !netip.MustParsePrefix("2001:db8::/32").Contains(a) {
+			return bird.Page{Routes: []*bird.Route{}}, nil
+		}
+		return bird.Page{Total: 1, Routes: []*bird.Route{{Prefix: "2001:db8::/32", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"fe80::1 on eth0"}, ASPath: "65001", Origin: "IGP"}}}, nil
 	}
 	if q.For == "bogus" {
 		return bird.Page{}, bird.ErrQuery
@@ -394,8 +410,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	a := auth.New(e.Running)
 	a.FailDelay = 0
 	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
-		Logs: m.Log, Probe: m.probe, Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("no DNS here") }},
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Download: m.download}, m
 }
 
 // CPU implements api.CPU, with a processor that is full of packets.

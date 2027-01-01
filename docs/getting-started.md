@@ -68,7 +68,7 @@ From now on the console asks for a login, and you can use
 [SSH](management.md#ssh).
 
 You can also paste a whole configuration: `load merge` or `load replace`, then
-the text, then Ctrl-D. A complete one for a provider with a static address:
+the text, then Ctrl-D. Or [from a URL](operations.md#load-a-configuration-from-a-url). A complete one for a provider with a static address:
 
 ```axion
 system {
@@ -141,6 +141,7 @@ a part fails, the configuration before is restored.
 | `rollback 1`, then `commit` | The configuration before the last commit |
 | `rollback 0` | Forget the changes in the candidate |
 | `exit` | Leave. Asks before it discards changes that you have not committed |
+| `exit discard` | Leave and discard them, without the question |
 
 `run` works with every command of operational mode, such as `run show interfaces` or
 `run ping 192.0.2.1`. Without it, `show` is about the candidate.

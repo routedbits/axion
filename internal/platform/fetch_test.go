@@ -71,8 +71,8 @@ func TestFetch(t *testing.T) {
 		}
 	}
 	for name, x := range map[string]struct{ url, sum, want string }{
-		"plain http":             {plain.URL + "/img", "", ErrFetch.Error()},
-		"redirect to http":       {secure.URL + "/insecure", "", ErrFetch.Error()},
+		"plain http":             {plain.URL + "/img", "", outbound.ErrPlain.Error()},
+		"redirect to http":       {secure.URL + "/insecure", "", outbound.ErrPlain.Error()},
 		"wrong checksum":         {plain.URL + "/img", strings.Repeat("00", 32), "the image has the checksum " + good},
 		"checksum of other kind": {plain.URL + "/img", "abcd", "not a SHA-256"},
 		"missing":                {secure.URL + "/none", "", "404"},
@@ -92,7 +92,7 @@ func TestFetch(t *testing.T) {
 			t.Errorf("upload with checksum %s: %v, want %q", sum, err, want)
 		}
 	}
-	if _, err := fetch(plain.URL+"/img", ""); !errors.Is(err, ErrFetch) {
+	if _, err := fetch(plain.URL+"/img", ""); !errors.Is(err, outbound.ErrPlain) {
 		t.Errorf("err = %v", err)
 	}
 }

@@ -44,6 +44,7 @@ func Reference() string {
 		{"traceroute, mtr", traceOptions},
 		{"clear bgp neighbor", clearOptions},
 		{"request system software add", softwareOptions},
+		{"load merge <url>, load replace <url>, load set <url>", loadOptions},
 	} {
 		for _, o := range x.options {
 			fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", x.command, strings.TrimSpace(o.name+" "+o.value), o.help)
