@@ -1,9 +1,12 @@
 package platform
 
 import (
+	"bytes"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net"
@@ -12,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +31,7 @@ const (
 	minKnotMemory = 16   // MiB
 	maxKnotMemory = 4096 // MiB
 	knotStopTime  = 5 * time.Second
+	killTime      = 200 * time.Millisecond
 )
 
 // ErrNoBinding is returned for DNS servers in routing instances where a process cannot be
@@ -39,6 +44,11 @@ var ErrNoBinding = errors.New("a container cannot run a DNS server in a routing 
 func (m *Root) PrepareDNS(name string) error {
 	if _, err := dns.ServerName(name); err != nil {
 		return err
+	}
+	if m.Groups == "" {
+		if err := ownProcesses("/proc"); err != nil {
+			return err
+		}
 	}
 	m.knots.Lock()
 	defer m.knots.Unlock()
@@ -91,7 +101,7 @@ func (m *Root) slotOf(name string) int {
 	if m.Groups != "" {
 		b, _ := os.ReadFile(filepath.Join(m.knotGroup(name), "cgroup.procs"))
 		for _, pid := range strings.Fields(string(b)) {
-			if uid, ok := owner("/proc/" + pid); ok {
+			if uid, ok := userOf(pid); ok {
 				return slices.IndexFunc(m.Knots, func(k syscall.Credential) bool { return k.Uid == uid })
 			}
 		}
@@ -99,16 +109,17 @@ func (m *Root) slotOf(name string) int {
 	return -1
 }
 
-func owner(file string) (uint32, bool) {
-	i, err := os.Stat(file)
-	if err != nil {
-		return 0, false
+// userOf returns the user of a process. The owner of its directory in /proc is not
+// necessarily that: a process can have it belong to root.
+func userOf(pid string) (uid uint32, ok bool) {
+	b, _ := os.ReadFile(filepath.Join("/proc", pid, "status")) // it may have ended
+	for l := range strings.Lines(string(b)) {
+		if v, found := strings.CutPrefix(l, "Uid:"); found {
+			_, err := fmt.Sscan(v, &uid)
+			return uid, err == nil
+		}
 	}
-	s, ok := i.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, false
-	}
-	return s.Uid, true
+	return 0, false
 }
 
 // StartDNS implements System. Whoever calls it only chooses among the servers that were
@@ -241,32 +252,139 @@ func (m *Root) stopDNS(name string) error {
 	return nil
 }
 
-// removeDNS removes the directory of a server. Only root can write to the one above, so
-// nobody can lead it somewhere else.
+// removeDNS removes the directory of a server. It first gets another name in a place that
+// only root can enter, so whatever is in it is not in the way of the next server.
 func (m *Root) removeDNS(name string) error {
-	r, err := os.OpenRoot(m.Servers)
-	if errors.Is(err, fs.ErrNotExist) {
+	old := m.Servers + ".old"
+	if err := os.Mkdir(old, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // and neither is the directory of the servers
+		}
+		return err
+	}
+	if err := os.Rename(filepath.Join(m.Servers, name), filepath.Join(old, rand.Text())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	_ = os.Remove(m.Servers) // if it was the last one
+	if err := empty(old); err != nil {
+		// The next one tries it again. Only if there is more and more, it has to stop.
+		if l, _ := os.ReadDir(old); len(l) > maxLeftovers {
+			return fmt.Errorf("cannot remove what earlier DNS servers have left: %w", err)
+		}
 		return nil
 	}
+	return os.Remove(old)
+}
+
+const maxLeftovers = 100
+
+// empty removes everything in a directory. Directories in directories first move to the
+// top, so that it needs no more open files for a deep one.
+func empty(dir string) error {
+	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	err = errors.Join(r.RemoveAll(name), r.Close())
-	_ = os.Remove(m.Servers) // if it was the last one
-	return err
+	defer func() { _ = r.Close() }()
+	for {
+		l, err := list(r, ".")
+		if err != nil || len(l) == 0 {
+			return err
+		}
+		done := 0
+		var errs []error
+		for _, e := range l {
+			if e.IsDir() {
+				inside, err := list(r, e.Name())
+				errs = append(errs, err)
+				for _, x := range inside {
+					name := e.Name() + "/" + x.Name()
+					if x.IsDir() {
+						err = r.Rename(name, rand.Text())
+					} else {
+						err = r.Remove(name)
+					}
+					if errs = append(errs, err); err == nil {
+						done++
+					}
+				}
+				if len(inside) == maxListed {
+					continue // there may be more
+				}
+			}
+			err := r.Remove(e.Name())
+			if errs = append(errs, err); err == nil {
+				done++
+			}
+		}
+		if done == 0 {
+			return errors.Join(errs...)
+		}
+	}
 }
 
-// killAll kills all processes of a user at once, so that none can start another one
-// meanwhile.
+const maxListed = 1000 // files at once, so that many of them need little memory
+
+func list(r *os.Root, dir string) ([]fs.DirEntry, error) {
+	f, err := r.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	l, err := f.ReadDir(maxListed)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return l, err
+}
+
+// ownProcesses returns an error if this container sees the processes of others. Those may
+// have the same users as our servers, and would end with them.
+func ownProcesses(proc string) error {
+	first, err := os.ReadFile(filepath.Join(proc, "1/cgroup"))
+	own, err2 := os.ReadFile(filepath.Join(proc, "self/cgroup"))
+	if err := errors.Join(err, err2); err != nil {
+		return err
+	}
+	if !bytes.Equal(first, own) {
+		return errors.New("a DNS server needs a container with process IDs of its own")
+	}
+	return nil
+}
+
+// killAll kills all processes of a user. They may start others and stop what wants to end
+// them meanwhile.
 func killAll(user syscall.Credential) error {
 	for deadline := time.Now().Add(knotStopTime); ; time.Sleep(10 * time.Millisecond) {
-		c := exec.Command("/bin/kill", "-9", "-1") // not itself
-		c.Env, c.SysProcAttr = []string{}, &syscall.SysProcAttr{Credential: &user}
-		_ = c.Run() // fails if there is none
-		if c.ProcessState == nil {
-			return errors.New("cannot run kill")
+		// All at once, so that none can start another one in between. But this program has
+		// their user, so they can stop it, even before it has begun.
+		done := make(chan error, 1)
+		// essential: it only waits, and ends with the program
+		go func() {
+			c := exec.Command("/bin/kill", "-9", "-1") // not itself
+			c.Env, c.SysProcAttr = []string{}, &syscall.SysProcAttr{Credential: &user}
+			err := c.Run()
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				err = nil // there is none
+			}
+			done <- err
+		}()
+		for waiting := true; waiting; {
+			select {
+			case err := <-done:
+				if err != nil {
+					return err
+				}
+				waiting = false
+			case <-time.After(killTime):
+				killEach(user.Uid) // and with them the program that hangs
+				if time.Now().After(deadline) {
+					return errors.New("some of its processes do not end")
+				}
+			}
 		}
-		if !hasProcesses(user.Uid) {
+		if killEach(user.Uid) == 0 {
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -275,16 +393,37 @@ func killAll(user syscall.Credential) error {
 	}
 }
 
-func hasProcesses(uid uint32) bool {
+// killEach kills the processes of a user one by one, as root, whom they cannot stop. It
+// returns how many there were.
+func killEach(uid uint32) int {
+	l := processes(uid)
+	for _, pid := range l {
+		if p, err := os.FindProcess(pid); err == nil {
+			// The number may belong to another process since.
+			if u, ok := userOf(strconv.Itoa(pid)); ok && u == uid {
+				_ = p.Kill()
+			}
+			_ = p.Release()
+		}
+	}
+	return len(l)
+}
+
+// processes returns those of a user that have not ended.
+func processes(uid uint32) (out []int) {
 	l, _ := filepath.Glob("/proc/[0-9]*") // the pattern is valid
-	return slices.ContainsFunc(l, func(dir string) bool {
-		if u, ok := owner(dir); !ok || u != uid {
-			return false
+	for _, dir := range l {
+		name := filepath.Base(dir)
+		if u, ok := userOf(name); !ok || u != uid {
+			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "stat"))
-		_, state, _ := strings.Cut(string(b), ") ")
-		return err == nil && !strings.HasPrefix(state, "Z") // that one only waits for its parent
-	})
+		state := string(b[bytes.LastIndex(b, []byte(") "))+1:])                                            // the name before may have any text
+		if pid, err2 := strconv.Atoi(name); err == nil && err2 == nil && !strings.HasPrefix(state, " Z") { // that one only waits for its parent
+			out = append(out, pid)
+		}
+	}
+	return out
 }
 
 // killGroup kills a server with its cgroup, which may be from before this process was
