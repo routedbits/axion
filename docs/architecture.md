@@ -156,6 +156,10 @@ of a server: what somebody leaves there who has taken over a server would be in 
 the daemon, which has no rights to it. A server can write to its databases, but not to the
 files that the daemon works with.
 
+In a container, there are no cgroups to end a server with everything that it has started. Root
+ends all processes of its user instead. So a server refuses to start if the container sees
+the processes of others, which may have the same user.
+
 The process has a cgroup of its own, for its memory and for its routing instance: a small
 BPF program binds all its sockets to the VRF device, because Knot has no option for that.
 The cgroup also tells which servers run, so they go on while the daemon starts again.

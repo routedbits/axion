@@ -36,6 +36,7 @@ func status(t *testing.T, pid int, line string) (n int) {
 // TestConnectionsOfStrangers: whoever takes all connections must not make a server that
 // works withdraw its address.
 func TestConnectionsOfStrangers(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	const service = "192.0.2.71"
 	r.Configure([]dns.Server{server("busy", service, dns.Zone{Name: "example.net", Keys: []dns.Key{signer}})})
@@ -64,6 +65,7 @@ func TestConnectionsOfStrangers(t *testing.T) {
 
 // TestOneBrokenZone: the healthy one beside it does not hide it.
 func TestOneBrokenZone(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	const service = "192.0.2.72"
 	r.Configure([]dns.Server{server("two", service, dns.Zone{Name: "example.net"}, dns.Zone{Name: "example.org"})})
@@ -83,6 +85,7 @@ func TestOneBrokenZone(t *testing.T) {
 
 // TestServersAreStrangersToEachOther, and nothing of one stays when it ends.
 func TestServersAreStrangersToEachOther(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	r.Configure([]dns.Server{server("a", "192.0.2.73", dns.Zone{Name: "example.net", Keys: []dns.Key{signer}}), server("b", "192.0.2.74", dns.Zone{Name: "example.net"})})
 	r.put("a", "example.net", contents)
@@ -142,6 +145,7 @@ func (s stubborn) RunningDNS() ([]string, error) {
 }
 
 func TestLeftoversDoNotStopOthers(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	r.Processes = stubborn{r.root, "old"}
 	r.Configure([]dns.Server{server("new", "192.0.2.75", dns.Zone{Name: "example.net"})})
@@ -152,6 +156,7 @@ func TestLeftoversDoNotStopOthers(t *testing.T) {
 // TestDamagedContents: an earlier version is better than nothing, and the same contents
 // again repair it.
 func TestDamagedContents(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	r.Configure([]dns.Server{server("hurt", "192.0.2.76", dns.Zone{Name: "example.net"})})
 	second := strings.ReplaceAll(contents, "192.0.2.80", "192.0.2.81")
@@ -190,16 +195,13 @@ func TestDamagedContents(t *testing.T) {
 
 // TestHowLongItAnswers: a new daemon knows when a server was started.
 func TestHowLongItAnswers(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	r.Configure([]dns.Server{server("old", "192.0.2.77", dns.Zone{Name: "example.net"})})
 	r.put("old", "example.net", contents)
 	r.until("answers", func() bool { return r.Status().Servers[0].State == dns.Answering })
 	time.Sleep(1500 * time.Millisecond)
-	r.end()
-	m := &dns.Manager{Dir: r.Dir, Contents: r.Contents, Processes: r.root, Net: r.Net, Log: r.Log, ClockProblem: r.ClockProblem}
-	r.Manager = m
-	m.Configure([]dns.Server{server("old", "192.0.2.77", dns.Zone{Name: "example.net"})})
-	r.start()
+	r.replaceDaemon(server("old", "192.0.2.77", dns.Zone{Name: "example.net"}))
 	r.until("is taken over", func() bool { return r.Status().Servers[0].State == dns.Answering })
 	if d := time.Since(r.Status().Servers[0].Since); d < 1400*time.Millisecond {
 		t.Errorf("answering for %v", d)
@@ -208,6 +210,7 @@ func TestHowLongItAnswers(t *testing.T) {
 
 // TestTooManyRecordsOfAName: names with too many records take Knot minutes.
 func TestTooManyRecordsOfAName(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	r.Configure([]dns.Server{server("many", "192.0.2.78", dns.Zone{Name: "example.net"})})
 	var b bytes.Buffer
@@ -240,45 +243,48 @@ func bulk(shape string, n int) string {
 // TestLargeZones: whatever is accepted also works within the limit for memory, also while
 // it is replaced. What is not accepted changes nothing.
 func TestLargeZones(t *testing.T) {
-	for _, tt := range []struct {
+	t.Parallel()
+	for i, tt := range []struct {
 		shape string
 		n     int
 		zone  dns.Zone
 	}{
-		{"names", 48000, dns.Zone{}},
-		{"names", 20000, dns.Zone{Keys: []dns.Key{signer}}},
-		{"types", 36000, dns.Zone{Keys: []dns.Key{signer}}},
-		{"deep", 6000, dns.Zone{Keys: []dns.Key{signer}, NSEC3: true}},
-		{"names", 11000, dns.Zone{Keys: []dns.Key{signer}, NSEC3: true}},
+		{"names", 12000, dns.Zone{}},
+		{"names", 6400, dns.Zone{Keys: []dns.Key{signer}}},
+		{"types", 12000, dns.Zone{Keys: []dns.Key{signer}}},
+		{"deep", 2000, dns.Zone{Keys: []dns.Key{signer}, NSEC3: true}},
+		{"names", 3700, dns.Zone{Keys: []dns.Key{signer}, NSEC3: true}},
 	} {
 		t.Run(fmt.Sprintf("%s-%d-%v", tt.shape, len(tt.zone.Keys), tt.zone.NSEC3), func(t *testing.T) {
+			t.Parallel()
 			r := newRouter(t)
 			tt.zone.Name = "example.net"
-			s := server("big", "192.0.2.79", tt.zone)
-			s.Memory = 64
+			name := fmt.Sprintf("big%d", i)
+			s := server(name, fmt.Sprintf("192.0.2.%d", 90+i), tt.zone)
+			s.Memory = 32
 			text := bulk(tt.shape, tt.n)
 			need := dns.Memory(t, s, text)
 			if need > s.Memory || need < s.Memory*3/4 {
 				t.Errorf("estimated %d MB, so this tests something else than the limit", need)
 			}
 			r.Configure([]dns.Server{s})
-			r.put("big", "example.net", text)
+			r.put(name, "example.net", text)
 			loaded := func() bool { return r.Status().Servers[0].Zones[0].Loaded }
 			r.until("is loaded", loaded)
-			r.put("big", "example.net", strings.ReplaceAll(text, "10.0.", "10.1."))
+			r.put(name, "example.net", strings.ReplaceAll(text, "10.0.", "10.1."))
 			r.until("is replaced", loaded)
 			if used := status(t, r.process(), "VmHWM") >> 10; used > s.Memory || used < need/4 {
 				t.Errorf("estimated %d MB, used %d", need, used)
 			} else {
 				t.Logf("estimated %d MB, used %d", need, used)
 			}
-			if _, _, err := r.Put(t.Context(), dns.Stored{Server: "big", Zone: "example.net"}, "jo", bulk(tt.shape, tt.n*3/2)); err == nil || !strings.Contains(err.Error(), "its memory-limit is 64") && !strings.Contains(err.Error(), "the zone is larger than") {
+			if _, _, err := r.Put(t.Context(), dns.Stored{Server: name, Zone: "example.net"}, "jo", bulk(tt.shape, tt.n*2)); err == nil || !strings.Contains(err.Error(), "its memory-limit is 32") {
 				t.Error(err)
 			}
 			if !loaded() {
 				t.Error("the old contents are gone")
 			}
-			s.Memory = 32
+			s.Memory = 24
 			if err := r.Fits([]dns.Server{s}); err == nil {
 				t.Error("a smaller limit is accepted")
 			}
@@ -290,15 +296,14 @@ func TestLargeZones(t *testing.T) {
 	}
 }
 
-// TestSlowZone: signing takes longer than the rest of a start may, and than knotc would
-// wait.
+// TestSlowZone: signing takes longer than the rest of a start may.
 func TestSlowZone(t *testing.T) {
-	dns.SetLoadTime(t, time.Second)
+	dns.SetLoadTime(t, 500*time.Millisecond)
 	r := newRouter(t)
 	r.Configure([]dns.Server{server("slow", "192.0.2.80", dns.Zone{Name: "example.net", Keys: []dns.Key{{Name: "rsa", Algorithm: "rsasha256", Role: dns.CSK, Private: rsaKey(t)}}})})
 	r.put("slow", "example.net", contents)
 	r.until("is announced", func() bool { return r.Status().Servers[0].Announced })
-	r.put("slow", "example.net", bulk("names", 2500))
+	r.put("slow", "example.net", bulk("names", 800))
 	begin := time.Now()
 	r.until("has the large zone", func() bool { return r.Status().Servers[0].Zones[0].Loaded })
 	t.Logf("signed in %v", time.Since(begin))
@@ -309,4 +314,78 @@ func TestSlowZone(t *testing.T) {
 		s := r.Status().Servers[0]
 		return s.State == dns.Answering && s.Zones[0].Loaded && s.Failures == 1
 	})
+}
+
+// TestTooLargeAlready: if a server has more than its limit allows, as after an automatic
+// rollback, it still takes what does not make that worse.
+func TestTooLargeAlready(t *testing.T) {
+	t.Parallel()
+	r := newRouter(t)
+	zones := []dns.Zone{{Name: "example.net", Keys: []dns.Key{signer}}, {Name: "example.org", Keys: []dns.Key{signer}}}
+	s := server("full", "192.0.2.81", zones...)
+	r.Configure([]dns.Server{s})
+	r.put("full", "example.net", bulk("names", 4000))
+	r.put("full", "example.org", contents+"more A 192.0.2.1\n")
+	s.Memory = 20
+	r.Configure([]dns.Server{s})
+	if _, _, err := r.Put(t.Context(), dns.Stored{Server: "full", Zone: "example.org"}, "jo", bulk("names", 1000)); err == nil || !strings.Contains(err.Error(), "its memory-limit is 20") {
+		t.Errorf("more than before: %v", err)
+	}
+	r.put("full", "example.org", contents)
+	r.put("full", "example.net", bulk("names", 3500))
+	less := s
+	less.Zones = zones[:1]
+	if err := r.Fits([]dns.Server{less}); err != nil {
+		t.Errorf("a zone less: %v", err)
+	}
+}
+
+// replaceDaemon lets another daemon take over the servers.
+func (r *router) replaceDaemon(servers ...dns.Server) {
+	r.end()
+	r.Manager = &dns.Manager{Dir: r.Dir, Contents: r.Contents, Temp: r.Temp, Processes: r.root, Net: r.Net, Log: r.Log, ClockProblem: r.ClockProblem}
+	r.Configure(servers)
+	r.start()
+}
+
+// TestNewDaemonWhileLoading: a server that is not ready is neither announced nor ended
+// because the daemon starts again.
+func TestNewDaemonWhileLoading(t *testing.T) {
+	t.Parallel()
+	r := newRouter(t)
+	s := server("slow", "192.0.2.82", dns.Zone{Name: "example.net", Keys: []dns.Key{{Name: "rsa", Algorithm: "rsasha256", Role: dns.CSK, Private: rsaKey(t)}}})
+	r.Configure([]dns.Server{s})
+	r.put("slow", "example.net", bulk("names", 1500))
+	r.until("runs", func() bool { return r.process() != 0 })
+	time.Sleep(200 * time.Millisecond)
+	pid := r.process()
+	r.replaceDaemon(s)
+	r.until("is announced", func() bool { return r.Status().Servers[0].Announced || r.Status().Servers[0].Failures > 0 })
+	if got := resolve("192.0.2.82", "www.example.net."); got != "Success 192.0.2.80" || r.process() != pid || r.Status().Servers[0].Failures != 0 {
+		t.Errorf("announced with %s, process %d became %d, %+v", got, pid, r.process(), r.Status().Servers[0])
+	}
+}
+
+// TestNewDaemonWithoutAnswer: the address stays while a server is slow to answer a new
+// daemon.
+func TestNewDaemonWithoutAnswer(t *testing.T) {
+	t.Parallel()
+	r := newRouter(t)
+	s := server("calm", "192.0.2.83", dns.Zone{Name: "example.net"})
+	r.Configure([]dns.Server{s})
+	r.put("calm", "example.net", contents)
+	r.until("is announced", func() bool { return r.Status().Servers[0].Announced })
+	before, err := net.InterfaceByName("dns-calm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := r.process()
+	_ = syscall.Kill(pid, syscall.SIGSTOP)
+	r.replaceDaemon(s)
+	time.Sleep(4 * time.Second)
+	_ = syscall.Kill(pid, syscall.SIGCONT)
+	r.until("is loaded", func() bool { return r.Status().Servers[0].Zones[0].Loaded })
+	if i, err := net.InterfaceByName("dns-calm"); err != nil || i.Index != before.Index || r.process() != pid {
+		t.Errorf("interface %+v, %v, process %d became %d", i, err, pid, r.process())
+	}
 }

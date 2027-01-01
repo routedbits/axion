@@ -28,6 +28,9 @@ const (
 	maxSilent = 10
 	// grace is how long the addresses stay in place while a server starts again.
 	grace = 3 * time.Second
+	// patient is the same for a server that runs while a new daemon finds it. Its addresses
+	// are in place because it had all zones.
+	patient = maxSilent * time.Second
 	// proof is how long a server has to work after a failure before its addresses come
 	// back, so that routes do not flap.
 	proof = 10 * time.Second
@@ -52,7 +55,9 @@ type runner struct {
 	running bool
 	up      bool // all zones have been loaded since the start
 	conf    string
-	began   time.Time // the start
+	began   time.Time // the start, or when this daemon found it
+	grace   time.Duration
+	adopted time.Time // when a server was started that an earlier daemon has left
 	silent  int
 	pause   time.Duration
 	next    time.Time // start
@@ -121,14 +126,16 @@ func (r *runner) adopt() {
 	file := filepath.Join(r.dir(), confFile)
 	b, err := os.ReadFile(file)
 	r.running, r.conf = err == nil && slices.Contains(l, r.name), string(b)
-	r.up, r.silent, r.good = r.running, 0, time.Now()
+	// It may still load its zones. So it has to show what it has before it is announced, and
+	// it has all the time for that again.
+	r.up, r.silent, r.began, r.grace = false, 0, time.Now(), patient
 	if i, err := os.Stat(file); err == nil && r.running {
-		r.mu.Lock()
-		r.status.State, r.status.Since = Answering, i.ModTime() // when it was started
-		r.mu.Unlock()
+		r.adopted = i.ModTime()
+		r.set(Starting, "")
 	}
 	link, err := r.m.link(Device(r.name))
 	r.placed = err == nil && link != nil
+	r.setAnnounced(r.placed)
 }
 
 func (r *runner) set(state, problem string) {
@@ -205,7 +212,7 @@ func (r *runner) step(ctx context.Context) {
 		r.set(Answering, "")
 		r.load(ctx, s)
 		r.announce(s, len(s.Zones) == all)
-	case r.placed && time.Since(r.began) > grace:
+	case r.placed && time.Since(r.began) > r.grace:
 		r.withdraw()
 	}
 }
@@ -231,6 +238,7 @@ func (r *runner) start(ctx context.Context, s Server, conf string) error {
 	if err := r.m.Processes.PrepareDNS(s.Name); err != nil {
 		return err
 	}
+	r.adopted, r.grace = time.Time{}, grace
 	zones := map[string]zoneState{}
 	// They share the processor.
 	var limit time.Duration
@@ -268,6 +276,20 @@ func patience(s Server, zone, text string) time.Duration {
 	return t
 }
 
+// allow sets how long a server may take that this daemon has not started.
+func (r *runner) allow(s Server) (limit time.Duration) {
+	for _, z := range s.Zones {
+		if _, text, err := r.m.store().read(Stored{s.Name, z.Name}, 0); err == nil {
+			limit += patience(s, z.Name, text)
+		}
+	}
+	limit = max(limit, loadTime)
+	for _, z := range s.Zones {
+		r.setZone(z.Name, func(o *zoneState) { o.limit = limit })
+	}
+	return limit
+}
+
 // probe looks at all zones. An error means that the server has to be started again.
 func (r *runner) probe(ctx context.Context, s Server) error {
 	missing := false
@@ -288,6 +310,10 @@ func (r *runner) probe(ctx context.Context, s Server) error {
 			continue
 		}
 		if !r.up && have.loaded == "" {
+			if have.limit == 0 {
+				have.limit = r.allow(s)
+			}
+			r.adopted = time.Time{} // it has not answered before
 			if missing = true; time.Since(r.began) > have.limit {
 				return fmt.Errorf("zone %s: not loaded after %v: %w", z.Name, have.limit.Round(time.Second), err)
 			}
@@ -300,7 +326,14 @@ func (r *runner) probe(ctx context.Context, s Server) error {
 	}
 	if !r.up && !missing {
 		r.up, r.good = true, time.Now()
-		r.m.Log.Info("DNS server has started", "server", s.Name, "zones", len(s.Zones))
+		r.set(Answering, "")
+		if !r.adopted.IsZero() {
+			r.mu.Lock()
+			r.status.Since = r.adopted
+			r.mu.Unlock()
+		} else {
+			r.m.Log.Info("DNS server has started", "server", s.Name, "zones", len(s.Zones))
+		}
 	}
 	if r.up && time.Since(r.good) > maxPause {
 		r.pause, r.proof = 0, 0

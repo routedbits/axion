@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -66,14 +67,8 @@ func newRouter(t *testing.T) *router {
 		n := 60000 + lastUser.Add(1) // routers have nothing in common
 		users = append(users, syscall.Credential{Uid: n, Gid: n})
 	}
-	// Knot looks up the name of the machine when it starts.
-	if name, _ := os.Hostname(); name != "" {
-		b, _ := os.ReadFile("/etc/hosts")
-		if !strings.Contains(string(b), name) {
-			if err := os.WriteFile("/etc/hosts", fmt.Appendf(b, "127.0.0.1 %s\n", name), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
+	if err := knowHost(); err != nil {
+		t.Fatal(err)
 	}
 	// Names of sockets must be short, and Knot must get there.
 	dir, err := os.MkdirTemp("", "dns")
@@ -85,7 +80,7 @@ func newRouter(t *testing.T) *router {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	r := &router{t: t, root: &platform.Root{Servers: filepath.Join(dir, "run"), Stop: func() {}, Knots: users, Owner: &syscall.Credential{}}}
-	r.Manager = &dns.Manager{Dir: r.root.Servers, Contents: filepath.Join(dir, "contents"), Processes: r.root, Net: netif.Kernel{},
+	r.Manager = &dns.Manager{Dir: r.root.Servers, Contents: filepath.Join(dir, "contents"), Temp: dir, Processes: r.root, Net: &own{},
 		Log: slog.New(slog.NewTextHandler(t.Output(), nil)), ClockProblem: func() string { return "" }}
 	r.start()
 	t.Cleanup(func() {
@@ -97,6 +92,41 @@ func newRouter(t *testing.T) *router {
 		r.end()
 	})
 	return r
+}
+
+// knowHost is for Knot, which looks up the name of the machine when it starts.
+var knowHost = sync.OnceValue(func() error {
+	name, err := os.Hostname()
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile("/etc/hosts", os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "\n127.0.0.1 %s\n", name)
+	return errors.Join(err, f.Close())
+})
+
+// own hides the interfaces of other routers, which would be removed as leftovers.
+type own struct {
+	netif.Kernel
+	mu    sync.Mutex
+	names []string
+}
+
+func (o *own) Create(name, kind string) error {
+	o.mu.Lock()
+	o.names = append(o.names, name)
+	o.mu.Unlock()
+	return o.Kernel.Create(name, kind)
+}
+
+func (o *own) Links() ([]netif.Link, error) {
+	l, err := o.Kernel.Links()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.DeleteFunc(l, func(l netif.Link) bool { return !slices.Contains(o.names, l.Name) }), err
 }
 
 func (r *router) start() {
@@ -182,6 +212,7 @@ func (r *router) processOf(server string) int {
 func globs(p string) []string { l, _ := filepath.Glob(p); return l }
 
 func TestServer(t *testing.T) {
+	t.Parallel()
 	r := newRouter(t)
 	const service = "192.0.2.53"
 	z, reverse := dns.Zone{Name: "example.net", Keys: []dns.Key{signer}}, dns.Zone{Name: "0/25.2.0.192.in-addr.arpa"}
@@ -247,11 +278,8 @@ func TestServer(t *testing.T) {
 	}
 
 	// Another daemon takes over what is there.
-	r.end()
-	next := &dns.Manager{Dir: r.Dir, Contents: r.Contents, Processes: r.root, Net: r.Net, Log: r.Log, ClockProblem: func() string { return "the clock is wrong" }}
-	r.Manager = next
-	next.Configure([]dns.Server{server("one", service, z, reverse)})
-	r.start()
+	r.ClockProblem = func() string { return "the clock is wrong" }
+	r.replaceDaemon(server("one", service, z, reverse))
 	r.until("is taken over", func() bool { return state().Announced && state().Zones[0].Loaded })
 	if r.process() != pid || state().Failures != 0 {
 		t.Error("the server was restarted")
@@ -265,14 +293,14 @@ func TestServer(t *testing.T) {
 	r.until("is withdrawn", func() bool { return !announced() })
 	r.until("waits for the clock", func() bool { return state().State == dns.Waiting && state().Problem == "the clock is wrong" })
 	z.Keys = nil
-	next.Configure([]dns.Server{server("one", service, z, reverse)})
+	r.Configure([]dns.Server{server("one", service, z, reverse)})
 	r.until("answers again", func() bool { return state().State == dns.Answering })
 	if announced() {
 		t.Error("announced at once after a failure")
 	}
 
 	// Nothing stays but the contents.
-	next.Configure(nil)
+	r.Configure(nil)
 	r.until("is gone", func() bool { return r.process() == 0 && !announced() && len(globs(r.Dir)) == 0 })
 	if s := r.Status(); len(s.Servers) != 0 || len(s.Unused) != 2 {
 		t.Errorf("%+v", s)
@@ -287,20 +315,10 @@ func TestServer(t *testing.T) {
 	}
 }
 
-// only hides the interface of the other router, which would remove it as a leftover.
-type only struct {
-	netif.Kernel
-	device string
-}
-
-func (o only) Links() ([]netif.Link, error) {
-	l, err := o.Kernel.Links()
-	return slices.DeleteFunc(l, func(l netif.Link) bool { return l.Name != o.device }), err
-}
-
 // TestSameZoneOnTwoRouters lets a resolver validate answers of one router with the keys
 // that another one sends.
 func TestSameZoneOnTwoRouters(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("delv"); err != nil {
 		t.Skip("needs delv")
 	}
@@ -312,7 +330,6 @@ func TestSameZoneOnTwoRouters(t *testing.T) {
 	for i, a := range addresses {
 		name := []string{"first", "second"}[i]
 		r := newRouter(t)
-		r.Net = only{device: dns.Device(name)}
 		r.Configure([]dns.Server{server(name, a, zones...)})
 		r.until("is configured", func() bool { return len(r.Status().Servers) == 1 })
 		for _, z := range zones {

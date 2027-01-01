@@ -244,6 +244,7 @@ func (p *parts) buildMachine(exit func()) {
 	p.dns = &dns.Manager{
 		Dir:          dnsDir,
 		Contents:     filepath.Join(configDir, "dns"),
+		Temp:         runDir,
 		Groups:       groupsDir,
 		Log:          p.logOf("dns"),
 		Parts:        p.tasks,

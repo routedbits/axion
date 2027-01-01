@@ -263,12 +263,13 @@ var (
 // forKnot is the text as Knot can read it: only with the line ends of Unix.
 func forKnot(text string) []byte { return []byte(strings.ReplaceAll(text, "\r\n", "\n")) }
 
-// Check tells what is wrong with the contents of a zone.
-func Check(ctx context.Context, zone, text string) error {
+// Check tells what is wrong with the contents of a zone. It writes them to a directory that
+// must be nobody else's: what others can fill up would be in the way.
+func Check(ctx context.Context, dir, zone, text string) error {
 	if _, err := check(zone, text); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp("", "zone-*")
+	f, err := os.CreateTemp(dir, "zone-*")
 	if err != nil {
 		return err
 	}

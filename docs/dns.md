@@ -214,8 +214,8 @@ To make a key on another machine:
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
 ```
 
-**To replace a key** with one of the same algorithm, commit each step on all routers, and wait as long as the TTL of the
-records in between, at least that of the DNSKEY and DS records:
+**To replace a key** with one of the same algorithm, commit each step on all routers, and wait
+as long as the TTL of the records in between, at least that of the DNSKEY and DS records:
 
 1. Add the new key with `publish-only`.
 2. Remove `publish-only` from the new key, and change the DS record in the zone above.
@@ -232,9 +232,12 @@ no difference, as their names are known.
 
 Signatures have a beginning and an end. If [NTP servers](management.md) are configured, a
 server with signed zones does not start before one of them has set the clock, or you have
-with `request system clock set`. Servers that do not answer do not count. So the NTP servers must not
-depend on these zones. Without NTP servers, the clock of the
-machine counts.
+with `request system clock set`. Servers that do not answer do not count. So the NTP servers
+must not depend on these zones. Without NTP servers, the clock of the machine counts.
+
+A restart of the daemon forgets that the clock was set. DNS servers that run go on. But if no
+NTP server answers then, one with signed zones stays down after a failure, or a change of its
+configuration.
 
 ## Several servers
 
@@ -282,12 +285,15 @@ only work in the default instance.
   own, so it cannot read the keys and zones of another one.
 * It has a limit for its memory: `memory-limit`, 64 MB by default. It needs about 7 MB with
   small zones. If it needs more than its limit, it is restarted, and nothing else suffers.
-  Containers have no such limit, but that of the whole container.
+  Containers have no such limit, but that of the whole container. They need process IDs of
+  their own (not `--pid=host`), or the server does not start.
 * One address gets up to `response-rate` answers per second over UDP, 50 by default. Beyond
   that, the answers only say that it should use TCP, which resolvers do. So the server is of
   no use for attacks on others.
-* A server has up to 100 TCP connections, and ends those that do nothing for 5 seconds. Somebody who takes them all keeps others from asking
-  over TCP. Questions over UDP are still answered.
+* A server has up to 100 TCP connections, and ends those that do nothing for 5 seconds.
+  Somebody who takes them all keeps others from asking over TCP. Questions over UDP are still
+  answered. But if that somebody also sends questions with the forged address of a resolver,
+  this resolver is told to use TCP, and gets no full answers until the attack ends.
 * The [control plane protection](firewall.md) lets 5000 packets per second pass to all
   DNS servers together. Change it with `firewall control-plane dns-rate`.
 * If you have an `input` filter that discards what it does not know, allow port 53 with UDP

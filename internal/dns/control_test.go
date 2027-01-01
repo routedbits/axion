@@ -79,3 +79,21 @@ func TestHostileControl(t *testing.T) {
 		t.Errorf("%d characters", len(s))
 	}
 }
+
+// TestSize: whoever writes contents cannot hide how large they are.
+func TestSize(t *testing.T) {
+	long := strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + "." + strings.Repeat("c", 60)
+	const start = "$TTL 300\n@ SOA ns hostmaster 1 3600 600 86400 300\n@ NS ns\n"
+	short, err := check("example.net", start+"x RP 1 2\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := check("example.net", start+"$ORIGIN "+long+".example.net.\nx RP 1 2\n")
+	if err != nil || n.bytes < short.bytes+2*len(long) {
+		t.Errorf("%d bytes, and %d with a short origin, %v", n.bytes, short.bytes, err)
+	}
+	// A label with a zero in it is something else than two labels.
+	if n, err := check("example.net", start+"a\\000b A 192.0.2.1\na.b A 192.0.2.1\n"); err != nil || n.names != 4 {
+		t.Errorf("%d names, %v", n.names, err)
+	}
+}

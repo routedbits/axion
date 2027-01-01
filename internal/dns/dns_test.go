@@ -38,7 +38,7 @@ func TestCheck(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := ""
-			if err := Check(t.Context(), tt.zone, tt.text); err != nil {
+			if err := Check(t.Context(), t.TempDir(), tt.zone, tt.text); err != nil {
 				got = err.Error()
 			}
 			if got != tt.want {

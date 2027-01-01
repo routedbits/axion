@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -85,44 +86,71 @@ func (s Server) memory(sizes map[string]size) int {
 	return (all + largest + 1<<20 - 1) >> 20
 }
 
-// fits tells whether a server can have the contents that are stored for it, with the text
-// for one of its zones, if there is one.
+// fits tells whether a server can have a text for one of its zones, next to what is stored
+// for the others. What is not worse than now is always possible: the limit may be lower
+// than it was when that was accepted.
 func (m *Manager) fits(s Server, zone, text string) error {
-	sizes := map[string]size{}
-	for _, z := range s.Zones {
-		t := text
-		if z.Name != zone {
-			_, stored, err := m.store().read(Stored{s.Name, z.Name}, 0)
-			if errors.Is(err, ErrNothing) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			t = stored
-		}
-		n, err := check(z.Name, t)
-		if err != nil {
-			continue // it was valid for an earlier version of this program
-		}
-		sizes[z.Name] = n
+	now, err := m.sizes(s)
+	if err != nil {
+		return err
 	}
-	if need := s.memory(sizes); need > s.Memory {
-		return fmt.Errorf("server %s needs up to %d MB for the contents of its zones, and its memory-limit is %d", s.Name, need, s.Memory)
+	next := maps.Clone(now)
+	if next[zone], err = check(zone, text); err != nil {
+		return err
+	}
+	if need := s.memory(next); need > max(s.Memory, s.memory(now)) {
+		return s.tooSmall(need)
 	}
 	return nil
 }
 
+func (s Server) tooSmall(need int) error {
+	return fmt.Errorf("server %s needs up to %d MB for the contents of its zones, and its memory-limit is %d", s.Name, need, s.Memory)
+}
+
+// sizes returns those of the contents that are stored for a server.
+func (m *Manager) sizes(s Server) (map[string]size, error) {
+	out := map[string]size{}
+	for _, z := range s.Zones {
+		_, text, err := m.store().read(Stored{s.Name, z.Name}, 0)
+		if errors.Is(err, ErrNothing) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if n, err := check(z.Name, text); err == nil { // it was valid for an earlier version of this program
+			out[z.Name] = n
+		}
+	}
+	return out, nil
+}
+
 // Fits tells whether servers can have the contents that are stored for them. Those that do
-// not change are left out: whatever is wrong with them must not prevent other changes.
+// not get worse are left out: whatever is wrong with them must not prevent other changes.
 func (m *Manager) Fits(servers []Server) error {
 	m.mu.Lock()
 	running := m.want
 	m.mu.Unlock()
 	var errs []error
 	for _, s := range servers {
-		if !slices.ContainsFunc(running, func(o Server) bool { return reflect.DeepEqual(o, s) }) {
-			errs = append(errs, m.fits(s, "", ""))
+		i := slices.IndexFunc(running, func(o Server) bool { return o.Name == s.Name })
+		if i >= 0 && reflect.DeepEqual(running[i], s) {
+			continue
+		}
+		sizes, err := m.sizes(s)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		need, limit := s.memory(sizes), s.Memory
+		if need > limit && i >= 0 && limit >= running[i].Memory {
+			if now, err := m.sizes(running[i]); err == nil {
+				limit = max(limit, running[i].memory(now))
+			}
+		}
+		if need > limit {
+			errs = append(errs, s.tooSmall(need))
 		}
 	}
 	return errors.Join(errs...)
@@ -144,7 +172,7 @@ func newCounter() *counter {
 // daemon would need too much memory for.
 func (c *counter) add(owner, apex, origin []string, kind string, words []string) error {
 	for i := 0; i+len(apex) <= len(owner); i++ {
-		h := maphash.String(c.seed, strings.Join(owner[i:], "\x00"))
+		h := maphash.String(c.seed, wire(owner[i:]))
 		if c.names[h] {
 			break // and so are those above
 		}
@@ -155,7 +183,7 @@ func (c *counter) add(owner, apex, origin []string, kind string, words []string)
 	if c.size.names > maxNames {
 		return fmt.Errorf("more than %d names", maxNames)
 	}
-	h := maphash.String(c.seed, strings.Join(owner, "\x00")+"\x01"+kind)
+	h := maphash.String(c.seed, wire(owner)+kind)
 	if c.sets[h]++; c.sets[h] == 1 {
 		c.size.sets++
 	} else if c.sets[h] > maxSet {
@@ -164,12 +192,26 @@ func (c *counter) add(owner, apex, origin []string, kind string, words []string)
 	c.records++
 	for _, w := range words {
 		c.bytes += len(w) + 1
-		// A relative name gets longer.
-		if kind != "A" && kind != "AAAA" && kind != "TXT" && !strings.HasSuffix(w, ".") && (w[0] < '0' || w[0] > '9') {
+		// A relative name gets longer. A number may be one.
+		if !nameless[kind] && !strings.HasSuffix(w, ".") {
 			c.bytes += wireSize(origin)
 		}
 	}
 	return nil
+}
+
+// nameless are types without names in their data.
+var nameless = map[string]bool{"A": true, "AAAA": true, "TXT": true, "DS": true, "CAA": true, "TLSA": true, "SSHFP": true, "SMIMEA": true, "OPENPGPKEY": true, "CERT": true, "HINFO": true, "LOC": true, "URI": true}
+
+// wire returns a name as it is in packets, where nothing else looks the same.
+func wire(labels []string) string {
+	var b strings.Builder
+	for _, l := range labels {
+		b.WriteByte(byte(len(l))) //nolint:gosec // up to 63
+		b.WriteString(l)
+	}
+	b.WriteByte(0)
+	return b.String()
 }
 
 func wireSize(labels []string) int {

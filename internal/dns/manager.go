@@ -43,6 +43,7 @@ type Manager struct {
 	Dir string // for the files of the servers, in memory: there are keys among them
 	// Contents is where the contents of zones are kept.
 	Contents  string
+	Temp      string // for files that are needed for a moment
 	Groups    string // cgroups, "" if there are none
 	Log       *slog.Logger
 	Parts     *supervise.Supervisor
@@ -251,7 +252,7 @@ func (m *Manager) Put(ctx context.Context, z Stored, user, text string) (v Versi
 		}
 		return *old, false, nil
 	}
-	if err := Check(ctx, z.Zone, text); err != nil {
+	if err := Check(ctx, m.Temp, z.Zone, text); err != nil {
 		return v, false, err
 	}
 	if err := m.fits(s, z.Zone, text); err != nil {
