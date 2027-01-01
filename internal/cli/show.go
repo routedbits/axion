@@ -981,7 +981,7 @@ func showPluggables(s *Shell, ctx context.Context, name string) error {
 			if o.Wavelength > 0 {
 				s.printf(", %g nm", o.Wavelength)
 			}
-			s.printf("\n")
+			s.printf("\n  Read %s ago\n", duration(time.Since(o.ReadAt)))
 			s.table(func(row func(...any)) {
 				row("  ", "Value", "State", "Warning outside", "Alarm outside")
 				reading := func(name, unit string, r netif.Reading) {

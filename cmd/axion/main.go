@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/routedbits/axion/internal/api"
@@ -126,11 +127,14 @@ func shell(ctx context.Context) error {
 		s := &cli.Shell{Client: c, Out: os.Stdout, Open: cli.OpenFile, Confirm: func(string) bool { return true }}
 		return s.Script(ctx, os.Stdin)
 	}
-	old, err := term.MakeRaw(fd)
+	old, err := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = term.Restore(fd, old) }()
+	if _, err := term.MakeRaw(fd); err != nil {
+		return err
+	}
+	defer restore(fd, old)
 	if line != "" {
 		return cli.Command(ctx, c, tty{}, line, cli.OpenFile)
 	}
@@ -141,6 +145,14 @@ func shell(ctx context.Context) error {
 		_, _ = os.Stdout.WriteString("\x1b[H\x1b[2J\x1b[3J")
 	}
 	return err
+}
+
+// restore gives the terminal back as it was. Its speed may have been configured meanwhile.
+func restore(fd int, old *unix.Termios) {
+	if now, err := unix.IoctlGetTermios(fd, unix.TCGETS); err == nil {
+		old.Cflag = now.Cflag
+		_ = unix.IoctlSetTermios(fd, unix.TCSETS, old)
+	}
 }
 
 // tty is the terminal the program was started on.

@@ -204,3 +204,28 @@ func TestNTP(t *testing.T) {
 		}
 	}
 }
+
+func TestSerialConsole(t *testing.T) {
+	var got []int
+	fail := errors.New("not possible")
+	f := Feature{
+		SetHostname: func(string) error { return nil }, SetSerialSpeed: func(b int) error {
+			if got = append(got, b); b == 19200 {
+				return fail
+			}
+			return nil
+		},
+		ResolvConf: filepath.Join(t.TempDir(), "resolv.conf"), API: &fakeListener{}, SSH: &fakeSSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: learned,
+	}
+	for _, tt := range []struct {
+		in   string
+		want error
+	}{{"", nil}, {"system { console { serial { speed 9600; } } }", nil}, {"system { console { serial { speed 19200; } } }", fail}} {
+		if err := f.Apply(context.Background(), parse(t, tt.in)); !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v", tt.in, err)
+		}
+	}
+	if !slices.Equal(got, []int{0, 9600, 19200}) {
+		t.Errorf("%v", got)
+	}
+}

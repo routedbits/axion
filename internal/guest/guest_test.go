@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 type machine struct {
@@ -213,34 +213,11 @@ func FuzzHost(f *testing.F) {
 // host connects the agent to a terminal, whose other end is the hypervisor.
 func host(t *testing.T, a *Agent) *os.File {
 	t.Helper()
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
-	if err != nil {
-		t.Skip("no terminals here:", err)
-	}
-	t.Cleanup(func() { _ = master.Close() })
-	c, err := master.SyscallConn()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var n int
-	err2 := c.Control(func(fd uintptr) {
-		if err = unix.IoctlSetPointerInt(int(fd), unix.TIOCSPTLCK, 0); err == nil {
-			n, err = unix.IoctlGetInt(int(fd), unix.TIOCGPTN)
-		}
-	})
-	if err := errors.Join(err, err2); err != nil {
-		t.Fatal(err)
-	}
-	name := fmt.Sprintf("/dev/pts/%d", n)
-	tty, err := os.OpenFile(name, os.O_RDWR|unix.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = tty.Close() })
+	master, tty := testutil.Terminal(t)
 	if _, err := term.MakeRaw(int(tty.Fd())); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(name, filepath.Join(a.Dev, "vport1p2")); err != nil {
+	if err := os.Symlink(tty.Name(), filepath.Join(a.Dev, "vport1p2")); err != nil {
 		t.Fatal(err)
 	}
 	return master
