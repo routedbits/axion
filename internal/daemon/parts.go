@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -135,7 +136,9 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Read:    store.Read,
 		Key:     func() (ssh.Signer, error) { return sshd.HostKey(filepath.Join(configDir, "backup.key")) },
 		Hide:    p.hideSecrets,
+		Files:   p.zoneFiles,
 	}
+	p.dns.Saved = p.backups.Saved
 	p.certificates = &certs.Manager{
 		Dir:        filepath.Join(configDir, "acme"),
 		Log:        p.logOf("certificates"),
@@ -371,6 +374,24 @@ func (p *parts) connect(ctx context.Context) {
 	p.gateways.Changed = func(ctx context.Context) error { return p.engine.ReapplyFeature(ctx, routing.Feature{}.Name()) }
 	p.names.Changed = reapply("cannot use the new address of a server")
 	p.leases.Changed = reapply("cannot use the name servers from DHCP")
+}
+
+// zoneFiles lists the contents of all zones for a backup. They have no secrets: keys are in
+// the configuration only.
+func (p *parts) zoneFiles() ([]backup.File, error) {
+	l, err := p.dns.All()
+	out := make([]backup.File, 0, len(l))
+	for _, z := range l {
+		note := "sent by " + z.User
+		if len(z.Edited) > 0 {
+			note = "changed by " + z.User + ". Since the zone was sent: " + strings.Join(z.Edited, ", ")
+		}
+		out = append(out, backup.File{
+			Path: z.File(), Name: z.Zone + " on " + z.Server, SHA256: z.SHA256, User: z.User, Time: z.Time, Note: note,
+			Read: func(version int) (string, error) { return p.dns.Text(z.Stored, version) },
+		})
+	}
+	return out, err
 }
 
 // hideSecrets prepares a configuration for a backup.

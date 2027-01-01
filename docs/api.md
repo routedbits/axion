@@ -146,7 +146,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
 | `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
-| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories |
+| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories. `waiting` counts configurations, `waiting_files` contents of zones |
 | `POST /v1/system/backup/{name}/push` | super-user | Push now; `?adopt=true` replaces what somebody else has put into the directory of this router |
 | `GET /v1/system/certificates` | read-only | Names, issuer, validity |
 | `POST /v1/system/certificates/{name}/renew` | operator | Obtain it again now, only with ACME |

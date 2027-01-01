@@ -277,6 +277,7 @@ func (s Sources) backups(_ context.Context, m *metrics.Set) error {
 	for _, b := range s.Backups.Status() {
 		m.Add("axion_backup_success", metrics.Gauge, "Whether the last push to a git repository worked", boolean(b.Error == ""), "backup", b.Name)
 		m.Add("axion_backup_waiting_commits", metrics.Gauge, "Saved configurations that are not pushed yet", float64(b.Waiting), "backup", b.Name)
+		m.Add("axion_backup_waiting_files", metrics.Gauge, "Contents of zones that are not pushed yet", float64(b.WaitingFiles), "backup", b.Name)
 	}
 	return nil
 }

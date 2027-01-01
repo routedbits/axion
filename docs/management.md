@@ -413,6 +413,20 @@ system {
 
   A router changes nothing outside of its directory, and never forces a push. If two push
   at the same time, the second one tries again.
+* If the router is a [DNS server](dns.md), its directory also has **the contents of its
+  zones**, exactly as they were sent, in `dns/`, the name of the server and that of the zone.
+  A `/` in the name of a zone becomes a `+`:
+
+  ```
+  edge1/axion.conf
+  edge1/dns/ns1/example.net
+  edge1/dns/ns1/0+25.2.0.192.in-addr.arpa
+  ```
+
+  They are pushed after each change, with the user who has made it. If a zone changes several
+  times while the server cannot be reached, only the last contents arrive. A zone that is not
+  configured any more stays until `request dns delete`. Private keys are in the configuration
+  only, where they are left out like all secrets.
 * If somebody else has changed the directory, nothing happens until you allow it with
   `request system backup push github adopt`. That replaces the whole directory; what was
   there stays in the history. So two routers with the same host name notice it, and a
@@ -420,11 +434,14 @@ system {
 * With a new host name, a new directory begins with the current configuration. The router
   does not touch the old one any more, and never deletes it: do that yourself in the
   repository, or keep it. If the router gets its old name back, it goes on there if the
-  directory has one of its last 50 configurations. Otherwise it stops until you allow it
-  with `adopt`.
+  directory has one of its last 50 configurations, and contents of zones that it still has.
+  Otherwise it stops until you allow it with `adopt`.
 * **Passwords and keys are left out**, and appear as `SECRET-DATA`. After loading
   such a backup, set them again. `include-secrets` stores them too: only use it
   with a private repository, as git never forgets.
+
+To restore a router, load its `axion.conf`, set the passwords and keys again and commit. Then
+send each zone with [`request dns load` or the API](dns.md): the files are what these expect.
 
 With **ssh** the router uses a key of its own. `show system backup` prints it;
 allow it to read and write, on GitHub under *Settings, Deploy keys*. Without `host-key`,
@@ -587,7 +604,7 @@ telemetry {
 | `axion_gateway_up == 0` | The gateway of a static route does not answer |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
 | `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
-| `axion_backup_success == 0` | The configuration cannot be pushed to git |
+| `axion_backup_success == 0` | The configuration, or contents of zones, cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service or a part of the daemon failed |
 
