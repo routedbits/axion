@@ -1,8 +1,15 @@
 package netif
 
 import (
+	"net"
 	"net/netip"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/testutil"
 	"github.com/routedbits/axion/internal/vrf"
@@ -41,4 +48,24 @@ func TestRoutedHere(t *testing.T) {
 			}
 		}
 	}
+	// Others are not ours either if they are discarded, and while instances come and go.
+	_, all, _ := net.ParseCIDR("198.51.100.0/24")
+	check(netlink.RouteAdd(&netlink.Route{Dst: all, Type: unix.RTN_BLACKHOLE}))
+	t.Cleanup(func() { _ = netlink.RouteDel(&netlink.Route{Dst: all, Type: unix.RTN_BLACKHOLE}) })
+	var done atomic.Bool
+	var changes sync.WaitGroup
+	changes.Go(func() {
+		for !done.Load() {
+			_ = k.CreateInstance("brief")
+			_ = k.Delete(vrf.Device("brief"))
+		}
+	})
+	for start := time.Now(); time.Since(start) < time.Second; {
+		if got, err := Own(netip.MustParseAddr("198.51.100.1")); got || err != nil {
+			t.Errorf("discarded, during changes: %v, %v", got, err)
+			break
+		}
+	}
+	done.Store(true)
+	changes.Wait()
 }

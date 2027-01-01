@@ -78,17 +78,20 @@ func routedHere(ip netip.Addr) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("list interfaces: %w", err)
 	}
-	instances := []string{""}
+	// Members of an instance that is removed move to the default one, which is therefore last.
+	instances := []int{}
 	for _, l := range links {
 		if l.Type() == "vrf" {
-			instances = append(instances, l.Attrs().Name)
+			instances = append(instances, l.Attrs().Index)
 		}
 	}
-	for _, name := range instances {
-		routes, err := netlink.RouteGetWithOptions(ip.AsSlice(), &netlink.RouteGetOptions{VrfName: name})
+	for _, index := range append(instances, 0) {
+		routes, err := netlink.RouteGetWithOptions(ip.AsSlice(), &netlink.RouteGetOptions{OifIndex: index})
 		switch {
 		case errors.Is(err, unix.ENETUNREACH), errors.Is(err, unix.EHOSTUNREACH), errors.Is(err, unix.EINVAL), errors.Is(err, unix.EACCES):
 			continue // no route, or one that discards. The own addresses come before all others.
+		case errors.Is(err, unix.ENODEV):
+			continue // the instance was just removed
 		case err != nil:
 			return false, fmt.Errorf("look up %s: %w", ip, err)
 		}
