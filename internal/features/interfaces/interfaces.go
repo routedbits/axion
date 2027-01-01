@@ -553,6 +553,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	}
 	note("tunnels", f.startOuters(c))
 	wanted, member := devices(c), members(c)
+	f.adopt(links, wanted, member, ports(c))
 	links = f.leave(links, member, ports(c), note)
 	// Those need their source address.
 	slices.SortStableFunc(wanted, func(a, b Interface) int { return cmp.Compare(onL2TP(a.Name), onL2TP(b.Name)) })
@@ -804,10 +805,9 @@ func (f Feature) configure(c *config.Node, i Interface) (err error) {
 				return fmt.Errorf("move to routing instance %q: %w", instance, err)
 			}
 		}
-		// It stays off if connect was interrupted. Container runtimes turn it off on
-		// purpose, where nobody wants it.
-		if HasHosts(i.Name) && kind != netif.Bridge && (f.Shared == nil || i.Entry("family", "inet6") != nil) {
-			if err := f.setIPv6(i.Name, true); err != nil {
+		// It stays off if connect was interrupted.
+		if HasHosts(i.Name) && kind != netif.Bridge {
+			if err := f.allowIPv6(i); err != nil {
 				return err
 			}
 		}

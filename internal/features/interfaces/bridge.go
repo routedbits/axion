@@ -156,7 +156,10 @@ func (f Feature) configureBridge(links []netif.Link, l netif.Link, i Interface) 
 			return fmt.Errorf("mac-address %s: %w", mac, err)
 		}
 	}
-	return f.setIPv6(i.Name, !closed(i.Node))
+	if closed(i.Node) {
+		return f.setIPv6(i.Name, false)
+	}
+	return f.allowIPv6(i)
 }
 
 // bridgeMAC stays the same whatever the members are. All cards together make it differ from
@@ -204,13 +207,23 @@ func (f Feature) disconnect(l netif.Link) error {
 	if l.Port == nil {
 		return nil
 	}
-	if err := f.setIPv6(l.Name, true); err != nil {
-		return err
+	if f.Shared == nil { // in containers, configure knows whether it is wanted
+		if err := f.setIPv6(l.Name, true); err != nil {
+			return err
+		}
 	}
 	if err := f.Net.SetInstance(l.Name, ""); err != nil {
 		return fmt.Errorf("leave %s: %w", l.Port.Bridge, err)
 	}
 	return nil
+}
+
+// allowIPv6 turns it on. Container runtimes turn it off on purpose, where nobody wants it.
+func (f Feature) allowIPv6(i Interface) error {
+	if f.Shared != nil && i.Entry("family", "inet6") == nil {
+		return nil
+	}
+	return f.setIPv6(i.Name, true)
 }
 
 func (f Feature) setIPv6(name string, on bool) error {

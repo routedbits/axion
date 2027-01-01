@@ -3,6 +3,7 @@ package interfaces
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/netif"
@@ -83,6 +84,31 @@ func validateBundles(c *config.Node, owner map[string]string) (errs []error) {
 		}
 	}
 	return errs
+}
+
+// adopt recognizes bundles and bridges that an earlier process has made in a container, by
+// cards that should be on their own now. Otherwise they would stay, with the address that now
+// belongs to the card. A bundle with other cards is that of somebody else. Bridges have names
+// that nobody else uses.
+func (f Feature) adopt(links []netif.Link, wanted []Interface, member, port map[string]string) {
+	if f.Shared == nil {
+		return
+	}
+	others := map[string]bool{}
+	for _, l := range links {
+		known := slices.ContainsFunc(wanted, func(i Interface) bool { return i.Name == l.Name })
+		if known && l.Port != nil && l.Port.Bridge != port[l.Name] {
+			f.Shared[l.Name], f.Shared[l.Port.Bridge] = true, true
+		}
+		if l.Member != nil && (member[l.Name] != "" || !known) {
+			others[l.Member.Bundle] = true
+		}
+	}
+	for _, l := range links {
+		if l.Member != nil && !others[l.Member.Bundle] {
+			f.Shared[l.Name], f.Shared[l.Member.Bundle] = true, true
+		}
+	}
 }
 
 // leave takes interfaces out of bundles and bridges that they no longer belong to, before

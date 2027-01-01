@@ -87,13 +87,20 @@ func TestBridgeInContainer(t *testing.T) {
 	}
 	run("interfaces { bridge1 { bridge { member eth1; } } }")
 	run("interfaces { eth1 { family inet6 { address 2001:db8::1/64; } } }")
-	if l := find(n.links, "eth1"); l.Port != nil || n.without["eth1"] || len(l.Addresses) != 1 {
-		t.Errorf("eth1 is still a member: %+v", l)
+	if l := find(n.links, "eth1"); find(n.links, "bridge1") != nil || l.Port != nil || n.without["eth1"] || len(l.Addresses) != 1 {
+		t.Errorf("the bridge is still there: %+v", n.links)
 	}
 	n.without["eth1"] = true // by the container runtime
 	run("interfaces { eth1 { family inet { address 192.0.2.1/24; } } }")
 	if !n.without["eth1"] {
 		t.Error("turned IPv6 on that nobody asked for")
+	}
+	run("interfaces { bridge1 { bridge { member eth1; } family inet { address 192.0.2.1/24; } } }")
+	n.without["bridge1"] = true
+	run("interfaces { bridge1 { bridge { member eth1; } family inet { address 192.0.2.1/24; } } }")
+	run("interfaces { eth1 { family inet { address 192.0.2.1/24; } } }")
+	if !n.without["eth1"] {
+		t.Error("turned IPv6 on that nobody asked for, after a bridge")
 	}
 }
 

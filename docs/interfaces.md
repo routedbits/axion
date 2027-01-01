@@ -686,10 +686,13 @@ The other site has the same with its own addresses, such as `10.0.0.2/24`.
   then travel in two parts, which is slow. If the network between the sites allows larger
   ones, raise the `mtu` of the card there.
 * VLAN tags stay as they are.
-* Members can be added and removed while it works. The bridge keeps its MAC address.
+* Members can be added and removed while it works. The bridge keeps its MAC address, which is
+  made up from those of all network cards. Two virtual machines whose only card has the same
+  default address need a `mac-address` for the bridge.
 * `shaping-rate` of a member limits what is sent there. That of the bridge is only for
   packets of the router itself and those that it routes.
-* To move the interface that you are connected through, use `commit confirmed`.
+* To move the interface that you are connected through, use `commit confirmed`. If its address
+  returns from a bridge to the card, neighbors may need some seconds to notice.
 * In containers, the host needs the modules `bridge` and `nft_meta_bridge`.
 
 ### What the members can do to each other
