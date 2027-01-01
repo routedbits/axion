@@ -372,7 +372,7 @@ Routing protocols.
 | `lldp interface <all|ethN>` | Network card, or all of them |
 | `lldp interface <all|ethN> disable` | Neither send nor receive, to except it from all |
 | `lldp interface <all|ethN> receive-only` | Hear others, but tell them nothing |
-| `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name and hardware address of the port. Default: host-name |
+| `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name of the port and a hardware address. Default: host-name |
 | `lldp management-address [ <address> ]` | Address of this router to tell, IPv4 or IPv6. Default: none |
 
 ## routing-instances

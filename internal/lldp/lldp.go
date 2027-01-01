@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 // Port is an interface that takes part.
@@ -75,30 +77,32 @@ const (
 	// maxNeighbors of one interface. On a cable there is one, behind a simple switch
 	// there may be more.
 	maxNeighbors = 8
-	// maxFrames in a second, of all interfaces together. What comes above that is lost.
-	maxFrames = 200
+	// maxFrames in a second of one interface. What comes above that is lost.
+	maxFrames = 20
+	// longest that somebody is believed, whatever they say.
+	longest   = time.Hour
 	retry     = 5 * time.Second
 	ethertype = 0x88cc
 )
 
-// group is an address that no bridge passes on.
+// group is an address that no bridge passes on, so whoever uses it is on the cable.
 var group = net.HardwareAddr{0x01, 0x80, 0xc2, 0x00, 0x00, 0x0e}
 
 // Agent sends and receives.
 type Agent struct {
 	Log     *slog.Logger
 	Version string
+	Parts   *supervise.Supervisor
 
 	mu      sync.Mutex
 	options Options
 	heard   map[string][]*frame // by interface
-	conn    *socket             // nil while nothing is configured
 	changed chan struct{}
 }
 
 // New returns an agent that does nothing before Run and Configure.
-func New(log *slog.Logger, version string) *Agent {
-	return &Agent{Log: log, Version: version, heard: map[string][]*frame{}, changed: make(chan struct{}, 1)}
+func New(log *slog.Logger, version string, parts *supervise.Supervisor) *Agent {
+	return &Agent{Log: log, Version: version, Parts: parts, heard: map[string][]*frame{}, changed: make(chan struct{}, 1)}
 }
 
 // Configure sets what to do.
@@ -110,9 +114,6 @@ func (a *Agent) Configure(o Options) {
 	select {
 	case a.changed <- struct{}{}:
 	default: // one is waiting already
-	}
-	if a.conn != nil {
-		a.conn.wake()
 	}
 }
 
@@ -164,7 +165,7 @@ func (a *Agent) hear(name string, f frame, now time.Time) bool {
 		}
 		return false
 	}
-	f.Since, f.Expires = now, now.Add(f.ttl)
+	f.Since, f.Expires = now, now.Add(min(f.ttl, longest))
 	if i >= 0 {
 		f.Since = l[i].Since
 		l[i] = &f
@@ -179,14 +180,6 @@ func (a *Agent) hear(name string, f frame, now time.Time) bool {
 
 // Run works until ctx ends.
 func (a *Agent) Run(ctx context.Context) {
-	stop := context.AfterFunc(ctx, func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.conn != nil {
-			a.conn.wake()
-		}
-	})
-	defer stop()
 	for ctx.Err() == nil {
 		a.mu.Lock()
 		enabled := a.options.enabled()
@@ -210,108 +203,87 @@ func (a *Agent) Run(ctx context.Context) {
 
 // active is an interface that is in use.
 type active struct {
-	index int
-	mac   string
-	port  Port
-	sent  time.Time // to somebody new
+	index    int
+	mac      string // of the router, as it was announced
+	port     Port
+	sent     time.Time // to somebody new
+	listener *supervise.Handle
 }
 
 // serve works until nothing is configured any more.
 func (a *Agent) serve(ctx context.Context) error {
-	s, err := open()
+	out, err := newSender()
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	a.conn = s
-	a.mu.Unlock()
+	defer out.close()
+	ports := map[string]*active{}
 	defer func() {
-		a.mu.Lock()
-		a.conn = nil
-		a.mu.Unlock()
-		s.close()
-	}()
-
-	ports := map[string]active{}
-	var due, second time.Time
-	frames := 0
-	buf := make([]byte, 2048)
-	for ctx.Err() == nil {
-		a.mu.Lock()
-		changed := false
-		select {
-		case <-a.changed:
-			changed = true
-		default:
+		for name := range ports {
+			a.drop(ports, name)
 		}
+	}()
+	news := make(chan string, 16)
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		a.mu.Lock()
 		o := a.options
 		a.mu.Unlock()
-		if now := time.Now(); changed || !now.Before(due) {
-			a.refresh(s, o, ports)
-			due = now.Add(interval)
-		}
+		a.refresh(ctx, out, o, ports, news)
 		if !o.enabled() {
 			return nil
 		}
-		n, index, err := s.read(buf, due, func() bool { return len(a.changed) > 0 || ctx.Err() != nil })
-		if errors.Is(err, os.ErrDeadlineExceeded) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		// Whoever floods the cable gets no more of the processor than this.
-		now := time.Now()
-		if now.Sub(second) >= time.Second {
-			second, frames = now, 0
-		}
-		if frames++; frames > maxFrames {
+		for waiting := true; waiting; {
 			select {
 			case <-ctx.Done():
-			case <-time.After(second.Add(time.Second).Sub(now)):
-			}
-		}
-		f, err := parse(buf[:n])
-		if err != nil {
-			continue
-		}
-		for name, p := range ports {
-			// Who is new has not heard us yet.
-			if p.index == index && a.hear(name, f, now) && p.port.Send && now.Sub(p.sent) > time.Second {
-				a.send(s, o, name, p, hold)
-				p.sent = now
-				ports[name] = p
+				return nil
+			case <-a.changed:
+				waiting = false
+			case <-tick.C:
+				waiting = false
+			case name := <-news: // who is new has not heard us yet
+				if p := ports[name]; p != nil && p.port.Send && time.Since(p.sent) > time.Second {
+					a.send(out, o, name, p, hold)
+					p.sent = time.Now()
+				}
 			}
 		}
 	}
-	return nil
+}
+
+// drop stops to listen on an interface. What was heard there is no longer true.
+func (a *Agent) drop(ports map[string]*active, name string) {
+	ports[name].listener.Stop()
+	delete(ports, name)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.heard, name)
 }
 
 // refresh finds the interfaces, and announces this router on them.
-func (a *Agent) refresh(s *socket, o Options, ports map[string]active) {
+func (a *Agent) refresh(ctx context.Context, out *socket, o Options, ports map[string]*active, news chan<- string) {
 	links, err := net.Interfaces()
 	if err != nil {
 		a.Log.Warn("cannot list the interfaces", "error", err)
 		return
 	}
 	found := map[string]net.Interface{}
+	first := "" // network card, whose address stands for the router on all of them
 	for _, l := range links {
 		found[l.Name] = l
+		if card.MatchString(l.Name) && len(l.HardwareAddr) == 6 && (first == "" || cmp.Or(cmp.Compare(len(l.Name), len(first)), cmp.Compare(l.Name, first)) < 0) {
+			first = l.Name
+		}
 	}
 	for name, p := range ports {
 		now, ok := o.port(name)
-		if l := found[name]; l.Index != p.index { // it is gone, maybe there is another
-			delete(ports, name)
-			continue
+		gone := found[name].Index != p.index // maybe there is another one of that name
+		if !gone && p.port.Send && !now.Send {
+			a.send(out, o, name, p, 0)
 		}
-		if !ok || !now.Send && p.port.Send {
-			if p.port.Send {
-				a.send(s, o, name, p, 0)
-			}
-		}
-		if !ok {
-			s.leave(p.index)
-			delete(ports, name)
+		if gone || !ok {
+			a.drop(ports, name)
 		}
 	}
 	for name, l := range found {
@@ -319,14 +291,17 @@ func (a *Agent) refresh(s *socket, o Options, ports map[string]active) {
 		if !ok || len(l.HardwareAddr) != 6 {
 			continue
 		}
-		if _, known := ports[name]; !known {
-			if err := s.join(l.Index); err != nil {
-				a.Log.Warn("cannot listen for LLDP", "interface", name, "error", err)
-				continue
-			}
+		p := ports[name]
+		if p == nil {
+			p = &active{index: l.Index, listener: a.Parts.Go(ctx, supervise.Part{Name: "lldp:" + name, Help: "Hears the other end of this cable", Run: func(ctx context.Context) error {
+				return a.listen(ctx, name, l.Index, news)
+			}})}
+			ports[name] = p
 		}
-		p := active{index: l.Index, mac: string(l.HardwareAddr), port: port}
-		ports[name] = p
+		p.port, p.mac = port, string(l.HardwareAddr)
+		if first != "" {
+			p.mac = string(found[first].HardwareAddr)
+		}
 		if l.Flags&net.FlagRunning == 0 { // the cable is unplugged
 			a.mu.Lock()
 			delete(a.heard, name)
@@ -334,12 +309,65 @@ func (a *Agent) refresh(s *socket, o Options, ports map[string]active) {
 			continue
 		}
 		if port.Send {
-			a.send(s, o, name, p, hold)
+			a.send(out, o, name, p, hold)
 		}
 	}
 }
 
-func (a *Agent) send(s *socket, o Options, name string, p active, ttl time.Duration) {
+// listen hears one interface. Each has its own socket and limit, so that a flood on one
+// does not make the others deaf.
+func (a *Agent) listen(ctx context.Context, name string, index int, news chan<- string) error {
+	s, err := newListener(index)
+	if err != nil {
+		return err
+	}
+	defer s.close()
+	defer context.AfterFunc(ctx, s.close)()
+	buf := make([]byte, 1600)
+	var flood limit
+	for {
+		n, err := s.read(buf)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		if f, err := parse(buf[:n]); err == nil && a.hear(name, f, now) {
+			select {
+			case news <- name:
+			default: // enough to do
+			}
+		}
+		if d := flood.pause(now); d > 0 {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(d):
+			}
+		}
+	}
+}
+
+// limit counts the frames of one second.
+type limit struct {
+	second time.Time
+	frames int
+}
+
+// pause tells how long to wait after a frame. Until then, others are lost.
+func (l *limit) pause(now time.Time) time.Duration {
+	if now.Sub(l.second) >= time.Second {
+		l.second, l.frames = now, 0
+	}
+	if l.frames++; l.frames < maxFrames {
+		return 0
+	}
+	return l.second.Add(time.Second).Sub(now)
+}
+
+func (a *Agent) send(out *socket, o Options, name string, p *active, ttl time.Duration) {
 	m := announcement{mac: net.HardwareAddr(p.mac), port: name, ttl: ttl, description: p.port.Description, addresses: o.Addresses, index: p.index}
 	if o.Hostname {
 		m.name, _ = os.Hostname()
@@ -347,7 +375,7 @@ func (a *Agent) send(s *socket, o Options, name string, p active, ttl time.Durat
 	if o.Version {
 		m.system = a.Version
 	}
-	if err := s.send(p.index, m.bytes()); err != nil && !errors.Is(err, unix.ENETDOWN) {
+	if err := out.send(p.index, m.bytes()); err != nil && !errors.Is(err, unix.ENETDOWN) {
 		a.Log.Debug("cannot send LLDP", "interface", name, "error", err)
 	}
 }

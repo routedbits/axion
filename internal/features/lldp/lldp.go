@@ -38,7 +38,7 @@ func (Feature) Schema() []*schema.Node {
 			schema.NewList("interface", "Network card, or all of them", schema.Match("<all|ethN>", `all|eth(0|[1-9][0-9]{0,3})`),
 				schema.NewFlag("disable", "Neither send nor receive, to except it from all"),
 				schema.NewFlag("receive-only", "Hear others, but tell them nothing")),
-			schema.NewLeafList("send", "What to tell besides the name and hardware address of the port. Default: host-name", schema.Enum(hostName, description, version, none)),
+			schema.NewLeafList("send", "What to tell besides the name of the port and a hardware address. Default: host-name", schema.Enum(hostName, description, version, none)),
 			schema.NewLeafList("management-address", "Address of this router to tell, IPv4 or IPv6. Default: none", schema.Address)))}
 }
 

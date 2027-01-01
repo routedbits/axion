@@ -198,8 +198,15 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 }
 
 func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
+	// No names: strangers choose them, and each would be a new time series.
+	count, order := map[string]int{}, []string{}
 	for _, n := range s.LLDP.Neighbors() {
-		m.Add("axion_lldp_neighbor_info", metrics.Gauge, "The other end of a cable, as it calls itself", 1, "interface", n.Interface, "chassis", n.Chassis, "port", n.Port, "system", n.System)
+		if count[n.Interface]++; count[n.Interface] == 1 {
+			order = append(order, n.Interface)
+		}
+	}
+	for _, name := range order {
+		m.Add("axion_lldp_neighbors", metrics.Gauge, "How many others this interface hears with LLDP", float64(count[name]), "interface", name)
 	}
 	return nil
 }

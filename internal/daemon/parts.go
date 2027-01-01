@@ -109,7 +109,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	}
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
-	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version)
+	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version, p.tasks)
 	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
 	p.names = names.New(p.logOf("server-names"), outbound.Resolver.LookupNetIP)
 	p.leases = &dhcp.Manager{
@@ -283,6 +283,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Logs:           p.logs,
 		Probe:          probe.Run,
 		Resolver:       outbound.Resolver,
+		Download:       outbound.ReadFile,
 		Collect:        sources.Collect,
 		Certificates:   p.certificates,
 		Backups:        p.backups,

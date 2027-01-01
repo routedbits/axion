@@ -56,11 +56,20 @@ type Machine struct {
 	Live           bool
 	Probed         probe.Options
 	Log            *logs.Buffer
+	Files          map[string]string // by URL
 }
 
 var manifest = &image.Manifest{Version: "9.9", Built: time.Unix(0, 0).UTC(), FileSHA256: "c0ffee"}
 
 func (m *Machine) call(s string) error { m.Calls = append(m.Calls, s); return nil }
+
+func (m *Machine) download(_ context.Context, address, sum string, limit int64) ([]byte, error) {
+	s, ok := m.Files[address+sum]
+	if !ok || int64(len(s)) > limit {
+		return nil, errors.New("404 Not Found")
+	}
+	return []byte(s), nil
+}
 
 // Links implements api.Status.
 func (*Machine) Links() ([]netif.Link, error) {
@@ -403,7 +412,8 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	a.FailDelay = 0
 	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect: collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect}, m
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Download: m.download}, m
 }
 
 // CPU implements api.CPU, with a processor that is full of packets.

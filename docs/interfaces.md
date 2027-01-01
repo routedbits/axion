@@ -227,14 +227,16 @@ eth0       TenGigabitEthernet1/0/24  switch1    edge1 uplink  1m40s
 On ports of exchanges, providers and customers, leave it off, or use `receive-only`, which
 sends nothing.
 
-* The other side learns the name and hardware address of the port, and the host name.
+* The other side learns the name of the port, a hardware address that is the same on all
+  ports, and the host name.
   `send` replaces the host name: with `port-description`, the description of the interface,
   with `software-version`, with several of them, or with `none`.
 * `management-address` adds addresses under which this router can be managed.
 * `interface all` means all network cards, also those that are added later. What an
   interface says itself takes precedence, such as `disable`.
 * It belongs to the cable: there is none for VLANs, tunnels and routing instances.
-* What others say is not verified. Up to 8 neighbors for each interface are kept.
+* What others say is not verified, and is believed for an hour at most. Up to 8 neighbors
+  for each interface are kept. The metric `axion_lldp_neighbors` counts them.
 * Some network cards, such as those of Intel with the drivers `i40e` and `ice`, answer LLDP
   themselves. Then neither side sees this router until that is turned off in the card.
 * Hypervisors and bridges do not pass it on. A virtual machine sees the switch only with a

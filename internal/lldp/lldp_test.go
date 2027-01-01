@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/testutil"
 )
@@ -48,6 +49,9 @@ func TestParse(t *testing.T) {
 		Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.5"), netip.MustParseAddr("2001:db8::5")}}
 	if err != nil || fmt.Sprint(f.Neighbor) != fmt.Sprint(want) || f.ttl != 2*time.Minute {
 		t.Errorf("%+v, %v, %v", f.Neighbor, f.ttl, err)
+	}
+	if f, err := parse(hexed(t, chassis+port+ttl)); err != nil || f.Port != "eth7" {
+		t.Errorf("without an end: %+v, %v", f, err)
 	}
 	for name, s := range map[string]string{
 		"empty": "", "no port": chassis + ttl + end, "another order": port + chassis + ttl + end, "no TTL": chassis + port + end,
@@ -94,7 +98,7 @@ func FuzzFrame(f *testing.F) {
 func said(id string, ttl time.Duration) frame { return frame{Neighbor{Chassis: id}, id, ttl} }
 
 func TestLimits(t *testing.T) {
-	a := New(slog.New(slog.DiscardHandler), "")
+	a := New(slog.New(slog.DiscardHandler), "", nil)
 	a.Configure(Options{Ports: map[string]Port{"eth1": {}}, Others: &Port{}, Off: []string{"eth2"}})
 	now := time.Now()
 	for i := range 100 {
@@ -114,6 +118,22 @@ func TestLimits(t *testing.T) {
 	a.Configure(Options{})
 	if len(a.heard) != 0 {
 		t.Error("it remembers what nobody asks for")
+	}
+}
+
+func TestFlood(t *testing.T) {
+	var l limit
+	now := time.Now()
+	handled, end := 0, now.Add(10*time.Second)
+	for now.Before(end) { // there is always another frame
+		handled++
+		now = now.Add(time.Microsecond + l.pause(now))
+	}
+	if handled > 10*maxFrames+1 || handled < 9*maxFrames {
+		t.Errorf("%d frames in 10 seconds", handled)
+	}
+	if (&limit{}).pause(now) != 0 {
+		t.Error("a single frame has to wait")
 	}
 }
 
@@ -143,7 +163,7 @@ func TestCable(t *testing.T) {
 	plug()
 	t.Cleanup(unplug)
 	start := func() (*Agent, func()) {
-		a := New(slog.New(slog.DiscardHandler), "axion 1.0")
+		a := New(slog.New(slog.DiscardHandler), "axion 1.0", nil)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() { a.Run(ctx); close(done) }()
@@ -171,7 +191,7 @@ func TestCable(t *testing.T) {
 	listen := Options{Ports: map[string]Port{"eth97": {}}}
 	speak := Options{Ports: map[string]Port{"eth96": {Send: true, Description: "to b"}}, Hostname: true, Version: true, Addresses: []netip.Addr{netip.MustParseAddr("2001:db8::5")}}
 	b.Configure(listen)
-	eventually("b does not listen", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.conn != nil && len(b.changed) == 0 })
+	eventually("b does not listen", func() bool { return joined(t, "eth97") && sockets(t) == 1 })
 	a.Configure(speak)
 	eventually("b hears nothing", func() bool { return len(b.Neighbors()) == 1 })
 	host, _ := os.Hostname()
@@ -189,11 +209,68 @@ func TestCable(t *testing.T) {
 	}
 	b.Configure(Options{})
 	eventually("b does not say goodbye", func() bool { return len(a.Neighbors()) == 0 })
-	eventually("b still has a socket", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.conn == nil })
+	eventually("b still listens", func() bool { return !joined(t, "eth97") && sockets(t) == 1 })
+
+	// Only who is on the cable uses the address of LLDP, and a flood makes nobody deaf
+	// on another cable.
+	b.Configure(listen)
+	eventually("b does not listen again", func() bool { return joined(t, "eth97") && sockets(t) == 2 })
+	a.Configure(speak) // says it again
+	eventually("b hears nothing any more", func() bool { return len(b.Neighbors()) == 1 })
+	out, err := newSender()
+	must(err)
+	defer out.close()
+	l, err := net.InterfaceByName("eth96")
+	must(err)
+	stranger := announcement{mac: net.HardwareAddr{2, 0, 0, 0, 0, 1}, port: "far away", ttl: hold}.bytes()
+	for _, to := range []net.HardwareAddr{{0x33, 0x33, 0, 0, 0, 1}, {1, 0, 0x5e, 0, 0, 1}, {1, 0x80, 0xc2, 0, 0, 0}, {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}} {
+		address := &unix.SockaddrLinklayer{Protocol: htons(ethertype), Ifindex: l.Index, Halen: 6}
+		copy(address.Addr[:], to)
+		must(out.control(func(fd int) error { return unix.Sendto(fd, stranger, 0, address) }))
+	}
+	neighbor := announcement{mac: net.HardwareAddr{2, 0, 0, 0, 0, 2}, port: "near", ttl: hold}.bytes()
+	must(out.send(l.Index, neighbor))
+	eventually("the neighbor is missing", func() bool { return len(b.Neighbors()) == 2 })
+	if l := b.Neighbors(); l[0].Port != "eth96" || l[1].Port != "near" {
+		t.Errorf("heard from far away: %+v", l)
+	}
+
 	// The cards are replaced, as when a virtual machine gets others.
+	a.Configure(Options{})
 	unplug()
 	plug()
-	a.Configure(speak)
 	b.Configure(listen)
-	eventually("not after a replacement", func() bool { a.Configure(speak); return len(b.Neighbors()) == 1 })
+	eventually("neighbors of the old card", func() bool { return len(b.Neighbors()) == 0 && joined(t, "eth97") })
+	a.Configure(speak)
+	eventually("not after a replacement", func() bool { return len(b.Neighbors()) == 1 })
+}
+
+// joined tells whether a card accepts the address of LLDP.
+func joined(t *testing.T, name string) bool {
+	t.Helper()
+	b, err := os.ReadFile("/proc/net/dev_mcast")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) == 5 && f[1] == name && f[4] == "0180c200000e" {
+			return true
+		}
+	}
+	return false
+}
+
+// sockets counts those that receive LLDP.
+func sockets(t *testing.T) (n int) {
+	t.Helper()
+	b, err := os.ReadFile("/proc/net/packet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) > 3 && f[3] == "88cc" {
+			n++
+		}
+	}
+	return n
 }

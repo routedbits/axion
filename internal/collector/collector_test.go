@@ -50,7 +50,7 @@ func TestCollect(t *testing.T) {
 		`axion_routes_destinations{instance="red",family="inet6"} 1`,
 		`axion_firewall_packets_total{filter="F",term="T"} 1`, `axion_nat_connections_total{direction="source",rule="LAN"} 42`,
 		`axion_wireguard_last_handshake_seconds{`,
-		`axion_lldp_neighbor_info{interface="eth0",chassis="02:00:5e:00:53:01",port="TenGigabitEthernet1/0/24",system="switch1.lab.example.net"} 1`,
+		`axion_lldp_neighbors{interface="eth0"} 1`,
 		`axion_log_messages_total{source="kernel",level="error"} 1`,
 		`axion_collect_success{part="bgp"} 1`,
 	} {

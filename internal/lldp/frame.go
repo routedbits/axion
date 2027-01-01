@@ -43,7 +43,7 @@ type frame struct {
 func parse(b []byte) (f frame, err error) {
 	for i := 0; ; i++ {
 		if len(b) < 2 {
-			if i > typeTTL && len(b) == 0 {
+			if i >= typeTTL && len(b) == 0 {
 				return f, nil // some leave out the end
 			}
 			return f, errFrame
@@ -134,7 +134,7 @@ func text(v []byte) string {
 
 // announcement is what this router says about one of its ports.
 type announcement struct {
-	mac         net.HardwareAddr
+	mac         net.HardwareAddr // the same on all ports
 	port        string
 	ttl         time.Duration
 	description string // of the port

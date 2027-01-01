@@ -117,6 +117,15 @@ type FetchRequest struct {
 	UpgradeOptions
 }
 
+// ConfigFetchRequest names a configuration to download into the candidate. Without a
+// checksum, the URL must be https.
+type ConfigFetchRequest struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256,omitempty"`
+	Format string `json:"format,omitempty"` // text, set or json
+	Mode   string `json:"mode,omitempty"`   // merge or replace
+}
+
 // BootRequest selects a slot, a or b.
 type BootRequest struct {
 	Slot string `json:"slot"`
