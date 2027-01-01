@@ -85,7 +85,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		"POST /v1/config/commit": su, "GET /v1/config/lock": ro, "POST /v1/config/lock": su, "DELETE /v1/config/lock": su, "POST /v1/config/rollback": su, "GET /v1/interfaces": ro, "GET /v1/wireguard": ro,
 		"POST /v1/wireguard/keypair": ro, "GET /v1/bgp/sessions": ro, "GET /v1/routes": ro, "GET /v1/firewall/filters": ro, "GET /v1/nat/rules": ro, "GET /v1/nat/translations": ro,
 		"GET /v1/system": ro, "GET /v1/system/certificates": ro, "GET /v1/system/backup": ro, "GET /v1/system/lockouts": ro, "GET /v1/users": ro, "GET /v1/system/memory": ro, "GET /v1/system/clock": ro, "POST /v1/system/clock": su, "GET /v1/system/packages": ro, "POST /v1/system/memory/resume": op, "POST /v1/system/lockouts/clear": op, "POST /v1/system/backup/repo/push": su, "POST /v1/system/certificates/web/renew": op, "GET /v1/logs": ro, "GET /v1/neighbors": ro, "GET /v1/dhcp": ro, "GET /v1/pluggables": ro,
-		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/checks": ro, "GET /v1/routes/connections": ro, "GET /v1/router-advertisements": ro, "GET /v1/rpki/prefixes": ro, "POST /v1/rpki/clear": op, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro,
+		"GET /v1/services": ro, "POST /v1/services/bird/restart": op, "GET /v1/routes/summary": ro, "GET /v1/routes/checks": ro, "GET /v1/lldp/neighbors": ro, "GET /v1/routes/connections": ro, "GET /v1/rpki/prefixes": ro, "POST /v1/rpki/clear": op, "POST /v1/bgp/clear": op, "GET /v1/metrics": ro, "GET /v1/router-advertisements": ro,
 		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": su, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
 		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "POST /v1/system/install": su, "GET /v1/system/software": ro,
 		"PUT /v1/system/software": su, "POST /v1/system/software/rollback": su, "POST /v1/system/software/boot": su,
@@ -306,4 +306,26 @@ func TestLock(t *testing.T) {
 	}
 	r.want(204, r.do(r.remote, "super-user", "DELETE", path, ""), "")
 	r.want(204, r.do(r.remote, "super-user", "PATCH", "/v1/config/candidate", "{}"), "")
+}
+
+func TestIdleLogout(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	var log strings.Builder
+	r.srv.Log = slog.New(slog.NewTextHandler(&log, nil))
+	r.want(204, r.do(r.remote, "super-user", "PATCH", "/v1/config/candidate", `{"operations":[{"op":"set","path":["system","login","idle-timeout","15"]}]}`), "")
+	r.want(204, r.do(r.remote, "super-user", "POST", "/v1/config/commit", "{}"), "")
+	token, _, _, err := r.srv.Auth.Login(auth.API, "192.0.2.9:4711", "jo", "correct-horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.want(200, r.do(r.local, token, "GET", "/v1/session", ""), `"idle_minutes":15`)
+	if w := r.do(r.remote, "read-only", "GET", "/v1/session", ""); strings.Contains(w.Body.String(), "idle") {
+		t.Errorf("an API token: %s", w.Body)
+	}
+	r.want(204, r.do(r.local, token, "POST", "/v1/logout?reason=idle", ""), "")
+	r.want(401, r.do(r.local, token, "GET", "/v1/session", ""), "")
+	if s := log.String(); !strings.Contains(s, "no key was pressed") || !strings.Contains(s, "user=jo service=api from=192.0.2.9") {
+		t.Errorf("log: %s", s)
+	}
 }

@@ -72,6 +72,9 @@ func ping(s *Shell, ctx context.Context, args []string) error {
 	if s.json {
 		return s.pingData(ctx, r)
 	}
+	if r.Count == 0 {
+		s.endless()
+	}
 	err = client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, func(e api.ProbeEvent) error {
 		switch {
 		case e.Target != nil:
@@ -433,6 +436,9 @@ func monitorTraffic(s *Shell, ctx context.Context, args []string) error {
 			return errors.New("pcap is for programs, not for a terminal: ssh <router> monitor traffic <interface> pcap > file")
 		}
 		q.Set("format", "pcap")
+	}
+	if o["count"] == "" {
+		s.endless()
 	}
 	err = s.Client.Do(ctx, "GET", "/v1/capture", q, nil, s.Out)
 	if ctx.Err() != nil {

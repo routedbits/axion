@@ -389,6 +389,12 @@ Routing protocols.
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
 | `router-advertisement interface <ethN[.UNIT]|dumN|wgN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
+| `lldp` | Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances |
+| `lldp interface <all|ethN>` | Network card, or all of them |
+| `lldp interface <all|ethN> disable` | Neither send nor receive, to except it from all |
+| `lldp interface <all|ethN> receive-only` | Hear others, but tell them nothing |
+| `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name of the port and a hardware address. Default: host-name |
+| `lldp management-address [ <address> ]` | Address of this router to tell, IPv4 or IPv6. Default: none |
 
 ## routing-instances
 
@@ -584,6 +590,7 @@ Host settings.
 | `login lockout exempt [ <prefix/length> ]` | Networks that are never locked out |
 | `login banner <text>` | Text before the login, with \n for new lines |
 | `login message <text>` | Text after the login instead of the logo, with \n for new lines |
+| `login idle-timeout <1..1440>` | Minutes without a key after which the command line logs out, over SSH and on the console; displays that only end with a key do not prevent it (default: never) |
 | `login hide-status` | Do not summarize the state of the router after the login |
 | `login user <name>` | Account |
 | `login user <name> class read-only \| operator \| super-user` **!** | Permissions |
