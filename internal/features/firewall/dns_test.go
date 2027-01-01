@@ -71,7 +71,7 @@ dns {
   server empty { service-address [ 192.0.2.84 2001:db8:53::84 ]; zone example.net; }
 }
 firewall { forward F; filter F { term a { from { state established; } then accept; } term b { then accept; } } }`)))
-	defer func() { check(f.Apply(ctx, parse(t, ""))) }()
+	defer unload(t)
 
 	counter := &nft.Table{Name: "inet test83", Run: nft.Exec}
 	defer func() {

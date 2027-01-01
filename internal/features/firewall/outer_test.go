@@ -1,7 +1,6 @@
 package firewall
 
 import (
-	"context"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -39,7 +38,7 @@ func TestOuterTag(t *testing.T) {
   unit 10 { vlan-tags { outer 10; inner 8; } family inet { address 10.85.0.1/24; } } } }`)
 	f := New(nft.Exec)
 	check(f.Apply(t.Context(), c))
-	defer func() { check(f.Apply(context.Background(), parse(t, ""))) }()
+	defer unload(t)
 	// The feature for interfaces would also change those of other tests.
 	check(k.SetUp("eth83", true))
 	check(k.SetUp("eth84", true))
