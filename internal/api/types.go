@@ -6,6 +6,7 @@ import (
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/packages"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
@@ -103,6 +105,16 @@ type ClearRequest struct {
 	Neighbor string `json:"neighbor"`
 	// Soft only has the routes sent again and evaluated.
 	Soft bool `json:"soft,omitempty"`
+}
+
+// MaintenanceRequest says what to take out of service: a BGP neighbor or, without one, the whole
+// router.
+type MaintenanceRequest struct {
+	maintenance.Target
+	// Text is for the log and, when the sessions are closed, the neighbors.
+	Text string `json:"text,omitempty"`
+	// Minutes until it ends by itself, 0 for never.
+	Minutes int `json:"minutes,omitempty"`
 }
 
 // UpgradeOptions say what to do with a system image.
@@ -301,8 +313,20 @@ type Memory interface {
 	Resume(ctx context.Context) error
 }
 
+// Maintenance takes the router or a neighbor out of service.
+type Maintenance interface {
+	Work() []maintenance.Work
+	Status(ctx context.Context) ([]maintenance.Status, error)
+	Start(ctx context.Context, t maintenance.Target, text string, duration time.Duration) error
+	Shutdown(ctx context.Context, t maintenance.Target) error
+	Stop(ctx context.Context, t maintenance.Target) error
+}
+
 // Gateways watches the gateways of static routes.
 type Gateways interface{ Status() []gateway.Status }
+
+// DHCPRelay serves hosts that ask for an address.
+type DHCPRelay interface{ Status() []dhcprelay.Status }
 
 // LLDP hears the other ends of cables.
 type LLDP interface{ Neighbors() []lldp.Neighbor }

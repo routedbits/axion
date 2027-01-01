@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/routedbits/axion/internal/netif"
 )
 
 // device is what sockets are bound to. It is global, like the resolver and
@@ -106,16 +108,11 @@ func elsewhere(address string) error {
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
 		return ErrInternal
 	}
-	own, err := net.InterfaceAddrs()
-	if err != nil {
-		return err
+	own, err := netif.Own(ip)
+	if own {
+		return ErrInternal
 	}
-	for _, o := range own {
-		if p, err := netip.ParsePrefix(o.String()); err == nil && p.Addr().Unmap() == ip {
-			return ErrInternal
-		}
-	}
-	return nil
+	return err
 }
 
 // Resolver looks up names.

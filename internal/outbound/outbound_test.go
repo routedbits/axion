@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func TestInstall(t *testing.T) {
@@ -36,9 +39,7 @@ func TestInstall(t *testing.T) {
 }
 
 func TestConnectionsStayInTheirInstance(t *testing.T) {
-	if os.Getenv("AXION_NETNS") == "" {
-		t.Skip("needs a network namespace of its own")
-	}
+	testutil.RequireNamespace(t)
 	k := netif.Kernel{}
 	must := func(err error) {
 		t.Helper()
@@ -125,5 +126,54 @@ func TestServers(t *testing.T) {
 	SetServers(nil)
 	if got := server(of); got != of {
 		t.Errorf("removed: %s", got)
+	}
+}
+
+// TestElsewhereDuringChanges: an address of ours is known, also while others come and go. The
+// kernel needs several messages for so many. One that is the last of IPv4 was missed if it moved
+// from one message to the next, which depends on their number.
+func TestElsewhereDuringChanges(t *testing.T) {
+	testutil.RequireNamespace(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := netif.Kernel{}
+	for number := 43; number <= 47; number++ {
+		check(k.Create("dum79", netif.Dummy))
+		check(k.SetUp("dum79", true))
+		for _, a := range []string{"10.9.78.1/24", "10.9.78.2/24"} {
+			check(k.AddAddress("dum79", netip.MustParsePrefix(a)))
+		}
+		other := func(i int) netip.Prefix {
+			return netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 9, 79, byte(i % number)}), 32)
+		}
+		for i := range number {
+			check(k.AddAddress("dum79", other(i)))
+		}
+		var done atomic.Bool
+		var changes sync.WaitGroup
+		changes.Go(func() {
+			for i := 0; !done.Load(); i++ {
+				_ = k.DelAddress("dum79", other(i))
+				time.Sleep(300 * time.Microsecond)
+				_ = k.AddAddress("dum79", other(i))
+				time.Sleep(300 * time.Microsecond)
+			}
+		})
+		missed, calls := 0, 0
+		for start := time.Now(); time.Since(start) < 500*time.Millisecond; calls++ {
+			if err := elsewhere("10.9.78.2:443"); !errors.Is(err, ErrInternal) {
+				missed++
+			}
+		}
+		done.Store(true)
+		changes.Wait()
+		check(k.Delete("dum79"))
+		if missed > 0 {
+			t.Errorf("with %d others, it was not ours in %d of %d calls", number, missed, calls)
+		}
 	}
 }

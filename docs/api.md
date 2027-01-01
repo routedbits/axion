@@ -105,6 +105,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
 | `GET /v1/vrrp` | read-only | Addresses that this router shares with others (VRRP) |
 | `GET /v1/dhcp` | read-only | Leases |
+| `GET /v1/dhcp/relay` | read-only | What the DHCP relay has passed on |
 | `GET /v1/wireguard` | read-only | Tunnels |
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |
@@ -138,6 +139,10 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/system/processes` | read-only | All processes; the answer takes a second, in which they are measured |
 | `GET /v1/system/memory` | read-only | State of the memory protection |
 | `POST /v1/system/memory/resume` | operator | Let BGP and RPKI start again now |
+| `GET /v1/maintenance` | read-only | What is out of service, and for each session its state, active routes and traffic |
+| `POST /v1/maintenance/start` | operator | `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, or `{}` for the router: move traffic away. Again for another text and end |
+| `POST /v1/maintenance/shutdown` | operator | The same `neighbor` and `instance`: close the sessions |
+| `POST /v1/maintenance/stop` | operator | The same `neighbor` and `instance`: return to service |
 | `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
 | `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
