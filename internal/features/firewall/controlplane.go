@@ -6,9 +6,11 @@ import (
 	"github.com/routedbits/axion/internal/nft"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
+	dnsserver "github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
@@ -156,9 +158,13 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 
 // questions returns conditions, one for each address family, for packets to the DNS
 // servers of this router, or for their answers.
-func questions(root *config.Node, address, port string) (out []string) {
+func questions(root *config.Node, address, port string) []string {
+	return packetsOf(dns.Servers(root), address, port)
+}
+
+func packetsOf(servers []dnsserver.Server, address, port string) (out []string) {
 	var nets []netip.Prefix
-	for _, s := range dns.Servers(root) {
+	for _, s := range servers {
 		for _, a := range slices.Concat(s.Addresses, s.Service) {
 			nets = append(nets, netip.PrefixFrom(a, a.BitLen()))
 		}
@@ -171,10 +177,33 @@ func questions(root *config.Node, address, port string) (out []string) {
 	return out
 }
 
-// local adds to conditions that the packet is for this router.
-func local(matches []string) (out []string) {
-	for _, m := range matches {
-		out = append(out, m+" fib daddr . iif type local")
+// arriving returns conditions for questions that one of the servers here will get. Others
+// may have the same address: in another instance, or, if the server here does not answer,
+// on another router.
+func arriving(root *config.Node) (out []string) {
+	instances := vrf.All(root)
+	others := []string{strconv.Quote(vrf.Pattern)}
+	for _, i := range instances[1:] {
+		for _, name := range i.Node.Strs("interface") {
+			others = append(others, strconv.Quote(name))
+		}
+	}
+	for _, i := range instances {
+		var in string
+		switch {
+		case i.Name != "":
+			// They pass the interface first, and then the device of the instance.
+			in = "iifname " + nft.Set(append([]string{strconv.Quote(vrf.Device(i.Name))}, i.Node.Strs("interface")...)) + " "
+		case len(instances) > 1:
+			in = "iifname != " + nft.Set(others) + " "
+		}
+		for _, m := range packetsOf(slices.DeleteFunc(dns.Servers(root), func(s dnsserver.Server) bool { return s.Instance != i.Name }), "daddr", "udp dport") {
+			// Not "daddr . iif": an address may be on any interface, and that of a service
+			// is never on the one where the question arrives. Older kernels look for it in
+			// the default instance only. Images have a newer one, and containers have no
+			// servers in others.
+			out = append(out, in+m+" fib daddr type local")
+		}
 	}
 	return out
 }
@@ -203,14 +232,12 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	}
 	// Questions to a DNS server come from everywhere, and each would be a connection of its
 	// own. They are never an answer to something, so it does not matter if a filter for
-	// them asks for that. One for what the router sends may look for the answers. Others
-	// may have the same address: in another instance, or, if the server here does not
-	// answer, on another router.
-	if q := questions(root, "daddr", "udp dport"); len(q) > 0 && !usesState("input", "established", "related") && !usesState("output") {
+	// them asks for that. One for what the router sends may look for the answers.
+	if q := arriving(root); len(q) > 0 && !usesState("input", "established", "related") && !usesState("output") {
 		for _, c := range []struct {
 			name, hook string
 			match      []string
-		}{{"questions", "prerouting", local(q)}, {"answers", "output", questions(root, "saddr", "udp sport")}} {
+		}{{"questions", "prerouting", q}, {"answers", "output", questions(root, "saddr", "udp sport")}} {
 			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %s priority raw; policy accept;\n", c.name, c.hook)
 			for _, match := range c.match {
 				fmt.Fprintf(chains, "\t\t%s notrack\n", match)

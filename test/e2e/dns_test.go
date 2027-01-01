@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -14,17 +15,33 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/features/firewall"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 const dnsServers = `
-interfaces { eth1 { family inet { address 10.0.3.15/24; } } }
-routing-instances { RED { interface eth1; } }
+interfaces {
+  eth1 { family inet { address 10.0.3.15/24; } }
+  eth2 { family inet { address 10.0.4.1/24; } family inet6 { address 2001:db8:4::1/64; } }
+  eth3 { family inet { address 10.0.5.1/24; } family inet6 { address 2001:db8:5::1/64; } }
+  dum1 { family inet { address 10.0.9.1/32; } family inet6 { address 2001:db8:9::1/128; } }
+  dum2 { family inet { address 10.0.9.2/32; } family inet6 { address 2001:db8:9::2/128; } }
+}
+routing-instances { RED { interface [ eth1 eth3 dum2 ]; routing-options { static {
+  192.0.2.54/32 { next-hop 10.0.5.2; }
+  2001:db8::54/128 { next-hop 2001:db8:5::2; }
+} } } }
+firewall { input IN; forward F;
+  filter IN { term questions { from { protocol udp; destination-port 53; } then accept; } term other { then accept; } }
+  filter F { term questions { from { state new; protocol udp; destination-port 53; } then accept; } term other { then accept; } }
+}
 dns {
-  server main { address 10.0.2.15; service-address [ 192.0.2.53 2001:db8::53 ]; zone main.example { dnssec { key k { private-key GU6SnQ/Ou+xC5RumuIUIuJZteXT2z0O/ok1s38Et6mQ=; } } } }
-  server red { routing-instance RED; address 10.0.3.15; service-address 192.0.2.53; memory-limit 40; zone red.example; }
+  server main { address [ 10.0.2.15 10.0.9.1 2001:db8:9::1 ]; service-address [ 192.0.2.53 192.0.2.54 2001:db8::53 2001:db8::54 ]; zone main.example { dnssec { key k { private-key GU6SnQ/Ou+xC5RumuIUIuJZteXT2z0O/ok1s38Et6mQ=; } } } }
+  server red { routing-instance RED; address [ 10.0.3.15 10.0.9.2 2001:db8:9::2 ]; service-address [ 192.0.2.53 2001:db8::53 ]; memory-limit 40; zone red.example; }
 }
 `
 
@@ -59,12 +76,85 @@ func lookUp(port, zone string) string {
 	return m.RCode.String()
 }
 
+// Cables to eth2 and eth3: each packet of this port is one of Ethernet.
+var cables = map[string]string{"02": "18481", "03": "18482"}
+
+func cable(mac string) []string {
+	return []string{"-netdev", "socket,id=c" + mac + ",udp=127.0.0.1:18480,localaddr=127.0.0.1:" + cables[mac], "-device", "virtio-net-pci,netdev=c" + mac + ",mac=52:54:00:00:53:" + mac}
+}
+
+// checkTracking sends questions, each from another port, and looks how many connections the
+// kernel makes of them: none if they are for a server of this router, in the default
+// instance and in RED, whatever interface has its address.
+func checkTracking(t *testing.T, c *client.Client) {
+	t.Helper()
+	const questions = 200
+	connections := func() int64 {
+		i, err := client.Get[api.Info](ctx, c, "/v1/system", nil)
+		check(t, err)
+		return i.Connections
+	}
+	// arrived counts those that the filter for packets to this router, or through it, saw.
+	arrived := func(filter string) uint64 {
+		l, err := client.Get[[]firewall.Filter](ctx, c, "/v1/firewall/filters", nil)
+		check(t, err)
+		for _, f := range l {
+			if f.Name == filter {
+				return f.Terms[0].Packets
+			}
+		}
+		t.Fatalf("no filter %s: %+v", filter, l)
+		return 0
+	}
+	var last int64
+	for i, tt := range []struct {
+		what, mac, from, to string
+		tracked             bool
+	}{
+		{"default, address", "02", "10.0.4.2", "10.0.9.1", false},
+		{"default, address", "02", "2001:db8:4::2", "2001:db8:9::1", false},
+		{"default, service address", "02", "10.0.4.2", "192.0.2.53", false},
+		{"default, service address", "02", "2001:db8:4::2", "2001:db8::53", false},
+		{"RED, address", "03", "10.0.5.2", "10.0.9.2", false},
+		{"RED, address", "03", "2001:db8:5::2", "2001:db8:9::2", false},
+		{"RED, service address", "03", "10.0.5.2", "192.0.2.53", false},
+		{"RED, service address", "03", "2001:db8:5::2", "2001:db8::53", false},
+		// Only the default instance has these, and RED knows another router for them.
+		{"RED, forwarded", "03", "10.0.5.2", "192.0.2.54", true},
+		{"RED, forwarded", "03", "2001:db8:5::2", "2001:db8::54", true},
+	} {
+		// Those before must not go away while this counts. The kernel takes its time.
+		for end := time.Now().Add(patience); last > questions/10 && connections() > questions/4 && time.Now().Before(end); {
+			time.Sleep(time.Second)
+		}
+		mac, err := net.ParseMAC("52:54:00:00:53:" + tt.mac)
+		check(t, err)
+		s, err := net.Dial("udp", "127.0.0.1:"+cables[tt.mac])
+		check(t, err)
+		filter := map[bool]string{false: "IN", true: "F"}[tt.tracked]
+		seen, before := arrived(filter), connections()
+		for n := range questions {
+			_, _ = s.Write(testutil.Frame(mac, netip.AddrPortFrom(netip.MustParseAddr(tt.from), uint16(20000+questions*i+n)), netip.AddrPortFrom(netip.MustParseAddr(tt.to), 53), make([]byte, 12)))
+			time.Sleep(5 * time.Millisecond)
+		}
+		_ = s.Close()
+		time.Sleep(500 * time.Millisecond)
+		more, came := connections()-before, arrived(filter)-seen
+		t.Logf("%s, %s: %d questions, %d arrived in %s, %d more connections", tt.what, tt.to, questions, came, filter, more)
+		// Other connections come and go meanwhile, and a slow machine may lose packets.
+		if came < questions/2 || tt.tracked != (more > int64(came)*3/4) || !tt.tracked && more > questions/10 {
+			t.Errorf("%s, %s: tracked should be %v", tt.what, tt.to, tt.tracked)
+		}
+		last = more
+	}
+}
+
 // TestDNS has two servers, one of them in a routing instance, and the real limits.
 func TestDNS(t *testing.T) {
 	const port, mainPort, redPort = "18476", "18477", "18478"
 	forwarded := nic(port)
 	forwarded[1] += ",hostfwd=udp:127.0.0.1:" + mainPort + "-10.0.2.15:53"
-	machine := args(drive(installed(t)), forwarded, []string{"-nic", "user,model=virtio-net-pci,net=10.0.3.0/24,hostfwd=udp:127.0.0.1:" + redPort + "-10.0.3.15:53"})
+	machine := args(drive(installed(t)), forwarded, []string{"-nic", "user,model=virtio-net-pci,net=10.0.3.0/24,hostfwd=udp:127.0.0.1:" + redPort + "-10.0.3.15:53"}, cable("02"), cable("03"))
 	v := boot(t, machine...)
 	v.configure(management("dns1") + dnsServers)
 	c := remote(t, port)
@@ -101,6 +191,7 @@ func TestDNS(t *testing.T) {
 	check(t, put("main", "ns A 192.0.2.1\n"))
 	check(t, put("red", "ns A 192.0.2.2\n"))
 	both("first")
+	checkTracking(t, c)
 	var refused *client.Error
 	if err := put("main", "ns A 192.0.2\n"); !errors.As(err, &refused) || refused.Status != http.StatusUnprocessableEntity || refused.Message != "line 4: invalid IPv4 address" {
 		t.Errorf("%v", err)
