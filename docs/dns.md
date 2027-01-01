@@ -287,6 +287,9 @@ only work in the default instance.
   small zones. If it needs more than its limit, it is restarted, and nothing else suffers.
   Containers have no such limit, but that of the whole container. They need process IDs of
   their own (not `--pid=host`), or the server does not start.
+* A server has up to 128 processes and threads, and needs fewer than 10. Linux counts them
+  together for all containers of a host, so more than about 12 routers with DNS servers
+  need more than one host, or containers with user namespaces.
 * One address gets up to `response-rate` answers per second over UDP, 50 by default. Beyond
   that, the answers only say that it should use TCP, which resolvers do. So the server is of
   no use for attacks on others.
