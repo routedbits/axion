@@ -15,8 +15,13 @@ RUN go run ./cmd/axtool sbom /sbom.json "$VERSION" /axion container
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY build/install-packages.sh build/packages.lock /build/
+# The users first, with the numbers that they have always had: packages would take the next
+# free ones for theirs, and /config outlives an image.
+RUN addgroup -S -g 102 bird && adduser -S -D -H -h / -s /sbin/nologin -G bird -u 101 bird && \
+	addgroup -S -g 103 axion && adduser -S -D -H -h / -s /sbin/nologin -G axion -u 102 axion && \
+	for i in 1 2 3 4 5 6 7 8; do addgroup -S -g $((109 + i)) knot$i && adduser -S -D -H -h / -s /sbin/nologin -G knot$i -u $((109 + i)) knot$i; done
 RUN --mount=type=bind,source=cache/apk,target=/cache CACHE=/cache /build/install-packages.sh "container" && rm -r /build && \
-	addgroup -S axion && adduser -S -D -H -h / -s /sbin/nologin -G axion axion
+	rm /usr/bin/kdig /usr/bin/khost /usr/bin/knsec3hash /usr/bin/knsupdate /usr/bin/kzonesign /usr/sbin/kcatalogprint /usr/sbin/kjournalprint
 # With our patches, see build/bird.
 COPY cache/bin/bird /usr/sbin/bird
 COPY build/image/rootfs/etc/sysctl.d/network.conf /etc/sysctl.d/network.conf

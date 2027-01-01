@@ -151,7 +151,7 @@ func showBackup(s *Shell, ctx context.Context) error {
 				switch {
 				case b.Error != "":
 					state = s.paint(red, "failed")
-				case b.Waiting > 0:
+				case b.Waiting+b.WaitingFiles > 0:
 					state = "waiting"
 				}
 				if !b.Pushed.IsZero() {

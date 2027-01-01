@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -23,11 +25,15 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
+	dnsfeature "github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/features/routing"
+	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/gateway"
@@ -35,6 +41,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/names"
 	"github.com/routedbits/axion/internal/netif"
@@ -44,10 +51,12 @@ import (
 	"github.com/routedbits/axion/internal/privileged"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/sflow"
 	"github.com/routedbits/axion/internal/sshd"
 	"github.com/routedbits/axion/internal/supervise"
 	export "github.com/routedbits/axion/internal/telemetry"
 	"github.com/routedbits/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // parts are the parts of the daemon. To add one: create it in build, tell the
@@ -61,20 +70,25 @@ type parts struct {
 	again     chan struct{} // asks to apply the configuration again
 
 	// The machine and what runs on it.
-	machine  *platform.Machine
-	watch    *health.Monitor
-	guard    *memguard.Guard
-	clock    *clock.Client
-	guest    *guest.Agent
-	links    *netif.Monitor
-	leases   *dhcp.Manager
-	router   bird.Daemon
-	firewall *firewall.Feature
-	nat      *nat.Feature
-	cpu      *cpu.Meter
-	gateways *gateway.Tracker
-	lldp     *lldp.Agent
-	names    *names.Cache
+	machine     *platform.Machine
+	watch       *health.Monitor
+	guard       *memguard.Guard
+	maintenance *maintenance.Manager
+	clock       *clock.Client
+	guest       *guest.Agent
+	links       *netif.Monitor
+	leases      *dhcp.Manager
+	router      bird.Daemon
+	firewall    *firewall.Feature
+	nat         *nat.Feature
+	cpu         *cpu.Meter
+	gateways    *gateway.Tracker
+	dhcp        *dhcprelay.Agent
+	lldp        *lldp.Agent
+	dns         *dns.Manager
+	vrrp        *vrrp.Agent
+	sflow       *sflow.Agent
+	names       *names.Cache
 
 	// Management.
 	engine       *engine.Engine
@@ -109,7 +123,11 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	}
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
+	p.dhcp = &dhcprelay.Agent{Log: p.logOf("dhcp-relay"), Parts: p.tasks}
 	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version, p.tasks)
+	p.vrrp = vrrp.New(p.logOf("vrrp"), p.tasks, vrrp.Kernel{})
+	p.vrrp.HasRoute = p.hasRoute
+	p.sflow = sflow.New(p.logOf("sflow"), func() ([]sflow.Counters, error) { return sflowfeature.Counters(netif.Kernel{}.Links) })
 	p.cpu = &cpu.Meter{Proc: "/proc", Container: container}
 	p.names = names.New(p.logOf("server-names"), outbound.Resolver.LookupNetIP)
 	p.leases = &dhcp.Manager{
@@ -119,6 +137,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Parts:  tasks,
 	}
 	p.buildMachine(exit)
+	p.machine.Leaving = p.vrrp.GiveUp
 
 	store := engine.DirStore{Dir: filepath.Join(configDir, "commits"), Keep: keepCommits}
 	p.backups = &backup.Manager{
@@ -128,7 +147,9 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Read:    store.Read,
 		Key:     func() (ssh.Signer, error) { return sshd.HostKey(filepath.Join(configDir, "backup.key")) },
 		Hide:    p.hideSecrets,
+		Files:   p.zoneFiles,
 	}
+	p.dns.Saved = p.backups.Saved
 	p.certificates = &certs.Manager{
 		Dir:        filepath.Join(configDir, "acme"),
 		Log:        p.logOf("certificates"),
@@ -191,7 +212,7 @@ func (p *parts) buildMachine(exit func()) {
 		Exit:     exit,
 		Watchdog: "/dev/watchdog",
 		Parts:    p.tasks,
-		Groups:   "/sys/fs/cgroup",
+		Groups:   groupsDir,
 		File:     filepath.Join(runDir, "ended"),
 		Busy:     func() bool { return p.engine.Busy() },
 		Wanted:   p.logs.Used,
@@ -208,6 +229,16 @@ func (p *parts) buildMachine(exit func()) {
 		Events: "/sys/fs/cgroup/bird/memory.events",
 		PID:    func() int { return p.watch.PID(health.Bird) },
 		Apply:  func(ctx context.Context) error { return p.engine.Reapply(ctx) },
+	}
+	p.maintenance = &maintenance.Manager{
+		File:    filepath.Join(configDir, "maintenance.json"),
+		Log:     p.logOf("maintenance"),
+		Routing: p.router,
+		Links:   p.links.Links,
+		Find: func(t maintenance.Target) (maintenance.Target, error) {
+			return routing.MaintenanceTarget(p.engine.Running(), t)
+		},
+		Apply: func(ctx context.Context) error { return p.engine.ReapplyFeature(ctx, routing.Feature{}.Name()) },
 	}
 	p.clock = &clock.Client{
 		Log:    p.logOf("ntp"),
@@ -234,12 +265,32 @@ func (p *parts) buildMachine(exit func()) {
 			Thaw:     p.machine.Thaw,
 		},
 	}
+	p.dns = &dns.Manager{
+		Dir:          dnsDir,
+		Contents:     filepath.Join(configDir, "dns"),
+		Temp:         runDir,
+		Groups:       groupsDir,
+		Log:          p.logOf("dns"),
+		Parts:        p.tasks,
+		Processes:    p.machine,
+		Net:          netif.Kernel{},
+		ClockProblem: p.clock.Doubt,
+	}
 	if p.container {
+		p.dns.Groups = ""
 		p.watch.Watchdog, p.watch.NoRestart = "", platform.ErrContainer
 		p.watch.Groups = "" // whoever runs the container limits its memory
 		p.clock.Unavailable = "a container has the clock of its host"
 		p.guest.Unavailable = "a container is not a virtual machine"
 	}
+}
+
+// hasRoute tells whether a route to exactly this prefix is in use.
+func (p *parts) hasRoute(ctx context.Context, instance string, prefix netip.Prefix) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	l, err := p.router.Routes(ctx, bird.RouteQuery{For: prefix.String(), Instance: instance, Active: true, Limit: 1})
+	return len(l.Routes) > 0, err
 }
 
 // sources are what metrics are made of.
@@ -255,7 +306,12 @@ func (p *parts) sources() collector.Sources {
 		Clock:        p.clock,
 		CPU:          p.cpu,
 		Gateways:     p.gateways,
+		Maintenance:  p.maintenance,
+		DHCPRelay:    p.dhcp,
 		LLDP:         p.lldp,
+		DNS:          p.dns,
+		VRRP:         p.vrrp,
+		SFlow:        p.sflow,
 		Logs:         p.logs,
 		Certificates: p.certificates,
 		Backups:      p.backups,
@@ -277,7 +333,12 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Clock:          p.clock,
 		CPU:            p.cpu,
 		Gateways:       p.gateways,
+		Maintenance:    p.maintenance,
+		DHCPRelay:      p.dhcp,
 		LLDP:           p.lldp,
+		DNS:            p.dns,
+		VRRP:           p.vrrp,
+		SFlow:          p.sflow,
 		Guest:          p.guest,
 		DHCP:           p.leases,
 		Log:            p.log,
@@ -313,20 +374,29 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 	if p.container {
 		sys.SetNameServers = outbound.SetServers // its /etc/resolv.conf is not ours
 	}
+	var unbound error
+	if p.container {
+		unbound = platform.ErrNoBinding
+	}
 	return features.All(features.Backends{
-		Net:       netif.Kernel{},
-		Shared:    p.container,
-		Router:    p.router,
-		Held:      p.guard.Held,
-		Names:     p.names,
-		Gateways:  p.gateways,
-		BMP:       &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks},
-		DHCP:      p.leases,
-		System:    sys,
-		Backup:    p.backups,
-		Telemetry: telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
-		Guest:     p.guest.Configure,
-		LLDP:      p.lldp.Configure,
+		Net:         netif.Kernel{},
+		Shared:      p.container,
+		Router:      p.router,
+		Held:        p.guard.Held,
+		Names:       p.names,
+		Gateways:    p.gateways,
+		Maintenance: p.maintenance.Work,
+		BMP:         &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks},
+		DHCP:        p.leases,
+		System:      sys,
+		Backup:      p.backups,
+		Telemetry:   telemetry.Feature{Exporter: exporter, Scrape: p.scrape},
+		Guest:       p.guest.Configure,
+		DHCPRelay:   p.dhcp.Configure,
+		LLDP:        p.lldp.Configure,
+		DNS:         dnsfeature.Feature{Configure: p.dns.Configure, Fits: p.dns.Fits, Unbound: unbound},
+		VRRP:        p.vrrp.Configure,
+		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
 	}, p.firewall, p.nat)
 }
 
@@ -342,6 +412,24 @@ func (p *parts) connect(ctx context.Context) {
 	p.gateways.Changed = func(ctx context.Context) error { return p.engine.ReapplyFeature(ctx, routing.Feature{}.Name()) }
 	p.names.Changed = reapply("cannot use the new address of a server")
 	p.leases.Changed = reapply("cannot use the name servers from DHCP")
+}
+
+// zoneFiles lists the contents of all zones for a backup. They have no secrets: keys are in
+// the configuration only.
+func (p *parts) zoneFiles() ([]backup.File, error) {
+	l, err := p.dns.All()
+	out := make([]backup.File, 0, len(l))
+	for _, z := range l {
+		note := "sent by " + z.User
+		if len(z.Edited) > 0 {
+			note = "changed by " + z.User + ". Since the zone was sent: " + strings.Join(z.Edited, ", ")
+		}
+		out = append(out, backup.File{
+			Path: z.File(), Name: z.Zone + " on " + z.Server, SHA256: z.SHA256, User: z.User, Time: z.Time, Note: note,
+			Read: func(version int) (string, error) { return p.dns.Text(z.Stored, version) },
+		})
+	}
+	return out, err
 }
 
 // hideSecrets prepares a configuration for a backup.

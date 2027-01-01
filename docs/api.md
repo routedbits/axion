@@ -98,22 +98,33 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/config/commit` | super-user | `comment`, `confirm_minutes`, `revision` |
 | `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
 | `GET /v1/interfaces` | read-only | State, counters, rates |
+| `GET /v1/offloads` | read-only | What network cards do by themselves, their queues and interrupts. `?interface=eth0` for one |
 | `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
+| `GET /v1/sflow` | read-only | Samples of the traffic that were taken, sent and lost |
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
+| `GET /v1/dns` | read-only | DNS servers and their zones: state, checksums, keys |
+| `GET /v1/dns/zones/{server}/{zone}` | read-only | Contents of a zone, `version=1` for those before |
+| `PUT /v1/dns/zones/{server}/{zone}` | super-user | Replace the contents with the text in the body. `changed` is false if they were the same. 422 if they are wrong |
+| `DELETE /v1/dns/zones/{server}/{zone}` | super-user | Forget the contents. 409 while the zone is configured |
+| `GET /v1/dns/zones/{server}/{zone}/history` | read-only | Versions, the newest first |
+| `POST /v1/dns/zones/{server}/{zone}/records` | super-user | Change single records, see [DNS](dns.md#change-a-record-in-an-emergency) |
+| `POST /v1/dns/zones/{server}/{zone}/rollback` | super-user | `{"version": 1}` returns to the contents before |
+| `GET /v1/vrrp` | read-only | Addresses that this router shares with others (VRRP) |
 | `GET /v1/dhcp` | read-only | Leases |
+| `GET /v1/dhcp/relay` | read-only | What the DHCP relay has passed on |
 | `GET /v1/wireguard` | read-only | Tunnels |
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |
 | `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
-| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000), `after=<prefix>`. Ordered by prefix, with the `total`. `for` is an address, a prefix or a name with a dot: then `lookup` has the addresses that DNS told this router, up to 8, those `without_route`, and `failed` families. `limit` counts for each address then, and there are no further pages. All paths to a prefix are together, also if they are more than `limit`. If the answer is `truncated`, continue with the last prefix as `after`. Filters are those of [`show route`](bgp.md#find-routes): `orlonger=true`, `protocol=bgp`, `origin-as`, `through-as`, `neighbor-as`, `as-path`, `as-path-length`, `community`, `rpki`; `count=true` returns only the `total` |
+| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000), `after=<prefix>`. Ordered by prefix, with the `total`. `for` is an address, a prefix or a name with a dot: then `lookup` has the addresses that DNS told this router, up to 8, those `without_route`, and `failed` families. `limit` counts for each address then, and there are no further pages. All paths to a prefix are together, also if they are more than `limit`. If the answer is `truncated`, continue with the last prefix as `after`. Filters are those of [`show route`](bgp.md#find-routes): `orlonger=true`, `protocol=bgp`, `origin-as`, `through-as`, `neighbor-as`, `as-path`, `as-path-length`, `community`, `rpki`; `count=true` returns only the `total`. `inactive_reason` and `rpki` are [what decided against a path](bgp.md#why-a-route-is-not-the-active-one) and its RPKI state |
 | `GET /v1/routes/checks` | read-only | Whether the gateways of static routes answer |
 | `GET /v1/routes/summary` | read-only | Size of the tables |
 | `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
 | `GET /v1/router-advertisements` | read-only | Interfaces with router advertisements |
 | `POST /v1/rpki/clear` | operator | `server`: connect anew |
 | `GET /v1/rpki/prefixes` | read-only | Which AS may announce what: `for` (address or prefix), `as`, `server`, `limit` (up to 10000) |
-| `GET /v1/firewall/filters` | read-only | All filters, where they are used, and their terms with packets and bytes |
+| `GET /v1/firewall/filters` | read-only | All filters, where they are used, their terms with packets and bytes, and what exceeded a `maximum-rate` |
 | `GET /v1/nat/rules` | read-only | Connections per NAT rule |
 | `GET /v1/nat/translations` | read-only | Active translations: `address` (or prefix), `limit` (up to 10000) |
 | `GET /v1/firewall/rules` | super-user | nftables ruleset, text |
@@ -135,10 +146,14 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/system/processes` | read-only | All processes; the answer takes a second, in which they are measured |
 | `GET /v1/system/memory` | read-only | State of the memory protection |
 | `POST /v1/system/memory/resume` | operator | Let BGP and RPKI start again now |
+| `GET /v1/maintenance` | read-only | What is out of service, and for each session its state, active routes and traffic |
+| `POST /v1/maintenance/start` | operator | `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, or `{}` for the router: move traffic away. Again for another text and end |
+| `POST /v1/maintenance/shutdown` | operator | The same `neighbor` and `instance`: close the sessions |
+| `POST /v1/maintenance/stop` | operator | The same `neighbor` and `instance`: return to service |
 | `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
 | `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
-| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories |
+| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories. `waiting` counts configurations, `waiting_files` contents of zones |
 | `POST /v1/system/backup/{name}/push` | super-user | Push now; `?adopt=true` replaces what somebody else has put into the directory of this router |
 | `GET /v1/system/certificates` | read-only | Names, issuer, validity |
 | `POST /v1/system/certificates/{name}/renew` | operator | Obtain it again now, only with ACME |

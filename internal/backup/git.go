@@ -75,9 +75,9 @@ func (p *pack) bytes() []byte {
 	return append(out, sum[:]...)
 }
 
-// revision is one configuration to store.
+// revision is one state of the directory of a router.
 type revision struct {
-	dir, content string
+	dir, tree    string
 	author, host string
 	time         time.Time
 	message      string
@@ -98,15 +98,9 @@ func rawName(id string) (raw [sha1.Size]byte) {
 	return raw
 }
 
-// directory adds the directory of a router. The same content always has the same
-// name, which tells whether it is on the server.
-func (p *pack) directory(content string) string {
-	return p.add(objTree, formatTree([]dirEntry{{mode: "100644", name: file, id: rawName(p.add(objBlob, []byte(content)))}}))
-}
-
 // commit adds a commit that changes one directory, next to others.
 func (p *pack) commit(r revision, others []dirEntry, parent string) string {
-	tree := p.add(objTree, formatTree(withDir(others, r.dir, rawName(p.directory(r.content)))))
+	tree := p.add(objTree, formatTree(withDir(others, r.dir, rawName(r.tree))))
 	var b strings.Builder
 	fmt.Fprintf(&b, "tree %s\n", tree)
 	if parent != "" {

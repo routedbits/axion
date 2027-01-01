@@ -64,7 +64,7 @@ func advertisementNodes() *schema.Node {
 	seconds := func(name, help string, lo, hi uint64) *schema.Node { return leaf(name, help, schema.Uint(lo, hi)) }
 	return box("protocols", "Routing protocols",
 		box(advertisement, "Tell hosts on connected networks their IPv6 prefix and router. IPv4 has nothing like it. The routing instance is that of the interface",
-			list("interface", "ethN, l2tpN or a unit of them", interfaces.NameType,
+			list("interface", "ethN, bondN, l2tpN or a unit of them", interfaces.NameType,
 				list("prefix", "Tell only these of the prefixes that the interface has an address in. Default: all of them", schema.Prefix,
 					flag("no-autonomous", "Hosts do not choose an address in it by themselves"),
 					flag("no-on-link", "Hosts reach the others in it through this router"),
@@ -84,7 +84,7 @@ func validateAdvertisements(c *config.Node, fail func(string, ...any)) {
 	for _, i := range c.Get("protocols", advertisement).Entries("interface") {
 		fail := func(format string, a ...any) { fail("protocols "+advertisement+" interface "+i.Key+": "+format, a...) }
 		if !interfaces.HasHosts(i.Key) {
-			fail("only ethN, l2tpN and their units have hosts that listen")
+			fail("only ethN, bondN, l2tpN and their units have hosts that listen")
 			continue
 		}
 		own := interfaces.Find(c, i.Key)
