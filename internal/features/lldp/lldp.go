@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/schema"
 )
@@ -28,6 +29,10 @@ const (
 	maxAddrs    = 4
 )
 
+// card follows when the interface is renamed.
+var card = schema.Pointing(schema.Match("<all|ethN>", `all|eth(0|[1-9][0-9]{0,3})`), interfaces.Path,
+	func(_ string, path []string) string { return path[len(path)-1] })
+
 // Name implements engine.Feature.
 func (Feature) Name() string { return "lldp" }
 
@@ -35,7 +40,7 @@ func (Feature) Name() string { return "lldp" }
 func (Feature) Schema() []*schema.Node {
 	return []*schema.Node{schema.NewContainer("protocols", "Routing protocols",
 		schema.NewContainer("lldp", "Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances",
-			schema.NewList("interface", "Network card, or all of them", schema.Match("<all|ethN>", `all|eth(0|[1-9][0-9]{0,3})`),
+			schema.NewList("interface", "Network card, or all of them", card,
 				schema.NewFlag("disable", "Neither send nor receive, to except it from all"),
 				schema.NewFlag("receive-only", "Hear others, but tell them nothing")),
 			schema.NewLeafList("send", "What to tell besides the name of the port and a hardware address. Default: host-name", schema.Enum(hostName, description, version, none)),

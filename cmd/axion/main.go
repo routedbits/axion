@@ -3,8 +3,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -24,6 +26,10 @@ import (
 )
 
 var version = "development"
+
+// tooSoon is when a login on the console ends that never worked, because its terminal
+// does not. Nobody fails to log in that quickly, but Ctrl-D is quick.
+const tooSoon = 2 * time.Second
 
 const usage = `Usage:
   axion [-router host[:port] -fingerprint sha256 [-token-file file]] [command...]
@@ -47,6 +53,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
+	begin := time.Now()
 	var err error
 	switch {
 	case len(os.Args) == 2 && os.Args[1] == "daemon":
@@ -62,6 +69,13 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "axion:", err)
+		if len(os.Args) == 1 && os.Getppid() == 1 && time.Since(begin) < tooSoon && !errors.Is(err, io.EOF) {
+			// init starts the next one after a second, and each fills the log.
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Minute):
+			}
+		}
 		stop()
 		os.Exit(1) //nolint:gocritic // stop was called
 	}

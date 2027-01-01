@@ -428,6 +428,7 @@ func showVersion(s *Shell, ctx context.Context) error {
 		if v.Built != nil {
 			built = v.Built.Format(time.DateTime)
 		}
+		s.drawLogo()
 		s.facts([][2]string{{"Axion", v.Axion}, {"BIRD", v.BIRD}, {"Kernel", v.Kernel}, {"Slot", v.Slot}, {"Built", built}, {"SHA-256", v.SHA256}})
 	})
 }

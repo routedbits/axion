@@ -260,6 +260,42 @@ func (d Daemon) pages(ctx context.Context, q RouteQuery, protocol string, famili
 	return *w.page, nil
 }
 
+// maxFiltered limits how many filtered prefixes are passed one by one. Neighbors decide
+// how many there are, and each takes a walk through the index of the table. The question
+// for all of them at once takes longer, and BIRD answers nobody else meanwhile.
+const maxFiltered = 8
+
+// behindFiltered looks for a less specific match if all routes to the best one have been
+// rejected and are only kept: BIRD finds nothing then, but packets take the next one. ok
+// means that there are routes to next.
+func (d Daemon) behindFiltered(ctx context.Context, q RouteQuery, addr netip.Addr) (next string, ok bool, err error) {
+	table := d.source(RouteQuery{Instance: q.Instance, Table: q.Table}, "", addr.Is4())
+	next = "for " + addr.String()
+	for range maxFiltered + 1 {
+		if l, err := d.read(ctx, "show route "+next+" all"+table); err != nil || len(l) > 0 {
+			return next, len(l) > 0, err
+		}
+		l, err := d.read(ctx, "show route "+next+" all filtered"+table)
+		if err != nil || len(l) == 0 {
+			return "", false, err
+		}
+		p, err := netip.ParsePrefix(l[0].Prefix)
+		if err != nil || p.Bits() == 0 {
+			return "", false, err
+		}
+		next = "for " + netip.PrefixFrom(p.Addr(), p.Bits()-1).Masked().String()
+	}
+	// Slower, but once: all prefixes around the address.
+	l, err := d.read(ctx, "show route all"+table+where(addr.String()+" ~ net"))
+	best := netip.Prefix{}
+	for _, r := range l {
+		if p, err := netip.ParsePrefix(r.Prefix); err == nil && (!best.IsValid() || p.Bits() > best.Bits()) {
+			best = p
+		}
+	}
+	return best.String(), best.IsValid(), err
+}
+
 // source is the table of a query.
 func (d Daemon) source(q RouteQuery, protocol string, v4 bool) string {
 	switch {
