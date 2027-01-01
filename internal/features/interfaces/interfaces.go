@@ -30,6 +30,8 @@ type Feature struct {
 	Shared map[string]bool
 	// SetDHCP selects the interfaces that use DHCP.
 	SetDHCP func([]dhcp.Client) error
+	// StopDHCP, if set, stops the clients of some interfaces until SetDHCP.
+	StopDHCP func(match func(name string) bool) error
 }
 
 // Name implements engine.Feature.
@@ -481,13 +483,10 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	links = f.leave(links, member, note)
 	// The device of an outer tag takes those of the inner ones along.
 	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })
-	// A DHCP client does not notice that its interface is a new one.
-	clients := Clients(c)
 	replace := func(name string) {
-		clients = slices.DeleteFunc(clients, func(c dhcp.Client) bool {
-			return c.Interface == name || strings.HasPrefix(c.Interface, name+".")
-		})
-		note("dhcp", f.SetDHCP(slices.Clone(clients)))
+		if f.StopDHCP != nil { // a client does not notice that its interface is a new one
+			note("dhcp", f.StopDHCP(func(i string) bool { return i == name || strings.HasPrefix(i, name+".") }))
+		}
 		note(name, f.Net.Delete(name))
 	}
 	for _, l := range links {

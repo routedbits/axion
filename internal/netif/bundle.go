@@ -48,7 +48,7 @@ const (
 )
 
 // CreateBundle implements Backend.
-func (Kernel) CreateBundle(name string, b Bundling) error {
+func (k Kernel) CreateBundle(name string, b Bundling) error {
 	a := netlink.NewLinkAttrs()
 	a.Name = name
 	l := netlink.NewLinkBond(a)
@@ -69,7 +69,7 @@ func (Kernel) CreateBundle(name string, b Bundling) error {
 	if !b.LACP {
 		return nil
 	}
-	return withLink(name, func(l netlink.Link) error {
+	err := withLink(name, func(l netlink.Link) error {
 		// Otherwise, the kernel uses one of the members if nobody answers on any of them.
 		// Older kernels, which containers may have, ignore it.
 		if err := setBond(l, lacpStrict, []byte{1}); err != nil || !b.Passive {
@@ -83,6 +83,10 @@ func (Kernel) CreateBundle(name string, b Bundling) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return errors.Join(err, k.Delete(name)) // nobody else would
+	}
+	return nil
 }
 
 // bonding reads what the library does not.
@@ -141,9 +145,11 @@ func bundleState(b *netlink.Bond) *BundleState {
 
 func member(s *netlink.BondSlave, bundle string, lacp bool) *Member {
 	up := s.MiiStatus == netlink.BondLinkUp
+	// The kernel keeps one member ready even if nobody answers.
+	answered := lacp && up && s.AdActorOperPortState&portDefaulted == 0
 	return &Member{
 		Bundle: bundle, Failures: s.LinkFailureCount,
-		Active:   up && s.State == netlink.BondStateActive,
-		Answered: up && lacp && s.AdActorOperPortState&portDefaulted == 0,
+		Active:   up && s.State == netlink.BondStateActive && (!lacp || answered),
+		Answered: answered,
 	}
 }

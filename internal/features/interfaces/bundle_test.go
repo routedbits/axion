@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/testutil"
 )
@@ -100,24 +99,26 @@ func TestUncleanMember(t *testing.T) {
 // TestNewBundleAsksAgain: DHCP clients do not notice that an interface was replaced.
 func TestNewBundleAsksAgain(t *testing.T) {
 	n := &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{cable("eth0", "02:00:00:00:00:10"), cable("eth1", "02:00:00:00:00:11")}}
-	var asked [][]string
-	f := Feature{Net: n, SetDHCP: func(l []dhcp.Client) error {
-		names := []string{}
-		for _, c := range l {
-			names = append(names, c.Interface)
+	f := Feature{Net: n, SetDHCP: n.setDHCP, StopDHCP: func(match func(string) bool) error {
+		for _, name := range []string{"eth1", "bond0", "bond0.5", "bond01"} {
+			if match(name) {
+				n.log = append(n.log, "stop "+name)
+			}
 		}
-		asked = append(asked, names)
 		return nil
 	}}
 	const text = "interfaces { eth1 { family inet { dhcp; } } bond0 { bundle { member eth0; %s } family inet { dhcp; } unit 5 { vlan-id 5; family inet { dhcp; } } } }"
-	for _, options := range []string{"", "", "lacp-rate fast;"} {
+	for options, want := range map[string][]string{"": nil, "lacp-rate fast;": {"stop bond0", "stop bond0.5", "delete bond0"}} {
+		if err := f.Apply(t.Context(), parse(t, strings.Replace(text, "%s", "", 1))); err != nil {
+			t.Fatal(err)
+		}
+		n.log = nil
 		if err := f.Apply(t.Context(), parse(t, strings.Replace(text, "%s", options, 1))); err != nil {
 			t.Fatal(err)
 		}
-	}
-	all := []string{"eth1", "bond0", "bond0.5"}
-	if want := [][]string{all, all, {"eth1"}, all}; !reflect.DeepEqual(asked, want) {
-		t.Errorf("%q, want %q", asked, want)
+		if len(n.log) < len(want) || !slices.Equal(n.log[:len(want)], want) || want == nil && len(n.log) > 0 {
+			t.Errorf("%q: %q, want %q", options, n.log, want)
+		}
 	}
 }
 

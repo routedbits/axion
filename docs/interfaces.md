@@ -239,7 +239,8 @@ interfaces {
 * Firewall, NAT, routing and everything else refer to `bond0`. Only LLDP belongs to the
   members.
 * In a container, the kernel of the host needs the module `bonding`, and the cards have to
-  belong to the container. Load it there with `max_bonds=0`.
+  belong to the container. Load it there with `max_bonds=0`. With an older kernel, the
+  bundle stays up if nobody answers.
 
 ```
 axion> show interfaces bond0
