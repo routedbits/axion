@@ -24,7 +24,7 @@ func TestAdvertisements(t *testing.T) {
 	for _, want := range []string{
 		`protocol radv ra_eth1 { vrf default; ipv6 { table ra_none; export none; }; interface "eth1" { max ra interval 600; min ra interval 200; default lifetime 1800; }; }`,
 		`protocol radv ra_eth1_30 { vrf "vrf-red"; ipv6 { table ra_none; export none; }; interface "eth1.30" { max ra interval 30; min ra interval 10; default lifetime 0; default preference high; managed yes; other config yes; link mtu 1400; ` +
-			`prefix 2001:db8:3::/64 { autonomous yes; onlink no; valid lifetime 7200; preferred lifetime 3600; }; rdnss 2001:db8::53; rdnss fe80::53; dnssl "example.net"; dnssl "lab.example.net"; }; }`,
+			`prefix 2001:db8:3::/64 { autonomous yes; onlink no; valid lifetime 7200; preferred lifetime 3600; }; prefix ::/0 { skip; }; rdnss 2001:db8::53; rdnss fe80::53; dnssl "example.net"; dnssl "lab.example.net"; }; }`,
 	} {
 		if !strings.Contains(got, want+"\n") {
 			t.Errorf("missing %s in\n%s", want, got)

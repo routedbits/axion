@@ -402,6 +402,7 @@ func TestSummary(t *testing.T) {
 		"1002-static4 Static master4 up x\n1006-  Created: x\n"+channel("master4", "3 imported, 0 exported, 3 preferred")+
 		"1002-kernel4 Kernel master4 up x\n1006-  Created: x\n"+channel("master4", "0 imported, 4 exported, 0 preferred")+
 		"1002-x BGP --- up x Established\n1006-  Created: x\n"+channel("vrf_a_mb__master6", "1 imported, 0 exported, 1 preferred")+
+		"1002-ra_eth1 RAdv ra_none up x\n1006-  Created: x\n"+channel(EmptyTable, "0 imported, 0 exported, 0 preferred")+
 		"1018-BIRD memory usage\n Total:             1.5 MB   512.0 kB\n0000 \n")
 	got, err := d.Summary(context.Background())
 	want := Summary{Tables: []*Table{{"", "inet", 5, 8, 4}, {"a-b", "inet6", 1, 1, 0}}, Memory: 2 << 20}
