@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
 	"syscall"
 	"testing"
 
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func TestInstall(t *testing.T) {
@@ -36,9 +36,7 @@ func TestInstall(t *testing.T) {
 }
 
 func TestConnectionsStayInTheirInstance(t *testing.T) {
-	if os.Getenv("AXION_NETNS") == "" {
-		t.Skip("needs a network namespace of its own")
-	}
+	testutil.RequireNamespace(t)
 	k := netif.Kernel{}
 	must := func(err error) {
 		t.Helper()

@@ -105,6 +105,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
 | `GET /v1/vrrp` | read-only | Addresses that this router shares with others (VRRP) |
 | `GET /v1/dhcp` | read-only | Leases |
+| `GET /v1/dhcp/relay` | read-only | What the DHCP relay has passed on |
 | `GET /v1/wireguard` | read-only | Tunnels |
 | `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
 | `GET /v1/bgp/sessions` | read-only | Sessions |
