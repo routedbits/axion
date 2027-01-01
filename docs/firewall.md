@@ -13,7 +13,7 @@ filter:
 | New connections to SSH, API, metrics | 20 per second and source, with IPv6 per /64 |
 | Neighbor discovery (IPv6) | 1000 per second, dropped if it comes from another network |
 | Other ICMP | 200 per second |
-| WireGuard | Accepted, it protects itself |
+| WireGuard | Accepted, it protects itself. Dropped if it comes from another routing instance than that of the tunnel |
 | Anything else | 2000 per second |
 
 It adapts as you add neighbors and services. Change the limits under
@@ -25,6 +25,9 @@ around a `listen-range`.
 a `forward` filter of yours stops it. It is not tracked as
 connections unless a `forward` filter uses `state` or a [NAT](nat.md) rule is about it: a flood of new connections
 cannot fill a table that is not used.
+
+If a WireGuard tunnel has a `routing-instance`, the router tracks its own connections even
+with `control-plane disable`, to keep the instances apart.
 
 ## Filters
 

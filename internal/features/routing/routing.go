@@ -574,6 +574,18 @@ func Peers(i vrf.Instance) (out []netip.Prefix) {
 	return out
 }
 
+// UsesBFD tells whether a BGP session of the instance has BFD.
+func UsesBFD(i vrf.Instance) bool {
+	for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
+		for _, n := range members(g) {
+			if (session{group: g, neighbor: n}).has("bfd") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // instance is a routing instance within a configuration.
 type instance struct {
 	vrf.Instance

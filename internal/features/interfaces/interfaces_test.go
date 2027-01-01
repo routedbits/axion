@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -27,6 +28,8 @@ type fakeNet struct {
 	fail    string // operation that fails
 	listErr error
 	clients []dhcp.Client
+	marks   map[uint32]string
+	receive bool
 }
 
 func (f *fakeNet) setDHCP(c []dhcp.Client) error { f.clients = c; return nil }
@@ -119,6 +122,14 @@ func (f *fakeNet) DelAddress(n string, a netip.Prefix) error {
 func (f *fakeNet) SetTunnel(n string, t netif.Tunnel) error {
 	return f.do("tunnel", n, func(*netif.Link) { f.tunnels[n] = t })
 }
+func (f *fakeNet) RouteMarks(m map[uint32]string, prune bool) error {
+	if prune || f.marks == nil {
+		f.marks = map[uint32]string{}
+	}
+	maps.Copy(f.marks, m)
+	return nil
+}
+func (f *fakeNet) ReceiveFromInstances(on bool) error     { f.receive = on; return nil }
 func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
 func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
 
@@ -221,7 +232,7 @@ func TestSmallMTU(t *testing.T) {
 	}
 	for _, text := range []string{"mtu 1500; family inet6 { address fe80::1/64; address 2001:db8::1/64; }", "mtu 1000;"} {
 		c := parse(t, "interfaces { dum9 { "+text+" } }")
-		if err := (Feature{Net: k}).configure("", List(c)[0]); err != nil {
+		if err := (Feature{Net: k}).configure(c, List(c)[0]); err != nil {
 			t.Errorf("%s: %v", text, err)
 		}
 	}
@@ -678,5 +689,59 @@ func TestShaping(t *testing.T) {
 	}
 	if errs := f.Validate(parse(t, `interfaces { dum0 { shaping-rate 1g; } }`)); len(errs) != 1 {
 		t.Errorf("errs = %v", errs)
+	}
+}
+
+// TestOuter: the instance and source of the packets that carry a tunnel.
+func TestOuter(t *testing.T) {
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	load := func(settings string) *config.Node {
+		return testutil.Config(t, append(Feature{}.Schema(), node), `routing-instances { red { interface [ eth0 dum1 ]; } }
+interfaces { eth0 { family inet { address 192.0.2.1/24; } } dum1;
+  dum0 { family inet { address 10.0.0.1/32; } family inet6 { address fe80::1/64; address 2001:db8::1/128; } }
+  wg0 { wireguard { private-key `+k1+"; "+settings+" } } }")
+	}
+	for settings, want := range map[string]string{
+		"": "", "routing-instance default;": "", "routing-instance red; local-address 192.0.2.1;": "",
+		"local-address [ 10.0.0.1 2001:db8::1 ];": "", "local-interface dum0;": "",
+		"local-address 192.0.2.1;":                      "local-address 192.0.2.1 is not an address of this router in the default routing instance",
+		"routing-instance red; local-address 10.0.0.1;": "local-address 10.0.0.1 is not an address of this router in routing instance red",
+		"local-address fe80::1;":                        "is not an address",
+		"local-address [ 10.0.0.1 10.0.0.2 ];":          "only one address per family",
+		"local-address 10.0.0.1; local-interface dum0;": "exclude each other",
+		"routing-instance red; local-interface dum0;":   "local-interface dum0 has no fitting address in routing instance red",
+		"routing-instance red; local-interface dum1;":   "no fitting address",
+	} {
+		errs := Feature{}.Validate(load("listen-port 1; " + settings))
+		if want == "" {
+			testutil.WantErrors(t, errs)
+		} else if len(errs) == 0 || !strings.Contains(errors.Join(errs...).Error(), want) {
+			t.Errorf("%s: %v", settings, errs)
+		}
+	}
+	testutil.WantErrors(t, Feature{}.Validate(load("routing-instance red;")), "wg0: listen-port is missing, which all tunnels need if one of them, such as wg0")
+
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, "interfaces { wg0 { wireguard { private-key "+k1+"; listen-port 1; } } wg1 { wireguard { private-key "+k1+"; listen-port 1; } } }")),
+		"wg1: listen-port 1 is already used by wg0")
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, "interfaces { wg0 { disable; wireguard { private-key "+k1+"; listen-port 1; } } wg1 { wireguard { private-key "+k1+"; listen-port 1; } } }")))
+
+	n := newKernel()
+	marks := map[uint32]bool{}
+	for _, tt := range []struct {
+		settings, instance string
+		marked             bool
+	}{{"", "", false}, {"local-interface dum0;", "", true}, {"routing-instance red;", "red", true}, {"", "", false}} {
+		if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(context.Background(), load("listen-port 1; "+tt.settings)); err != nil {
+			t.Fatal(err)
+		}
+		mark := n.tunnels["wg0"].Mark
+		if (mark != 0) != tt.marked || n.marks[mark] != tt.instance || n.receive != (tt.instance != "") || tt.instance == "" && len(n.marks) > 0 {
+			t.Errorf("%s: mark %#x, instances %v, receive %v", tt.settings, mark, n.marks, n.receive)
+		}
+		if tt.marked && marks[mark] {
+			t.Errorf("%s: the mark is the same in another instance", tt.settings)
+		}
+		marks[mark] = true
 	}
 }
