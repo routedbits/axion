@@ -188,6 +188,16 @@ func taken(c, from *config.Node) (out []string) {
 			services["udp"] = append(services["udp"], p)
 		}
 	}
+	for _, v := range interfaces.Segments(c) {
+		if !v.Disabled {
+			services["udp"] = append(services["udp"], strconv.Itoa(int(v.Port)))
+		}
+	}
+	for _, l := range interfaces.Sessions(c) {
+		if !l.Disabled && l.LocalPort != 0 {
+			services["udp"] = append(services["udp"], strconv.Itoa(int(l.LocalPort)))
+		}
+	}
 	for _, proto := range from.Strs("protocol") {
 		for _, s := range services[proto] {
 			port, _ := strconv.Atoi(s)

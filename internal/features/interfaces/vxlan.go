@@ -102,6 +102,11 @@ func validateVXLAN(root *config.Node, i Interface, fail func(string, ...any)) {
 		if other.VNI == s.VNI && other.Port == s.Port { // the kernel does not keep instances apart
 			fail("vni %d is already used by %s, also if they are in different routing instances", s.VNI, other.Name)
 		}
+		// The socket of the default instance listens in all of them.
+		if other.Port == s.Port && other.Instance != s.Instance && (other.Instance == "" || s.Instance == "") && !other.Disabled && !s.Disabled &&
+			len(other.Remotes) > 0 && other.Remotes[0].Is4() == s.Remotes[0].Is4() {
+			fail("port %d is already used by %s in another routing instance, which does not work if one of them is the default instance", s.Port, other.Name)
+		}
 	}
 }
 

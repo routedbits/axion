@@ -194,3 +194,33 @@ func learnedFrom(t *testing.T, name string, end netip.Addr) (n int) {
 	}
 	return n
 }
+
+// TestVXLANPorts: what the validation refuses is what the kernel refuses.
+func TestVXLANPorts(t *testing.T) {
+	k := requireNamespace(t)
+	if _, err := os.Stat("/sys/module/vxlan"); err != nil {
+		t.Skip("the module for VXLAN is not loaded")
+	}
+	for _, i := range []string{"red", "blue"} {
+		must(t, k.CreateInstance(i))
+		defer func() { _ = k.Delete("vrf-" + i) }()
+	}
+	v4, v6 := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")
+	for name, x := range map[string]struct {
+		a, b VXLANSegment
+		ok   bool
+	}{
+		"default and red": {VXLANSegment{VNI: 1, Local: v4, Port: 4789}, VXLANSegment{VNI: 2, Local: v4, Port: 4789, Instance: "red"}, false},
+		"red and blue":    {VXLANSegment{VNI: 1, Local: v6, Port: 4789, Instance: "blue"}, VXLANSegment{VNI: 2, Local: v6, Port: 4789, Instance: "red"}, true},
+		"IPv4 and IPv6":   {VXLANSegment{VNI: 1, Local: v4, Port: 4789}, VXLANSegment{VNI: 2, Local: v6, Port: 4789, Instance: "red"}, true},
+	} {
+		must(t, k.CreateVXLAN("vxlan81", x.a))
+		must(t, k.CreateVXLAN("vxlan82", x.b))
+		must(t, k.SetUp("vxlan81", true))
+		if err := k.SetUp("vxlan82", true); (err == nil) != x.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+		must(t, k.Delete("vxlan81"))
+		must(t, k.Delete("vxlan82"))
+	}
+}

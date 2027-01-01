@@ -539,6 +539,8 @@ On Linux, the second of them would be:
 ip link add vxlan10 mtu 1450 type vxlan id 10 dstport 4789 local 198.51.100.1
 bridge fdb append 00:00:00:00:00:00 dev vxlan10 dst 192.0.2.1
 bridge fdb append 00:00:00:00:00:00 dev vxlan10 dst 203.0.113.1
+ip address add 10.0.0.2/24 dev vxlan10
+ip link set vxlan10 up
 ```
 
 * Broadcasts and packets to unknown hosts go to all other ends. The router learns from the
@@ -553,6 +555,10 @@ bridge fdb append 00:00:00:00:00:00 dev vxlan10 dst 203.0.113.1
   address again.
 * Two interfaces can have the same `vni` only with different ports, also if they are in
   different routing instances.
+* An interface in the default instance and one in another instance need different ports as
+  well, unless one uses IPv4 and the other IPv6.
+* The MAC address is made from the source address and the numbers of the network, so it stays
+  the same. `mac-address` sets another one.
 * Learning hosts through BGP (EVPN) and connecting the network to a card are not supported.
 
 ## Shaping

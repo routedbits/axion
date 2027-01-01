@@ -60,7 +60,8 @@ var vxlanRemotes = struct {
 func (Kernel) CreateVXLAN(name string, s VXLANSegment) error {
 	a := netlink.NewLinkAttrs()
 	a.Name = name
-	l := &netlink.Vxlan{LinkAttrs: a, VxlanId: int(s.VNI), SrcAddr: s.Local.AsSlice(), Port: int(s.Port), Learning: true, Limit: maxMACs, TOS: inheritTOS}
+	// Other devices may leave the checksum out, also over IPv6. What is inside has its own.
+	l := &netlink.Vxlan{UDP6ZeroCSumRx: true, LinkAttrs: a, VxlanId: int(s.VNI), SrcAddr: s.Local.AsSlice(), Port: int(s.Port), Learning: true, Limit: maxMACs, TOS: inheritTOS}
 	if s.Instance != "" {
 		err := withLink(vrf.Device(s.Instance), func(d netlink.Link) error { l.VtepDevIndex = d.Attrs().Index; return nil })
 		if err != nil {

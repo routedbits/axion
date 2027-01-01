@@ -99,7 +99,9 @@ func (f *fakeNet) SetInstance(n, instance string) error {
 }
 func (f *fakeNet) Delete(n string) error {
 	err := f.do("delete", n, func(*netif.Link) {})
-	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool { return l.Name == n || l.VLAN != nil && l.VLAN.Parent == n })
+	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool {
+		return l.Name == n || l.VLAN != nil && l.VLAN.Parent == n || l.VXLAN != nil && l.VXLAN.Instance != "" && vrf.Device(l.VXLAN.Instance) == n
+	})
 	return err
 }
 func (f *fakeNet) SetMTU(n string, m int) error {
@@ -997,6 +999,9 @@ routing-instances { red { interface eth0; } } `
 		"source of another": {network(1, to+"local-address 192.0.2.1;", ""), "not an address of this router in the default"},
 		"family of source":  {network(1, to+"local-address 2001:db8::1;", ""), "not of the same family"},
 		"port of WireGuard": {network(1, to+"port 51820;", ""), "already used by wg0"},
+		"default and red":   {network(1, to, "") + strings.Replace(network(2, to+"local-address 192.0.2.1; routing-instance red;", ""), "vni 7", "vni 8", 1), "port 4789 is already used by vxlan1 in another routing instance"},
+		"with IPv6":         {network(1, "remote-address 2001:db8:1::1;", "") + strings.Replace(network(2, to+"local-address 192.0.2.1; routing-instance red;", ""), "vni 7", "vni 8", 1), ""},
+		"one is disabled":   {network(1, to, "disable;") + strings.Replace(network(2, to+"local-address 192.0.2.1; routing-instance red;", ""), "vni 7", "vni 8", 1), ""},
 		"port of L2TP":      {network(1, to, "") + session, "port 4789 is already used by l2tp1"},
 		"port of DHCP":      {network(1, to+"port 67;", ""), "needed for DHCP or BFD"},
 		"no section":        {"vxlan1;", "vxlan section is missing"},
@@ -1034,4 +1039,44 @@ routing-instances { red { interface eth0; } } `
 	step(network(1, "remote-address 198.51.100.1;", ""), "remotes [198.51.100.1] vxlan1") // without interrupting others
 	step(network(1, to+"port 8472;", ""), "delete vxlan1", made, more, "mac vxlan1", "mtu vxlan1", "up vxlan1")
 	step("", "delete vxlan1")
+}
+
+// TestVXLANOfGoneInstance: the kernel removes these interfaces together with the instance
+// that carries them.
+func TestVXLANOfGoneInstance(t *testing.T) {
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	config := func(text string) *config.Node { return testutil.Config(t, append(Feature{}.Schema(), node), text) }
+	const text = `interfaces { eth0 { family inet { address 192.0.2.1/24; } } vxlan1 { vxlan { vni 7; remote-address 198.51.100.1; local-address 192.0.2.1; routing-instance red; } } }
+routing-instances { red { interface eth0; } }`
+	for name, next := range map[string]string{
+		"renamed": strings.ReplaceAll(text, "red", "crimson"),
+		"default": strings.Replace(strings.Split(text, "routing-instances")[0], "routing-instance red;", "", 1),
+		"gone":    "",
+	} {
+		n := newKernel()
+		for _, step := range []string{text, next} {
+			if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(context.Background(), config(step)); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if l := find(n.links, "vxlan1"); (l == nil) != (next == "") || find(n.links, "vrf-red") != nil {
+			t.Errorf("%s: %+v", name, n.links)
+		}
+	}
+}
+
+// TestSharedVXLAN: the host of a container may have some of its own.
+func TestSharedVXLAN(t *testing.T) {
+	n := newKernel()
+	n.links = append(n.links, netif.Link{Name: "vxlan77", Kind: netif.VXLAN, VXLAN: &netif.VXLANSegment{VNI: 77}})
+	f := Feature{Net: n, SetDHCP: n.setDHCP, Shared: map[string]bool{}}
+	for _, text := range []string{`interfaces { dum0 { family inet { address 10.0.0.1/32; } } vxlan1 { vxlan { vni 7; remote-address 198.51.100.1; local-interface dum0; } } }`, ""} {
+		if err := f.Apply(context.Background(), parse(t, text)); err != nil {
+			t.Fatal(err)
+		}
+		if find(n.links, "vxlan77") == nil || (find(n.links, "vxlan1") == nil) != (text == "") {
+			t.Errorf("%q: %+v", text, n.links)
+		}
+	}
 }
