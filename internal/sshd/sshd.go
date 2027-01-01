@@ -41,8 +41,10 @@ const (
 	maxPerUser     = 8
 	maxPending     = 32
 	maxPerSource   = 8 // of the latter
-	keepalive      = 30 * time.Second
-	keepaliveLost  = 3
+	// farewell is how long a session has to tell its user that somebody has ended it.
+	farewell      = 10 * time.Second
+	keepalive     = 30 * time.Second
+	keepaliveLost = 3
 )
 
 // Session is what a client asked for.
@@ -53,6 +55,8 @@ type Session struct {
 	From   string // address of the client
 	// Credential is what the user has logged in with.
 	Credential auth.Credential
+	// Link is the connection, which can have several sessions.
+	Link *auth.Link
 	// Command is empty for an interactive session.
 	Command string
 	// Terminal is set if the client has one. It is in raw mode.
@@ -85,6 +89,8 @@ type Server struct {
 	// Keepalive is how often to check that the client is there and may still
 	// be, 0 for the default.
 	Keepalive time.Duration
+	// Farewell is how long sessions may take to end when somebody wants that, 0 for the default.
+	Farewell time.Duration
 
 	listeners api.Sockets
 	mu        sync.Mutex
@@ -275,12 +281,32 @@ func (s *Server) connection(c *pending) {
 	defer cancel()
 	supervise.Go("ssh", func() { ssh.DiscardRequests(requests) })
 	supervise.Go("ssh", func() { s.probe(ctx, conn, credential) })
+	link := s.Auth.Join(conn.User(), auth.Host(c.RemoteAddr().String()))
+	defer s.Auth.Leave(link)
+	supervise.Go("ssh", func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-link.Gone():
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(cmp.Or(s.Farewell, farewell)):
+			_ = conn.Close()
+		}
+	})
 	var sessions sync.WaitGroup
 	open := make(chan struct{}, 4)
 	for ch := range channels {
 		if ch.ChannelType() != "session" {
 			_ = ch.Reject(ssh.Prohibited, "only sessions are possible")
 			continue
+		}
+		select {
+		case <-link.Gone():
+			_ = ch.Reject(ssh.Prohibited, "this login was ended")
+			continue
+		default:
 		}
 		select {
 		case open <- struct{}{}:
@@ -296,7 +322,7 @@ func (s *Server) connection(c *pending) {
 		supervise.Go("ssh", func() {
 			defer sessions.Done()
 			defer func() { <-open }()
-			s.session(ctx, &Session{ReadWriter: channel, Errors: channel.Stderr(), User: conn.User(), From: auth.Host(c.RemoteAddr().String()), Credential: credential}, channel, reqs)
+			s.session(ctx, &Session{ReadWriter: channel, Errors: channel.Stderr(), User: conn.User(), From: auth.Host(c.RemoteAddr().String()), Credential: credential, Link: link}, channel, reqs)
 		})
 	}
 	cancel()
@@ -392,6 +418,11 @@ func (s *Server) session(ctx context.Context, sess *Session, ch ssh.Channel, req
 			}
 		case "shell":
 			ok = !started
+		}
+		select {
+		case <-sess.Link.Gone():
+			ok = ok && r.Type != "exec" && r.Type != "shell"
+		default:
 		}
 		if r.WantReply {
 			_ = r.Reply(ok, nil)

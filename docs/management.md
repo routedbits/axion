@@ -135,14 +135,34 @@ earlier have one without this setting: there, only the login changes.
 
 ```
 admin@edge1> show users
-  User   Class       Service  From           Since                Idle
-  jo     read-only   api      2001:db8:7::9  2026-12-30 09:58:10  12m4s
-  admin  super-user  console  -              2026-12-30 10:02:31  3h5m
-* admin  super-user  ssh      198.51.100.20  2026-12-30 13:07:45  0s
+  ID  User   Class       Service  From           Since                Idle
+  4   jo     read-only   api      2001:db8:7::9  2026-12-30 09:58:10  12m4s
+  5   admin  super-user  console  -              2026-12-30 10:02:31  3h5m
+* 9   admin  super-user  ssh      198.51.100.20  2026-12-30 13:07:45  0s
 ```
 
 `*` is you. A program that uses the API with a password stays in the list until it logs
 out, or for 12 hours. API tokens are not logins; `show log` has the changes made with them.
+
+### Log out others
+
+A super-user can end the logins of others, such as one that was left open on the console:
+
+```
+request system logout session 5     one login, by its ID
+request system logout user jo       all logins of a user
+```
+
+* Displays end at once, and the user sees who has logged them out. SSH connections are closed
+  with all sessions on them, within 10 seconds. What a request has already begun, such as a
+  commit, is still completed, but the user can do nothing further.
+* `configure exclusive` ends as with a normal logout, and its changes are discarded. Other
+  changes that are not committed stay in the candidate.
+* `user` leaves your own login alone, if it is the same user.
+* **They can log in again at once.** To keep somebody out, first remove the user, or the key
+  or password, from the configuration and commit. That ends logins which depend on it, too.
+* Programs with an API token are not logins. Remove the token from the configuration.
+* `show log` says who has logged out whom.
 
 ## Log out who is not there
 

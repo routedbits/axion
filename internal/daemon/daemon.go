@@ -263,7 +263,7 @@ func (p *parts) confirm(ctx context.Context, healthy func(context.Context) error
 // commandLine serves users who have logged in with SSH.
 func commandLine(a *auth.Authenticator) func(context.Context, *sshd.Session) error {
 	return func(ctx context.Context, s *sshd.Session) error {
-		token := a.Open(s.User, s.Credential, auth.Origin{Service: auth.SSH, From: s.From})
+		token := a.OpenOver(s.Link, s.User, s.Credential, auth.Origin{Service: auth.SSH, From: s.From})
 		defer a.Logout(token)
 		c := client.Unix(Socket)
 		c.SetToken(token)
@@ -274,10 +274,16 @@ func commandLine(a *auth.Authenticator) func(context.Context, *sshd.Session) err
 			return cli.Command(ctx, c, s, s.Command, nil)
 		}
 		sh := &cli.Shell{Client: c, Out: s, In: s, Confirm: func(string) bool { return true }}
+		run := func() error { return sh.Run(ctx, s.Command) }
 		if s.Command == "" {
-			return sh.Script(ctx, s)
+			run = func() error { return sh.Script(ctx, s) }
 		}
-		return sh.Run(ctx, s.Command)
+		err := run()
+		var ended auth.EndedError
+		if _, over := a.Look(token); errors.As(over, &ended) {
+			return cli.Because(err, ended)
+		}
+		return err
 	}
 }
 

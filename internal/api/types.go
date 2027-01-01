@@ -187,6 +187,18 @@ type Disk struct {
 	Model string `json:"model,omitempty"`
 }
 
+// LogoutRequest ends one login of somebody else, or all of a user.
+type LogoutRequest struct {
+	ID   uint64 `json:"id,omitempty"`
+	User string `json:"user,omitempty"`
+}
+
+// LogoutResult has the number of logins that were ended, and of SSH connections
+// without a session.
+type LogoutResult struct {
+	Ended int `json:"ended"`
+}
+
 // LoginRequest opens a session.
 type LoginRequest struct {
 	User     string `json:"user"`

@@ -112,11 +112,15 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, v stream) {
 // revoke ends a stream when its user loses the right to it.
 func (s *Server) revoke(ctx context.Context, r *http.Request, cancel func()) {
 	class := identity(r).Class
+	gone := s.Auth.Gone(bearer(r))
 	t := time.NewTicker(cmp.Or(s.RevokeInterval, revokeInterval))
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-gone:
+			cancel()
 			return
 		case <-t.C:
 			if id, err := s.authenticate(r); err != nil || id.Class < class {

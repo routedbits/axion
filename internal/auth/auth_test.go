@@ -146,7 +146,7 @@ func TestSessionExpires(t *testing.T) {
 func TestSessionsAreBounded(t *testing.T) {
 	a, _ := setup(t)
 	for i := range maxSessions {
-		a.sessions[fmt.Sprint(i)] = session{user: "jo", expires: time.Now().Add(time.Hour + time.Duration(i)*time.Second)}
+		a.sessions[fmt.Sprint(i)] = session{user: "jo", gone: make(chan struct{}), expires: time.Now().Add(time.Hour + time.Duration(i)*time.Second)}
 	}
 	if _, _, err := login(a, "jo", "correct horse"); err != nil || len(a.sessions) != maxSessions {
 		t.Errorf("%d sessions, %v", len(a.sessions), err)
@@ -192,8 +192,8 @@ func TestLogins(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Login{
-		{User: "jo", Class: "super-user", Origin: Origin{Service: Console}, Since: opened.Add(-time.Minute), LastUsed: opened.Add(-time.Minute), Own: true},
-		{User: "jo", Class: "super-user", Origin: Origin{Service: API, From: "192.0.2.9"}, Since: opened, LastUsed: now},
+		{ID: 1, User: "jo", Class: "super-user", Origin: Origin{Service: Console}, Since: opened.Add(-time.Minute), LastUsed: opened.Add(-time.Minute), Own: true},
+		{ID: 2, User: "jo", Class: "super-user", Origin: Origin{Service: API, From: "192.0.2.9"}, Since: opened, LastUsed: now},
 	}
 	if got := a.Logins(first); !slices.Equal(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

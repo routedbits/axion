@@ -82,7 +82,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/login` | none | Open a session |
 | `GET /v1/banner` | none | Text before the login |
 | `POST /v1/logout` | read-only | End the session. `?reason=idle` logs that nobody used it |
-| `GET /v1/session` | read-only | User and class. Does not count as use in `show users` |
+| `GET /v1/session` | read-only | User and class. Does not count as use in `show users`. `?wait=true` answers when the login ends, or after a minute |
 | `GET /v1/config` | read-only | `source=running\|candidate\|<number>`, `format=text\|set\|json`, `path=...` (repeated) |
 | `GET /v1/config/diff` | read-only | `from`, `to`, as `source` above |
 | `GET /v1/config/history` | read-only | Commits |
@@ -154,7 +154,8 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/maintenance/start` | operator | `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, or `{}` for the router: move traffic away. Again for another text and end |
 | `POST /v1/maintenance/shutdown` | operator | The same `neighbor` and `instance`: close the sessions |
 | `POST /v1/maintenance/stop` | operator | The same `neighbor` and `instance`: return to service |
-| `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when |
+| `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when, with an ID for each login |
+| `POST /v1/users/logout` | super-user | End a login of somebody else: `{"id": 3}`, or all of a user but the own one: `{"user": "kim"}`. Returns how many |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
 | `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
 | `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories. `waiting` counts configurations, `waiting_files` contents of zones |

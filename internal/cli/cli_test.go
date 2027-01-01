@@ -245,7 +245,7 @@ func TestShowCommands(t *testing.T) {
 		"show firewall filter SPARE":             {"(default)"},
 		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "65001 IGP", "blackhole", "2 of 3 routes are shown."},
 		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
-		"show users":                             {"* root  super-user  console  -"},
+		"show users":                             {"* -   root  super-user  console  -"},
 		"show system disks":                      {"vda", "1024 MiB"},
 		"show system software":                   {"9.9", "running, default", "next boot, not a system image", "a  c0ffee"},
 		"show log":                               {"info    bird     one\n", "error   kernel   TWO\n"},

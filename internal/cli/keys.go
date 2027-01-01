@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/supervise"
 )
 
@@ -110,7 +111,7 @@ func (k *keys) during(interrupt func()) {
 	k.interrupt = interrupt
 	k.endless = false
 	k.used = time.Now()
-	if interrupt != nil && errors.Is(k.err, errIdle) {
+	if interrupt != nil && (errors.Is(k.err, errIdle) || client.IsUnauthorized(k.err)) {
 		interrupt()
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"time"
 
 	"github.com/routedbits/axion/internal/api"
@@ -55,6 +56,53 @@ func (s *Shell) idle(ctx context.Context, c *client.Client, prompt io.Writer, mi
 		case <-time.After(wait):
 		}
 	}
+}
+
+// watch ends the session when somebody has ended the login. The router answers when that
+// happens, or after a minute.
+func (s *Shell) watch(ctx context.Context, c *client.Client) {
+	for {
+		if err := s.over(ctx, c, true); err != nil {
+			s.screen.keys.end(err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(watchPause): // also for routers that answer at once
+		}
+	}
+}
+
+const watchPause = 5 * time.Second
+
+// over returns the reason if the login is not valid any more.
+func (s *Shell) over(ctx context.Context, c *client.Client, wait bool) error {
+	q := url.Values{}
+	if wait {
+		q.Set("wait", "true")
+	} else { // also after what was running was cancelled
+		var cancel func()
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), watchPause)
+		defer cancel()
+	}
+	if _, err := client.Get[api.Session](ctx, c, "/v1/session", q); client.IsUnauthorized(err) {
+		return err
+	}
+	return nil
+}
+
+// Because adds to the end of a command that somebody has ended the login, if over says so.
+// An error of the router is kept, for example why a commit has failed.
+func Because(err, over error) error {
+	var e *client.Error
+	switch {
+	case over == nil:
+		return err
+	case errors.As(err, &e) && !client.IsUnauthorized(err):
+		return errors.Join(over, err) // the 401 first, for IsUnauthorized
+	}
+	return over
 }
 
 // endless notes that the running command goes on until the user stops it, so that it
@@ -125,16 +173,46 @@ func (k *keys) expire() bool {
 	if k.leaving == "" || !k.waits() {
 		return false
 	}
-	k.err, k.closed, k.queue = errIdle, true, nil
+	k.finish(errIdle)
+	return true
+}
+
+// end ends the input in any case, and what goes on until the user stops it. Other
+// commands come to their end, so that their result is known.
+func (k *keys) end(err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.finish(err)
+}
+
+// ended returns why the login has ended elsewhere, or nil.
+func (k *keys) ended() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if client.IsUnauthorized(k.err) {
+		return k.err
+	}
+	return nil
+}
+
+func (k *keys) finish(err error) {
+	waits := k.waits()
+	k.err, k.closed, k.queue = err, true, nil
 	if k.live != nil {
 		close(k.live)
 		k.live = nil
 	}
-	if k.interrupt != nil && !k.reading {
+	if k.interrupt != nil && !k.reading && waits {
 		k.interrupt()
 	}
 	k.changed.Broadcast()
-	return true
+}
+
+// endsByHand tells whether the last command goes on until the user stops it.
+func (k *keys) endsByHand() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.endless
 }
 
 // waits tells whether it is up to the user that something happens.

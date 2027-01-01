@@ -145,10 +145,15 @@ type session struct {
 	expires      time.Time
 	origin       Origin
 	opened, used time.Time
+	id           uint64
+	link         *Link
+	gone         chan struct{} // closed when it ends
 }
 
 // Login is a session of a user.
 type Login struct {
+	// ID tells logins apart. It is no secret, and 0 without one.
+	ID    uint64 `json:"id,omitempty"`
 	User  string `json:"user"`
 	Class string `json:"class"`
 	Origin
@@ -171,7 +176,7 @@ func (a *Authenticator) Logins(token string) []Login {
 	for k, s := range sessions {
 		user := users.Entry("user", s.user)
 		if a.Now().Before(s.expires) && s.credential.validFor(user) {
-			out = append(out, Login{s.user, parseClass(user.Str("class")).String(), s.origin, s.opened, s.used, k == own})
+			out = append(out, Login{s.id, s.user, parseClass(user.Str("class")).String(), s.origin, s.opened, s.used, k == own})
 		}
 	}
 	slices.SortFunc(out, func(x, y Login) int { return cmp.Or(x.Since.Compare(y.Since), strings.Compare(x.User, y.User)) })
@@ -198,6 +203,9 @@ type Authenticator struct {
 	login    sync.Mutex // one password check at a time bounds the CPU use
 	mu       sync.Mutex
 	sessions map[string]session // by token hash
+	lastID   uint64
+	links    map[*Link]bool
+	ended    map[string]ending // by others, by token hash, for a short time
 	failed   map[netip.Prefix]failures
 	failures uint64 // since the start
 	turns    map[netip.Prefix]*turn
@@ -205,7 +213,7 @@ type Authenticator struct {
 
 // New returns an Authenticator with safe defaults.
 func New(cfg func() *config.Node) *Authenticator {
-	return &Authenticator{Config: cfg, FailDelay: time.Second, Now: time.Now, sessions: map[string]session{}, failed: map[netip.Prefix]failures{}, turns: map[netip.Prefix]*turn{}}
+	return &Authenticator{Config: cfg, FailDelay: time.Second, Now: time.Now, sessions: map[string]session{}, links: map[*Link]bool{}, ended: map[string]ending{}, failed: map[netip.Prefix]failures{}, turns: map[netip.Prefix]*turn{}}
 }
 
 // ErrDenied does not say why, on purpose.
@@ -332,15 +340,25 @@ func KeyCredential(key ssh.PublicKey) Credential { return Credential{key: string
 
 // Open opens a session for a user who has proven their identity.
 func (a *Authenticator) Open(name string, c Credential, o Origin) (token string) {
+	return a.OpenOver(nil, name, c, o)
+}
+
+// OpenOver is Open for a session over a connection that can have several. If somebody
+// has ended the login meanwhile, the token is not valid.
+func (a *Authenticator) OpenOver(l *Link, name string, c Credential, o Origin) (token string) {
 	token = NewToken()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.Now()
 	var oldest, own string
+	if l != nil && l.over {
+		a.ended[HashToken(token)] = ending{l.by, now}
+		return token
+	}
 	count := 0
 	for k, s := range a.sessions {
 		if now.After(s.expires) {
-			delete(a.sessions, k)
+			a.drop(k)
 			continue
 		}
 		if oldest == "" || s.expires.Before(a.sessions[oldest].expires) {
@@ -354,11 +372,12 @@ func (a *Authenticator) Open(name string, c Credential, o Origin) (token string)
 	}
 	switch {
 	case count >= maxPerUser:
-		delete(a.sessions, own)
+		a.drop(own)
 	case len(a.sessions) >= maxSessions:
-		delete(a.sessions, oldest)
+		a.drop(oldest)
 	}
-	a.sessions[HashToken(token)] = session{name, c, now.Add(sessionLife), o, now, now}
+	a.lastID++
+	a.sessions[HashToken(token)] = session{name, c, now.Add(sessionLife), o, now, now, a.lastID, l, make(chan struct{})}
 	return token
 }
 
@@ -366,7 +385,7 @@ func (a *Authenticator) Open(name string, c Credential, o Origin) (token string)
 func (a *Authenticator) Logout(token string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	delete(a.sessions, HashToken(token))
+	a.drop(HashToken(token))
 }
 
 // Token identifies the owner of a session or API token. Rights are looked up
@@ -388,7 +407,11 @@ func (a *Authenticator) Look(token string) (Identity, error) {
 	hash := HashToken(token)
 	a.mu.Lock()
 	s, ok := a.sessions[hash]
+	end, ended := a.ended[hash]
 	a.mu.Unlock()
+	if ended {
+		return Identity{}, EndedError{end.by}
+	}
 	if ok && a.Now().Before(s.expires) {
 		if a.Valid(s.user, s.credential) {
 			return Identity{s.user, parseClass(a.user(s.user).Str("class"))}, nil
