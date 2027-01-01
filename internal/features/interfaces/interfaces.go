@@ -548,7 +548,7 @@ func (f Feature) shape(l netif.Link, rate string) error {
 }
 
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l.Name, l.Addresses, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
 	if l.Instance != "" {
 		errs = append(errs, f.Net.SetInstance(l.Name, ""))
 	}
@@ -643,25 +643,25 @@ func (f Feature) configure(instance string, i Interface) error {
 			want = append(want, a)
 		}
 	}
-	return f.syncAddresses(i.Name, l.Addresses, want)
+	return f.syncAddresses(*l, want)
 }
 
 // syncAddresses adds before it removes, to keep sessions that can survive.
-func (f Feature) syncAddresses(name string, have, want []netip.Prefix) error {
+func (f Feature) syncAddresses(l netif.Link, want []netip.Prefix) error {
 	var errs []error
 	for _, a := range want {
-		if !slices.Contains(have, a) {
-			if err := f.Net.AddAddress(name, a); err != nil {
+		if !slices.Contains(l.Addresses, a) {
+			if err := f.Net.AddAddress(l.Name, a); err != nil {
 				errs = append(errs, fmt.Errorf("add address %s: %w", a, err))
 			}
 		}
 	}
-	for _, a := range have {
-		// Link-local IPv6 addresses belong to the kernel.
-		if slices.Contains(want, a) || a.Addr().Is6() && a.Addr().IsLinkLocalUnicast() {
+	for _, a := range l.Addresses {
+		// The kernel has its own link-local IPv6 address on each interface.
+		if slices.Contains(want, a) || a.Addr().Is6() && a.Addr().IsLinkLocalUnicast() && !slices.Contains(l.Assigned, a) {
 			continue
 		}
-		if err := f.Net.DelAddress(name, a); err != nil {
+		if err := f.Net.DelAddress(l.Name, a); err != nil {
 			errs = append(errs, fmt.Errorf("remove address %s: %w", a, err))
 		}
 	}

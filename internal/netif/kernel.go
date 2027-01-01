@@ -87,6 +87,10 @@ func (Kernel) Links() ([]Link, error) {
 			if dynamic(ad) {
 				link.Dynamic = append(link.Dynamic, toPrefix(*ad.IPNet))
 			}
+			// AddAddress turns duplicate detection off, the kernel does not.
+			if p := toPrefix(*ad.IPNet); p.Addr().Is6() && p.Addr().IsLinkLocalUnicast() && ad.Flags&unix.IFA_F_NODAD != 0 && p.Addr() != linkLocal(a.HardwareAddr) {
+				link.Assigned = append(link.Assigned, p)
+			}
 		}
 		out = append(out, link)
 	}
@@ -94,6 +98,15 @@ func (Kernel) Links() ([]Link, error) {
 		return cmp.Or(cmp.Compare(order(a), order(b)), compareNames(a.Name, b.Name))
 	})
 	return out, nil
+}
+
+// linkLocal is the address that the kernel makes from a MAC address. It does not do so if
+// somebody was faster, and would not do it later.
+func linkLocal(mac net.HardwareAddr) netip.Addr {
+	if len(mac) != 6 {
+		return netip.Addr{}
+	}
+	return netip.AddrFrom16([16]byte{0: 0xfe, 1: 0x80, 8: mac[0] ^ 2, 9: mac[1], 10: mac[2], 11: 0xff, 12: 0xfe, 13: mac[3], 14: mac[4], 15: mac[5]})
 }
 
 // order puts VLANs behind the card that they belong to.
