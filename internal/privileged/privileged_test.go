@@ -55,6 +55,12 @@ func (s *system) Thaw() (int, error)         { return 1, s.call("thaw") }
 func (s *system) SetHostname(n string) error { return s.call("hostname " + n) }
 func (s *system) SetSerialSpeed(b int) error { return s.call(fmt.Sprintf("serial %d", b)) }
 
+func (s *system) StartDNS(n, i string, m int) error {
+	return s.call(fmt.Sprintf("start %s in %s with %d", n, i, m))
+}
+func (s *system) StopDNS(n string) error        { return s.call("stop " + n) }
+func (s *system) RunningDNS() ([]string, error) { return []string{"ns"}, s.call("running") }
+
 func newClient(t *testing.T) (*Client, *system) {
 	t.Helper()
 	s := &system{}
@@ -91,12 +97,15 @@ func TestEverythingArrives(t *testing.T) {
 			t.Error(n, err)
 		}
 	}
-	for _, err := range []error{c.Confirm(), c.Reboot(), c.PowerOff(), c.SetHostname("r1"), c.SetSerialSpeed(9600)} {
+	for _, err := range []error{c.Confirm(), c.Reboot(), c.PowerOff(), c.SetHostname("r1"), c.SetSerialSpeed(9600), c.StartDNS("ns", "red", 64), c.StopDNS("ns")} {
 		if err != nil {
 			t.Error(err)
 		}
 	}
-	if want := []string{"slots", "boot b", "rollback", "install vda", "confirmed", "freeze", "thaw", "confirm", "reboot", "poweroff", "hostname r1", "serial 9600"}; !reflect.DeepEqual(s.calls, want) {
+	if l, err := c.RunningDNS(); err != nil || !reflect.DeepEqual(l, []string{"ns"}) {
+		t.Error(l, err)
+	}
+	if want := []string{"slots", "boot b", "rollback", "install vda", "confirmed", "freeze", "thaw", "confirm", "reboot", "poweroff", "hostname r1", "serial 9600", "start ns in red with 64", "stop ns", "running"}; !reflect.DeepEqual(s.calls, want) {
 		t.Errorf("calls %q", s.calls)
 	}
 	image := strings.Repeat("image", 1<<20)

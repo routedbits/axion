@@ -30,6 +30,9 @@ type request struct {
 	Disk string `json:"disk,omitempty"`
 	Name string `json:"name,omitempty"`
 	Baud int    `json:"baud,omitempty"`
+	// Of a DNS server.
+	Instance string `json:"instance,omitempty"`
+	Memory   int    `json:"memory,omitempty"`
 }
 
 type failure struct {
@@ -37,7 +40,7 @@ type failure struct {
 }
 
 // known are the errors that a caller tells apart.
-var known = []error{image.ErrNoSlot, image.ErrNotInstalled, platform.ErrContainer}
+var known = []error{image.ErrNoSlot, image.ErrNotInstalled, platform.ErrContainer, platform.ErrNoBinding}
 
 // Handler serves the operations of a system. There are no others, whatever
 // the daemon asks for.
@@ -66,6 +69,9 @@ func Handler(s platform.System) http.Handler {
 	handle("serial", func(r request) (any, error) { return nil, s.SetSerialSpeed(r.Baud) })
 	handle("freeze", func(request) (any, error) { return s.Freeze() })
 	handle("thaw", func(request) (any, error) { return s.Thaw() })
+	handle("dns-start", func(r request) (any, error) { return nil, s.StartDNS(r.Name, r.Instance, r.Memory) })
+	handle("dns-stop", func(r request) (any, error) { return nil, s.StopDNS(r.Name) })
+	handle("dns-running", func(request) (any, error) { return s.RunningDNS() })
 	mux.HandleFunc("POST /upgrade", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		stage, err := strconv.ParseBool(q.Get("stage"))
@@ -202,3 +208,14 @@ func (c *Client) Freeze() (int, error) { return call[int](c, "freeze", request{}
 
 // Thaw implements platform.System.
 func (c *Client) Thaw() (int, error) { return call[int](c, "thaw", request{}) }
+
+// StartDNS implements platform.System.
+func (c *Client) StartDNS(name, instance string, memory int) error {
+	return c.do("dns-start", request{Name: name, Instance: instance, Memory: memory})
+}
+
+// StopDNS implements platform.System.
+func (c *Client) StopDNS(name string) error { return c.do("dns-stop", request{Name: name}) }
+
+// RunningDNS implements platform.System.
+func (c *Client) RunningDNS() ([]string, error) { return call[[]string](c, "dns-running", request{}) }
