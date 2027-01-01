@@ -272,10 +272,10 @@ func (Feature) Validate(c *config.Node) []error {
 				if a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
 					fail("address %s cannot be assigned to an interface", p)
 				}
-				if a.IsLinkLocalUnicast() && a.Is6() {
-					continue // unique per link only
-				}
 				here := place{vrf.Of(c, i.Name), a}
+				if a.IsLinkLocalUnicast() && a.Is6() { // unique per link only
+					here.address = a.WithZone(i.Name)
+				}
 				if o, used := owner[here]; used {
 					fail("address %s is already used on %s", a, o)
 				}
@@ -548,7 +548,7 @@ func (f Feature) shape(l netif.Link, rate string) error {
 }
 
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l.Name, l.Addresses, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
 	if l.Instance != "" {
 		errs = append(errs, f.Net.SetInstance(l.Name, ""))
 	}
@@ -612,6 +612,7 @@ func (f Feature) configure(instance string, i Interface) error {
 		if err := f.Net.SetMTU(i.Name, mtu); err != nil {
 			return fmt.Errorf("mtu %d: %w", mtu, err)
 		}
+		l.MTU = mtu
 	}
 	if err := f.shape(*l, i.Str("shaping-rate")); err != nil {
 		return err
@@ -643,27 +644,53 @@ func (f Feature) configure(instance string, i Interface) error {
 			want = append(want, a)
 		}
 	}
-	return f.syncAddresses(i.Name, l.Addresses, want)
+	return f.syncAddresses(*l, want)
 }
 
+// minMTU6 is the least that the kernel needs for IPv6. Below, it drops all its addresses.
+const minMTU6 = 1280
+
 // syncAddresses adds before it removes, to keep sessions that can survive.
-func (f Feature) syncAddresses(name string, have, want []netip.Prefix) error {
+func (f Feature) syncAddresses(l netif.Link, want []netip.Prefix) error {
 	var errs []error
-	for _, a := range want {
-		if !slices.Contains(have, a) {
-			if err := f.Net.AddAddress(name, a); err != nil {
-				errs = append(errs, fmt.Errorf("add address %s: %w", a, err))
-			}
-		}
-	}
-	for _, a := range have {
-		// Link-local IPv6 addresses belong to the kernel.
-		if slices.Contains(want, a) || a.Addr().Is6() && a.Addr().IsLinkLocalUnicast() {
-			continue
-		}
-		if err := f.Net.DelAddress(name, a); err != nil {
+	remove := func(a netip.Prefix) {
+		if err := f.Net.DelAddress(l.Name, a); err != nil {
 			errs = append(errs, fmt.Errorf("remove address %s: %w", a, err))
 		}
+	}
+	add := func(a netip.Prefix) {
+		if err := f.Net.AddAddress(l.Name, a); err != nil {
+			errs = append(errs, fmt.Errorf("add address %s: %w", a, err))
+		}
+	}
+	have := slices.Clone(l.Addresses)
+	for _, a := range want {
+		if slices.Contains(have, a) {
+			continue
+		}
+		// The kernel has an IPv6 address only once, and keeps the length that it had.
+		if i := slices.IndexFunc(have, func(h netip.Prefix) bool { return a.Addr().Is6() && h.Addr() == a.Addr() }); i >= 0 {
+			remove(have[i])
+			have = slices.Delete(have, i, i+1)
+		}
+		add(a)
+	}
+	linkLocal := func(a netip.Prefix) bool { return a.Addr().Is6() && a.Addr().IsLinkLocalUnicast() }
+	kept, gone := slices.ContainsFunc(want, linkLocal), false
+	for _, a := range have {
+		switch {
+		case slices.Contains(want, a):
+		case linkLocal(a) && !slices.Contains(l.Assigned, a): // the kernel's own
+			kept = true
+		default:
+			remove(a)
+			gone = gone || linkLocal(a)
+		}
+	}
+	// Without one, there is no neighbor discovery. The kernel makes its own only when the
+	// link comes up, and not if there was the same already.
+	if own := netif.LinkLocal(l.MAC); gone && !kept && own.IsValid() && l.MTU >= minMTU6 {
+		add(own)
 	}
 	return errors.Join(errs...)
 }

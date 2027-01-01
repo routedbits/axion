@@ -142,6 +142,92 @@ const full = `interfaces {
     peer b { public-key ` + k2 + `; endpoint 198.51.100.1:51820; allowed-ips [ 10.1.0.0/16 ::/0 ]; persistent-keepalive 25; } } }
 }`
 
+// TestLinkLocal: the address of the kernel stays, and others only while they are configured.
+func TestLinkLocal(t *testing.T) {
+	for text, want := range map[string][]netip.Prefix{
+		"": prefixes("fe80::5eff:fe00:5301/64"),
+		"interfaces { eth0 { family inet6 { address fe80::2/64; } } }": prefixes("fe80::5eff:fe00:5301/64", "fe80::2/64"),
+		"interfaces { eth0 { family inet6 { address fe80::1/64; } } }": prefixes("fe80::5eff:fe00:5301/64", "fe80::1/64"),
+	} {
+		n := &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{{Name: "eth0", Kind: netif.Ethernet, MTU: 1500, Up: true,
+			Addresses: prefixes("fe80::5eff:fe00:5301/64", "fe80::1/64"), Assigned: prefixes("fe80::1/64")}}}
+		if err := apply(t, n, text); err != nil || !reflect.DeepEqual(n.links[0].Addresses, want) {
+			t.Errorf("%s: %v, %v", text, n.links[0].Addresses, err)
+		}
+	}
+}
+
+// TestKernelAddresses changes addresses in ways in which the kernel may lose them.
+func TestKernelAddresses(t *testing.T) {
+	testutil.RequireNamespace(t)
+	k := netif.Kernel{}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(k.Create("dum8", netif.Dummy))
+	defer func() { must(k.Delete("dum8")) }()
+	must(k.SetUp("dum8", true))
+	get := func() netif.Link {
+		t.Helper()
+		links, err := k.Links()
+		must(err)
+		return *find(links, "dum8")
+	}
+	// The same address as that of the kernel would be, which goes away after the card got
+	// another MAC address.
+	old := netif.LinkLocal(get().MAC)
+	must(k.DelAddress("dum8", old))
+	must(k.AddAddress("dum8", old))
+	must(k.SetMAC("dum8", "02:00:5e:00:53:08"))
+	own := netip.MustParsePrefix("fe80::5eff:fe00:5308/64")
+	for _, want := range [][]netip.Prefix{
+		{}, prefixes("fe80::1/64", "2001:db8::1/64", "192.0.2.1/24"), prefixes("fe80::1/128", "2001:db8::1/48", "192.0.2.1/25"), prefixes("fe80::1/64"), {},
+	} {
+		must(Feature{Net: k}.syncAddresses(get(), want))
+		got := get().Addresses
+		for _, a := range append([]netip.Prefix{own}, want...) {
+			if !slices.Contains(got, a) {
+				t.Errorf("want %v, got %v", want, got)
+			}
+		}
+		if len(got) != len(want)+1 {
+			t.Errorf("want %v, got %v", want, got)
+		}
+	}
+}
+
+// ownAddress is the link-local address that the kernel has made.
+func ownAddress(t *testing.T, k netif.Kernel, name string) netip.Prefix {
+	t.Helper()
+	links, err := k.Links()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return netif.LinkLocal(find(links, name).MAC)
+}
+
+// TestSmallMTU: the kernel turns IPv6 off, which must not fail the commit.
+func TestSmallMTU(t *testing.T) {
+	testutil.RequireNamespace(t)
+	k := netif.Kernel{}
+	if err := k.Create("dum9", netif.Dummy); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = k.Delete("dum9") }()
+	if err := errors.Join(k.SetUp("dum9", true), k.DelAddress("dum9", ownAddress(t, k, "dum9"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"mtu 1500; family inet6 { address fe80::1/64; address 2001:db8::1/64; }", "mtu 1000;"} {
+		c := parse(t, "interfaces { dum9 { "+text+" } }")
+		if err := (Feature{Net: k}).configure("", List(c)[0]); err != nil {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
 func newKernel() *fakeNet {
 	return &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{
 		{Name: "eth0", Kind: netif.Ethernet, MTU: 1500, Addresses: prefixes("fe80::1/64", "192.0.2.9/24")},
@@ -469,6 +555,7 @@ func TestValidate(t *testing.T) {
 		"wrong family":   {"interfaces { eth0 { family inet { address 2001:db8::1/64; } } }", []string{"does not belong"}},
 		"multicast":      {"interfaces { eth0 { family inet { address 224.0.0.1/32; } } }", []string{"cannot be assigned"}},
 		"duplicate":      {"interfaces { eth0 { family inet { address 192.0.2.1/24; } } eth1 { family inet { address 192.0.2.1/32; } } }", []string{"eth1: address 192.0.2.1 is already used on eth0"}},
+		"LL twice":       {"interfaces { eth0 { family inet6 { address fe80::1/64; address fe80::1/128; } } }", []string{"fe80::1 is already used on eth0"}},
 		"same LL is ok":  {"interfaces { eth0 { family inet6 { address fe80::1/64; } } eth1 { family inet6 { address fe80::1/64; } } }", nil},
 		"small v6 mtu":   {"interfaces { eth0 { mtu 1000; family inet6 { address 2001:db8::1/64; } } }", []string{"1280"}},
 		"wg on ethernet": {"interfaces { eth0 { wireguard { private-key " + k1 + "; } } }", []string{"only wgN"}},
