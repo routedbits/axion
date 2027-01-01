@@ -1,0 +1,28 @@
+Free the address of a listening socket at once
+
+A dynamic BGP protocol that comes back after it was disabled closes the
+listening socket that its sessions have kept open, and opens it again at once.
+If another thread was just waiting for connections with poll, the kernel kept
+the old one listening until that returned, and the new one got "Address in
+use". BIRD then disabled the protocol and did not try again.
+
+https://github.com/routedbits/axion/issues/124
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/sysdep/unix/io.c
++++ b/sysdep/unix/io.c
+@@ -1167,7 +1167,12 @@
+     birdloop_remove_socket(s->loop, s);
+ 
+   if (s->fd >= 0 && s->type != SK_SSH && s->type != SK_SSH_ACTIVE)
++  {
++    /* If another thread polls it, it would listen until that returns */
++    if (s->type == SK_TCP_PASSIVE)
++      shutdown(s->fd, SHUT_RDWR);
+     close(s->fd);
++  }
+ 
+   s->fd = -1;
+ }
