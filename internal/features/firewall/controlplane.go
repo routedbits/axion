@@ -25,6 +25,9 @@ import (
 // ControlPlane is the filter name under which the counters appear.
 const ControlPlane = "control-plane"
 
+// bfdPorts are those for one hop, echo and several hops.
+const bfdPorts = "udp dport { 3784, 3785, 4784 }"
+
 // Default limits in packets per second.
 const (
 	icmpRate       = 200
@@ -71,7 +74,7 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	fmt.Fprintf(counters, "\tset management6 { type ipv6_addr; size 65535; flags dynamic,timeout; timeout 2s; }\n")
 	fmt.Fprintf(chains, "\tchain control_plane {\n\t\ttype filter hook input priority filter - 10; policy accept;\n")
 	rule("iif lo accept")
-	const bfd = "udp dport { 3784, 3785, 4784 }"
+
 	for _, i := range vrf.All(root) {
 		// Packets of an instance arrive from its device.
 		in := fmt.Sprintf("iifname != %q ", vrf.Pattern)
@@ -86,7 +89,7 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 					from = in + map[bool]string{true: "ip", false: "ip6"}[v4] + " saddr " + nft.Prefixes(nets)
 				}
 				rule("%s tcp dport 179 accept", from)
-				rule("%s %s accept", from, bfd)
+				rule("%s %s accept", from, bfdPorts)
 			}
 		}
 	}
@@ -104,7 +107,7 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 		}
 	}
 	drop("tcp dport 179", "bgp-unknown-neighbor", 0)
-	drop(bfd, "bfd-unknown-neighbor", 0)
+	drop(bfdPorts, "bfd-unknown-neighbor", 0)
 	// These only count from the same network, which nobody else can pretend: a
 	// router on the way would have lowered the hop limit. Others must not use
 	// up the rate.
@@ -168,7 +171,7 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 		chains.WriteString("\tchain whole_packets { # nothing has to come here\n\t\tct state new\n\t}\n")
 	}
 	// NAT needs it too, but says for which packets.
-	local := !fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output")
+	local := !fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output") || usesInstance(root)
 	if whole && !local && !usesState("forward") && len(nat.Tracked(root)) == 0 { // nothing needs a state
 		// Docker translates addresses on the loopback interface of a container, to answer DNS.
 		for _, hook := range [][2]string{{"prerouting", "iif"}, {"output", "oif"}} {

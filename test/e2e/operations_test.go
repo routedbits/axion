@@ -28,6 +28,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/netif"
 )
 
 const customerConfig = `
@@ -36,6 +37,11 @@ interfaces {
     family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; }
     unit 30 { vlan-id 30; family inet { address 198.18.30.%[1]d/24; } }
     unit 2 { vlan-tags { outer 0x88a8.200; inner 100; } family inet { address 198.18.100.%[1]d/24; } family inet6 { address 2001:db8:100::%[1]d/64; } }
+  }
+  wg0 {
+    family inet { address 198.18.50.%[1]d/24; }
+    wireguard { private-key %[3]s; listen-port 51820; routing-instance red; local-address 192.0.2.%[1]d;
+      peer other { public-key %[4]s; endpoint 192.0.2.%[2]d:51820; allowed-ips 198.18.50.0/24; } }
   }
 }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
@@ -116,11 +122,16 @@ func TestOperations(t *testing.T) {
 	v1 := boot(t, args(drive(installed(t)), card, link("listen", "01"))...)
 	time.Sleep(time.Second)
 	v2 := boot(t, args(drive(installed(t)), nic("18572"), link("connect", "02"))...)
+	var private, public [2]string
+	for i := range private {
+		private[i], public[i], err = netif.GenerateKey()
+		check(t, err)
+	}
 	var routers []*client.Client
 	for i, v := range []*vm{v1, v2} {
 		v.configure(management(fmt.Sprintf("r%d", i+1)))
 		c := remote(t, fmt.Sprintf("1857%d", i+1))
-		conf := fmt.Sprintf(customerConfig, i+1, 2-i) + natConfig[i]
+		conf := fmt.Sprintf(customerConfig, i+1, 2-i, private[i], public[1-i]) + natConfig[i]
 		if i == 0 {
 			conf += `system { services { ssh { enable; } } login { user admin { authentication { ssh-key "` + strings.TrimSpace(string(key)) + `"; } } } }`
 		}
@@ -145,6 +156,7 @@ func TestOperations(t *testing.T) {
 		"ping 198.18.30.2 count 2":              "2 received", // VLANs are not in the instance of their card
 		"ping 198.18.100.2 count 2 size 1472":   "2 received",
 		"ping 2001:db8:100::2 count 2":          "2 received",
+		"ping 198.18.50.2 count 5":              "received, 0.0% loss", // through the tunnel, whose packets are in the instance
 		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
@@ -230,8 +242,18 @@ func TestOperations(t *testing.T) {
 		short, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		_ = c.Commit(short, api.CommitRequest{ConfirmMinutes: 3}) // the answer cannot arrive
-		c = remote(t, "18571")
-		check(t, c.Do(ctx, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil))
+		// The router may still be moving eth0. Connections from before never get an answer.
+		var err error
+		for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Second) {
+			c = remote(t, "18571")
+			confirm, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err = c.Do(confirm, "POST", "/v1/config/commit", nil, api.CommitRequest{}, nil)
+			cancel()
+			if err == nil {
+				break
+			}
+		}
+		check(t, err)
 		ssh.eventually(t, "show bgp neighbor 192.0.2.2", "Established")
 	})
 

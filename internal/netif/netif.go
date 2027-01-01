@@ -155,7 +155,9 @@ type Rates struct {
 type Tunnel struct {
 	PrivateKey string
 	ListenPort int // 0 picks a free port
-	Peers      []Peer
+	// Mark is on the packets that it sends, 0 for none.
+	Mark  uint32
+	Peers []Peer
 }
 
 // Peer is the desired configuration of a WireGuard peer.
@@ -169,10 +171,19 @@ type Peer struct {
 
 // TunnelStatus is the state of a WireGuard interface.
 type TunnelStatus struct {
-	Name       string       `json:"name"`
-	PublicKey  string       `json:"public_key"`
-	ListenPort int          `json:"listen_port"`
-	Peers      []PeerStatus `json:"peers"`
+	Name       string `json:"name"`
+	PublicKey  string `json:"public_key"`
+	ListenPort int    `json:"listen_port"`
+	// Instance and Sources belong to the encrypted packets.
+	Instance string         `json:"instance,omitempty"`
+	Sources  []TunnelSource `json:"sources,omitempty"`
+	Peers    []PeerStatus   `json:"peers"`
+}
+
+// TunnelSource is a configured source address.
+type TunnelSource struct {
+	Address netip.Addr `json:"address"`
+	Missing bool       `json:"missing,omitempty"` // no interface of the instance has it
 }
 
 // PeerStatus is the state of a WireGuard peer.
@@ -210,6 +221,12 @@ type Backend interface {
 	AddAddress(name string, a netip.Prefix) error
 	DelAddress(name string, a netip.Prefix) error
 	SetTunnel(name string, t Tunnel) error
+	// RouteMarks makes packets with a mark use the routing instance that
+	// belongs to it. With prune, other marks lose theirs.
+	RouteMarks(instances map[uint32]string, prune bool) error
+	// ReceiveFromInstances lets UDP sockets that belong to no instance, such as
+	// those of tunnels, receive packets from all of them.
+	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
 }
