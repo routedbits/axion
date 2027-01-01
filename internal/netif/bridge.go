@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -54,6 +55,9 @@ func (Kernel) CreateBridge(name string) error {
 
 // SetMaxMACs implements Backend.
 func (Kernel) SetMaxMACs(name string, n int) error {
+	if n < 0 || n > math.MaxInt32 {
+		return fmt.Errorf("%d is no limit for addresses", n)
+	}
 	return withLink(name, func(l netlink.Link) error {
 		req := nl.NewNetlinkRequest(unix.RTM_NEWLINK, unix.NLM_F_ACK)
 		msg := nl.NewIfInfomsg(unix.AF_UNSPEC)
