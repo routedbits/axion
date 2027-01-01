@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"hash/maphash"
 	"math"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -111,11 +113,17 @@ func (m *Manager) fits(s Server, zone, text string) error {
 	return nil
 }
 
-// Fits tells whether servers can have the contents that are stored for them.
+// Fits tells whether servers can have the contents that are stored for them. Those that do
+// not change are left out: whatever is wrong with them must not prevent other changes.
 func (m *Manager) Fits(servers []Server) error {
+	m.mu.Lock()
+	running := m.want
+	m.mu.Unlock()
 	var errs []error
 	for _, s := range servers {
-		errs = append(errs, m.fits(s, "", ""))
+		if !slices.ContainsFunc(running, func(o Server) bool { return reflect.DeepEqual(o, s) }) {
+			errs = append(errs, m.fits(s, "", ""))
+		}
 	}
 	return errors.Join(errs...)
 }

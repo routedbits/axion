@@ -282,6 +282,10 @@ func TestLargeZones(t *testing.T) {
 			if err := r.Fits([]dns.Server{s}); err == nil {
 				t.Error("a smaller limit is accepted")
 			}
+			r.Configure([]dns.Server{s}) // as after an automatic rollback
+			if err := r.Fits([]dns.Server{s}); err != nil {
+				t.Errorf("prevents other changes: %v", err)
+			}
 		})
 	}
 }
