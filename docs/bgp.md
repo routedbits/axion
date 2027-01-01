@@ -472,8 +472,8 @@ With `multipath` in `routing-options forwarding-table`, paths also carry traffic
 the active one only in AIGP or in 11 to 13. They are shown as not active nevertheless.
 
 The reason is missing where it is not certain: if only some of the routes are asked for, such as
-those of one neighbor, if the session is down, if both paths are from the same neighbor, or if an
-AS path is too long to be shown.
+those of one neighbor, or if an AS path is too long to be shown. The same goes for paths that are
+equal up to 8 if a session is down, or if both are from the same neighbor.
 
 With RPKI servers, `RPKI` tells whether the origin of a path is valid. It is there if one address
 or prefix is asked for, without `orlonger`.
