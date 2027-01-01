@@ -14,6 +14,7 @@ filter:
 | Neighbor discovery (IPv6) | 1000 per second, dropped if it comes from another network |
 | Other ICMP | 200 per second |
 | WireGuard | Accepted, it protects itself. Dropped if it comes from another routing instance than that of the tunnel |
+| GRE and IPIP | Accepted from the `remote-address` of a tunnel, in its routing instance. If there is a tunnel, dropped from anyone else |
 | Anything else | 2000 per second |
 
 It adapts as you add neighbors and services. Change the limits under

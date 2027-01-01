@@ -22,12 +22,12 @@ type Outer struct {
 }
 
 // outerSchema has the same names as the source of BGP sessions.
-func outerSchema() []*schema.Node {
+func outerSchema(packets string) []*schema.Node {
 	instance := vrf.Selector()
-	instance.Help = "Routing instance of the encrypted packets (default: default)"
+	instance.Help = "Routing instance of the " + packets + " (default: default)"
 	return []*schema.Node{
 		instance,
-		{Name: "local-address", Help: "Source address of the encrypted packets, one per address family", Kind: schema.LeafList, Type: schema.Address},
+		{Name: "local-address", Help: "Source address of the " + packets + ", one per address family", Kind: schema.LeafList, Type: schema.Address},
 		{Name: "local-interface", Help: "Take the source addresses from this interface, such as dum0", Kind: schema.Leaf, Type: NameType},
 	}
 }
@@ -74,12 +74,9 @@ func outer(root *config.Node, name string, n *config.Node) Outer {
 	return o
 }
 
+// validateOuter is for tunnels that need the firewall to have an instance.
 func validateOuter(root *config.Node, name string, n *config.Node, fail func(string, ...any)) {
 	o := outer(root, name, n)
-	where := "the default routing instance"
-	if o.Instance != "" {
-		where = "routing instance " + o.Instance
-	}
 	for _, other := range Outers(root) {
 		if other.Instance != "" && o.Port == "" {
 			// The firewall has to know the port to tell instances apart.
@@ -92,6 +89,15 @@ func validateOuter(root *config.Node, name string, n *config.Node, fail func(str
 		if other.Interface != name && o.Mark() != 0 && other.Mark() == o.Mark() {
 			fail("this name cannot be used together with %s, please choose another number", other.Interface)
 		}
+	}
+	validateSource(root, name, n, fail)
+}
+
+func validateSource(root *config.Node, name string, n *config.Node, fail func(string, ...any)) {
+	o := outer(root, name, n)
+	where := "the default routing instance"
+	if o.Instance != "" {
+		where = "routing instance " + o.Instance
 	}
 	if from := n.Str("local-interface"); from != "" {
 		switch {

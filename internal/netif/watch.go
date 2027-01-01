@@ -48,7 +48,7 @@ func WatchCards(ctx context.Context, f func(names []string)) error {
 				delete(seen, index)
 			case seen[index] != u.Attrs().Name:
 				seen[index] = u.Attrs().Name
-				if kind(u.Link) == Ethernet {
+				if kindOf(u.Link) == Ethernet {
 					fresh = append(fresh, u.Attrs().Name)
 					settled = time.After(settleTime)
 				}

@@ -37,14 +37,15 @@ func (Feature) Name() string { return "interfaces" }
 
 // Linux has room for 15 characters in the name of an interface.
 const (
-	number  = `(0|[1-9][0-9]{0,3})` // leaves room for a unit
-	virtual = `dum(0|[1-9][0-9]{0,11})|wg(0|[1-9][0-9]{0,12})`
+	number = `(0|[1-9][0-9]{0,3})` // leaves room for a unit
+	// The kernel makes a gre0 of its own.
+	virtual = `dum(0|[1-9][0-9]{0,11})|wg(0|[1-9][0-9]{0,12})|gre[1-9][0-9]{0,11}|ipip[1-9][0-9]{0,10}`
 )
 
 var (
-	entryType = schema.Match("<ethN|dumN|wgN>", `eth`+number+`|`+virtual)
+	entryType = schema.Match("<ethN|dumN|wgN|greN|ipipN>", `eth`+number+`|`+virtual)
 	// NameType accepts the names of interfaces, those of units included.
-	NameType = schema.Match("<ethN[.UNIT]|dumN|wgN>", `eth`+number+`(\.`+number+`)?|`+virtual)
+	NameType = schema.Match("<ethN[.UNIT]|dumN|wgN|greN|ipipN>", `eth`+number+`(\.`+number+`)?|`+virtual)
 )
 
 // outerType is a VLAN ID with an optional TPID in front of it.
@@ -191,6 +192,10 @@ func kindOf(name string) string {
 		return netif.WireGuard
 	case strings.HasPrefix(name, "dum"):
 		return netif.Dummy
+	case strings.HasPrefix(name, "gre"):
+		return netif.GRE
+	case strings.HasPrefix(name, "ipip"):
+		return netif.IPIP
 	case strings.Contains(name, "."):
 		return netif.VLAN
 	}
@@ -244,7 +249,8 @@ func (Feature) Schema() []*schema.Node {
 					{Name: "allowed-ips", Help: "Prefixes routed to and accepted from the peer", Kind: schema.LeafList, Type: schema.Prefix},
 					{Name: "persistent-keepalive", Help: "Seconds between keepalives", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
 				}},
-			}, outerSchema()...)},
+			}, outerSchema("encrypted packets")...)},
+			carrierSchema(),
 		},
 	}}
 }
@@ -316,6 +322,7 @@ func (Feature) Validate(c *config.Node) []error {
 		if i.Str("duplex") == "half" && mbps(i.Str("speed")) > 1000 {
 			fail("half duplex is not possible at this speed")
 		}
+		validateCarrier(c, i, fail)
 		wg := i.Get("wireguard")
 		if kindOf(i.Name) != netif.WireGuard {
 			if wg != nil {
@@ -397,6 +404,8 @@ func mtuOf(i Interface) int {
 	def := defaultMTU
 	if kindOf(i.Name) == netif.WireGuard {
 		def = defaultTunnelMTU
+	} else if isCarrier(kindOf(i.Name)) {
+		def = carrierMTU(i)
 	}
 	return i.Int("mtu", i.card.Int("mtu", def))
 }
@@ -449,9 +458,9 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })
 	for _, l := range links {
 		if n := slices.IndexFunc(wanted, func(i Interface) bool { return i.Name == l.Name }); n >= 0 {
-			// The tag of an existing VLAN cannot change, so it is created again
+			// The tag of a VLAN and the ends of a tunnel cannot change, so it is created again
 			// below. All go before the first comes back, as tags may be swapped.
-			if l.VLAN != nil && *l.VLAN != wanted[n].tag {
+			if l.VLAN != nil && *l.VLAN != wanted[n].tag || replaced(c, l, wanted[n]) {
 				note(l.Name, f.Net.Delete(l.Name))
 			}
 			continue
@@ -562,7 +571,10 @@ func (f Feature) disable(l netif.Link) error {
 }
 
 // create makes an interface that is not a card.
-func (f Feature) create(i Interface) error {
+func (f Feature) create(c *config.Node, i Interface) error {
+	if isCarrier(kindOf(i.Name)) {
+		return f.createCarrier(c, i)
+	}
 	if kindOf(i.Name) == netif.VLAN {
 		return f.Net.CreateVLAN(i.Name, i.tag)
 	}
@@ -582,7 +594,7 @@ func (f Feature) configure(c *config.Node, i Interface) error {
 		if kind == netif.Ethernet {
 			return errors.New("does not exist")
 		}
-		if err := f.create(i); err != nil {
+		if err := f.create(c, i); err != nil {
 			return err
 		}
 		l = &netif.Link{Name: i.Name}

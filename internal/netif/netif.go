@@ -33,6 +33,7 @@ type Link struct {
 	// Instance is the routing instance, empty for the default one.
 	Instance string   `json:"instance,omitempty"`
 	VLAN     *VLANTag `json:"vlan,omitempty"`
+	Tunnel   *Carrier `json:"tunnel,omitempty"` // GRE and IPIP
 	Counters
 	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
@@ -199,6 +200,8 @@ type Backend interface {
 	Create(name, kind string) error
 	// CreateVLAN creates an interface for a VLAN; the parent must exist.
 	CreateVLAN(name string, tag VLANTag) error
+	// CreateCarrier creates a GRE or IPIP tunnel; its instance must exist.
+	CreateCarrier(name, kind string, c Carrier) error
 	Delete(name string) error
 	// CreateInstance creates the device of a routing instance.
 	CreateInstance(name string) error

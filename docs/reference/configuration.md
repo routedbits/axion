@@ -13,28 +13,28 @@ Packet filters.
 | `input <name>` | Filter for packets addressed to this router |
 | `forward <name>` | Filter for packets passing through this router |
 | `output <name>` | Filter for packets sent by this router |
-| `clamp-mss [ <ethN[.UNIT]|dumN|wgN> ]` | Limit TCP segments to the MTU of the path through these interfaces, for tunnels |
+| `clamp-mss [ <ethN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Limit TCP segments to the MTU of the path through these interfaces, for tunnels |
 | `control-plane` | Protection of the router itself against floods |
 | `control-plane disable` | Turn the protection off |
 | `control-plane icmp-rate <1..10000000>` | ICMP packets per second (default: 200) |
 | `control-plane management-rate <1..10000000>` | New API connections per second and source (default: 20) |
 | `control-plane other-rate <1..10000000>` | Packets per second that belong to no known service (default: 2000) |
 | `source-check` | Drop packets whose source address the routing table says cannot be right |
-| `source-check interface <ethN[.UNIT]|dumN|wgN>` | Interface on which packets arrive, without its units |
-| `source-check interface <ethN[.UNIT]|dumN|wgN> inet strict \| loose` | IPv4; strict: the route back leaves here, loose: there is a route |
-| `source-check interface <ethN[.UNIT]|dumN|wgN> inet6 strict \| loose` | IPv6; strict: the route back leaves here, loose: there is a route |
+| `source-check interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface on which packets arrive, without its units |
+| `source-check interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> inet strict \| loose` | IPv4; strict: the route back leaves here, loose: there is a route |
+| `source-check interface <ethN[.UNIT]|dumN|wgN|greN|ipipN> inet6 strict \| loose` | IPv6; strict: the route back leaves here, loose: there is a route |
 | `filter <name>` | Ordered list of terms |
 | `filter <name> default-action accept \| discard \| reject` | For packets no term decides on (default: discard) |
 | `filter <name> term <name>` | Rule |
 | `filter <name> term <name> from` | Conditions, all of which must match |
 | `filter <name> term <name> from family inet \| inet6` | Address family |
-| `filter <name> term <name> from interface [ <ethN[.UNIT]|dumN|wgN> ]` | Incoming interface |
-| `filter <name> term <name> from out-interface [ <ethN[.UNIT]|dumN|wgN> ]` | Outgoing interface |
+| `filter <name> term <name> from interface [ <ethN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Incoming interface |
+| `filter <name> term <name> from out-interface [ <ethN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Outgoing interface |
 | `filter <name> term <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `filter <name> term <name> from source-prefix-list [ <name> ]` | Source prefix list |
 | `filter <name> term <name> from destination-address [ <prefix/length> ]` | Destination prefix |
 | `filter <name> term <name> from destination-prefix-list [ <name> ]` | Destination prefix list |
-| `filter <name> term <name> from protocol [ tcp \| udp \| icmp \| icmpv6 \| gre \| esp \| ah \| sctp ]` | IP protocol |
+| `filter <name> term <name> from protocol [ tcp \| udp \| icmp \| icmpv6 \| gre \| ipip \| ipv6 \| esp \| ah \| sctp ]` | IP protocol |
 | `filter <name> term <name> from source-port [ <port[-port]> ]` | TCP or UDP source port |
 | `filter <name> term <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
 | `filter <name> term <name> from state [ new \| established \| related \| invalid ]` | Connection state |
@@ -55,7 +55,7 @@ Translation of addresses (NAT).
 | `source` | Change where packets seem to come from, on their way out |
 | `source rule <name>` | Ordered rules, the first that matches counts |
 | `source rule <name> from` | Conditions, all of which must match |
-| `source rule <name> from out-interface [ <ethN[.UNIT]|dumN|wgN> ]` | Outgoing interface |
+| `source rule <name> from out-interface [ <ethN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Outgoing interface |
 | `source rule <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `source rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
 | `source rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
@@ -68,7 +68,7 @@ Translation of addresses (NAT).
 | `destination` | Change where packets go to, on their way in |
 | `destination rule <name>` | Ordered rules, the first that matches counts |
 | `destination rule <name> from` | Conditions, all of which must match |
-| `destination rule <name> from interface [ <ethN[.UNIT]|dumN|wgN> ]` | Incoming interface |
+| `destination rule <name> from interface [ <ethN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Incoming interface |
 | `destination rule <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `destination rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
 | `destination rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
@@ -85,43 +85,49 @@ Network interfaces.
 
 | Statement | Meaning |
 |---|---|
-| `interfaces <ethN|dumN|wgN>` | Network interfaces |
-| `interfaces <ethN|dumN|wgN> description <text>` | Free text |
-| `interfaces <ethN|dumN|wgN> disable` | Keep the interface down |
-| `interfaces <ethN|dumN|wgN> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
-| `interfaces <ethN|dumN|wgN> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
-| `interfaces <ethN|dumN|wgN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN only) |
-| `interfaces <ethN|dumN|wgN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
-| `interfaces <ethN|dumN|wgN> duplex full \| half` | Duplex mode for a fixed speed |
-| `interfaces <ethN|dumN|wgN> family inet \| inet6` | Protocol family |
-| `interfaces <ethN|dumN|wgN> family inet \| inet6 address <address/length>` | Interface address |
-| `interfaces <ethN|dumN|wgN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN and its units only) |
-| `interfaces <ethN|dumN|wgN> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN and its units, inet6 only) |
-| `interfaces <ethN|dumN|wgN> unit <0..9999>` | Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN only) |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> description <text>` | Free text |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> disable` | Keep the interface down |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> vlan-id <1..4094>` | VLAN ID, for one tag |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> vlan-tags` | Two tags (QinQ), or one with another TPID |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> vlan-tags outer <[0x88a8.]1..4094>` **!** | VLAN ID of the first tag; carriers often want TPID 0x88a8 (802.1ad) in front of it |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> vlan-tags inner <1..4094>` | VLAN ID of the second tag |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> family inet \| inet6` | Protocol family |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> family inet \| inet6 address <address/length>` | Interface address |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN and its units only) |
-| `interfaces <ethN|dumN|wgN> unit <0..9999> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN and its units, inet6 only) |
-| `interfaces <ethN|dumN|wgN> wireguard` | WireGuard tunnel (wgN only) |
-| `interfaces <ethN|dumN|wgN> wireguard private-key <base64-key>` **!** | Private key of this router |
-| `interfaces <ethN|dumN|wgN> wireguard listen-port <1..65535>` | UDP port |
-| `interfaces <ethN|dumN|wgN> wireguard peer <name>` | Remote end |
-| `interfaces <ethN|dumN|wgN> wireguard peer <name> public-key <base64-key>` **!** | Public key of the peer |
-| `interfaces <ethN|dumN|wgN> wireguard peer <name> preshared-key <base64-key>` | Additional symmetric key |
-| `interfaces <ethN|dumN|wgN> wireguard peer <name> endpoint <address:port>` | Where to reach the peer |
-| `interfaces <ethN|dumN|wgN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
-| `interfaces <ethN|dumN|wgN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
-| `interfaces <ethN|dumN|wgN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
-| `interfaces <ethN|dumN|wgN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
-| `interfaces <ethN|dumN|wgN> wireguard local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source addresses from this interface, such as dum0 |
+| `interfaces <ethN|dumN|wgN|greN|ipipN>` | Network interfaces |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> description <text>` | Free text |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> disable` | Keep the interface down |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> duplex full \| half` | Duplex mode for a fixed speed |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> family inet \| inet6` | Protocol family |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> family inet \| inet6 address <address/length>` | Interface address |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN and its units only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN and its units, inet6 only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999>` | Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> description <text>` | Free text |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> disable` | Keep the interface down |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-id <1..4094>` | VLAN ID, for one tag |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-tags` | Two tags (QinQ), or one with another TPID |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-tags outer <[0x88a8.]1..4094>` **!** | VLAN ID of the first tag; carriers often want TPID 0x88a8 (802.1ad) in front of it |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-tags inner <1..4094>` | VLAN ID of the second tag |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6` | Protocol family |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6 address <address/length>` | Interface address |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN and its units only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN and its units, inet6 only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard` | WireGuard tunnel (wgN only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard private-key <base64-key>` **!** | Private key of this router |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard listen-port <1..65535>` | UDP port |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard peer <name>` | Remote end |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard peer <name> public-key <base64-key>` **!** | Public key of the peer |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard peer <name> preshared-key <base64-key>` | Additional symmetric key |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard peer <name> endpoint <address:port>` | Where to reach the peer |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> wireguard local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source addresses from this interface, such as dum0 |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> tunnel` | Ends of the tunnel (greN and ipipN only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> tunnel remote-address <address>` **!** | Address of the other end |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> tunnel key <1..4294967295>` | Number that tells tunnels between the same addresses apart (greN only) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> tunnel routing-instance <instance>` | Routing instance of the packets that carry the tunnel (default: default) |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> tunnel local-address [ <address> ]` | Source address of the packets that carry the tunnel, one per address family |
+| `interfaces <ethN|dumN|wgN|greN|ipipN> tunnel local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source addresses from this interface, such as dum0 |
 
 ## routing-options
 
@@ -138,7 +144,7 @@ Settings shared by all routing protocols.
 | `forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
 | `static <prefix/length>` | Static route |
 | `static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `static <prefix/length> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
+| `static <prefix/length> interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
 | `static <prefix/length> discard` | Drop packets silently |
 | `static <prefix/length> reject` | Drop packets and tell the sender |
 | `static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -149,7 +155,7 @@ Settings shared by all routing protocols.
 | `static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
 | `static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `static <prefix/length> backup <1..4> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
+| `static <prefix/length> backup <1..4> interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
 | `static <prefix/length> backup <1..4> discard` | Drop packets silently |
 | `static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
 | `static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -253,7 +259,7 @@ Routing protocols.
 | `bgp group <name> type external \| internal` **!** | Kind of session |
 | `bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `bgp group <name> local-address <address>` | Source address of the session |
-| `bgp group <name> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `bgp group <name> local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
 | `bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `bgp group <name> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `bgp group <name> authentication-key <key>` | TCP MD5 key |
@@ -293,10 +299,10 @@ Routing protocols.
 | `bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
 | `bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
 | `bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
-| `bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|dumN|wgN>` | Interface of a link-local neighbor, same as <address>%<interface> |
+| `bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface of a link-local neighbor, same as <address>%<interface> |
 | `bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
-| `bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
 | `bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
@@ -338,7 +344,7 @@ Routing protocols.
 | `bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |
 | `bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
-| `bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
 | `bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |
@@ -384,7 +390,7 @@ Separate routing tables (VRF).
 |---|---|
 | `routing-instances <instance>` | Separate routing tables (VRF) |
 | `routing-instances <instance> description <text>` | Free text |
-| `routing-instances <instance> interface [ <ethN[.UNIT]|dumN|wgN> ]` | Interfaces that belong to this instance |
+| `routing-instances <instance> interface [ <ethN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Interfaces that belong to this instance |
 | `routing-instances <instance> route-distinguisher <as:number|address:number>` | Number that tells BMP stations which instance a session belongs to, such as 65000:1 |
 | `routing-instances <instance> routing-options` | Settings shared by all routing protocols |
 | `routing-instances <instance> routing-options router-id <ipv4-address>` | Unique ID, usually an address of this router |
@@ -396,7 +402,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> routing-options forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
 | `routing-instances <instance> routing-options static <prefix/length>` | Static route |
 | `routing-instances <instance> routing-options static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
+| `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
 | `routing-instances <instance> routing-options static <prefix/length> discard` | Drop packets silently |
 | `routing-instances <instance> routing-options static <prefix/length> reject` | Drop packets and tell the sender |
 | `routing-instances <instance> routing-options static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -407,7 +413,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> routing-options static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> interface <ethN[.UNIT]|dumN|wgN>` | Outgoing interface, required for link-local gateways |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> discard` | Drop packets silently |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -422,7 +428,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> type external \| internal` **!** | Kind of session |
 | `routing-instances <instance> protocols bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `routing-instances <instance> protocols bgp group <name> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
 | `routing-instances <instance> protocols bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `routing-instances <instance> protocols bgp group <name> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `routing-instances <instance> protocols bgp group <name> authentication-key <key>` | TCP MD5 key |
@@ -462,10 +468,10 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|dumN|wgN>` | Interface of a link-local neighbor, same as <address>%<interface> |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface of a link-local neighbor, same as <address>%<interface> |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
@@ -507,7 +513,7 @@ Separate routing tables (VRF).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]|dumN|wgN>` | Take the source address from this interface, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |

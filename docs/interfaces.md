@@ -6,6 +6,8 @@
 | `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
 | `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
+| `gre1`, ... | [GRE tunnels](#gre-and-ipip). Up to 12 digits. There is no `gre0` |
+| `ipip1`, ... | [IPIP tunnels](#gre-and-ipip). Up to 11 digits. There is no `ipip0` |
 
 A name belongs to a PCI slot. At the first start, cards are numbered in the
 order of their slots; from then on a slot keeps its name, across reboots,
@@ -246,6 +248,91 @@ routing-instances {
 * The source does not decide which way the packets go, the routes of the
   instance do.
 * Each tunnel needs a `listen-port` of its own, also in different instances.
+
+## GRE and IPIP
+
+These tunnels put a header in front of each packet and nothing else. They are for
+other ends that do not speak WireGuard, such as scrubbing services and tunnel
+brokers.
+
+**Nothing is encrypted, and nobody proves who they are.** Whoever can send packets
+with the address of the other end can send packets into the tunnel. The `key` is
+a number in the clear, not a password.
+
+```axion
+interfaces {
+    eth1 {
+        family inet {
+            address 192.0.2.2/24;
+        }
+    }
+    gre1 {
+        description "Scrubbing service";
+        family inet {
+            address 10.99.0.1/30;
+        }
+        family inet6 {
+            address 2001:db8:99::1/64;
+        }
+        tunnel {
+            remote-address 203.0.113.20;
+            local-address 192.0.2.2;
+            key 42;
+        }
+    }
+    ipip1 {
+        family inet6 {
+            address 2001:db8:98::2/64;
+        }
+        tunnel {
+            remote-address 203.0.113.30;
+            local-interface eth1;
+        }
+    }
+}
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 192.0.2.1;
+        }
+    }
+}
+firewall {
+    clamp-mss [ gre1 ipip1 ];
+}
+```
+
+| | |
+|---|---|
+| `remote-address` | The other end, IPv4 or IPv6. This decides what carries the tunnel |
+| `local-address`, `local-interface` | The source address, as for [WireGuard](#which-way-the-encrypted-packets-go). Required over IPv6. Over IPv4 it may be missing: the route decides then, usually for the address of its interface, and the tunnel accepts packets to any address of the router |
+| `routing-instance` | Where the packets that carry the tunnel are sent and accepted, the default instance if it is missing |
+| `key` | Tells several GRE tunnels between the same addresses apart. Both ends need the same |
+
+Both kinds carry IPv4 and IPv6, over either of them. `ipip` over IPv4 is what
+others call IPIP (protocol 4) for IPv4 inside, and SIT or 6in4 (protocol 41) for
+IPv6 inside.
+
+Both ends need the same `mtu`. The default is what fits into 1500 bytes:
+
+| | Over IPv4 | Over IPv6 |
+|---|---|---|
+| `gre` | 1476 | 1456 |
+| `gre` with a `key` | 1472 | 1452 |
+| `ipip` | 1480 | 1460 |
+
+* The packets that carry a tunnel are never split on the way. If there is a smaller
+  MTU between the ends, set the `mtu` of the tunnel, and use `clamp-mss`.
+* The link is up as soon as the tunnel exists, whether the other end answers
+  or not. Keepalives of GRE are not supported. BGP, or BFD with it, notices when the
+  other end is gone.
+* The route to the `remote-address` must not lead into the tunnel. This
+  happens if the other end announces a more specific route to its own address
+  through the tunnel. Filter it, or carry the tunnel in another instance.
+* `ipip` tunnels over IPv4 to the same `remote-address` cannot be in the default instance
+  and in another one at once.
+* After a change of the ends or the key, the tunnel is created again.
+* The firewall accepts these protocols only from a configured `remote-address`.
 
 ## Shaping
 

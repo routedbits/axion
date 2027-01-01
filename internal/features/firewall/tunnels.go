@@ -9,6 +9,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
+	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/vrf"
 )
@@ -48,6 +49,15 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	}
 	rules := ""
 	rule := func(format string, a ...any) { rules += "\t\t" + fmt.Sprintf(format, a...) + "\n" }
+	// If the kernel finds no tunnel with these ends in an instance, it takes
+	// one of another.
+	carriers := carrierMatches(root)
+	for _, match := range carriers {
+		rule("%s accept", match)
+	}
+	if len(carriers) > 0 {
+		rule("meta l4proto { gre, 4, 41 } drop")
+	}
 	for _, t := range tunnels {
 		switch {
 		case t.Port == "" || t.Disabled: // the port is unknown, or free for others
@@ -81,4 +91,41 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	if rules != "" {
 		fmt.Fprintf(chains, "\tchain between_instances {\n\t\ttype filter hook input priority filter - 20; policy accept;\n%s\t}\n", rules)
 	}
+}
+
+// carrierMatches matches the packets that belong to GRE and IPIP tunnels. It has
+// to be as exact as the kernel: without a tunnel that fits, the kernel gives a
+// packet to one of another instance.
+func carrierMatches(root *config.Node) (out []string) {
+	for _, t := range interfaces.Carriers(root) {
+		if t.Disabled {
+			continue
+		}
+		in := fmt.Sprintf("iifname != %q", vrf.Pattern)
+		if t.Instance != "" {
+			in = fmt.Sprintf("iifname %q", vrf.Device(t.Instance))
+		}
+		protocol := "gre"
+		if t.Kind == netif.IPIP {
+			protocol = "{ 4, 41 }" // IPv4 and IPv6 inside
+		}
+		family := map[bool]string{true: "ip", false: "ip6"}[t.Remote.Is4()]
+		match := fmt.Sprintf("%s %s saddr %s", in, family, t.Remote)
+		if t.Local.IsValid() {
+			match += fmt.Sprintf(" %s daddr %s", family, t.Local)
+		}
+		match += " meta l4proto " + protocol
+		if t.Kind == netif.GRE {
+			// The bits say whether there is a checksum and a key. The kernel
+			// drops packets with a checksum, and the key is behind it.
+			match += " @th,0,1 0 @th,2,1 "
+			if t.Key == 0 {
+				match += "0"
+			} else {
+				match += fmt.Sprintf("1 @th,32,32 %d", t.Key)
+			}
+		}
+		out = append(out, match)
+	}
+	return out
 }

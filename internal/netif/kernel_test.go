@@ -1,6 +1,7 @@
 package netif
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -342,4 +343,130 @@ func TestTunnelMark(t *testing.T) {
 			t.Errorf("%+v: got %v", tt, cfg.FirewallMark)
 		}
 	}
+}
+
+// TestCarriers sends packets through tunnels between two instances, in which
+// the ends of a cable are. The same addresses are in use in a third one.
+func TestCarriers(t *testing.T) {
+	// Tests of other packages run in the same network: no name is used twice.
+	k := requireNamespace(t)
+	if err := k.CreateInstance("end1"); errors.Is(err, unix.EOPNOTSUPP) {
+		t.Skip("this kernel has no VRF module loaded")
+	} else {
+		must(t, err)
+	}
+	defer func() { must(t, k.Delete("vrf-end1")) }()
+	must(t, k.CreateInstance("end2"))
+	defer func() { must(t, k.Delete("vrf-end2")) }()
+	for _, n := range []string{"inside1", "inside2"} { // for the traffic inside
+		must(t, k.CreateInstance(n))
+		defer func() { must(t, k.Delete("vrf-"+n)) }()
+	}
+	a := netlink.NewLinkAttrs()
+	a.Name = "veth-c1"
+	must(t, netlink.LinkAdd(&netlink.Veth{LinkAttrs: a, PeerName: "veth-c2"}))
+	defer func() { must(t, k.Delete("veth-c1")) }()
+	for _, x := range [][]string{{"veth-c1", "end1", "10.82.0.1/24", "2001:db8:82::1/64"}, {"veth-c2", "end2", "10.82.0.2/24", "2001:db8:82::2/64"}} {
+		must(t, k.SetInstance(x[0], x[1]))
+		must(t, k.SetUp(x[0], true))
+		for _, p := range x[2:] {
+			must(t, k.AddAddress(x[0], netip.MustParsePrefix(p)))
+		}
+	}
+	for _, tt := range []struct {
+		kind, near, far string
+		key             uint32
+		any             bool // whether the near end leaves its address to the route
+	}{{GRE, "10.82.0.1", "10.82.0.2", 0, true}, {GRE, "10.82.0.1", "10.82.0.2", 1<<32 - 1, false}, {GRE, "2001:db8:82::1", "2001:db8:82::2", 7, false},
+		{IPIP, "10.82.0.1", "10.82.0.2", 0, true}, {IPIP, "2001:db8:82::1", "2001:db8:82::2", 0, false}} {
+		tun1, tun2 := tt.kind+"81", tt.kind+"82"
+		near, far := netip.MustParseAddr(tt.near), netip.MustParseAddr(tt.far)
+		one, two := Carrier{near, far, tt.key, "end1"}, Carrier{far, near, tt.key, "end2"}
+		if tt.any {
+			one.Local = netip.Addr{}
+		}
+		must(t, k.CreateCarrier(tun1, tt.kind, one))
+		must(t, k.CreateCarrier(tun2, tt.kind, two))
+		if l := link(t, k, tun1); l.Kind != tt.kind || l.Tunnel == nil || *l.Tunnel != one || l.MAC != "" {
+			t.Errorf("%+v: read back %+v, %+v", tt, l, l.Tunnel)
+		}
+		for i, n := range []string{tun1, tun2} {
+			must(t, k.SetInstance(n, []string{"inside1", "inside2"}[i]))
+			must(t, k.SetMTU(n, 1400))
+			must(t, k.SetUp(n, true))
+			must(t, k.AddAddress(n, netip.MustParsePrefix(fmt.Sprintf("10.83.0.%d/24", i+1))))
+			must(t, k.AddAddress(n, netip.MustParsePrefix(fmt.Sprintf("2001:db8:83::%d/64", i+1))))
+		}
+		for _, to := range []string{"10.83.0.2", "2001:db8:83::2"} {
+			if err := echo("vrf-inside1", "vrf-inside2", to, 1300); err != nil {
+				t.Errorf("%+v to %s: %v", tt, to, err)
+			}
+		}
+		must(t, k.Delete(tun1))
+		must(t, k.Delete(tun2))
+	}
+	if err := k.CreateCarrier("tun81", "x", Carrier{}); err == nil {
+		t.Error("created an unknown kind")
+	}
+	if err := k.CreateCarrier("tun81", GRE, Carrier{Remote: netip.MustParseAddr("10.82.0.2"), Instance: "none"}); err == nil {
+		t.Error("created a tunnel in a missing instance")
+	}
+	links, err := k.Links()
+	must(t, err)
+	for _, l := range links {
+		if l.Name == "gre0" || l.Name == "sit0" || l.Name == "ip6tnl0" {
+			t.Errorf("a device of the kernel is listed: %+v", l)
+		}
+	}
+}
+
+// echo sends a UDP packet to a server of its own and waits for the answer.
+func echo(from, at, address string, size int) error {
+	within := func(device string) func(string, string, syscall.RawConn) error {
+		return func(_, _ string, c syscall.RawConn) error {
+			var err error
+			return errors.Join(c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), device) }), err)
+		}
+	}
+	ctx := context.Background()
+	l := net.ListenConfig{Control: within(at)}
+	var server net.PacketConn
+	var err error
+	for range 30 { // an IPv6 address is not usable at once
+		if server, err = l.ListenPacket(ctx, "udp", net.JoinHostPort(address, "5301")); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = server.Close() }()
+	go func() {
+		b := make([]byte, 2000)
+		for {
+			n, peer, err := server.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			_, _ = server.WriteTo(b[:n], peer)
+		}
+	}()
+	for range 30 {
+		d := net.Dialer{Control: within(from)}
+		var c net.Conn
+		if c, err = d.Dial("udp", net.JoinHostPort(address, "5301")); err != nil {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		_, _ = c.Write(make([]byte, size))
+		_ = c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		var n int
+		n, err = c.Read(make([]byte, 2000))
+		_ = c.Close()
+		if err == nil && n == size {
+			return nil
+		}
+	}
+	return err
 }

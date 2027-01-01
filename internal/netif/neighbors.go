@@ -38,7 +38,7 @@ func (k Kernel) Neighbors() ([]Neighbor, error) {
 	}
 	out := []Neighbor{}
 	for _, l := range links {
-		if kind(l) != Ethernet {
+		if kindOf(l) != Ethernet {
 			continue
 		}
 		list, err := netlink.NeighList(l.Attrs().Index, netlink.FAMILY_ALL)

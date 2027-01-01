@@ -168,6 +168,19 @@ func (s *Shell) interfaceDetail(i api.Interface) {
 			}
 			row("  VLAN:", tag)
 		}
+		if t := i.Tunnel; t != nil {
+			local := "any address"
+			if t.Local.IsValid() {
+				local = t.Local.String()
+			}
+			row("  Tunnel:", fmt.Sprintf("%s to %s", local, t.Remote))
+			if t.Key != 0 {
+				row("  Key:", fmt.Sprint(t.Key))
+			}
+			if t.Instance != "" {
+				row("  Carried in:", "routing instance "+t.Instance)
+			}
+		}
 		mac := i.MAC
 		if h := i.Hardware; h != nil {
 			if h.PermanentMAC != "" && h.PermanentMAC != mac {

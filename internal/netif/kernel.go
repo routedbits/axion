@@ -44,11 +44,15 @@ func (Kernel) Links() ([]Link, error) {
 	var out []Link
 	for _, l := range links {
 		a := l.Attrs()
-		if a.Flags&net.FlagLoopback != 0 || kind(l) == "" {
+		kind, tunnel := carrier(l, vrf.FromDevice(names[a.ParentIndex]))
+		if tunnel == nil {
+			kind = kindOf(l)
+		}
+		if a.Flags&net.FlagLoopback != 0 || kind == "" {
 			continue
 		}
 		link := Link{
-			Name: a.Name, Kind: kind(l), Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
+			Name: a.Name, Kind: kind, Tunnel: tunnel, Up: a.Flags&net.FlagUp != 0, MTU: a.MTU, MAC: a.HardwareAddr.String(),
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
 			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
 		}
@@ -82,6 +86,9 @@ func (Kernel) Links() ([]Link, error) {
 		if err != nil {
 			return nil, fmt.Errorf("list addresses of %s: %w", a.Name, err)
 		}
+		if tunnel != nil {
+			link.MAC = "" // the kernel puts an address of the tunnel there
+		}
 		for _, ad := range addrs {
 			link.Addresses = append(link.Addresses, toPrefix(*ad.IPNet))
 			if dynamic(ad) {
@@ -101,7 +108,7 @@ func order(l Link) int {
 	if l.Kind == VLAN {
 		return order(Link{Kind: Ethernet})
 	}
-	return slices.Index([]string{Ethernet, Dummy, WireGuard, VRF}, l.Kind)
+	return slices.Index([]string{Ethernet, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
 }
 
 // compareNames compares numbers in names by their value: eth0, eth0.5,
@@ -112,7 +119,7 @@ func compareNames(a, b string) int {
 	})
 }
 
-func kind(l netlink.Link) string {
+func kindOf(l netlink.Link) string {
 	switch l.Type() {
 	case Dummy, WireGuard, VRF, VLAN:
 		return l.Type()

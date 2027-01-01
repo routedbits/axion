@@ -20,6 +20,10 @@ evdev
 # Interfaces
 dummy
 wireguard
+ip_gre
+ip6_gre
+sit
+ip6_tunnel
 vrf
 8021q
 # Packet capture
