@@ -49,9 +49,26 @@ type line struct {
 // command sends a command and passes the reply to f line by line. f may return
 // false to stop early.
 func (d Daemon) command(ctx context.Context, cmd string, f func(line) bool) error {
-	if strings.ContainsFunc(cmd, unicode.IsControl) {
-		return queryError("%q is not one command", cmd) // each line would be one
+	if err := oneCommand(cmd); err != nil {
+		return err
 	}
+	return d.session(ctx, func(ask asker) error { return ask(cmd, f) })
+}
+
+// oneCommand refuses what has several lines, as each of them would be a command.
+func oneCommand(cmd string) error {
+	if strings.ContainsFunc(cmd, unicode.IsControl) {
+		return queryError("%q is not one command", cmd)
+	}
+	return nil
+}
+
+// asker sends a command over a connection that is open, see command. Nothing can follow a
+// command whose reply was not read to its end.
+type asker func(cmd string, f func(line) bool) error
+
+// session opens a connection for several commands, which is faster than one for each.
+func (d Daemon) session(ctx context.Context, f func(asker) error) error {
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", d.Socket)
 	if err != nil {
@@ -69,10 +86,15 @@ func (d Daemon) command(ctx context.Context, cmd string, f func(line) bool) erro
 	if err := readReply(r, func(line) bool { return true }); err != nil { // greeting
 		return err
 	}
-	if _, err := fmt.Fprintf(conn, "%s\n", cmd); err != nil {
-		return err
-	}
-	return readReply(r, f)
+	return f(func(cmd string, f func(line) bool) error {
+		if err := oneCommand(cmd); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(conn, "%s\n", cmd); err != nil {
+			return err
+		}
+		return readReply(r, f)
+	})
 }
 
 // overflow is what BIRD writes instead of a line that is too long.
@@ -729,8 +751,8 @@ type Route struct {
 	// Other are attributes without a field above, as BIRD writes them.
 	Other []string `json:"other,omitempty"`
 
-	// RPKI is the result of origin validation: valid, invalid or unknown. Only known for the
-	// routes to a single destination.
+	// RPKI is the result of origin validation: valid, invalid or unknown. Only known for
+	// routes from BGP, and with RPKI servers.
 	RPKI string `json:"rpki,omitempty"`
 	// InactiveReason is one of the constants ByPreference and so on. Only known if all routes to
 	// the prefix were looked at.
@@ -926,9 +948,7 @@ func (d Daemon) Routes(ctx context.Context, q RouteQuery) (Page, error) {
 		return Page{}, err
 	}
 	if !q.Brief { // what fails here is missing, but the routes are known
-		if which != "" && !q.OrLonger {
-			d.validate(ctx, page.Routes)
-		}
+		d.validate(ctx, q.RPKI, page.Routes)
 		if q.View == "" && !q.Active && q.Neighbor == "" && !q.Filters() {
 			d.explain(ctx, page.Routes)
 		}

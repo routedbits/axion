@@ -568,8 +568,8 @@ The reason is missing where it is not certain: if only some of the routes are as
 those of one neighbor, or if an AS path is too long to be shown. The same goes for paths that are
 equal up to 8 if a session is down, or if both are from the same neighbor.
 
-With RPKI servers, `RPKI` tells whether the origin of a path is valid. It is there if one address
-or prefix is asked for, without `orlonger`.
+With RPKI servers, `RPKI` tells whether the origin of a path is valid. Lists of routes have it,
+too.
 
 In the API and JSON, these are `inactive_reason` and `rpki`. The reasons there are, in the order
 above: `preference`, `next-hop`, `stale`, `local-preference`, `aigp`, `as-path-length`, `origin`,
@@ -593,6 +593,9 @@ All of them can be combined, also with `inet6`, `vrf`, `neighbor`, `active` and 
 They work for the routes of a neighbor, too:
 `show bgp neighbor 192.0.2.1 received-routes through-as 174`. Communities are written as in [policies](policy.md).
 With a full table, a search takes about one to two seconds.
+
+With an RPKI server in the configuration, lists of BGP routes have a column with the state of
+each route: `valid`, `invalid` or `unknown`. Until a server has sent its data, all are `unknown`.
 
 `rpki` judges by the last AS in the path, as policies do. A route from your own AS has an
 empty path inside of it, and is `invalid` if a ROA covers it.

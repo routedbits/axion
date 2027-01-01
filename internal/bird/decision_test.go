@@ -88,7 +88,11 @@ protocol bgp c from n { router id 1.1.1.2; local 127.0.0.4 port 17912 as 65001; 
 		t.Fatalf("%+v, %v", p, err)
 	}
 	for ; len(p.Routes) > 0; p.Routes = p.Routes[2:] {
-		check(p.Routes[:2], wants[p.Routes[0].Prefix][0])
+		want := wants[p.Routes[0].Prefix]
+		check(p.Routes[:2], want[0])
+		if p.Routes[0].RPKI != want[1] || p.Routes[1].RPKI != want[1] {
+			t.Errorf("%s in a list: RPKI %q and %q, want %q", p.Routes[0].Prefix, p.Routes[0].RPKI, p.Routes[1].RPKI, want[1])
+		}
 	}
 	// With only some of the routes, the active one may be missing.
 	if p, err = d.Routes(t.Context(), RouteQuery{For: "10.1.0.0/16", Neighbor: "127.0.0.3"}); err != nil && !errors.Is(err, ErrQuery) {

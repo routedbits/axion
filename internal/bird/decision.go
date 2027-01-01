@@ -222,27 +222,40 @@ func firstAS(path string) string {
 }
 
 // validate sets the RPKI state of routes, if there are RPKI servers. It asks BIRD once for each
-// prefix and origin, so it is for few routes only.
-func (d Daemon) validate(ctx context.Context, routes []*Route) {
-	known := map[string]string{}
-	for _, r := range routes {
-		p, err := netip.ParsePrefix(r.Prefix)
-		if r.Protocol != fromBGP || err != nil {
-			continue
+// prefix and origin, unless the state was a condition already.
+func (d Daemon) validate(ctx context.Context, state string, routes []*Route) {
+	routes = slices.DeleteFunc(slices.Clone(routes), func(r *Route) bool { return r.Protocol != fromBGP })
+	if state != "" || len(routes) == 0 {
+		for _, r := range routes {
+			r.RPKI = state
 		}
-		question := fmt.Sprintf("eval roa_check(%s, %s, %s)", originTable(p.Addr().Is4()), p, r.origin)
-		state, ok := known[question]
-		if !ok {
-			if err := d.command(ctx, question, func(l line) bool {
-				if i := strings.LastIndex(l.text, ")"); i >= 0 {
-					state = map[string]string{"0": "unknown", "1": "valid", "2": "invalid"}[l.text[i+1:]]
-				}
-				return true
-			}); err != nil {
-				return // mostly because there are no servers
+		return
+	}
+	if err := d.session(ctx, func(ask asker) error {
+		last, state := "", "" // the paths to a prefix are together, and most have the same origin
+		for _, r := range routes {
+			p, err := netip.ParsePrefix(r.Prefix)
+			if err != nil {
+				continue
 			}
-			known[question] = state
+			question := fmt.Sprintf("eval roa_check(%s, %s, %s)", originTable(p.Addr().Is4()), p, r.origin)
+			if question != last {
+				last, state = question, ""
+				if err := ask(question, func(l line) bool {
+					if i := strings.LastIndex(l.text, ")"); i >= 0 {
+						state = map[string]string{"0": "unknown", "1": "valid", "2": "invalid"}[l.text[i+1:]]
+					}
+					return true
+				}); err != nil {
+					return err
+				}
+			}
+			r.RPKI = state
 		}
-		r.RPKI = state
+		return nil
+	}); err != nil { // mostly because there are no servers; a part of the states would mislead
+		for _, r := range routes {
+			r.RPKI = ""
+		}
 	}
 }
