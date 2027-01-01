@@ -250,7 +250,22 @@ func Render(c *config.Node) string {
 		"\tchain destination {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n" + chains[Destination].String() + "\t}\n" +
 		// The router knows which address to use for itself. BGP sessions
 		// would fail with another one.
-		"\tchain source {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tfib saddr type local accept\n" + chains[Source].String() + "\t}\n"
+		"\tchain source {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tfib saddr type local accept\n" + tunnels(c) + chains[Source].String() + "\t}\n"
+}
+
+// tunnels leaves the packets that carry tunnels alone. The kernel does not see
+// that an address in a routing instance is local.
+func tunnels(c *config.Node) string {
+	var marks []string
+	for _, o := range interfaces.Outers(c) {
+		if o.Mark() != 0 {
+			marks = append(marks, fmt.Sprintf("%#x", o.Mark()))
+		}
+	}
+	if len(marks) == 0 {
+		return ""
+	}
+	return "\t\tmeta mark " + nft.Set(marks) + " accept\n"
 }
 
 func (r rule) render(v4 bool) string {
