@@ -91,6 +91,44 @@ interfaces {
 
 It works in [routing instances](vrf.md) too.
 
+## Addresses for hosts
+
+With router advertisements, hosts on an IPv6 network find their address and router by
+themselves:
+
+```axion
+interfaces {
+    eth1 {
+        family inet6 {
+            address 2001:db8:1::1/64;
+        }
+    }
+}
+protocols {
+    router-advertisement {
+        interface eth1 {
+            name-server 2001:db8:1::53;
+            search-domain example.net;
+        }
+    }
+}
+```
+
+* All IPv6 prefixes of the interface are told. `prefix` selects some, and sets lifetimes.
+* Hosts only choose an address in a `/64`. `no-autonomous` tells another prefix without
+  that.
+* `default-lifetime 0` tells the prefix, but not that this is a default router. With
+  several routers, `preference` says which one hosts should use.
+* `managed` and `other-config` send hosts to a DHCPv6 server, which this router is not.
+* When it is removed from the configuration, hosts are told that this router is none any
+  more. They keep their addresses and name servers until the lifetimes end.
+* A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
+  domain two more than its characters.
+* `show interfaces router-advertisement` tells where they are sent.
+* It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
+  the statement is always here.
+* There is nothing like it for IPv4.
+
 ## VLANs
 
 Packets with a VLAN tag belong to a `unit` of the card. `vlan-id` is for one tag,
@@ -353,6 +391,7 @@ Received traffic cannot be shaped: it has already used the line. See
 ```
 show interfaces                  all: rates, errors and drops (in/out), description
 show interfaces addresses        one line for each address
+show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces

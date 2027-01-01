@@ -56,6 +56,7 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 		}
 		renderInstance(protocols, i, pc, down)
 	}
+	renderAdvertisements(protocols, c)
 	return w.String() + pc.out.String() + protocols.String()
 }
 

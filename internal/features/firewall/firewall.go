@@ -189,8 +189,10 @@ func render(c *config.Node) (string, []Filter) {
 		dir := map[string]string{"input": "iif lo accept", "output": "oif lo accept\n\t\toifname \"" + vrf.Pattern + "\" accept"}[h] // packets come again with the real interface
 		fmt.Fprintf(&b, "\tchain %s {\n\t\ttype filter hook %s priority filter; policy accept;\n", h, h)
 		if dir != "" {
-			// Without neighbor discovery IPv6 is dead, and it is too easy to forget.
-			fmt.Fprintf(&b, "\t\t%s\n\t\ticmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept\n", dir)
+			// Without neighbor discovery IPv6 is dead, and it is too easy to forget. Hosts also
+			// ask for a router, and this one answers if it is told to.
+			router := map[string]string{"input": "nd-router-solicit", "output": "nd-router-advert"}[h]
+			fmt.Fprintf(&b, "\t\t%s\n\t\ticmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, %s } ip6 hoplimit 255 accept\n", dir, router)
 		}
 		fmt.Fprintf(&b, "\t\tjump f_%s\n\t}\n", name)
 	}
