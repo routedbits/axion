@@ -1,6 +1,7 @@
 package netif
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -23,6 +24,11 @@ func TestVXLAN(t *testing.T) {
 	// Each router has a network namespace, as a kernel has each VNI only once.
 	runtime.LockOSThread()
 	home := namespace(t)
+	if err := unix.Unshare(unix.CLONE_NEWNET); errors.Is(err, unix.EPERM) {
+		runtime.UnlockOSThread()
+		t.Skip("no permission for more network namespaces")
+	}
+	enter(t, home)
 	defer func() { // also keeps the thread from being used again in the wrong one
 		enter(t, home)
 		runtime.UnlockOSThread()
