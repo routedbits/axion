@@ -584,6 +584,9 @@ Host settings.
 | `ntp routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `name-server [ <address> ]` | DNS resolvers |
 | `management-instance <instance>` | Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance) |
+| `console` | Local console |
+| `console serial` | First serial port (not in containers) |
+| `console serial speed 9600 \| 19200 \| 38400 \| 57600 \| 115200` | Baud, for the boot menu, messages of the kernel and the login (default: 115200) |
 | `login` | User accounts and messages |
 | `login lockout` | Refuse logins from addresses with too many failed ones, for SSH and the API |
 | `login lockout attempts <1..1000>` | Failed logins until then (default: 6) |
@@ -591,6 +594,7 @@ Host settings.
 | `login lockout exempt [ <prefix/length> ]` | Networks that are never locked out |
 | `login banner <text>` | Text before the login, with \n for new lines |
 | `login message <text>` | Text after the login instead of the logo, with \n for new lines |
+| `login idle-timeout <1..1440>` | Minutes without a key after which the command line logs out, over SSH and on the console; displays that only end with a key do not prevent it (default: never) |
 | `login hide-status` | Do not summarize the state of the router after the login |
 | `login user <name>` | Account |
 | `login user <name> class read-only \| operator \| super-user` **!** | Permissions |

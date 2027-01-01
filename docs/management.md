@@ -79,6 +79,58 @@ system {
   clock, use servers in your own network.
 * The router does not offer time to others. A container has the clock of its host.
 
+## Serial console
+
+The first serial port (`ttyS0`, or COM1) has the boot menu, the messages of the kernel and
+the same login as the screen. It works without any configuration: connect a terminal
+program to the other end of the cable and press Enter.
+
+| | |
+|---|---|
+| Speed | 115200 baud, or what is configured |
+| Data | 8 bits, no parity, 1 stop bit (8N1) |
+| Flow control | None |
+| Size | 80 columns and 24 lines |
+
+```
+screen /dev/ttyUSB0 115200                from a computer with a USB adapter
+virsh console router1                     virtual machine with libvirt
+qm terminal 100                           with Proxmox VE, after: qm set 100 --serial0 socket
+ipmitool -I lanplus -H ... sol activate   management controller of a server
+```
+
+A management controller has to use the first port. Many servers have a setting for this in
+the BIOS.
+
+Another speed, for devices that are set to it:
+
+```axion
+system {
+    console {
+        serial {
+            speed 9600;
+        }
+    }
+}
+```
+
+The possible speeds are 9600, 19200, 38400, 57600 and 115200. The login changes at once,
+the boot menu and the kernel from the next start, in both slots, even if the commit is not
+confirmed yet. The ISO always has the default, and so has the first start after an
+installation from it.
+
+The boot menu is not part of an upgrade. Routers that were installed with 0.1.0-rc.3 or
+earlier have one without this setting: there, only the login changes.
+
+* If you are connected through the port itself, use `commit confirmed`, change the speed of
+  your terminal, and confirm. Otherwise the old speed returns. The screen and SSH do not
+  depend on it.
+* Recovery keeps the speed of the boot menu.
+* At 9600 baud, a full screen takes two seconds. `monitor` is slow then.
+* If the speed cannot be set at the start, the log says so, and the rest of the
+  configuration works.
+* Messages and logins on other ports are not possible. In a container, there is none.
+
 ## Who is logged in
 
 ```
@@ -91,6 +143,26 @@ admin@edge1> show users
 
 `*` is you. A program that uses the API with a password stays in the list until it logs
 out, or for 12 hours. API tokens are not logins; `show log` has the changes made with them.
+
+## Log out who is not there
+
+Off unless configured. This ends sessions of the command line after 15 minutes without
+a key, over SSH and on the console:
+
+```
+set system login idle-timeout 15
+```
+
+* A minute before, a warning appears. Any key keeps the session.
+* It applies to sessions that are open already, too, also with the warning.
+* A command that ends by itself, such as an upgrade, is waited for. Displays that go on
+  until you end them, such as `monitor`, do not keep the session open.
+* Changes that are not committed stay in the candidate, but with `configure exclusive`
+  they are discarded. A `commit confirmed` that nobody confirms undoes itself.
+* `show log` says who was logged out.
+* The command line on another machine, `axion -router`, does the same.
+* API tokens, programs and commands without a terminal are not affected, and neither is
+  a console without a login.
 
 ## Failed logins
 

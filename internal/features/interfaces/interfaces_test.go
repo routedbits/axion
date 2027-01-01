@@ -149,9 +149,8 @@ func (f *fakeNet) DelAddress(n string, a netip.Prefix) error {
 func (f *fakeNet) SetTunnel(n string, t netif.Tunnel) error {
 	return f.do("tunnel", n, func(*netif.Link) { f.tunnels[n] = t })
 }
-func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error)     { return nil, nil }
-func (*fakeNet) Neighbors() ([]netif.Neighbor, error)         { return nil, nil }
-func (*fakeNet) Pluggables(string) ([]netif.Pluggable, error) { return nil, nil }
+func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
+func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
 
 func prefixes(s ...string) (out []netip.Prefix) {
 	for _, p := range s {

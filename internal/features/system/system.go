@@ -17,6 +17,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
@@ -35,6 +36,9 @@ type Listener interface {
 type Feature struct {
 	// SetHostname names the router, "" if no name is configured.
 	SetHostname func(string) error
+	// SetSerialSpeed, if set, is told the speed of the serial console in baud, 0 for the
+	// default.
+	SetSerialSpeed func(int) error
 	// SetDomain, if set, is told the domain of the router, "" for none.
 	SetDomain  func(string)
 	ResolvConf string // path
@@ -133,6 +137,13 @@ type SSHOptions struct {
 	Banner       string
 }
 
+func bauds() (names []string) {
+	for _, b := range image.Bauds {
+		names = append(names, strconv.Itoa(b))
+	}
+	return names
+}
+
 // Name implements engine.Feature.
 func (Feature) Name() string { return "system" }
 
@@ -151,10 +162,16 @@ func (Feature) Schema() []*schema.Node {
 		}},
 		{Name: "name-server", Help: "DNS resolvers", Kind: schema.LeafList, Type: schema.Address},
 		{Name: "management-instance", Help: "Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance)", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
+		{Name: "console", Help: "Local console", Children: []*schema.Node{
+			{Name: "serial", Help: "First serial port (not in containers)", Children: []*schema.Node{
+				{Name: "speed", Help: fmt.Sprintf("Baud, for the boot menu, messages of the kernel and the login (default: %d)", image.DefaultBaud), Kind: schema.Leaf, Type: schema.Enum(bauds()...)},
+			}},
+		}},
 		{Name: "login", Help: "User accounts and messages", Children: []*schema.Node{
 			auth.LockoutSchema(),
 			{Name: "banner", Help: "Text before the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
 			{Name: "message", Help: "Text after the login instead of the logo, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
+			{Name: "idle-timeout", Help: "Minutes without a key after which the command line logs out, over SSH and on the console; displays that only end with a key do not prevent it (default: never)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
 			{Name: "hide-status", Help: "Do not summarize the state of the router after the login", Kind: schema.Flag},
 			{Name: "user", Help: "Account", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 				class(),
@@ -272,9 +289,16 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 		p := c.Get("system", "memory-protection")
 		f.SetMemoryProtection(!p.Has("disable"), time.Duration(p.Int("retry-minutes", int(memguard.DefaultRetry/time.Minute)))*time.Minute)
 	}
+	var serial error
+	if f.SetSerialSpeed != nil {
+		if serial = f.SetSerialSpeed(sys.Get("console", "serial").Int("speed", 0)); serial != nil {
+			serial = fmt.Errorf("system console serial: %w", serial)
+		}
+	}
 	f.API.UseCertificate(sys.Get("services", "api").Str("certificate"))
 	return errors.Join(
 		f.SetHostname(sys.Str("host-name")),
+		serial,
 		engine.WriteFileAtomic(f.ResolvConf, []byte(resolv.String()), 0o644),
 		f.API.Listen(listenAddrs(sys.Get("services", "api"), DefaultPort)),
 		f.SSH.Listen(listenAddrs(ssh, DefaultSSHPort)),

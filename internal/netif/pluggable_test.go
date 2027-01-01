@@ -1,6 +1,7 @@
 package netif
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"reflect"
@@ -147,16 +148,17 @@ func TestModuleMemory(t *testing.T) {
 		layout uint32
 		memory []byte
 		bytes  int
+		again  int
 	}{
-		"SFP":                       {layout8472, sfpWith(sfpDiagnostics), 102},
-		"SFP, external calibration": {layout8472, sfpWith(sfpDiagnostics | sfpExternal), 138},
-		"SFP without diagnostics":   {layout8472, sfpWith(0), 52},
-		"SFP of 256 bytes":          {layout8079, sfpWith(0)[:256], 52},
-		"QSFP":                      {layout8636, qsfpWith(0), 120},
-		"QSFP, copper":              {layout8636, qsfpWith(0x0a), 80},
+		"SFP":                       {layout8472, sfpWith(sfpDiagnostics), 102, 26},
+		"SFP, external calibration": {layout8472, sfpWith(sfpDiagnostics | sfpExternal), 138, 26},
+		"SFP without diagnostics":   {layout8472, sfpWith(0), 52, 16},
+		"SFP of 256 bytes":          {layout8079, sfpWith(0)[:256], 52, 16},
+		"QSFP":                      {layout8636, qsfpWith(0), 120, 44},
+		"QSFP, copper":              {layout8636, qsfpWith(0x0a), 80, 16},
 	} {
 		read := 0
-		got, err := moduleMemory(tc.layout, uint32(len(tc.memory)), func(offset uint32, into []byte) error {
+		got, err := moduleMemory(tc.layout, uint32(len(tc.memory)), nil, func(offset uint32, into []byte) error {
 			read += copy(into, tc.memory[offset:])
 			return nil
 		})
@@ -172,6 +174,36 @@ func TestModuleMemory(t *testing.T) {
 		}
 		if o, err := decodeModule(tc.layout, got); err != nil || !reflect.DeepEqual(o, want) {
 			t.Errorf("%s: %+v, %v, want %+v", name, o, err, want)
+		}
+
+		// The second time, only the readings and the serial number.
+		again := bytes.Clone(tc.memory)
+		readings := map[bool]int{true: 352, false: 34}[tc.layout == layout8079 || tc.layout == layout8472]
+		if readings < len(again) {
+			again[readings]++
+		}
+		read = 0
+		got2, err := moduleMemory(tc.layout, uint32(len(again)), got, func(offset uint32, into []byte) error {
+			read += copy(into, again[offset:])
+			return nil
+		})
+		if err != nil || read != tc.again {
+			t.Errorf("%s again: read %d bytes, want %d, %v", name, read, tc.again, err)
+		}
+		want, _ = decodeModule(tc.layout, again)
+		if o, _ := decodeModule(tc.layout, got2); !reflect.DeepEqual(o, want) {
+			t.Errorf("%s again: %+v, want %+v", name, o, want)
+		}
+		// Another module of the same kind.
+		again[map[bool]int{true: 84, false: 212}[readings == 352]-1]++
+		again[map[bool]int{true: 20, false: 148}[readings == 352]] = 'X'
+		got2, _ = moduleMemory(tc.layout, uint32(len(again)), got, func(offset uint32, into []byte) error {
+			copy(into, again[offset:])
+			return nil
+		})
+		want, _ = decodeModule(tc.layout, again)
+		if o, _ := decodeModule(tc.layout, got2); !reflect.DeepEqual(o, want) {
+			t.Errorf("%s swapped: %+v, want %+v", name, o, want)
 		}
 	}
 }

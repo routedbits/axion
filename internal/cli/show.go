@@ -981,7 +981,7 @@ func showPluggables(s *Shell, ctx context.Context, name string) error {
 			if o.Wavelength > 0 {
 				s.printf(", %g nm", o.Wavelength)
 			}
-			s.printf("\n")
+			s.printf("\n  Read %s ago\n", duration(time.Since(o.ReadAt)))
 			s.table(func(row func(...any)) {
 				row("  ", "Value", "State", "Warning outside", "Alarm outside")
 				reading := func(name, unit string, r netif.Reading) {
@@ -1080,6 +1080,7 @@ func monitorLog(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	q.Set("follow", "1")
+	s.endless()
 	return client.Stream(ctx, s.Client, "GET", "/v1/logs", q, nil, func(e logs.Entry) error {
 		return s.show(e, func() { s.logLine(e) })
 	})
