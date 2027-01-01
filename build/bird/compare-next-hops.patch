@@ -8,6 +8,8 @@ still for 10 seconds and more meanwhile.
 https://github.com/routedbits/axion/issues/53
 Remove this once a release of BIRD does it.
 
+SPDX-License-Identifier: GPL-2.0-or-later
+
 --- a/sysdep/unix/krt.c
 +++ b/sysdep/unix/krt.c
 @@ -394,7 +394,13 @@
