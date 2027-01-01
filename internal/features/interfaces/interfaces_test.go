@@ -153,11 +153,10 @@ func (f *fakeNet) RouteMarks(m map[uint32]string, prune bool) error {
 	maps.Copy(f.marks, m)
 	return nil
 }
-func (f *fakeNet) ReceiveFromInstances(on bool) error         { f.receive = on; return nil }
-func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error)     { return nil, nil }
-func (*fakeNet) Neighbors() ([]netif.Neighbor, error)         { return nil, nil }
-func (*fakeNet) MACs() ([]netif.LearnedMAC, error)            { return nil, nil }
-func (*fakeNet) Pluggables(string) ([]netif.Pluggable, error) { return nil, nil }
+func (f *fakeNet) ReceiveFromInstances(on bool) error     { f.receive = on; return nil }
+func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
+func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
+func (*fakeNet) MACs() ([]netif.LearnedMAC, error)        { return nil, nil }
 
 func prefixes(s ...string) (out []netip.Prefix) {
 	for _, p := range s {

@@ -196,6 +196,7 @@ func (p *parts) start(ctx context.Context) {
 		return netif.WatchCards(ctx, func(names []string) { p.newCards(ctx, names) })
 	}})
 	run("interfaces", "Rates and changes of the interfaces", p.links.Run)
+	run("pluggables", "Reads the modules of network cards", p.links.RunModules)
 	run("watchdog", "Restarts the daemon or the machine if they hang", p.watch.Run)
 	run("bird-watchdog", "Restarts BIRD if it hangs", p.watch.RunBird)
 	run("ntp", "Sets the clock", p.clock.Run)
