@@ -1,7 +1,7 @@
 ::sysinit:/usr/lib/axion/start
 ::respawn:/usr/lib/axion/bird
 ::respawn:/usr/lib/axion/daemon
-ttyS0::askfirst:/usr/bin/axion
+ttyS0::askfirst:/usr/lib/axion/serial
 tty1::askfirst:/usr/bin/axion
 ::ctrlaltdel:/sbin/reboot
 ::shutdown:/usr/lib/axion/stop

@@ -35,12 +35,21 @@ func TestRequest4(t *testing.T) {
 		t.Error("the message of the host was changed")
 	}
 
+	hops := bytes.Clone(discover)
+	hops[offHops] = maxHops
 	relayed := bytes.Clone(discover)
 	relayed[offGateway] = 10
 	for name, b := range map[string][]byte{
 		"empty": nil, "short": discover[:100], "answer": message4(bootReply, nil), "another relay": relayed,
 		"with relay information": message4(bootRequest, []byte{82, 2, 1, 0}),
 		"lease query":            message4(bootRequest, []byte{53, 1, 10}),
+		"lease query twice":      message4(bootRequest, []byte{53, 1, 10, 53, 1, 10}),
+		"two kinds":              message4(bootRequest, []byte{53, 1, 1, 53, 1, 10}),
+		"long kind":              message4(bootRequest, []byte{53, 2, 10, 0}),
+		"empty kind":             message4(bootRequest, []byte{53, 0}),
+		"empty relay option":     message4(bootRequest, []byte{53, 1, 1, 82, 0}),
+		"kind elsewhere":         message4(bootRequest, []byte{52, 1, 3}),
+		"many hops":              hops,
 		"no end":                 discover[:offOptions+3],
 		"option too long":        append(bytes.Clone(discover[:offOptions]), 53, 9, 1),
 		"too large":              message4(bootRequest, bytes.Repeat([]byte{0xe0, 1, 1}, 600)),
@@ -60,6 +69,14 @@ func TestReply4(t *testing.T) {
 	}
 	if _, _, _, err := reply4(discover); err == nil {
 		t.Error("a request is no answer")
+	}
+	for name, o := range map[string][]byte{"lease of another": {53, 1, 13}, "twice": {53, 1, 13, 53, 1, 13}, "elsewhere": {52, 1, 1}} {
+		if _, _, _, err := reply4(message4(bootReply, o)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, _, _, err := reply4(message4(bootReply, nil)); err != nil {
+		t.Errorf("BOOTP: %v", err)
 	}
 }
 
@@ -82,6 +99,11 @@ func TestMessages6(t *testing.T) {
 		if _, _, _, _, err := reply6(b); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+	about := bytes.Clone(back)
+	about[bytes.Index(about, got)] = 15
+	if _, _, _, _, err := reply6(about); err == nil {
+		t.Error("a host must not get the leases of others")
 	}
 	if _, err := request6(out, "eth1", link, client); err == nil {
 		t.Error("accepted another relay")

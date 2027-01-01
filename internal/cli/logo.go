@@ -25,7 +25,7 @@ func (s *Shell) drawLogo() {
 	for _, r := range rows {
 		columns = max(columns, len(r))
 	}
-	if s.screen == nil {
+	if s.screen == nil || s.whole { // it is for eyes, not for "| match"
 		return
 	}
 	if w, h := size(s.screen.Terminal); w < columns+2 || h < 20 {

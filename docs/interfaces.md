@@ -168,6 +168,12 @@ protocols {
   and so are those of switches that add option 82 (DHCP snooping).
 * Answers count only if they come from the address that was asked. If they arrive on an
   interface with a relay, the route to the server has to lead there.
+* Questions for the leases of others are not passed on, and neither is the registration of
+  IPv6 addresses (RFC 9686).
+* Hosts with an IPv4 address renew it at the server directly, so they need a route there.
+  Without one, they ask through the relay again shortly before the address expires.
+* If several interfaces have the same `local-address`, the server must repeat option 82 in
+  its answers. Most do.
 * With DHCPv6, prefixes can be delegated too, but the router adds no route for them.
 * `show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count messages.
 * If you write an [input filter](firewall.md) that discards by default, accept UDP to the

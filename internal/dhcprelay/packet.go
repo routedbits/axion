@@ -20,6 +20,7 @@ const (
 	offOptions  = 240
 	optPad      = 0
 	optRelay    = 82 // RFC 3046
+	optOverload = 52 // there are more options in other fields
 	optKind     = 53
 	leaseQuery  = 10 // to lastQuery: about the leases of others, which is for relays
 	lastQuery   = 18
@@ -28,13 +29,15 @@ const (
 	subSelect   = 5 // the network to choose an address from, RFC 3527
 	bootRequest = 1
 	bootReply   = 2
+	maxHops     = 16
 	minBootp    = 300 // old clients want as much
 	maxPacket   = 1472
 )
 
 var cookie = []byte{99, 130, 83, 99}
 
-// options4 returns the options of a message without one of them, and that one.
+// options4 returns the options of a message without one of them, and that one, which
+// is nil if it is missing.
 func options4(b []byte, without byte) (rest, found []byte, err error) {
 	if len(b) < offOptions || !bytes.Equal(b[offOptions-4:offOptions], cookie) {
 		return nil, nil, errInvalid
@@ -53,12 +56,30 @@ func options4(b []byte, without byte) (rest, found []byte, err error) {
 		}
 		n := 2 + int(o[1])
 		if o[0] == without {
+			if found == nil {
+				found = []byte{} // it is there, even if it is empty
+			}
 			found = append(found, o[2:n]...)
 		} else {
 			rest = append(rest, o[:n]...)
 		}
 		o = o[n:]
 	}
+}
+
+// forHosts tells whether a message is one that hosts send or get, and not about the
+// leases of others. What could be read in two ways is not, as servers may see another
+// kind in it than this relay does.
+func forHosts(b []byte) bool {
+	_, kind, err := options4(b, optKind)
+	if err != nil {
+		return false
+	}
+	if kind == nil { // BOOTP, unless the kind is somewhere else
+		_, more, _ := options4(b, optOverload)
+		return more == nil
+	}
+	return len(kind) == 1 && (kind[0] < leaseQuery || kind[0] > lastQuery)
 }
 
 func build4(header, options []byte) []byte {
@@ -81,7 +102,7 @@ func request4(b []byte, circuit string, gateway, network netip.Addr) ([]byte, er
 	if relayed != nil || !bytes.Equal(b[offGateway:offGateway+4], make([]byte, 4)) {
 		return nil, errForeign
 	}
-	if _, kind, err := options4(b, optKind); err != nil || len(kind) == 1 && kind[0] >= leaseQuery && kind[0] <= lastQuery {
+	if !forHosts(b) || b[offHops] >= maxHops {
 		return nil, errForeign
 	}
 	info := append([]byte{subCircuit, byte(len(circuit))}, circuit...)
@@ -103,6 +124,9 @@ func reply4(b []byte) (out []byte, circuit string, gateway netip.Addr, err error
 	options, info, err := options4(b, optRelay)
 	if err != nil || b[0] != bootReply {
 		return nil, "", gateway, errInvalid
+	}
+	if !forHosts(b) {
+		return nil, "", gateway, errForeign
 	}
 	for len(info) >= 2 && len(info) >= 2+int(info[1]) {
 		if info[0] == subCircuit {
@@ -127,10 +151,11 @@ const (
 // Messages that only servers send, or only clients. Others are passed in both directions,
 // as there may be new ones (RFC 7283).
 var (
-	fromServer = []byte{0, 2, 7, 10, relayForward, relayReply,
-		// Between servers and relays, such as questions for the leases of others.
-		14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36}
+	fromServer = []byte{0, 2, 7, 10, relayForward, relayReply}
 	fromClient = []byte{0, 1, 3, 4, 5, 6, 8, 9, 11, relayForward, relayReply}
+	// Between servers and relays, such as questions for the leases of others, and the
+	// registration of addresses (36 and 37), which needs more from a relay.
+	notHosts = []byte{14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37}
 )
 
 // isReply tells whether a message is for relays from servers.
@@ -140,7 +165,7 @@ func isReply(b []byte, v6 bool) bool {
 
 // request6 wraps the message of a client for a server.
 func request6(b []byte, circuit string, link, client netip.Addr) ([]byte, error) {
-	if len(b) < 4 || slices.Contains(fromServer, b[0]) || len(b) > maxPacket-offRelayed-8-len(circuit) {
+	if len(b) < 4 || slices.Contains(fromServer, b[0]) || slices.Contains(notHosts, b[0]) || len(b) > maxPacket-offRelayed-8-len(circuit) {
 		return nil, errInvalid
 	}
 	if !client.IsLinkLocalUnicast() {
@@ -181,7 +206,7 @@ func reply6(b []byte) (out []byte, circuit string, link, client netip.Addr, err 
 		}
 		o = o[n:]
 	}
-	if len(out) < 4 || slices.Contains(fromClient, out[0]) {
+	if len(out) < 4 || slices.Contains(fromClient, out[0]) || slices.Contains(notHosts, out[0]) {
 		return nil, "", link, client, errInvalid
 	}
 	if !client.IsLinkLocalUnicast() {

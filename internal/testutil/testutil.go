@@ -12,9 +12,13 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/schema"
@@ -48,13 +52,42 @@ func WantErrors(t testing.TB, errs []error, want ...string) {
 	}
 }
 
+// network is locked by the tests of this program that use it.
+var network struct {
+	sync.Mutex
+	users int
+	file  *os.File
+}
+
 // RequireNamespace skips tests that would change the host's network. "make
-// test" runs them in a container that has its own.
+// test" runs them in a container that has its own. All packages are tested there
+// at once, so the tests of others wait until this one ends: the rules of one
+// firewall would stop the packets of somebody else.
 func RequireNamespace(t testing.TB) {
 	t.Helper()
 	if os.Getenv("AXION_NETNS") == "" {
 		t.Skip("needs a private network namespace (make test)")
 	}
+	network.Lock()
+	defer network.Unlock()
+	if network.users == 0 {
+		f, err := os.OpenFile(filepath.Join(os.TempDir(), "axion-network.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
+			t.Fatal(err)
+		}
+		network.file = f
+	}
+	network.users++
+	t.Cleanup(func() {
+		network.Lock()
+		defer network.Unlock()
+		if network.users--; network.users == 0 {
+			_ = network.file.Close() // gives up the lock
+		}
+	})
 }
 
 // Certificate issues a certificate for names and addresses from an intermediate

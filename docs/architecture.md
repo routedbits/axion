@@ -74,7 +74,7 @@ the API follow from the schema.
 ## Running system
 
 BusyBox init starts BIRD, the daemon and the console, and restarts them if they
-exit. The daemon's watchdog restarts services that run but do not answer.
+exit. Without a serial port, no login runs there. The daemon's watchdog restarts services that run but do not answer.
 
 ### What fails alone
 
