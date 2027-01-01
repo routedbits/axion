@@ -472,10 +472,14 @@ firewall {
 * Within a class, connections share the rate fairly.
 * An interface can have up to 8 classes. A card with classes also sees what its units send,
   and units can have their own in addition.
+* What the router sends through a WireGuard tunnel is encrypted when it gets to the card, and
+  is in `other` there, unless a class there has its mark.
+* Below 100 Mbit/s, each class takes about 1 MB of memory, above that less.
 * In a container on a host with an older Linux, such as 6.1, what units with two VLAN tags send
   is in `other` on the card. Make the classes on these units instead.
 * A change of rates or priorities loses no packets. If classes are added, removed or renamed,
-  those that wait are lost and the counters start again.
+  or the `shaping-rate` crosses 100 Mbit/s, those that wait are lost and the counters start
+  again.
 
 `show interfaces` has the classes with their rates:
 

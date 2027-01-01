@@ -294,6 +294,11 @@ func TestOwner(t *testing.T) {
 		apply(text, want)
 	}
 
+	// A renamed class on an interface that has lost its queue, as a new one with the same name.
+	apply(with, "control gold other")
+	check(k.SetShaping("eth66", 0))
+	apply(strings.Replace(with, "gold", "silver", 1), "control other silver")
+
 	// Fast lines get the small queue, also if they were slow. The kernel refuses this number.
 	apply(with, "control gold other")
 	apply(strings.Replace(with, "10m", "34359738368", 1), "control gold other")

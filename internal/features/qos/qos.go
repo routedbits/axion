@@ -215,8 +215,11 @@ func (f *Feature) Apply(ctx context.Context, c *config.Node) error {
 				queues = append(queues, x.QueueClass)
 			}
 			// The kernel would go on to count for a class with another name.
-			if old := f.named[i.Key]; old != nil && !slices.Equal(old, names[i.Key]) {
-				errs = append(errs, f.net.SetShaping(i.Key, 0))
+			old, has := f.named[i.Key], links[at].Shaping
+			if old != nil && !slices.Equal(old, names[i.Key]) && has != nil && has.Shared {
+				if err := f.net.SetShaping(i.Key, 0); err != nil {
+					errs = append(errs, fmt.Errorf("class-of-service interface %s: %w", i.Key, err))
+				}
 			}
 			index, err := f.net.SetClasses(i.Key, rate, queues)
 			if err != nil {

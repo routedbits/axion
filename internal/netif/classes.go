@@ -54,7 +54,8 @@ func bytesPerSecond(bits uint64) uint64 {
 }
 
 // SetClasses limits what an interface sends and shares it among classes. What belongs to none
-// goes to the last one. Nothing is lost if only numbers change. Whatever is missing since a
+// goes to the last one. Nothing is lost if only numbers change,
+// unless the rate passes the limit for slow lines. Whatever is missing since a
 // crash is added. It returns the number of the interface, which another one with the same name
 // does not have.
 func (Kernel) SetClasses(name string, rate uint64, want []QueueClass) (index int, err error) {
