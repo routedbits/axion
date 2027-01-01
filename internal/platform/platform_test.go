@@ -19,25 +19,28 @@ func machine(t *testing.T) (*Machine, *Root) {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		"proc/cmdline":               "quiet axion.slot=a console=ttyS0,115200\n",
-		"proc/sys/kernel/osrelease":  "7.3.11-0-virt\n",
-		"proc/uptime":                "61.52 100.00\n",
-		"proc/meminfo":               "MemTotal:         123456 kB\nMemFree:           1 kB\nMemAvailable:      65432 kB\n",
-		"sys/block/vda/size":         "2097152\n",
-		"sys/block/vda/ro":           "0\n",
-		"sys/block/vda/device/model": "QEMU HARDDISK   \n",
-		"sys/block/vda/vda2/uevent":  "DEVTYPE=partition\nPARTNAME=axion-esp\n",
-		"sys/block/vda/vda3/uevent":  "DEVTYPE=partition\nPARTNAME=axion-a\n",
-		"sys/block/vda/vda4/uevent":  "DEVTYPE=partition\nPARTNAME=axion-b\n",
-		"sys/block/vdb/size":         "4194304\n",
-		"sys/block/vdb/vdb3/uevent":  "DEVTYPE=partition\nPARTNAME=axion-a\n",
-		"sys/block/sr0/size":         "100000\n",
-		"sys/block/loop0/size":       "100000\n",
-		"sys/block/vdc/size":         "0\n",
-		"sys/block/vdd/size":         "8\n",
-		"sys/block/vdd/ro":           "1\n",
-		"dev/vda4":                   strings.Repeat("x", 100),
-		"run/root-device":            "vda3\n",
+		"proc/cmdline":                  "quiet axion.slot=a console=ttyS0,115200\n",
+		"proc/sys/kernel/osrelease":     "7.3.11-0-virt\n",
+		"proc/uptime":                   "61.52 100.00\n",
+		"proc/meminfo":                  "MemTotal:         123456 kB\nMemFree:           1 kB\nMemAvailable:      65432 kB\n",
+		"sys/block/vda/size":            "2097152\n",
+		"sys/block/vda/ro":              "0\n",
+		"sys/block/vda/device/model":    "QEMU HARDDISK   \n",
+		"sys/block/vda/vda2/uevent":     "DEVTYPE=partition\nPARTNAME=axion-esp\n",
+		"sys/block/vda/vda3/uevent":     "DEVTYPE=partition\nPARTNAME=axion-a\n",
+		"sys/block/vda/vda4/uevent":     "DEVTYPE=partition\nPARTNAME=axion-b\n",
+		"sys/block/vdb/size":            "4194304\n",
+		"sys/block/mmcblk0/size":        "4194304\n",
+		"sys/block/mmcblk0/device/name": "BJTD4R\n",
+		"sys/block/mmcblk0boot0/size":   "8192\n",
+		"sys/block/vdb/vdb3/uevent":     "DEVTYPE=partition\nPARTNAME=axion-a\n",
+		"sys/block/sr0/size":            "100000\n",
+		"sys/block/loop0/size":          "100000\n",
+		"sys/block/vdc/size":            "0\n",
+		"sys/block/vdd/size":            "8\n",
+		"sys/block/vdd/ro":              "1\n",
+		"dev/vda4":                      strings.Repeat("x", 100),
+		"run/root-device":               "vda3\n",
 	} {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -73,7 +76,7 @@ func TestInfo(t *testing.T) {
 func TestDisksListsOnlyTargets(t *testing.T) {
 	m, _ := machine(t)
 	got, err := m.Disks()
-	want := []api.Disk{{Name: "vda", Size: 1 << 30, Model: "QEMU HARDDISK"}, {Name: "vdb", Size: 2 << 30}}
+	want := []api.Disk{{Name: "mmcblk0", Size: 2 << 30, Model: "BJTD4R"}, {Name: "vda", Size: 1 << 30, Model: "QEMU HARDDISK"}, {Name: "vdb", Size: 2 << 30}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)
 	}

@@ -9,7 +9,11 @@ exec >/dev/console 2>&1 </dev/console
 arg() { tr ' ' '\n' </proc/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
 
 hardware() { find /sys/devices -name modalias -exec cat {} + 2>/dev/null | sort -u; }
-coldplug() { hardware | xargs modprobe -qa 2>/dev/null; }
+coldplug() {
+	hardware | xargs modprobe -qa 2>/dev/null
+	# eMMC and SD cards do not say in modalias which driver they need.
+	[ ! -d /sys/class/mmc_host ] || modprobe -q mmc_block
+}
 
 # settle waits until all disks are there. A driver for a controller finds
 # devices which need drivers too, some of them only after a while.

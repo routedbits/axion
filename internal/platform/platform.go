@@ -280,7 +280,8 @@ func (m *Root) leave(command string) error {
 	return later(command)
 }
 
-var notDisks = regexp.MustCompile(`^(loop|ram|zram|sr|fd|dm-|md|nbd)`)
+// Besides the disk itself, eMMC has small areas for boot loaders.
+var notDisks = regexp.MustCompile(`^(loop|ram|zram|sr|fd|dm-|md|nbd|mmcblk\d+(boot|gp|rpmb))`)
 
 func readBlock(sys string, parts ...string) string {
 	b, _ := os.ReadFile(filepath.Join(append([]string{sys, "block"}, parts...)...)) // not all disks have all files
@@ -306,7 +307,7 @@ func disks(sys string) ([]api.Disk, error) {
 		if notDisks.MatchString(e.Name()) || sectors == 0 || readBlock(sys, e.Name(), "ro") == "1" {
 			continue
 		}
-		out = append(out, api.Disk{Name: e.Name(), Size: sectors * 512, Model: readBlock(sys, e.Name(), "device/model")})
+		out = append(out, api.Disk{Name: e.Name(), Size: sectors * 512, Model: cmp.Or(readBlock(sys, e.Name(), "device/model"), readBlock(sys, e.Name(), "device/name"))})
 	}
 	return out, nil
 }
