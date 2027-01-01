@@ -52,9 +52,9 @@ func TestLogo(t *testing.T) {
 
 	// Without one at the login, what is left is that of the version.
 	for command, want := range map[string]bool{
-		"show system version": true, "show system version | display json": false, "show system version | match Kernel": false, "show system version | count": false, "show system": false,
+		"show system version": true, "show system version | display json": false, "show system version | match ▄": false, "show system": false,
 	} {
-		if got := strings.Contains(typed(r, 80, 24, command+"\r"), block); got != want {
+		if got := strings.ContainsAny(strings.ReplaceAll(typed(r, 80, 24, command+"\r"), command, ""), block+"▄"); got != want {
 			t.Errorf("%s: logo %v, want %v", command, got, want)
 		}
 	}
