@@ -12,8 +12,8 @@ prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 upgrade needs memory too. BIRD has a limit, so that the router stays reachable when a
 table does not fit: about 600 MB with 1 GB, and 1.3 GB with 2 GB. Beyond it, [BGP is
 stopped](operations.md#when-the-memory-does-not-suffice) for a while.
-Without a full table, 128 MB are enough. **RPKI comes on top**: with it and a full table,
-take 2 GB.
+Without a full table, 128 MB are enough, or 256 MB with [DNS servers](dns.md).
+**RPKI comes on top**: with it and a full table, take 2 GB.
 
 These numbers come from a synthetic table with realistic lengths of prefixes, AS
 paths and communities, in VMs whose processor was emulated. Real tables differ
