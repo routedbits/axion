@@ -566,7 +566,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			}
 			continue
 		}
-		if (l.Kind == netif.VLAN || l.Kind == netif.Bundle) && f.Shared != nil && !f.Shared[l.Name] {
+		if (l.Kind == netif.VLAN || l.Kind == netif.VXLAN || l.Kind == netif.Bundle) && f.Shared != nil && !f.Shared[l.Name] {
 			continue // of somebody else
 		}
 		if l.Kind == netif.Ethernet {
@@ -595,6 +595,9 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 func depth(l netif.Link) int {
 	if l.Kind == netif.Bundle || l.Kind == netif.L2TP || l.Kind == netif.VXLAN {
 		return -1
+	}
+	if l.Kind == netif.VRF {
+		return -2 // takes the VXLANs along that it carries
 	}
 	if l.VLAN != nil && strings.Contains(l.VLAN.Parent, ".") {
 		return 1
