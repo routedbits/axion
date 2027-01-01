@@ -9,11 +9,13 @@ import (
 	"github.com/routedbits/axion/internal/features/firewall"
 	guestfeature "github.com/routedbits/axion/internal/features/guest"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	lldpfeature "github.com/routedbits/axion/internal/features/lldp"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/guest"
+	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 )
@@ -39,6 +41,8 @@ type Backends struct {
 	Telemetry telemetry.Feature
 	// Guest sets what the host of a virtual machine may do.
 	Guest func(guest.Options)
+	// LLDP talks to the other ends of cables.
+	LLDP func(lldp.Options)
 }
 
 // All returns the features in the order in which they are applied. The
@@ -59,5 +63,6 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},
 		guestfeature.Feature{Configure: b.Guest},
+		lldpfeature.Feature{Configure: b.LLDP},
 	}
 }
