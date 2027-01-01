@@ -60,7 +60,7 @@ func TestTunnelInTunnel(t *testing.T) {
 routing-instances { nested { interface [ eth90 gre90 ]; } }`)
 	mark := interfaces.Outers(c)[0].Mark()
 	f := New(nft.Exec)
-	defer func() { check(f.Apply(context.Background(), parse(t, ""))) }()
+	defer unload(t)
 	check(f.Apply(context.Background(), c))
 
 	l := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {

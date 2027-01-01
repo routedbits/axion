@@ -93,10 +93,12 @@ func TestOwnConnections(t *testing.T) {
 		}
 		got := "nothing"
 		// IPv6 addresses take a moment. Tests of the firewall run in the same
-		// network and may turn the connection table off for a while.
-		for end := time.Now().Add(5 * time.Second); got != tt.want && time.Now().Before(end); {
+		// network and turn the connection table off for a while. Each try is a
+		// new connection, as the kernel decides about NAT once for each.
+		port := uint16(5000)
+		for end := time.Now().Add(10 * time.Second); got != tt.want && time.Now().Before(end); port++ {
 			if tt.from == "" {
-				check(arrive("eth86", "eth85", tt.source, tt.server, 5387))
+				check(arrive("eth86", "eth85", tt.source, tt.server, port, 5387))
 			} else {
 				c, err := d.Dial("udp", net.JoinHostPort(tt.server, "5387"))
 				if err != nil {
@@ -120,7 +122,7 @@ func TestOwnConnections(t *testing.T) {
 
 // arrive puts a UDP packet on a cable, as a machine at its other end would. One
 // that this kernel sends itself would not be foreign to it.
-func arrive(from, to, source, destination string, port uint16) error {
+func arrive(from, to, source, destination string, sport, dport uint16) error {
 	out, err := net.InterfaceByName(from)
 	if err != nil {
 		return err
@@ -136,8 +138,8 @@ func arrive(from, to, source, destination string, port uint16) error {
 		sum += uint32(binary.BigEndian.Uint16(p[i:]))
 	}
 	binary.BigEndian.PutUint16(p[10:], ^uint16(sum+sum>>16))
-	p = binary.BigEndian.AppendUint16(p, 5000)
-	p = binary.BigEndian.AppendUint16(p, port)
+	p = binary.BigEndian.AppendUint16(p, sport)
+	p = binary.BigEndian.AppendUint16(p, dport)
 	p = append(p, 0, 9, 0, 0, 'x')
 
 	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
