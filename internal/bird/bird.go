@@ -961,6 +961,9 @@ func (r *Route) detail(text string) {
 		r.AIGP = val
 	case "preference", "from", "Internal route handling values": // known, or of no use
 	default:
+		if strings.HasPrefix(key, "axion_") {
+			return // notes of the configuration to itself
+		}
 		r.Other = append(r.Other, text)
 	}
 }

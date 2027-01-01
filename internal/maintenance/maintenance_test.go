@@ -71,7 +71,7 @@ func TestMaintenance(t *testing.T) {
 	now = now.Add(time.Minute)
 	check(m.Shutdown(ctx, red))
 	want := []Work{
-		{Target: all, Text: "new fans", Since: now.Add(-time.Minute), Until: now.Add(59 * time.Minute), Kept: []Target{red}},
+		{Target: all, Text: "new fans", Since: now.Add(-time.Minute), Until: now.Add(59 * time.Minute), Minutes: 60, Kept: []Target{red}},
 		{Target: red, Since: now.Add(-time.Minute), Shutdown: true, Kept: []Target{red}},
 	}
 	if got := m.Work(); !reflect.DeepEqual(got, want) {
@@ -140,5 +140,62 @@ func TestRefusals(t *testing.T) {
 	r.err = errors.New("no answer")
 	if err := m.Start(ctx, Target{}, "", 0); err == nil || errors.Is(err, ErrRequest) || len(m.Work()) != 0 {
 		t.Errorf("the routing daemon does not answer: %v, %+v", err, m.Work())
+	}
+}
+
+// TestEnd: what is extended at the last moment goes on, and a wrong clock does not keep the router
+// out of service for longer than it was to be.
+func TestEnd(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "maintenance.json")
+	r, ctx := &router{}, t.Context()
+	m := manager(file, r)
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	if err := m.Start(ctx, Target{}, "", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	m.change.Lock() // somebody extends it
+	done := make(chan struct{})
+	go func() { defer close(done); m.expire(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	work := m.Work()
+	work[0].Until = now.Add(time.Hour)
+	if err := m.store(work); err != nil {
+		t.Fatal(err)
+	}
+	m.change.Unlock()
+	<-done
+	if len(m.Work()) != 1 {
+		t.Fatal("ended although it was extended")
+	}
+
+	now = time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC) // after a reboot, without a battery
+	m = manager(file, r)
+	m.now = func() time.Time { return now }
+	m.Load()
+	now = now.Add(59 * time.Minute)
+	m.expire(ctx)
+	if len(m.Work()) != 1 {
+		t.Error("ended too early")
+	}
+	now = now.Add(time.Minute)
+	m.expire(ctx)
+	if len(m.Work()) != 0 {
+		t.Error("waits for the clock")
+	}
+}
+
+// TestCameUpLater: the routes of a neighbor that connected during maintenance are drained
+// already, so more maintenance must not change that.
+func TestCameUpLater(t *testing.T) {
+	r, ctx := &router{}, t.Context()
+	m := manager(filepath.Join(t.TempDir(), "maintenance.json"), r)
+	m.work = []Work{{Target: Target{}}} // since before it came
+	if err := m.Start(ctx, Target{"red", "fe80::1%eth1"}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if w := m.Work()[1]; len(w.Kept) != 0 {
+		t.Errorf("%+v", w)
 	}
 }

@@ -58,6 +58,8 @@ type Work struct {
 	Text  string    `json:"text,omitempty"`
 	Since time.Time `json:"since"`
 	Until time.Time `json:"until,omitzero"` // ends by itself
+	// Minutes is how long it was to last when that was set.
+	Minutes int `json:"minutes,omitempty"`
 	// Shutdown tells that the sessions are closed and not only without traffic.
 	Shutdown bool `json:"shutdown"`
 	// Kept are the neighbors that cannot send their routes again. Another preference would need
@@ -109,6 +111,8 @@ type Manager struct {
 }
 
 // Load reads what was in maintenance before. It must run before the configuration is applied.
+//
+// If the file is damaged, the router is in service: one that nobody can reach would be worse.
 func (m *Manager) Load() {
 	b, err := os.ReadFile(m.File)
 	if errors.Is(err, os.ErrNotExist) {
@@ -121,6 +125,15 @@ func (m *Manager) Load() {
 	if err != nil {
 		m.Log.Error("cannot read what was in maintenance", "error", err)
 		return
+	}
+	now := m.time()
+	for i := range work {
+		if w := &work[i]; !w.Until.IsZero() {
+			// The clock may be wrong until somebody tells the time, and NTP servers may only be
+			// reachable once the maintenance is over. It takes no longer than it was to take.
+			left := min(w.Until.Sub(now), time.Duration(w.Minutes)*time.Minute)
+			w.Until = now.Add(left)
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -161,7 +174,7 @@ func (m *Manager) Start(ctx context.Context, t Target, text string, duration tim
 	m.change.Lock()
 	defer m.change.Unlock()
 	ctx = context.WithoutCancel(ctx) // whoever asked may be gone
-	now := m.time().Truncate(time.Second)
+	now := m.time()
 	work := m.Work()
 	n := index(work, t)
 	if n < 0 {
@@ -169,24 +182,39 @@ func (m *Manager) Start(ctx context.Context, t Target, text string, duration tim
 		if err != nil {
 			return err
 		}
-		w := Work{Target: t, Since: now}
+		w := Work{Target: t, Since: now.Truncate(time.Second)}
 		for _, s := range l {
-			if s.Up() && !s.Resends() && s.Of(t.Instance, t.Neighbor) {
+			if s.Up() && !s.Resends() && s.Of(t.Instance, t.Neighbor) && !drained(work, s) {
 				w.Kept = append(w.Kept, Target{s.Instance, s.Neighbor})
 			}
 		}
 		n, work = len(work), append(work, w)
 	}
 	w := &work[n]
-	w.Text, w.Until = text, time.Time{}
+	w.Text, w.Until, w.Minutes = text, time.Time{}, int(duration.Minutes())
 	if duration > 0 {
-		w.Until = now.Add(duration)
+		w.Until = now.Add(duration) // also has the monotonic clock, which nobody sets
 	}
 	if err := m.set(ctx, work); err != nil {
 		return err
 	}
 	m.Log.Info("maintenance starts", "of", t.String(), "text", text, "minutes", int(duration.Minutes()))
 	return nil
+}
+
+// drained tells whether a session came up during maintenance, so that its routes are drained
+// already.
+func drained(work []Work, s *bird.Session) bool {
+	found := false
+	for _, w := range work {
+		if s.Of(w.Instance, w.Neighbor) {
+			if slices.Contains(w.Kept, Target{s.Instance, s.Neighbor}) {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
 
 // Shutdown ends the sessions of what is in maintenance.
@@ -215,11 +243,19 @@ func (m *Manager) Shutdown(ctx context.Context, t Target) error {
 
 // Stop returns to service.
 func (m *Manager) Stop(ctx context.Context, t Target) error {
+	return m.stop(ctx, t, func(Work) bool { return true })
+}
+
+// stop does so if the work is as it should be.
+func (m *Manager) stop(ctx context.Context, t Target, should func(Work) bool) error {
 	t, n, unlock, err := m.existing(t)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	if !should(m.Work()[n]) {
+		return nil
+	}
 	if err := m.set(context.WithoutCancel(ctx), slices.Delete(m.Work(), n, n+1)); err != nil {
 		return err
 	}
@@ -287,11 +323,13 @@ func (m *Manager) Run(ctx context.Context) {
 
 func (m *Manager) expire(ctx context.Context) {
 	defer supervise.Busy(ctx)()
+	over := func(w Work) bool { return !w.Until.IsZero() && !m.time().Before(w.Until) }
 	for _, w := range m.Work() {
-		if w.Until.IsZero() || m.time().Before(w.Until) {
+		if !over(w) {
 			continue
 		}
-		if err := m.Stop(ctx, w.Target); err != nil && !errors.Is(err, ErrRequest) {
+		// Somebody may be extending it right now.
+		if err := m.stop(ctx, w.Target, over); err != nil && !errors.Is(err, ErrRequest) {
 			m.Log.Error("cannot end the maintenance, trying again", "of", w.String(), "error", err)
 		}
 	}
@@ -313,6 +351,7 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 		return nil, err
 	}
 	for _, w := range work {
+		w.Until = w.Until.Truncate(time.Second)
 		st := Status{Work: w, Sessions: []Session{}}
 		for _, s := range l {
 			if !s.Of(w.Instance, w.Neighbor) || strings.Contains(s.Neighbor, "/") { // a range is no session

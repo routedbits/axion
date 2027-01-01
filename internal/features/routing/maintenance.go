@@ -40,7 +40,7 @@ func (s session) covers(t maintenance.Target) bool {
 		return t == s.target()
 	}
 	a, err := netip.ParseAddr(t.Neighbor)
-	return err == nil && t.Instance == s.Name && netip.MustParsePrefix(s.neighbor.Key).Contains(a)
+	return err == nil && t.Instance == s.Name && netip.MustParsePrefix(s.neighbor.Key).Contains(a.WithZone(""))
 }
 
 // MaintenanceTarget finds the neighbor or listen-range that somebody means.
@@ -100,30 +100,83 @@ func (c *compiler) maintained(s session) (m maintained) {
 	return m
 }
 
-// drain returns what is done with accepted routes while traffic is moved away.
-func (c *compiler) drain(s session, dir string, env map[string]string) (out string) {
+// preferences are for the local preference 0 of routes that are drained. Policies for routes from
+// a table go on with the one from before, or they would suddenly let others through: many select the
+// routes of customers or providers by their preference. These attributes stay in this router.
+const preferences = `attribute int axion_preference; # before maintenance has changed it
+attribute int axion_drained;
+function axion_preferred(int lowest; int highest) -> bool
+{
+	if defined(axion_preference) then return axion_preference >= lowest && axion_preference <= highest;
+	if defined(bgp_local_pref) then return bgp_local_pref >= lowest && bgp_local_pref <= highest;
+	return false;
+}
+# before a policy sets another one
+function axion_restore()
+{
+	if defined(axion_drained) && defined(axion_preference) then bgp_local_pref = axion_preference;
+	unset(axion_preference);
+}
+function axion_remember()
+{
+	if defined(bgp_local_pref) && !defined(axion_preference) then axion_preference = bgp_local_pref;
+}
+function axion_drain()
+{
+	axion_remember();
+	axion_drained = 1;
+	bgp_local_pref = 0;
+}`
+
+// drain returns what is done with accepted routes while traffic is moved away. own are the calls
+// of the policies for it.
+func (c *compiler) drain(s session, dir, own string) string {
 	m := c.maintained(s)
-	if !m.router && !m.neighbor || dir == "import" && m.keep {
-		return ""
-	}
-	if own := s.maintenance(dir); len(own) > 0 {
-		for _, p := range own {
-			out += c.compile(p, env, func(string, ...any) {}) + "(); " // validated before
-		}
-		return out
-	}
 	const avoid, tell = "bgp_local_pref = 0; ", "bgp_community.add((65535,0)); "
 	switch {
+	case dir == "import" && (!m.router && !m.neighbor || m.keep):
+		return ""
+	case dir == "import" && own != "":
+		return "axion_remember(); " + own
 	case dir == "import" && (m.neighbor || !s.internal()):
-		return avoid
+		return "axion_drain(); "
 	case dir == "import":
 		return "" // the way through other routers of the AS is the one to use
+	case !m.router && !m.neighbor:
+		if s.internal() && len(s.strs(dir)) > 0 {
+			return c.stillDrained(avoid)
+		}
+		return ""
+	case own != "":
+		return own
 	case !s.internal():
 		return tell
 	case m.neighbor || s.has("next-hop-self"):
 		return tell + avoid
 	}
-	// Others reach what was learned from them directly, and the rest of what is from BGP has
-	// its preference from the import.
-	return "if source != RTS_BGP then { " + tell + avoid + "} "
+	// Others reach directly what was learned from them.
+	return "if source != RTS_BGP then { " + tell + avoid + "} " + c.stillDrained(avoid)
+}
+
+// stillDrained does something with routes that were drained when they came, whatever a policy did
+// to their preference since.
+func (c *compiler) stillDrained(what string) string {
+	if len(c.work) == 0 {
+		return ""
+	}
+	return "if defined(axion_drained) then { " + what + "} "
+}
+
+// passOn is for copies of routes in other instances.
+func (c *compiler) passOn() string { return c.stillDrained("axion_drain(); ") }
+
+// fromTable compiles policies for routes that are in a table, and what follows if they accept.
+func (c *compiler) fromTable(policies []string, env map[string]string, last string) string {
+	c.table = true
+	defer func() { c.table = false }()
+	out := c.calls(policies, env, "")
+	if last != "" {
+		out = c.calls(policies, env, last)
+	}
+	return out
 }

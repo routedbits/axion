@@ -129,6 +129,10 @@ func (s *Shell) maintenance(m maintenance.Status) {
 		})
 	}
 	for _, k := range m.Kept {
-		s.printf("  %s cannot send its routes again, their preference is unchanged\n", k.Neighbor)
+		name := k.Neighbor
+		if k.Instance != "" {
+			name += " in " + k.Instance
+		}
+		s.paragraph("  " + name + " cannot send its routes again, their preference is unchanged")
 	}
 }

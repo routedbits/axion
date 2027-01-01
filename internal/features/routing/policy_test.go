@@ -274,7 +274,7 @@ protocol pipe { table t_dst; peer table t_src; import filter { ` + fn + `(); rej
 	}
 }
 
-// routesOf runs a BIRD until a table has a number of routes.
+// routesOf runs a BIRD until a table has a number of routes, or for a second if there should be none.
 func routesOf(t *testing.T, conf, table string, number int) (routes []*bird.Route) {
 	t.Helper()
 	dir := t.TempDir()
@@ -290,13 +290,13 @@ func routesOf(t *testing.T, conf, table string, number int) (routes []*bird.Rout
 		t.Fatal(err)
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	for range 50 {
+	for i := range 50 {
 		time.Sleep(100 * time.Millisecond)
 		page, err := d.Routes(context.Background(), bird.RouteQuery{Table: table, Family: bird.Inet})
 		if err == nil {
 			routes = page.Routes
 		}
-		if len(routes) >= number {
+		if len(routes) >= number && (number > 0 || i >= 10) {
 			break
 		}
 	}

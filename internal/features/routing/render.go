@@ -47,6 +47,7 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 	w.line("timeformat protocol \"%%FT%%TZ\";")
 	w.line("timeformat route \"%%FT%%TZ\";")
 	w.line("protocol device { }")
+	w.line("%s", preferences)
 	renderRPKI(w, opts.Get("rpki").Entries("server"), address)
 	renderBMP(w, c, address)
 	pc, protocols := newCompiler(c), &writer{held: held}
@@ -80,10 +81,7 @@ func renderInstance(w *writer, i instance, pc *compiler, down func(gateway.Check
 	renderStatic(w, i, down)
 	renderKernel(w, i, pc)
 	for _, from := range i.Node.Entries("import-from") {
-		policies := ""
-		for _, p := range from.Strs("policy") {
-			policies += pc.compile(p, i.env(), func(string, ...any) {}) + "(); "
-		}
+		policies := pc.fromTable(from.Strs("policy"), i.env(), pc.passOn())
 		other := from.Key
 		if other == vrf.Default {
 			other = ""
@@ -111,10 +109,7 @@ func renderInstance(w *writer, i instance, pc *compiler, down func(gateway.Check
 // is where much of the memory goes.
 func renderKernel(w *writer, i instance, pc *compiler) {
 	ft := i.Node.Get("routing-options", "forwarding-table")
-	policies := ""
-	for _, p := range ft.Strs("export") {
-		policies += pc.compile(p, i.env(), func(string, ...any) {}) + "(); "
-	}
+	policies := pc.fromTable(ft.Strs("export"), i.env(), "")
 	number := ""
 	if i.Name != "" {
 		number = fmt.Sprintf(" kernel table %d;", vrf.Table(i.Name))
@@ -480,7 +475,8 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		// BIRD applies the policy again when the data of RPKI servers changes, but
 		// only if it knows what the neighbor sent. Otherwise, routes that came
 		// before the data would stay "unknown".
-		if beforePolicy(s.root) || pc.checksRPKI(imports) {
+		// What maintenance does counts all the time, as this option cannot change while the session is up.
+		if beforePolicy(s.root) || pc.checksRPKI(imports) || pc.checksRPKI(pc.calls(s.maintenance("import"), env, "")) {
 			w.line("\t\timport table on;")
 		}
 		w.line("\t\timport %s;", imports)

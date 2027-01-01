@@ -322,7 +322,12 @@ request maintenance stop neighbor 192.0.2.1
   If the whole router is in maintenance, those from internal neighbors keep theirs, as they
   are the other way.
 
-That happens after the normal policies, to routes that these accept. If your neighbors expect
+That happens after the normal policies, to routes that these accept. Policies of this
+router that match on the local preference go on with the one from before, so that no other
+routes are advertised than usual. The other routers of the AS only see the 0: if their
+policies select routes by local preference, use communities for that instead.
+
+If your neighbors expect
 something else, set [your own policies](bgp.md#maintenance) for it.
 
 `show maintenance` has a line for each session. `Active` are the routes that are used
@@ -344,9 +349,11 @@ Good to know:
 * Static routes, and what others send here because of their own static routes, are
   not moved.
 * A neighbor that cannot send its routes again (RFC 2918) would need a new session for another
-  local preference. Its routes keep theirs, and `show maintenance` says so.
+  local preference. Its routes keep theirs, and `show maintenance` says so. If it only connects
+  during the maintenance, its session starts again at the end.
 * If you are logged in over the router's own BGP routes, `shutdown` may cut you off. With
-  `minutes`, the router comes back by itself.
+  `minutes`, the router comes back by itself. After a reboot with a wrong clock, that takes at
+  most as long again.
 
 ## Upgrade
 
