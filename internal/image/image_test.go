@@ -475,3 +475,42 @@ func TestLiveSystemHasNoSlots(t *testing.T) {
 		t.Error(e1, e2)
 	}
 }
+
+// during runs something while a file is read.
+type during struct {
+	io.Reader
+	do func()
+}
+
+func (d *during) Read(b []byte) (int, error) {
+	if d.do != nil {
+		d.do()
+		d.do = nil
+	}
+	return d.Reader.Read(b)
+}
+
+// TestSerialSpeed: an upgrade takes minutes and must not lose what is set meanwhile.
+func TestSerialSpeed(t *testing.T) {
+	m := newMachine(t)
+	s := m.boot()
+	set := func(speed string) {
+		t.Helper()
+		if err := s.SetSerial(speed); err != nil || m.env[envSerial] != speed {
+			t.Errorf("%q, %v, want %s", m.env[envSerial], err, speed)
+		}
+	}
+	set("19200")
+	if _, err := s.Upgrade(&during{bytes.NewReader(bundle(t, "2", 9000)), func() { set("9600") }}, false); err != nil {
+		t.Fatal(err)
+	}
+	if m.env[envSerial] != "9600" || m.env[envTry] != "b" || m.env[envVersion+"b"] != "2" {
+		t.Errorf("%v", m.env)
+	}
+	s = m.boot() // after an upgrade
+	set("9600")
+	set("")
+	if err := (&Slots{}).SetSerial("9600"); err != nil {
+		t.Errorf("from the ISO: %v", err)
+	}
+}

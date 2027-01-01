@@ -129,6 +129,9 @@ func rootSystem(stop func()) (*platform.Root, error) {
 	r := &platform.Root{
 		Sys: "/sys", Dev: "/dev", Work: rootDir, Assets: filepath.Join(assetsDir, "boot"), Bundle: liveBundle, Config: configDir, Stop: stop,
 	}
+	if platform.Cmdline("/proc", "axion.recovery") != "" {
+		r.RecoveryBaud = platform.BootBaud("/proc")
+	}
 	r.SlotSet = &image.Slots{Running: slot(stop != nil), Open: r.OpenSlot, Env: platform.Env{Machine: r}}
 	if stop != nil {
 		return r, nil // containers have no system images to check
