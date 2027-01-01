@@ -25,6 +25,16 @@ protocols { dhcp-relay { interface eth1 { server 192.0.2.67; local-address 198.5
 	testutil.WantErrors(t, Feature{}.Validate(c))
 }
 
+// Everything that hosts can be connected to may have a relay.
+func TestKinds(t *testing.T) {
+	c := testutil.Config(t, append(Feature{}.Schema(), interfaces.Feature{}.Schema()...), `interfaces {
+  bond0 { family inet { address 10.1.0.1/24; } } bridge1 { unit 30 { vlan-id 30; family inet { address 10.2.0.1/24; } } }
+  l2tp1 { family inet { address 10.3.0.1/24; } } vxlan10 { family inet { address 10.4.0.1/24; } } }
+protocols { dhcp-relay { interface bond0 { server 192.0.2.67; } interface bridge1.30 { server 192.0.2.67; }
+  interface l2tp1 { server 192.0.2.67; } interface vxlan10 { server 192.0.2.67; } } }`)
+	testutil.WantErrors(t, Feature{}.Validate(c))
+}
+
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, append(append(Feature{}.Schema(), interfaces.Feature{}.Schema()...), routing.Feature{}.Schema()...), lan+"protocols { dhcp-relay { "+text+" } }")
@@ -58,6 +68,7 @@ func TestValidate(t *testing.T) {
 	for text, want := range map[string][]string{
 		"interface eth9 { server 192.0.2.67; }":                                                  {"is not configured"},
 		"interface dum0 { server 192.0.2.67; }":                                                  {"only ethN"},
+		"interface bridge1.30 { server 192.0.2.67; }":                                            {"is not configured"},
 		"interface eth1;":                                                                        {"needs 1 to 8 servers"},
 		"interface eth1 { server [ 255.255.255.255 ff02::1 fe80::1 ]; }":                         {"server 255.255.255.255", "server ff02::1", "server fe80::1"},
 		"interface eth2 { server [ 192.0.2.67 2001:db8::67 ]; }":                                 {"needs an IPv4 address", "needs an IPv6 address"},

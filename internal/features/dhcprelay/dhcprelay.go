@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"strings"
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dhcprelay"
@@ -37,7 +36,7 @@ func (Feature) Schema() []*schema.Node {
 	instance.Help = "Routing instance of the servers. Default: that of the interface"
 	return []*schema.Node{schema.NewContainer("protocols", "Routing protocols",
 		schema.NewContainer(name, "Pass DHCP messages between hosts and servers on other networks",
-			schema.NewList("interface", "ethN or a unit of it, where the hosts are", interfaces.NameType,
+			schema.NewList("interface", "ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are", interfaces.NameType,
 				schema.NewLeafList("server", "Address of a DHCP server. All of them are asked, those with an IPv6 address for DHCPv6", schema.Address),
 				instance,
 				schema.NewLeafList("local-address", "Address of this router that servers answer to, one per family. Default: that of the interface", schema.Address))))}
@@ -137,8 +136,8 @@ func (Feature) Validate(c *config.Node) []error {
 		fail := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("protocols "+name+" interface "+i.Key+": "+format, a...))
 		}
-		if !strings.HasPrefix(i.Key, "eth") {
-			fail("only ethN and its units have hosts that ask")
+		if !interfaces.HasHosts(i.Key) {
+			fail("only ethN, bondN, bridgeN, l2tpN, vxlanN and their units have hosts that ask")
 			continue
 		}
 		if interfaces.Find(c, i.Key) == nil {
