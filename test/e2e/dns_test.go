@@ -3,11 +3,13 @@
 package e2e
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -144,6 +146,10 @@ func checkTracking(t *testing.T, c *client.Client) {
 		// Other connections come and go meanwhile, and a slow machine may lose packets.
 		if came < questions/2 || tt.tracked != (more > int64(came)*3/4) || !tt.tracked && more > questions/10 {
 			t.Errorf("%s, %s: tracked should be %v", tt.what, tt.to, tt.tracked)
+			routes, err := client.Get[json.RawMessage](ctx, c, "/v1/routes", url.Values{"instance": {"RED"}})
+			t.Logf("routes of RED: %s, %v", routes, err)
+			neighbors, err := client.Get[json.RawMessage](ctx, c, "/v1/neighbors", nil)
+			t.Logf("neighbors: %s, %v", neighbors, err)
 		}
 		last = more
 	}
