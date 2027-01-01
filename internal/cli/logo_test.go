@@ -16,14 +16,15 @@ type wide struct {
 func (w wide) Size() (int, int) { return w.width, w.height }
 
 func TestLogo(t *testing.T) {
-	login := func(r *rig, width, height int) string {
+	typed := func(r *rig, width, height int, keys string) string {
 		t.Helper()
-		term := wide{&typist{Reader: strings.NewReader("exit\r")}, width, height}
+		term := wide{&typist{Reader: strings.NewReader(keys + "exit\r")}, width, height}
 		if err := Interact(context.Background(), r.Client, term, OpenFile); err != nil {
 			t.Fatal(err)
 		}
 		return term.out.String()
 	}
+	login := func(r *rig, width, height int) string { t.Helper(); return typed(r, width, height, "") }
 	const block, particle = "█", "\x1b[38;5;33m"
 	r := newRig(t)
 	out := login(r, 80, 24)
@@ -47,5 +48,17 @@ func TestLogo(t *testing.T) {
 	r.run("delete system login message", "set system login hide-status", "commit")
 	if out := login(r, 80, 24); strings.Contains(out, particle) {
 		t.Error("the logo is shown although the status is hidden")
+	}
+
+	// Without one at the login, what is left is that of the version.
+	for command, want := range map[string]bool{
+		"show system version": true, "show system version | display json": false, "show system version | match Kernel": false, "show system version | count": false, "show system": false,
+	} {
+		if got := strings.Contains(typed(r, 80, 24, command+"\r"), block); got != want {
+			t.Errorf("%s: logo %v, want %v", command, got, want)
+		}
+	}
+	if strings.Contains(r.run("run show system version"), block) {
+		t.Error("the logo goes to a program")
 	}
 }
