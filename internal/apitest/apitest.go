@@ -265,13 +265,13 @@ func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 }
 
 // Pluggables implements api.Status.
-func (*Machine) Pluggables(name string) ([]netif.Pluggable, error) {
+func (*Machine) Pluggables(name string, _ bool) ([]netif.Pluggable, error) {
 	if name != "" && name != "eth0" {
 		return []netif.Pluggable{}, nil
 	}
 	limits := &netif.Limits{LowAlarm: -20, LowWarning: -18, HighWarning: 1, HighAlarm: 3}
 	return []netif.Pluggable{{
-		Interface: "eth0", Type: "SFP", Vendor: "ACME", Part: "LR", Serial: "S1", Wavelength: 1310, Temperature: &netif.Reading{Value: 30}, Voltage: &netif.Reading{Value: 3.3},
+		Interface: "eth0", ReadAt: time.Now().Add(-12 * time.Second), Type: "SFP", Vendor: "ACME", Part: "LR", Serial: "S1", Wavelength: 1310, Temperature: &netif.Reading{Value: 30}, Voltage: &netif.Reading{Value: 3.3},
 		Lanes: []netif.Lane{{Bias: netif.Reading{Value: 35}, TxPower: netif.Reading{Value: -2, Limits: limits}, RxPower: netif.Reading{Value: -19, Limits: limits}}},
 	}}, nil
 }
