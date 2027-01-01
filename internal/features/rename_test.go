@@ -45,6 +45,8 @@ set firewall clamp-mss [ eth0 eth0.100 eth1 eth8 ]
 set firewall filter F term web from interface eth0.100
 set firewall filter F term web then accept
 set firewall filter F term last then discard
+set protocols lldp interface all
+set protocols lldp interface eth0 disable
 `
 
 // TestRenameAndCopy uses the schema of all features, as each may refer to others.
@@ -90,14 +92,14 @@ func TestRenameAndCopy(t *testing.T) {
 		{"copy protocols bgp group DOWN => routing-instances blue protocols bgp group DOWN", "",
 			[]string{"routing-instances blue protocols bgp group DOWN neighbor 192.0.2.7 authentication-key s3cret", "set protocols bgp group DOWN neighbor 192.0.2.7"}, nil},
 		// Names that are only a part of a value, or of another name.
-		{"rename interfaces eth0 => interfaces eth5", "protocols bgp group UP neighbor fe80::2%eth5.100|firewall clamp-mss|firewall filter F term web from interface",
+		{"rename interfaces eth0 => interfaces eth5", "protocols bgp group UP neighbor fe80::2%eth5.100|protocols lldp interface eth5|firewall clamp-mss|firewall filter F term web from interface",
 			[]string{"clamp-mss eth5\n", "clamp-mss eth5.100", "interfaces eth5 unit 100 vlan-id 100"}, []string{"eth0", "eth0.100"}},
 		{"rename interfaces eth5 unit 100 => interfaces eth1 unit 200", "protocols bgp group UP neighbor fe80::2%eth1.200|firewall clamp-mss|firewall filter F term web from interface",
 			[]string{"clamp-mss eth1.200", "interfaces eth1 unit 200 vlan-id 100"}, []string{"interfaces eth5 unit"}},
 		{"rename routing-instances red => routing-instances green", "system management-instance|routing-instances blue import-from green",
 			[]string{"management-instance green", "blue import-from green policy IMPORT", "routing-instances green interface eth1"}, []string{"red"}},
 		// eth8 is not there, but already mentioned.
-		{"rename interfaces eth5 => interfaces eth8", "firewall clamp-mss", nil, []string{"eth5"}},
+		{"rename interfaces eth5 => interfaces eth8", "firewall clamp-mss|protocols lldp interface eth8", nil, []string{"eth5"}},
 		{"rename interfaces eth1 => interfaces eth7", "protocols bgp group UP neighbor fe80::2%eth7.200|routing-instances green interface|firewall clamp-mss|firewall filter F term web from interface", nil, []string{"eth1"}},
 	} {
 		got, err := do(x.command)
@@ -130,8 +132,10 @@ func TestRenameAndCopy(t *testing.T) {
 			t.Errorf("%s: not valid any more: %v", x.command, errors.Join(errs...))
 		}
 	}
+	whole := c
 	for command, want := range map[string]string{
-		"rename interfaces eth8 => interfaces dum0":                                                                           "", // fits
+		"rename interfaces eth8 => interfaces dum0":                                                                           "protocols lldp interface: \"dum0\" is not a valid",
+		"copy interfaces eth8 => interfaces dum0":                                                                             "", // fits
 		"copy interfaces eth7 => interfaces eth7 unit 200":                                                                    "inside of",
 		"rename protocols bgp group UP => policy-options policy-statement UP":                                                 "a group cannot become a policy-statement",
 		"copy protocols bgp group UP neighbor 192.0.2.3 => protocols bgp group TYPO neighbor 192.0.2.9":                       "group TYPO: statement not found",
@@ -141,6 +145,7 @@ func TestRenameAndCopy(t *testing.T) {
 		"rename protocols bgp => protocols bgp":                                                                               "only what has a name",
 		"copy system management-instance green => system management-instance blue":                                            "only what has a name",
 	} {
+		c = whole.Clone() // an error may leave it half changed
 		if _, err := do(command); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("%s: %v, want %q", command, err, want)
 		}
