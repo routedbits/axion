@@ -173,7 +173,7 @@ interfaces {
 ```
 
 This is what they receive. What they send leaves through another interface, together with
-that of everybody else, so these limits do not apply to it.
+that of everybody else, so these limits do not apply to it. See [there](#limits-for-what-arrives).
 
 ### Trust marks of the own network only
 
@@ -218,6 +218,74 @@ firewall {
 ```
 
 Terms after `strangers` can set marks again, or decide what may pass.
+
+### Limits for what arrives
+
+`shaping-rate` limits what an interface sends. What arrives can only be limited by dropping
+it: `then maximum-rate` in a filter. This customer pays for 100 Mbit/s in both directions, and
+one of their servers may send 10 Mbit/s of them:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.2/30;
+        }
+    }
+    eth1 {
+        description "Customer, 100 Mbit/s";
+        shaping-rate 100m;
+        family inet {
+            address 203.0.113.1/24;
+        }
+    }
+}
+firewall {
+    forward LIMITS;
+    filter LIMITS {
+        default-action accept;
+        term server {
+            from {
+                interface eth1;
+                source-address 203.0.113.20/32;
+            }
+            then maximum-rate 10m;
+        }
+        term customer {
+            from interface eth1;
+            then {
+                maximum-rate 100m;
+                accept;
+            }
+        }
+    }
+}
+```
+
+* All packets of a term share its rate, IPv4 and IPv6 together. For a limit per customer, make
+  a term for each.
+* Without `accept`, what is below the rate goes on with the next term. Here, `customer` also
+  counts what the server sends.
+* What exceeds the rate is dropped, whatever its mark is. Where it is possible, a
+  `shaping-rate` on the interface that it leaves through is better: packets wait instead.
+* After a pause, as much as the rate allows in one second may come at once, and 128 KiB more.
+* The rate counts IP packets without the headers of Ethernet, 14 bytes for each.
+* `log` only logs what is below the rate.
+* A `forward` filter does not see what is addressed to the router itself. In an `input` or
+  `output` filter, the limit can also drop BGP, BFD and SSH. Accept those in a term before.
+
+`show firewall forward` has what each term has let through and dropped:
+
+```
+admin@edge1> show firewall forward
+LIMITS (forward)
+  Term                Action       Packets     Bytes
+  server              next-term     81,230  97.1 MiB
+    over 10.00 Mbps   discard        2,408   3.3 MiB
+  customer            accept     1,234,567   1.5 GiB
+    over 100.00 Mbps  discard            0       0 B
+  (default)           accept     2,345,678   2.9 GiB
+```
 
 ### Through a WireGuard tunnel
 
@@ -307,7 +375,6 @@ it would wait together with all normal traffic.
 ## What is not possible yet
 
 * Classes of your own, with a guaranteed rate or a limit for each.
-* Limits in bits per second for what arrives. `from limit` in a filter counts packets.
 
 ## Does it work?
 

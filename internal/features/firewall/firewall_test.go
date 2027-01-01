@@ -71,7 +71,11 @@ func TestRules(t *testing.T) {
 		"mark one family": {"from family inet6; then dscp ef;", []string{"meta nfproto ipv6 counter name c_F/T ip6 dscp set 46"}},
 		"mark by address": {"from { source-address 10.0.0.0/8; dscp le; } then { dscp cs0; accept; }",
 			[]string{"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } ip dscp { 1 } counter name c_F/T ip dscp set 0 accept"}},
-		"only counted": {"from { limit 10; } then next-term;", []string{"limit name l_F/T counter name c_F/T"}},
+		"maximum rate": {"from { source-prefix-list MIXED; interface eth0; } then { maximum-rate 50m; dscp cs1; accept; }",
+			[]string{"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } iifname { eth0 } limit name l_F/T counter name x_F/T drop", "meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } iifname { eth0 } limit name l_F/T counter name x_F/T drop",
+				"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } iifname { eth0 } counter name c_F/T ip dscp set 8 accept", "meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } iifname { eth0 } counter name c_F/T ip6 dscp set 8 accept"}},
+		"maximum rate and next term": {"then maximum-rate 1m;", []string{"limit name l_F/T counter name x_F/T drop", "counter name c_F/T"}},
+		"only counted":               {"from { limit 10; } then next-term;", []string{"limit name l_F/T counter name c_F/T"}},
 		"non-terminal actions": {"from { limit 10; } then { log; }",
 			[]string{`limit name l_F/T counter name c_F/T log prefix "axion F/T: "`}},
 	}
@@ -95,6 +99,7 @@ firewall {
   }
   filter TRANSIT { default-action accept; term bad-1.x { from { state invalid; interface eth0; out-interface wg0; } then { discard; } } }
   filter UNUSED { default-action reject; }
+  filter SLOW { term all { then { maximum-rate 64k; accept; } } }
 }`
 
 func TestRenderStructure(t *testing.T) {
@@ -102,13 +107,17 @@ func TestRenderStructure(t *testing.T) {
 	for _, want := range []string{
 		"type filter hook input priority filter; policy accept;\n\t\tiif lo accept\n\t\ticmpv6 type",
 		"type filter hook forward priority filter; policy accept;\n\t\tjump f_TRANSIT\n",
-		"limit l_PROTECT/ping { rate 10/second burst 10 packets; }", "limit name l_PROTECT/ping counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
+		"limit l_PROTECT/ping { rate 10/second burst 10 packets; }", "limit l_SLOW/all { rate over 8000 bytes/second burst 131072 bytes; }", "limit name l_PROTECT/ping counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
 		"chain f_UNUSED {\n\t\tcounter name c_UNUSED/ reject\n\t}",
 		"counter c_TRANSIT/bad-1.x { }",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
+	}
+	got = Render(parse(t, `firewall { control-plane disable; forward F; filter F { term a { from { protocol udp; destination-port 7; } then maximum-rate 1m; } } }`))
+	if !strings.Contains(got, "iif lo accept\n\t\tnotrack") || !strings.Contains(got, "oif lo accept\n\t\tnotrack") {
+		t.Errorf("Docker cannot translate addresses in\n%s", got)
 	}
 	if got := Render(parse(t, "firewall { control-plane { disable; } }")); got != "" {
 		t.Errorf("nothing configured: %q", got)
@@ -121,9 +130,11 @@ func TestValidate(t *testing.T) {
   filter A { term a; term b { then { accept; reject; } } term h { then dscp ef; } term c { from { destination-port 22; } then accept; }
     term d { from { protocol [ tcp icmp ]; source-port 22; } then accept; }
     term e { from { out-interface eth0; } then accept; } }
-  filter B { term f { from { interface eth0; } then accept; } term g { then { dscp ef; discard; } } } }`)),
+  filter B { term f { from { interface eth0; } then accept; } term g { then { dscp ef; discard; } }
+    term i { then { maximum-rate 1m; reject; } } term k { then maximum-rate 101g; } term j { from limit 5; then { maximum-rate 1m; accept; } } } }`)),
 		"term a: has no action", "term b: accept, discard, reject and next-term exclude", "term h: dscp has no effect in an input filter", "term c: matching ports needs",
-		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known", "term g: dscp has no effect on packets that are dropped")
+		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known", "term g: dscp has no effect on packets that are dropped",
+		"term i: maximum-rate has no effect", "term k: maximum-rate can be up to 100g", "term j: limit and maximum-rate exclude")
 }
 
 func TestApplyLoadsOnlyChanges(t *testing.T) {
@@ -195,7 +206,7 @@ func TestRealNFT(t *testing.T) {
 		for _, x := range got[1:] {
 			names += fmt.Sprint(x.Name, x.Places, len(x.Terms), " ")
 		}
-		if want := "PROTECT[input output] 4 TRANSIT[forward] 2 UNUSED[] 1 "; got[0].Name != ControlPlane || names != want {
+		if want := "PROTECT[input output] 4 TRANSIT[forward] 2 UNUSED[] 1 SLOW[] 2 "; got[0].Name != ControlPlane || names != want {
 			t.Errorf("filters: %s, want %s", names, want)
 		}
 		bad, def := got[2].Terms[0], got[2].Terms[1]
