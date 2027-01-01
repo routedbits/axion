@@ -201,7 +201,7 @@ func TestLifeCycle(t *testing.T) {
 }
 
 func TestUEFI(t *testing.T) {
-	fw := []string{"-bios", "/usr/share/OVMF/OVMF.fd", "-m", "256"} // the firmware takes its share
+	fw := []string{"-bios", "/usr/share/OVMF/OVMF.fd"}
 	t.Run("disk", func(t *testing.T) {
 		disk := drive(installed(t))
 		v := boot(t, args(fw, disk, nic("18453"))...)

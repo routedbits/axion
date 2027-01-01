@@ -21,8 +21,10 @@ modprobe -qa button evdev 2>/dev/null # the first makes a device for the second
 
 ip link set lo up
 
-# Huge pages waste memory with the small allocations of BIRD.
-echo madvise >/sys/kernel/mm/transparent_hugepage/enabled
+# Huge pages waste memory with the small allocations of BIRD. With "madvise", the kernel
+# also keeps a reserve free, up to 5 % of the memory. Larger machines are better off with
+# it while they load a full table, but a small one may need it for an upgrade.
+awk '/^MemTotal/ { print ($2 / 1024 < 400 ? "never" : "madvise") }' /proc/meminfo >/sys/kernel/mm/transparent_hugepage/enabled
 
 # Large routing tables are mostly cold and compress well. The swap can hold as
 # much as the machine has memory, but uses memory only for what is in it.
