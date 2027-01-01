@@ -9,10 +9,14 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func TestInstall(t *testing.T) {
@@ -125,5 +129,41 @@ func TestServers(t *testing.T) {
 	SetServers(nil)
 	if got := server(of); got != of {
 		t.Errorf("removed: %s", got)
+	}
+}
+
+// TestElsewhereDuringChanges: an address of ours is known, also while others come and go.
+func TestElsewhereDuringChanges(t *testing.T) {
+	testutil.RequireNamespace(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := netif.Kernel{}
+	check(k.Create("dum79", netif.Dummy))
+	defer func() { _ = k.Delete("dum79") }()
+	for i := range 200 { // the kernel needs several messages for so many
+		check(k.AddAddress("dum79", netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 9, 79, byte(i)}), 32)))
+	}
+	var done atomic.Bool
+	var changes sync.WaitGroup
+	changes.Go(func() {
+		for !done.Load() {
+			for i := range 100 { // those that others follow
+				a := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 9, 79, byte(i)}), 32)
+				_ = k.DelAddress("dum79", a)
+				_ = k.AddAddress("dum79", a)
+				time.Sleep(time.Millisecond) // others do this at the same time
+			}
+		}
+	})
+	defer changes.Wait()
+	defer done.Store(true)
+	for range 5000 {
+		if err := elsewhere("10.9.79.150:443"); !errors.Is(err, ErrInternal) {
+			t.Fatalf("it is ours: %v", err)
+		}
 	}
 }

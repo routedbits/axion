@@ -9,12 +9,15 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/routedbits/axion/internal/netif"
 )
 
 // device is what sockets are bound to. It is global, like the resolver and
@@ -106,14 +109,12 @@ func elsewhere(address string) error {
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
 		return ErrInternal
 	}
-	own, err := net.InterfaceAddrs()
+	own, err := netif.Addresses()
 	if err != nil {
 		return err
 	}
-	for _, o := range own {
-		if p, err := netip.ParsePrefix(o.String()); err == nil && p.Addr().Unmap() == ip {
-			return ErrInternal
-		}
+	if slices.Contains(own, ip) {
+		return ErrInternal
 	}
 	return nil
 }

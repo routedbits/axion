@@ -38,6 +38,34 @@ func whole[T any](list func() ([]T, error)) (out []T, err error) {
 	}
 }
 
+// Addresses lists all addresses of this machine. The function of the standard library does not
+// tell if some are missing.
+func Addresses() ([]netip.Addr, error) {
+	list, err := whole(func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
+	if err != nil {
+		return nil, fmt.Errorf("list addresses: %w", err)
+	}
+	out := make([]netip.Addr, 0, len(list))
+	for _, a := range list {
+		out = append(out, toPrefix(*a.IPNet).Addr())
+	}
+	return out, nil
+}
+
+// Interfaces is net.Interfaces, but never leaves one out.
+func Interfaces() ([]net.Interface, error) {
+	links, err := whole(netlink.LinkList)
+	if err != nil {
+		return nil, fmt.Errorf("list interfaces: %w", err)
+	}
+	out := make([]net.Interface, 0, len(links))
+	for _, l := range links {
+		a := l.Attrs()
+		out = append(out, net.Interface{Index: a.Index, MTU: a.MTU, Name: a.Name, HardwareAddr: a.HardwareAddr, Flags: a.Flags})
+	}
+	return out, nil
+}
+
 // Links implements Backend. Only kinds that can be configured are listed.
 func (Kernel) Links() ([]Link, error) {
 	links, err := whole(netlink.LinkList)

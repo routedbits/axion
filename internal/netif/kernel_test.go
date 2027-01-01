@@ -296,6 +296,7 @@ func TestLinksDuringChanges(t *testing.T) {
 		for !done.Load() {
 			_ = k.AddAddress("dum77", a)
 			_ = k.DelAddress("dum77", a)
+			time.Sleep(time.Millisecond) // others do this at the same time
 		}
 	})
 	defer changes.Wait()
