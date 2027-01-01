@@ -69,10 +69,9 @@ func renderMembers(chains *strings.Builder, root *config.Node) {
 	}
 }
 
-// explainBridges names what hosts of containers may lack. nft only says that there is no
-// such file.
+// explainBridges names what hosts of containers may lack.
 func explainBridges(err error) error {
-	if s := err.Error(); strings.Contains(s, "No such file") || strings.Contains(s, "not supported") {
+	if unsupported(err) {
 		return fmt.Errorf("the kernel has no support for rules in bridges, module nft_meta_bridge: %w", err)
 	}
 	return err

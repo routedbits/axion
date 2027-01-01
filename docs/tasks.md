@@ -63,6 +63,7 @@ Tasks, and where they are explained.
 | Drop packets with forged addresses | [Source addresses that cannot be right](firewall.md#source-addresses-that-cannot-be-right) |
 | Log somebody out, now | [Log out others](management.md#log-out-others) |
 | See who tries passwords | [Failed logins](management.md#failed-logins) |
+| Keep scans from causing ARP | [Scans of your networks](firewall.md#scans-of-your-networks) |
 | Hold out during an attack | [Under attack](firewall.md#under-attack) |
 
 ## Find out what is wrong

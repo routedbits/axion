@@ -33,6 +33,8 @@ func Exec(ctx context.Context, stdin string, args ...string) ([]byte, error) {
 type Table struct {
 	Run  Run
 	Name string // with the family, such as "inet axion"
+	// Keep leaves what is in sets and counters when the rules are replaced.
+	Keep bool
 	// active is what is loaded. Loading resets counters, so an unchanged
 	// ruleset is left alone. Only the engine touches it, which serializes calls.
 	active string
@@ -41,14 +43,27 @@ type Table struct {
 
 // Render makes one transaction of the content of the table.
 func (t *Table) Render(content string) string {
-	// Declaring the table first makes the delete succeed on a fresh system.
-	return fmt.Sprintf("table %s\ndelete table %s\ntable %s {\n%s}\n", t.Name, t.Name, t.Name, content)
+	return t.render(content, t.Keep)
+}
+
+func (t *Table) render(content string, keep bool) string {
+	// Declaring the table first makes the next command succeed on a fresh system.
+	return fmt.Sprintf("table %s\n%s table %s\ntable %s {\n%s}\n", t.Name, map[bool]string{true: "flush", false: "delete"}[keep], t.Name, t.Name, content)
+}
+
+// run passes the content to nft. An earlier version may have left sets of another form, which
+// cannot be kept.
+func (t *Table) run(ctx context.Context, content string, args ...string) error {
+	_, err := t.Run(ctx, t.Render(content), args...)
+	if err != nil && t.Keep {
+		_, err = t.Run(ctx, t.render(content, false), args...)
+	}
+	return err
 }
 
 // Check is a dry run of Load.
 func (t *Table) Check(ctx context.Context, content string) error {
-	_, err := t.Run(ctx, t.Render(content), "-c", "-f", "-")
-	return err
+	return t.run(ctx, content, "-c", "-f", "-")
 }
 
 // Load replaces the content of the table.
@@ -59,7 +74,7 @@ func (t *Table) Load(ctx context.Context, content string) error {
 	}
 	t.active = "" // unknown, should loading fail
 	t.loaded.Store(false)
-	if _, err := t.Run(ctx, rules, "-f", "-"); err != nil {
+	if err := t.run(ctx, content, "-f", "-"); err != nil {
 		return err
 	}
 	t.active = rules

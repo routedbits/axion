@@ -142,8 +142,8 @@ func TestApplyLoadsOnlyChanges(t *testing.T) {
 	var calls [][]string
 	var fail error
 	f := New(func(_ context.Context, stdin string, args ...string) ([]byte, error) {
-		if strings.HasPrefix(stdin, "table bridge") {
-			return nil, nil // removes what was left behind
+		if strings.HasPrefix(stdin, "table bridge") || strings.HasPrefix(stdin, "table arp") {
+			return nil, nil // the first removes what was left behind, see TestARP for the second
 		}
 		calls = append(calls, args)
 		return nil, fail
@@ -189,6 +189,62 @@ func unload(t *testing.T) {
 	if _, err := nft.Exec(context.Background(), "", "delete", "table", "inet", "axion"); err != nil {
 		t.Error(err)
 	}
+	_, _ = nft.Exec(context.Background(), "", "delete", "table", "arp", "axion")
+}
+
+// TestARP: the limit for ARP goes with the protection, and a kernel without it is no reason
+// to refuse a configuration.
+func TestARP(t *testing.T) {
+	loaded, missing := "", false
+	f := New(func(_ context.Context, stdin string, args ...string) ([]byte, error) {
+		if strings.HasPrefix(stdin, "table arp") {
+			if missing {
+				return nil, errors.New("nft: Operation not supported")
+			}
+			loaded = stdin
+		}
+		return []byte(`{"nftables":[{"counter":{"family":"arp","table":"axion","name":"c_control-plane/arp","packets":7,"bytes":1}}]}`), nil
+	})
+	dropped := func(text string) (n int) {
+		t.Helper()
+		c := parse(t, text)
+		if err := errors.Join(f.Check(t.Context(), c), f.Apply(t.Context(), c)); err != nil {
+			t.Fatal(err)
+		}
+		l, err := f.Filters(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		n = -1
+		for _, x := range l {
+			for _, term := range x.Terms {
+				if x.Name == ControlPlane && term.Name == "arp" {
+					n = int(term.Packets)
+				}
+			}
+		}
+		return n
+	}
+	if n := dropped(""); n != 7 || !strings.Contains(loaded, "limit rate over 10000/second") || !strings.Contains(loaded, "limit rate over 100/second") {
+		t.Errorf("by default: %d, %s", n, loaded)
+	}
+	if dropped("firewall { control-plane { arp-query-rate 7; } }"); !strings.Contains(loaded, "oif limit rate over 7/second") {
+		t.Errorf("another rate: %s", loaded)
+	}
+	if n := dropped("firewall { control-plane { disable; } }"); n != -1 || strings.Contains(loaded, "limit") {
+		t.Errorf("turned off: %d, %s", n, loaded)
+	}
+	if rules, err := f.Rules(t.Context()); err != nil || strings.Count(rules, "nftables") != 1 {
+		t.Errorf("rules: %s, %v", rules, err)
+	}
+	missing = true
+	if err := f.Check(t.Context(), parse(t, "")); err == nil {
+		t.Error("nobody hears that the protection is missing")
+	}
+	f.Container = true // nobody there can change the kernel
+	if n := dropped(""); n != -1 {
+		t.Errorf("without support: %d", n)
+	}
 }
 
 // TestRealNFT loads the ruleset into the kernel. It needs its own network
@@ -213,6 +269,9 @@ func TestRealNFT(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if text == "" && (len(got) == 0 || got[0].Terms[len(got[0].Terms)-1].Name != queryTerm) {
+			t.Errorf("the limit for ARP was not loaded: %+v", got)
+		}
 		if text != full {
 			continue
 		}
@@ -227,6 +286,33 @@ func TestRealNFT(t *testing.T) {
 		if bad != (Term{Name: "bad-1.x", Action: "discard"}) || def != (Term{Name: DefaultTerm, Action: "accept"}) {
 			t.Errorf("terms: %+v, %+v", bad, def)
 		}
+	}
+	// Hosts stay known when the daemon starts again or the rate changes, also after a version
+	// with other sets.
+	list := func() string {
+		out, err := nft.Exec(ctx, "", "list", "table", "arp", "axion")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if _, err := nft.Exec(ctx, "add element arp axion hosts { \"lo\" . 192.0.2.77 }", "-f", "-"); err != nil {
+		t.Fatal(err)
+	}
+	c := parse(t, "firewall { control-plane { arp-query-rate 7; } }")
+	again := New(nft.Exec)
+	if err := errors.Join(again.Check(ctx, c), again.Apply(ctx, c)); err != nil {
+		t.Fatal(err)
+	}
+	if l := list(); !strings.Contains(l, "192.0.2.77") || strings.Count(l, "over 7/second") != 1 || strings.Contains(l, "over 100/second") {
+		t.Errorf("after a change: %s", l)
+	}
+	if _, err := nft.Exec(ctx, "delete table arp axion\ntable arp axion { set hosts { type ipv4_addr; }; }", "-f", "-"); err != nil {
+		t.Fatal(err)
+	}
+	again = New(nft.Exec)
+	if err := errors.Join(again.Check(ctx, c), again.Apply(ctx, c)); err != nil || !strings.Contains(list(), "over 7/second") {
+		t.Errorf("after another version: %v", err)
 	}
 	if _, err := nft.Exec(ctx, "bogus", "-f", "-"); err == nil || !strings.Contains(err.Error(), "syntax error") {
 		t.Errorf("err = %v", err)
@@ -260,6 +346,7 @@ func TestControlPlane(t *testing.T) {
 		"\t\tmeta sdifname { eth1 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
 		"\t\toifname { wg0, eth1 } tcp flags & (syn | rst) == syn tcp option maxseg size set rt mtu",
 		"notrack", "fib daddr . iif type local accept",
+		"nd-neighbor-advert } limit rate 1000/second burst 1000 packets accept\n\t\ticmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-redirect } limit rate 1000/second",
 		"nd-redirect } ip6 hoplimit != 255 counter name c_control-plane/neighbor-discovery-from-afar drop",
 		"add @management6 { ip6 saddr & ffff:ffff:ffff:ffff:: limit rate",
 		"\t\tcounter name c_control-plane/other drop",

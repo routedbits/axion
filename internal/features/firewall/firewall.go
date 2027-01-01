@@ -22,8 +22,11 @@ import (
 
 // Feature implements engine.Feature.
 type Feature struct {
+	Container bool // the kernel belongs to somebody else
+
 	table   nft.Table
 	bridges nft.Table // what passes between the members of a bridge
+	arp     nft.Table
 
 	mu      sync.Mutex
 	filters []Filter // as loaded, without the counters
@@ -31,7 +34,7 @@ type Feature struct {
 
 // New returns the feature for the nft program that run reaches.
 func New(run nft.Run) *Feature {
-	return &Feature{table: nft.Table{Run: run, Name: "inet axion"}, bridges: nft.Table{Run: run, Name: "bridge axion"}}
+	return &Feature{table: nft.Table{Run: run, Name: "inet axion"}, bridges: nft.Table{Run: run, Name: "bridge axion"}, arp: nft.Table{Run: run, Name: "arp axion", Keep: true}}
 }
 
 // Name implements engine.Feature.
@@ -148,19 +151,24 @@ func (f *Feature) Check(ctx context.Context, c *config.Node) error {
 			return explainBridges(err)
 		}
 	}
-	return f.table.Check(ctx, Render(c))
+	return errors.Join(f.checkARP(ctx, c), f.table.Check(ctx, Render(c)))
 }
 
 // Apply implements engine.Feature.
 func (f *Feature) Apply(ctx context.Context, c *config.Node) error {
+	arp, errARP := f.applyARP(ctx, c)
 	text, filters := render(c)
+	if i := slices.IndexFunc(filters, func(x Filter) bool { return x.Name == ControlPlane }); i >= 0 && arp {
+		filters[i].Terms = append(filters[i].Terms, Term{Name: arpTerm, Action: "discard", Limit: arpRate},
+			Term{Name: queryTerm, Action: "discard", Limit: c.Get("firewall", ControlPlane).Int("arp-query-rate", queryRate)})
+	}
 	err := f.table.Load(ctx, text)
 	if err == nil {
 		f.mu.Lock()
 		f.filters = filters
 		f.mu.Unlock()
 	}
-	return errors.Join(err, f.applyBridges(ctx, c))
+	return errors.Join(err, errARP, f.applyBridges(ctx, c))
 }
 
 // Render writes the content of the table.
@@ -446,16 +454,20 @@ type Term struct {
 // Rules implements api.Firewall.
 func (f *Feature) Rules(ctx context.Context) (string, error) {
 	out, err := f.table.List(ctx)
-	if err != nil || !f.bridges.Loaded() {
-		return out, err
+	for _, t := range []*nft.Table{&f.bridges, &f.arp} {
+		if err != nil || !t.Loaded() {
+			continue
+		}
+		var more string
+		more, err = t.List(ctx)
+		out += more
 	}
-	bridges, err := f.bridges.List(ctx)
-	return out + bridges, err
+	return out, err
 }
 
 // Filters lists what is in use now, with the counters.
 func (f *Feature) Filters(ctx context.Context) ([]Filter, error) {
-	l, err := f.table.Counters(ctx)
+	l, err := f.table.Counters(ctx) // also those for ARP, in the table of the same name
 	if err != nil {
 		return nil, err
 	}

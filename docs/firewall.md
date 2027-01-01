@@ -7,6 +7,7 @@ All statements are in the [reference](reference/configuration.md#firewall).
 * [Filters](#filters): terms, and where they apply
 * [Source addresses that cannot be right](#source-addresses-that-cannot-be-right): drop forged packets
 * [State](#state): counters, and what was dropped
+* [Scans of your networks](#scans-of-your-networks): ARP, and addresses that nobody uses
 * [Under attack](#under-attack): what helps
 
 ## What is protected without any configuration
@@ -20,7 +21,9 @@ filter:
 | BGP and BFD from anyone else | Dropped |
 | Connections that are open | Accepted |
 | New connections to SSH, API, metrics | 20 per second and source, with IPv6 per /64 |
-| Neighbor discovery (IPv6) | 1000 per second, dropped if it comes from another network |
+| ARP (IPv4) | 10000 requests and 10000 replies per second from each interface, and as many that are not broadcasts |
+| ARP requests of the router itself, for hosts it has not heard of | 100 per second into each network, and 1000 at once |
+| Neighbor discovery (IPv6) | 1000 questions and 1000 answers per second, dropped if they come from another network |
 | Other ICMP | 200 per second |
 | WireGuard | Accepted, it protects itself. Dropped if it comes from another routing instance than that of the tunnel |
 | Questions to the [DNS servers](dns.md) of this router | 5000 per second |
@@ -276,7 +279,50 @@ TO-ROUTER (input)
 ```
 
 `(default)` is what no term has decided on. A filter that is used in two places counts
-both together. A commit that changes the firewall sets all counters to zero.
+both together. A commit that changes the firewall sets all counters to
+zero, except those of ARP.
+
+## Scans of your networks
+
+Public networks are scanned all the time. For each address that nobody uses, the router asks
+with ARP or neighbor discovery for three seconds, and remembers that it does. While its table is
+full, hosts that exist are found late.
+
+So that nobody can make the router fill a network with broadcasts, it only sends 100 ARP requests
+per second into each network for hosts that it has not heard of. Change that with
+`firewall control-plane arp-query-rate`. Who has sent anything with ARP is known for six hours,
+up to 16384 hosts, and requests for them are not limited. Most hosts ask for their router first.
+One that has not sent anything for so long may be found late during a scan. `show firewall` counts the requests that were not
+sent as `arp-for-unknown-hosts`. There is no such limit with IPv6, where questions are
+multicasts that reach few hosts.
+
+The table grows with the memory: 4096 addresses each for IPv4 and IPv6 with up to 256 MB, 16384
+with 1 GB and 65536 with 4 GB. In a container, it is the one of the host. `show neighbors` has
+what is in it.
+
+If you use only a part of a network, configure only that part on the interface, and discard the
+rest. Scans of the rest then end in the router, without a question and without an entry:
+
+```axion
+interfaces {
+    eth1 {
+        family inet {
+            address 203.0.113.1/26;
+        }
+    }
+}
+routing-options {
+    static {
+        203.0.113.0/24 {
+            discard;
+        }
+    }
+}
+```
+
+The route with the longer prefix wins, so hosts in `203.0.113.0/26` are reached as before. This
+matters most with IPv6: a /64 has more addresses than any table. A `forward` filter that only
+lets in packets for addresses in use has the same effect.
 
 ## Under attack
 
