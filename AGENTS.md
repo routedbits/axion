@@ -128,3 +128,5 @@ before a change that crosses packages.
   images that all routers accept.
 * Run integration tests outside of the container; they change the network.
 * Edit `docs/reference` by hand.
+* Copy code, help, documentation, examples or output of other products, also not from memory.
+  Write your own. For open source with a fitting license, see [CONTRIBUTING.md](CONTRIBUTING.md).
