@@ -38,10 +38,28 @@ func whole[T any](list func() ([]T, error)) (out []T, err error) {
 	}
 }
 
+// perFamily makes a list for IPv4 and one for IPv6. If the kernel makes both at once, it forgets
+// in between that something was missing in the first one.
+func perFamily[T any](list func(family int) ([]T, error)) (out []T, err error) {
+	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
+		l, err := whole(func() ([]T, error) { return list(family) })
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l...)
+	}
+	return out, nil
+}
+
+// listAddresses lists those of an interface, or all if it is nil.
+func listAddresses(l netlink.Link) ([]netlink.Addr, error) {
+	return perFamily(func(family int) ([]netlink.Addr, error) { return netlink.AddrList(l, family) })
+}
+
 // Addresses lists all addresses of this machine. The function of the standard library does not
 // tell if some are missing.
 func Addresses() ([]netip.Addr, error) {
-	list, err := whole(func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
+	list, err := listAddresses(nil)
 	if err != nil {
 		return nil, fmt.Errorf("list addresses: %w", err)
 	}
@@ -117,7 +135,7 @@ func (Kernel) Links() ([]Link, error) {
 			}
 			link.Hardware = h
 		}
-		addrs, err := whole(func() ([]netlink.Addr, error) { return netlink.AddrList(l, netlink.FAMILY_ALL) })
+		addrs, err := listAddresses(l)
 		if err != nil {
 			return nil, fmt.Errorf("list addresses of %s: %w", a.Name, err)
 		}

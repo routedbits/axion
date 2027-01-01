@@ -132,7 +132,9 @@ func TestServers(t *testing.T) {
 	}
 }
 
-// TestElsewhereDuringChanges: an address of ours is known, also while others come and go.
+// TestElsewhereDuringChanges: an address of ours is known, also while others come and go. The
+// kernel needs several messages for so many. One that is the last of IPv4 was missed if it moved
+// from one message to the next, which depends on their number.
 func TestElsewhereDuringChanges(t *testing.T) {
 	testutil.RequireNamespace(t)
 	check := func(err error) {
@@ -142,28 +144,39 @@ func TestElsewhereDuringChanges(t *testing.T) {
 		}
 	}
 	k := netif.Kernel{}
-	check(k.Create("dum79", netif.Dummy))
-	defer func() { _ = k.Delete("dum79") }()
-	for i := range 200 { // the kernel needs several messages for so many
-		check(k.AddAddress("dum79", netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 9, 79, byte(i)}), 32)))
-	}
-	var done atomic.Bool
-	var changes sync.WaitGroup
-	changes.Go(func() {
-		for !done.Load() {
-			for i := range 100 { // those that others follow
-				a := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 9, 79, byte(i)}), 32)
-				_ = k.DelAddress("dum79", a)
-				_ = k.AddAddress("dum79", a)
-				time.Sleep(time.Millisecond) // others do this at the same time
+	for number := 43; number <= 47; number++ {
+		check(k.Create("dum79", netif.Dummy))
+		check(k.SetUp("dum79", true))
+		for _, a := range []string{"10.9.78.1/24", "10.9.78.2/24"} {
+			check(k.AddAddress("dum79", netip.MustParsePrefix(a)))
+		}
+		other := func(i int) netip.Prefix {
+			return netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 9, 79, byte(i % number)}), 32)
+		}
+		for i := range number {
+			check(k.AddAddress("dum79", other(i)))
+		}
+		var done atomic.Bool
+		var changes sync.WaitGroup
+		changes.Go(func() {
+			for i := 0; !done.Load(); i++ {
+				_ = k.DelAddress("dum79", other(i))
+				time.Sleep(300 * time.Microsecond)
+				_ = k.AddAddress("dum79", other(i))
+				time.Sleep(300 * time.Microsecond)
+			}
+		})
+		missed, calls := 0, 0
+		for start := time.Now(); time.Since(start) < 500*time.Millisecond; calls++ {
+			if err := elsewhere("10.9.78.2:443"); !errors.Is(err, ErrInternal) {
+				missed++
 			}
 		}
-	})
-	defer changes.Wait()
-	defer done.Store(true)
-	for range 5000 {
-		if err := elsewhere("10.9.79.150:443"); !errors.Is(err, ErrInternal) {
-			t.Fatalf("it is ours: %v", err)
+		done.Store(true)
+		changes.Wait()
+		check(k.Delete("dum79"))
+		if missed > 0 {
+			t.Errorf("with %d others, it was not ours in %d of %d calls", number, missed, calls)
 		}
 	}
 }
