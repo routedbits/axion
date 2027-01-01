@@ -28,7 +28,7 @@ var neighborStates = map[int]string{
 
 // Neighbors lists the hosts that the kernel knows.
 func (k Kernel) Neighbors() ([]Neighbor, error) {
-	links, err := netlink.LinkList()
+	links, err := whole(netlink.LinkList)
 	if err != nil {
 		return nil, fmt.Errorf("list interfaces: %w", err)
 	}
@@ -41,7 +41,7 @@ func (k Kernel) Neighbors() ([]Neighbor, error) {
 		if k := kindOf(l); k != Ethernet && k != L2TP && k != VXLAN && k != Bundle && k != Bridge {
 			continue
 		}
-		list, err := netlink.NeighList(l.Attrs().Index, netlink.FAMILY_ALL)
+		list, err := perFamily(func(family int) ([]netlink.Neigh, error) { return netlink.NeighList(l.Attrs().Index, family) })
 		if err != nil {
 			return nil, fmt.Errorf("list neighbors: %w", err)
 		}

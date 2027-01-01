@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -227,6 +229,28 @@ func TestOperations(t *testing.T) {
 		}
 	})
 
+	t.Run("sflow", func(t *testing.T) {
+		collector, err := net.ListenPacket("udp", "127.0.0.1:0")
+		check(t, err)
+		defer func() { _ = collector.Close() }()
+		_, port, _ := net.SplitHostPort(collector.LocalAddr().String())
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("telemetry { sflow { agent-address 192.0.2.1; collector host { address 10.0.2.2; port "+port+"; } interface eth0 { sample-rate 10; } } }")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		for range 30 { // the traffic
+			check(t, c.Do(ctx, "GET", "/v1/logs", nil, nil, nil))
+		}
+		check(t, collector.SetReadDeadline(time.Now().Add(patience)))
+		b := make([]byte, 2000)
+		for samples := false; !samples; { // the first may only have counters
+			n, _, err := collector.ReadFrom(b)
+			if err != nil {
+				out, _ := ssh.run(nil, "show sflow")
+				t.Fatalf("no samples: %v\n%s", err, out)
+			}
+			samples = n > 200 && bytes.HasPrefix(b, []byte{0, 0, 0, 5, 0, 0, 0, 1, 192, 0, 2, 1})
+		}
+	})
+
 	t.Run("services recover", func(t *testing.T) {
 		check(t, c.Do(ctx, "POST", "/v1/services/bird/restart", nil, nil, nil))
 		restarted := func(name string, want int) {
@@ -255,6 +279,25 @@ func TestOperations(t *testing.T) {
 		check(t, err)
 		if len(l) == 0 {
 			t.Error("the log is empty")
+		}
+	})
+
+	t.Run("offloads", func(t *testing.T) {
+		before, err := ssh.run(nil, "show interfaces eth1 offload")
+		check(t, err)
+		if !strings.Contains(before, "GRO on") || !strings.Contains(before, "Interrupts") {
+			t.Fatalf("unexpected defaults:\n%s", before)
+		}
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("interfaces { eth1 { offload { no-receive-merge; ring-size 128; } } }")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		ssh.eventually(t, "show interfaces eth1 offload", "GRO off")
+		ssh.eventually(t, "show interfaces eth1 offload", "128 of")
+		ssh.eventually(t, "ping 192.0.2.2 instance red count 2 size 1400", "2 received")
+		check(t, c.Load(ctx, "set", "merge", strings.NewReader("delete interfaces eth1 offload")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+		ring := regexp.MustCompile(`Ring size.*`)
+		if after, _ := ssh.run(nil, "show interfaces eth1 offload"); !strings.Contains(after, "GRO on") || ring.FindString(after) != ring.FindString(before) {
+			t.Errorf("the defaults are not back:\n%s\n%s", before, after)
 		}
 	})
 

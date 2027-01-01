@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cgi"
@@ -609,4 +610,133 @@ func TestOwnDirectoryIsRecognized(t *testing.T) {
 	change(t, clone(t, dir), "edge1/axion.conf", "by hand")
 	r.save("jo", "later", "later")
 	r.wait(t, "changed by hand", failed(ErrForeign.Error()))
+}
+
+// zones are files of a router, with their versions.
+type zones map[string][]string
+
+func (z zones) list() (out []File, err error) {
+	for path, l := range z {
+		out = append(out, File{Path: path, Name: filepath.Base(path), SHA256: sum(l[0]), User: "automation", Time: time.Unix(1767000100, 0), Note: "by automation", Read: func(n int) (string, error) {
+			if n >= len(l) {
+				return "", os.ErrNotExist
+			}
+			return l[n], nil
+		}})
+	}
+	return out, nil
+}
+
+// TestFiles: what belongs to a router beside the configuration follows all changes of it.
+func TestFiles(t *testing.T) {
+	dir := repo(t)
+	srv := overHTTPS(t, dir, "")
+	r := newRig(t)
+	r.transport = srv.Client().Transport
+	var mu sync.Mutex
+	z := zones{}
+	r.Files = func() ([]File, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(z).list()
+	}
+	set := func(path string, versions ...string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if z[path] = versions; versions == nil {
+			delete(z, path)
+		}
+	}
+	show := func(path, want string) {
+		t.Helper()
+		if got := git(t, dir, "show", "main:edge1/"+path); got != want {
+			t.Errorf("%s: %q instead of %q", path, got, want)
+		}
+	}
+	log := func(n int, want string) {
+		t.Helper()
+		if got := git(t, dir, "log", "--format=%an|%s", fmt.Sprint("-", n), "main"); got != want {
+			t.Errorf("log: %s", got)
+		}
+	}
+	d := Destination{Name: "x", URL: srv.URL + "/routers.git", Branch: "main", Directory: "edge1", Hostname: "edge1", IncludeZones: true}
+	r.save("jo", "one", "one")
+	set("dns/ns1/example.net", "first")
+	set("dns/ns1.a/example.net", "other")
+	r.Configure([]Destination{d})
+	r.start(t)
+	r.wait(t, "first", all)
+	if got := files(t, dir); got != "edge1/axion.conf edge1/dns/ns1.a/example.net edge1/dns/ns1/example.net" {
+		t.Error(got)
+	}
+	log(2, "automation|edge1: 2 files\njo|edge1: one\n")
+
+	// Each changes alone.
+	set("dns/ns1/example.net", "second", "first")
+	r.Saved()
+	r.wait(t, "a file", all)
+	show("dns/ns1/example.net", "second")
+	r.save("jo", "two", "two")
+	r.wait(t, "a configuration", all)
+	show("dns/ns1/example.net", "second")
+	log(2, "jo|edge1: two\nautomation|edge1: example.net\n")
+	set("dns/ns1.a/example.net")
+	r.Saved()
+	r.wait(t, "one less", all)
+	if got := files(t, dir); got != "edge1/axion.conf edge1/dns/ns1/example.net" {
+		t.Error(got)
+	}
+
+	// A router that has forgotten everything recognizes an earlier version.
+	r.Configure(nil)
+	set("dns/ns1/example.net", "third", "second", "first")
+	d.Name = "y"
+	r.Configure([]Destination{d})
+	r.wait(t, "another name", all)
+	show("dns/ns1/example.net", "third")
+
+	// A change by hand is not replaced without permission, and then completely.
+	work := clone(t, dir)
+	change(t, work, "edge1/dns/ns1/example.net", "by hand")
+	set("dns/ns1/example.net", "fourth", "third")
+	r.Saved()
+	if s := r.wait(t, "by hand", failed(ErrForeign.Error())); s.Waiting != 0 || s.WaitingFiles != 1 {
+		t.Errorf("%+v", s)
+	}
+	show("dns/ns1/example.net", "by hand")
+	if err := r.Push("y", true); err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t, "adopted", all)
+	show("dns/ns1/example.net", "fourth")
+	show("axion.conf", "two")
+
+	// More than goes at once, and it is there again if somebody has deleted the branch.
+	for i := range 4 {
+		b := make([]byte, maxBatch*3/4)
+		_, _ = rand.Read(b)
+		set(fmt.Sprintf("dns/ns2/zone%d", i), fmt.Sprintf("%x", b))
+	}
+	git(t, dir, "update-ref", "-d", "refs/heads/main")
+	r.Saved()
+	r.wait(t, "many", all)
+	if got := strings.Count(files(t, dir), "edge1/"); got != 6 {
+		t.Error(files(t, dir))
+	}
+	if n := strings.Count(git(t, dir, "log", "--format=%s", "main"), "\n"); n < 3 { // the configuration, and files in two or three parts
+		t.Errorf("%d commits", n)
+	}
+	git(t, dir, "fsck", "--strict")
+}
+
+// TestDamagedFiles: a backup does not lose what the router cannot read any more.
+func TestDamagedFiles(t *testing.T) {
+	s := state{Files: map[string]string{"damaged": "1", "same": "2", "other": "3", "gone": "4"}}
+	changed, gone := s.changes(listing{true, []File{{Path: "damaged"}, {Path: "same", SHA256: "2"}, {Path: "other", SHA256: "5"}}})
+	if len(changed) != 1 || changed[0].Path != "other" || !slices.Equal(gone, []string{"gone"}) {
+		t.Errorf("%v, %v", changed, gone)
+	}
+	if changed, gone = s.changes(listing{}); len(changed)+len(gone) > 0 {
+		t.Errorf("unknown files: %v, %v", changed, gone)
+	}
 }

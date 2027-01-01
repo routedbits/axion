@@ -3,7 +3,6 @@ package netif
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +22,7 @@ func TestWatchCards(t *testing.T) {
 	go func() {
 		ended <- WatchCards(ctx, func(n []string) {
 			// Tests of other packages make cards in the meantime.
-			n = slices.DeleteFunc(slices.Clone(n), func(name string) bool { return !strings.HasPrefix(name, "eth5") })
+			n = slices.DeleteFunc(slices.Clone(n), func(name string) bool { return name < "eth50" || name > "eth54" })
 			if len(n) > 0 {
 				got <- n
 			}

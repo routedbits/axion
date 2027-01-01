@@ -14,6 +14,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // TestBundle connects two routers by two cables and cuts one, without either of them losing
@@ -36,7 +37,8 @@ interfaces { bond0 {
 routing-instances { red { interface bond0.5; } }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
 protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
-  neighbor 192.0.2.%[2]d { family inet; } neighbor 2001:db8::%[2]d { family inet6; } } } }
+  neighbor 192.0.2.%[2]d { family inet; } neighbor 2001:db8::%[2]d { family inet6; } } }
+  vrrp { interface bond0.5 { group 1 { virtual-address 198.51.100.9; } } } }
 `
 	var routers []*client.Client
 	commit := func(c *client.Client, text string) {
@@ -84,7 +86,23 @@ protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
 			return n == want
 		}
 	}
+	// shared tells who has the address of the gateway, and how often that has changed.
+	shared := func() (states string) {
+		for _, c := range routers {
+			l, err := client.Get[[]vrrp.Status](ctx, c, "/v1/vrrp", nil)
+			check(t, err)
+			for _, s := range l {
+				states += fmt.Sprint(s.State, " ", s.Changes, " ")
+			}
+		}
+		return states
+	}
 	until("both members work", active(2))
+	until("one gateway", func() bool {
+		s := shared()
+		return strings.Count(s, "active") == 1 && strings.Count(s, "standby") == 1
+	})
+	gateway := shared()
 	until("BGP", func() bool { n, _ := sessions(); return n == 2 })
 	_, before := sessions()
 
@@ -94,6 +112,9 @@ protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
 	time.Sleep(12 * time.Second) // longer than BGP waits
 	if n, after := sessions(); n != 2 || after != before {
 		t.Errorf("the sessions did not survive: %d, %s, %s", n, before, after)
+	}
+	if s := shared(); s != gateway {
+		t.Errorf("the gateway has changed: %s, %s", gateway, s)
 	}
 	q.do("set_link", map[string]any{"name": "cable1", "up": true})
 	until("the member is back", active(2))

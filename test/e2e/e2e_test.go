@@ -401,7 +401,8 @@ func TestTwoRouters(t *testing.T) {
 	for range 3 {
 		old := pid()
 		check(t, r1.Do(ctx, "POST", "/v1/services/axion/restart", nil, nil, nil))
-		for end := time.Now().Add(patience); pid() == 0 || pid() == old; time.Sleep(200 * time.Millisecond) {
+		for end, now := time.Now().Add(patience), old; now == 0 || now == old; now = pid() {
+			time.Sleep(200 * time.Millisecond)
 			if time.Now().After(end) {
 				t.Fatal("the daemon does not come back")
 			}

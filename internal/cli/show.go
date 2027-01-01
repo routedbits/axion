@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
@@ -533,6 +534,14 @@ var wellKnown = map[string]string{
 	"65535:65281": "no-export", "65535:65282": "no-advertise", "65535:65283": "no-export-subconfed", "65535:65284": "no-peer",
 }
 
+// inactive is what the active route is better at, as seen from the one that is not.
+var inactive = map[string]string{
+	bird.ByPreference: "lower preference", bird.ByNextHop: "no route to the next hop", bird.ByStale: "stale, the neighbor is gone",
+	bird.ByLocalPreference: "lower local preference", bird.ByAIGP: "higher accumulated IGP metric", bird.ByPathLength: "longer AS path",
+	bird.ByOrigin: "worse origin", bird.ByMED: "higher MED", bird.ByExternal: "from an internal neighbor", bird.ByIGPMetric: "higher metric to the next hop",
+	bird.ByRouterID: "higher router ID", bird.ByClusterList: "longer cluster list", bird.ByAddress: "higher address of the neighbor",
+}
+
 func (s *Shell) routeDetail(r *bird.Route) {
 	state := "not active"
 	if r.Active {
@@ -551,7 +560,7 @@ func (s *Shell) routeDetail(r *bird.Route) {
 		communities = append(communities, c)
 	}
 	path, atomic := r.ASPath, ""
-	if n := len(strings.Fields(path)); n > 0 && !strings.ContainsAny(path, "{(") {
+	if n := len(strings.Fields(path)); n > 0 && !strings.ContainsAny(path, "{(") && !strings.HasSuffix(path, bird.Cut) {
 		path = fmt.Sprintf("%s (length %d)", path, n)
 	} else if path == "" && r.Protocol == "BGP" {
 		path = "empty, from this AS"
@@ -560,9 +569,9 @@ func (s *Shell) routeDetail(r *bird.Route) {
 		atomic = "yes"
 	}
 	s.facts([][2]string{
-		{"Type", r.Type}, {"Next hop", strings.Join(r.NextHops, ", ")}, {"Preference", strconv.Itoa(r.Preference)}, {"Received from", r.From},
+		{"Inactive reason", inactive[r.InactiveReason]}, {"Type", r.Type}, {"Next hop", strings.Join(r.NextHops, ", ")}, {"Preference", strconv.Itoa(r.Preference)}, {"Received from", r.From},
 		{"BGP next hop", r.BGPNextHop}, {"Resolved via", r.ResolvedVia}, {"Metric to it", r.IGPMetric},
-		{"AS path", path}, {"Origin", r.Origin}, {"Local preference", r.LocalPref}, {"MED", r.MED},
+		{"AS path", path}, {"RPKI", r.RPKI}, {"Origin", r.Origin}, {"Local preference", r.LocalPref}, {"MED", r.MED},
 		{"Communities", strings.Join(communities, ", ")}, {"Extended communities", strings.Join(strings.Fields(r.ExtendedCommunities), ", ")},
 		{"Originator ID", r.OriginatorID}, {"Cluster list", r.ClusterList}, {"Aggregator", r.Aggregator}, {"Atomic aggregate", atomic},
 		{"Only to customer", r.OnlyToCustomer}, {"Accumulated IGP metric", r.AIGP}, {"Also", strings.Join(r.Other, "; ")},
@@ -806,6 +815,31 @@ func showDHCP(s *Shell, ctx context.Context) error {
 					dns = append(dns, a.String())
 				}
 				row(x.Interface, cmp.Or(x.Instance, "default"), x.Address, gateway, cmp.Or(strings.Join(dns, " "), "-"), cmp.Or(x.Server, "-"), duration(time.Until(x.Expires)))
+			}
+		})
+	})
+}
+
+func showDHCPRelay(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]dhcprelay.Status](ctx, s.Client, "/v1/dhcp/relay", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		if len(l) == 0 {
+			s.printf("No relay is configured.\n")
+			return
+		}
+		s.table(func(row func(...any)) {
+			row("Interface", "Server", "Requests", "Replies", "Failed", optional(1, "Dropped"), optional(2, "Instance"))
+			for _, x := range l {
+				for i, a := range x.Servers {
+					if i == 0 {
+						row(x.Interface, a, x.Requests, x.Replies, x.Failed, x.Dropped, cmp.Or(x.Instance, "default"))
+					} else {
+						row("", a, "", "", "", "", "")
+					}
+				}
 			}
 		})
 	})

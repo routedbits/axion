@@ -426,6 +426,64 @@ system {
   such a backup, set them again. `include-secrets` stores them too: only use it
   with a private repository, as git never forgets.
 
+### Contents of zones
+
+With `include-zones`, the directory of a [DNS server](dns.md) also has the contents of its
+zones, exactly as they were sent:
+
+```axion
+system {
+    host-name edge1;
+    backup {
+        internal {
+            url https://git.example.net/network/routers.git;
+            password "access token";
+            include-zones;
+        }
+    }
+}
+dns {
+    server ns1 {
+        address 198.51.100.1;
+        zone example.net;
+        zone 0/25.2.0.192.in-addr.arpa;
+    }
+}
+interfaces {
+    eth0 {
+        family inet {
+            address 198.51.100.1/24;
+        }
+    }
+}
+```
+
+```
+edge1/axion.conf
+edge1/dns/ns1/example.net
+edge1/dns/ns1/0+25.2.0.192.in-addr.arpa
+```
+
+* **The repository must be private if the names in the zones are.** Git never forgets them.
+  Private keys are in the configuration only, where they are left out like all secrets.
+* A push follows each change, with the user who has made it. If a zone changes several times
+  while the server cannot be reached, only the last contents arrive.
+* Zones that are not configured any more stay until `request dns delete`. Contents that are
+  damaged on the disk never replace those in the repository.
+* If somebody else has changed a zone in the repository, or the router has forgotten what it
+  pushed and does not have these contents any more, **configurations wait too**, until you
+  allow it with `adopt`.
+* Without `include-zones`, the router does not touch the directory `dns` in its own. So if you
+  remove the statement, the last copies stay there; delete them yourself. `adopt`
+  only replaces them if the router does not recognize the rest of the directory.
+
+To restore a router, load its `axion.conf`, set the passwords and keys again and commit. Then
+send each zone with [`request dns load` or the API](dns.md): the files are what these expect.
+Until all zones are there, the backup reports that somebody else has changed the directory. Do
+not use `adopt` before, as it removes the other zones from the branch.
+
+### Access
+
 With **ssh** the router uses a key of its own. `show system backup` prints it;
 allow it to read and write, on GitHub under *Settings, Deploy keys*. Without `host-key`,
 the error message tells the key of the server: compare it with the one that the
@@ -582,9 +640,83 @@ telemetry {
 | `axion_bgp_session_up == 0` | A session is down |
 | `rate(axion_interface_errors_total[5m]) > 0` | Errors on an interface |
 | `axion_pluggable_state > 0` | Light, bias, temperature or voltage of a module is beyond its limits: 1 warning, 2 alarm |
+| `axion_dns_up == 0` | A DNS server does not answer |
+| `axion_dns_signatures_expiry_seconds - time() < 5 * 86400` | Signatures of a zone were not renewed |
 | `axion_gateway_up == 0` | The gateway of a static route does not answer |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
 | `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
-| `axion_backup_success == 0` | The configuration cannot be pushed to git |
+| `axion_backup_success == 0` | The configuration, or contents of zones, cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service or a part of the daemon failed |
+
+## Who uses the bandwidth
+
+With sFlow, the router sends samples of packets to a collector, which shows the addresses,
+networks and protocols behind the traffic. Collectors are for example
+[Akvorado](https://github.com/akvorado/akvorado), ntopng and pmacct.
+
+```axion
+interfaces {
+    eth0 {
+        description "Internet";
+        family inet {
+            address 192.0.2.2/30;
+        }
+    }
+}
+telemetry {
+    sflow {
+        sample-rate 1000;
+        agent-address 192.0.2.2;
+        collector flows {
+            address 198.51.100.20;
+        }
+        interface eth0;
+    }
+}
+```
+
+One of 1000 packets, chosen at random, is sent: its first 128 bytes, its length and the
+interface. The collector multiplies. Every 30 seconds, the counters of these interfaces
+follow.
+
+* **On a router with one uplink**, sample only that, as above. It sees what arrives and what
+  leaves.
+* **To see all traffic**, sample all interfaces with `direction incoming`. Each packet is then
+  counted once. With both directions, or with a unit and the card below it, it would be counted
+  twice.
+* **The rate:** 1000 is good up to about 1 Gbit/s. Use 10000 for 10 Gbit/s and more, and 100
+  for a slow line. Large flows are accurate with any rate, small ones may not be seen.
+* `agent-address` is how the collector knows this router. Without it, this is the address that
+  the first connection to a collector came from, until the configuration changes.
+* A collector can be in a [routing instance](vrf.md): `routing-instance mgmt`. There can be up
+  to four.
+
+**The samples are not encrypted.** They show who talks to whom, and the beginning of what is
+not encrypted itself. If you sample a WireGuard interface, this is the beginning of what the
+tunnel protects. Use a network for management or a tunnel, if the collector is elsewhere.
+
+`show sflow` tells what was sent, and by which number a collector knows an interface:
+
+```
+admin@edge1> show sflow
+Agent address: 192.0.2.2
+Lost samples:  0
+
+Interface  Index  Rate    Samples
+eth0       2      1/1000  81,234
+
+Collector flows
+  Address:   198.51.100.20:6343
+  Datagrams: 13,539 sent, 0 failed
+```
+
+* Nothing is stored for each connection, so an attack does not use up the memory. At most
+  5000 packets per second are sampled. The others are in `Lost samples`, and the collector
+  learns their number. Use a higher `sample-rate` if this happens all the time.
+* Network cards and the kernel join packets of one connection to large ones. They count as one
+  packet, so the number of bytes is right, and the number of packets may be too low.
+* The length is what the packet says. If that is a lie, it is at most wrong by a factor of two.
+* Samples have no AS numbers and next hops. Collectors find them from a BGP session or a
+  database.
+* `telemetry` sends the rest: [logs](#logs) and [metrics](#metrics).

@@ -4,16 +4,19 @@ package collector
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // Sources is where the state comes from.
@@ -28,7 +31,12 @@ type Sources struct {
 	Clock        api.Clock
 	CPU          api.CPU
 	Gateways     api.Gateways
+	Maintenance  api.Maintenance
+	DHCPRelay    api.DHCPRelay
 	LLDP         api.LLDP
+	DNS          api.DNS
+	VRRP         api.VRRP
+	SFlow        api.SFlow
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -64,7 +72,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"dns", s.dns}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -141,6 +149,13 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		if q := x.Shaping; q != nil {
 			m.Add("axion_interface_shaping_bits_per_second", metrics.Gauge, "Limit of what is sent", float64(q.Rate), labels...)
 			m.Add("axion_interface_shaping_dropped_total", metrics.Counter, "Packets dropped to keep the limit", float64(q.Dropped), labels...)
+			for _, c := range q.Classes {
+				labels := append(slices.Clone(labels), "class", c.Name)
+				m.Add("axion_interface_class_packets_total", metrics.Counter, "Packets for the queue by class, with those dropped", float64(c.Packets), labels...)
+				m.Add("axion_interface_class_bytes_total", metrics.Counter, "Bytes for the queue by class, with those dropped", float64(c.Bytes), labels...)
+				m.Add("axion_interface_class_dropped_total", metrics.Counter, "Packets dropped to keep the limit, by class", float64(c.Dropped), labels...)
+				m.Add("axion_interface_class_delay_seconds", metrics.Gauge, "Time in the queue, average of the last packets that were sent", c.Delay.Seconds(), labels...)
+			}
 		}
 		m.Add("axion_interface_carrier_changes_total", metrics.Counter, "How often the link went up or down", float64(x.CarrierChanges), labels...)
 		for _, c := range []struct {
@@ -149,6 +164,7 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}{
 			{"bytes", "Transferred bytes", x.RxBytes, x.TxBytes}, {"packets", "Transferred packets", x.RxPackets, x.TxPackets},
 			{"errors", "Damaged packets", x.RxErrors, x.TxErrors}, {"drops", "Dropped packets", x.RxDropped, x.TxDropped},
+			{"overruns", "Packets lost because the network card or its queue was full", x.RxOverrun, x.TxOverrun},
 		} {
 			name := "axion_interface_" + c.name + "_total"
 			m.Add(name, metrics.Counter, c.help, float64(c.rx), append(labels, "direction", "in")...)
@@ -172,6 +188,20 @@ func (s Sources) memory(_ context.Context, m *metrics.Set) error {
 	st := s.Memory.Status()
 	m.Add("axion_memory_stalled_ratio", metrics.Gauge, "Share of the last ten seconds in which nothing could run for want of memory", st.Stalled/100)
 	m.Add("axion_bgp_held", metrics.Gauge, "Whether BGP and RPKI are stopped for want of memory", boolean(!st.HeldUntil.IsZero()))
+	return nil
+}
+
+func (s Sources) maintenance(_ context.Context, m *metrics.Set) error {
+	const name, help = "axion_maintenance", "Whether the router, or a BGP neighbor, is out of service for maintenance"
+	router := false
+	for _, w := range s.Maintenance.Work() {
+		if w.Neighbor == "" {
+			router = true
+			continue
+		}
+		m.Add(name, metrics.Gauge, help, 1, "instance", instance(w.Instance), "neighbor", w.Neighbor)
+	}
+	m.Add(name, metrics.Gauge, help, boolean(router), "instance", "", "neighbor", "")
 	return nil
 }
 
@@ -200,6 +230,50 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	return nil
 }
 
+func (s Sources) dhcpRelay(_ context.Context, m *metrics.Set) error {
+	for _, r := range s.DHCPRelay.Status() {
+		for _, n := range []struct {
+			kind  string
+			count uint64
+		}{{"request", r.Requests}, {"reply", r.Replies}, {"dropped", r.Dropped}, {"failed", r.Failed}} {
+			m.Add("axion_dhcp_relay_messages_total", metrics.Counter, "Messages between hosts and DHCP servers", float64(n.count), "interface", r.Interface, "family", r.Family, "kind", n.kind)
+		}
+	}
+	return nil
+}
+
+func (s Sources) vrrp(_ context.Context, m *metrics.Set) error {
+	for _, g := range s.VRRP.Status() {
+		labels := []string{"interface", g.Interface, "group", strconv.Itoa(g.Group), "family", g.Family}
+		for _, state := range []string{vrrp.Active, vrrp.Standby, vrrp.Down} {
+			v := 0.
+			if g.State == state {
+				v = 1
+			}
+			m.Add("axion_vrrp_state", metrics.Gauge, "1 for the state of this router in a group", v, append([]string{"state", state}, labels...)...)
+		}
+		m.Add("axion_vrrp_priority", metrics.Gauge, "Priority, lowered by what is missing", float64(g.Priority), labels...)
+		m.Add("axion_vrrp_changes_total", metrics.Counter, "Changes of the state", float64(g.Changes), labels...)
+	}
+	return nil
+}
+
+func (s Sources) sflow(_ context.Context, m *metrics.Set) error {
+	st := s.SFlow.Status()
+	if len(st.Collectors) == 0 { // not configured
+		return nil
+	}
+	for _, i := range st.Interfaces {
+		m.Add("axion_sflow_samples_total", metrics.Counter, "Packets that were sampled for sFlow", float64(i.Samples), "interface", i.Name)
+	}
+	m.Add("axion_sflow_lost_samples_total", metrics.Counter, "Samples that were lost, as there were too many", float64(st.Lost))
+	for _, c := range st.Collectors {
+		m.Add("axion_sflow_datagrams_total", metrics.Counter, "Datagrams sent to a collector", float64(c.Datagrams), "collector", c.Name)
+		m.Add("axion_sflow_failed_datagrams_total", metrics.Counter, "Datagrams that could not be sent", float64(c.Failed), "collector", c.Name)
+	}
+	return nil
+}
+
 func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
 	// No names: strangers choose them, and each would be a new time series.
 	count, order := map[string]int{}, []string{}
@@ -210,6 +284,28 @@ func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
 	}
 	for _, name := range order {
 		m.Add("axion_lldp_neighbors", metrics.Gauge, "How many others this interface hears with LLDP", float64(count[name]), "interface", name)
+	}
+	return nil
+}
+
+func (s Sources) dns(_ context.Context, m *metrics.Set) error {
+	for _, srv := range s.DNS.Status().Servers {
+		labels := []string{"server", srv.Name}
+		m.Add("axion_dns_up", metrics.Gauge, "Whether the DNS server answers", boolean(srv.State == dns.Answering), labels...)
+		m.Add("axion_dns_announced", metrics.Gauge, "Whether the service addresses of the DNS server are in place", boolean(srv.Announced), labels...)
+		m.Add("axion_dns_failures_total", metrics.Counter, "How often the DNS server did not work", float64(srv.Failures), labels...)
+		for _, z := range srv.Zones {
+			labels := []string{"server", srv.Name, "zone", z.Name}
+			m.Add("axion_dns_zone_loaded", metrics.Gauge, "Whether the server answers with the newest contents of the zone", boolean(z.Loaded), labels...)
+			if z.Contents != nil {
+				m.Add("axion_dns_zone_contents_info", metrics.Gauge, "Checksum of the contents of the zone, as they were sent", 1, append(slices.Clone(labels), "sha256", z.Contents.SHA256)...)
+				m.Add("axion_dns_zone_changed_seconds", metrics.Gauge, "Unix time at which the contents of the zone were sent", float64(z.Contents.Time.Unix()), labels...)
+				m.Add("axion_dns_zone_edited_records", metrics.Gauge, "How many names and types of records were changed on this router since the whole zone was sent", float64(len(z.Contents.Edited)), labels...)
+			}
+			if !z.SignaturesUntil.IsZero() {
+				m.Add("axion_dns_signatures_expiry_seconds", metrics.Gauge, "Unix time at which the first signature of the zone expires", float64(z.SignaturesUntil.Unix()), labels...)
+			}
+		}
 	}
 	return nil
 }
@@ -231,6 +327,7 @@ func (s Sources) backups(_ context.Context, m *metrics.Set) error {
 	for _, b := range s.Backups.Status() {
 		m.Add("axion_backup_success", metrics.Gauge, "Whether the last push to a git repository worked", boolean(b.Error == ""), "backup", b.Name)
 		m.Add("axion_backup_waiting_commits", metrics.Gauge, "Saved configurations that are not pushed yet", float64(b.Waiting), "backup", b.Name)
+		m.Add("axion_backup_waiting_files", metrics.Gauge, "Contents of zones that are not pushed yet", float64(b.WaitingFiles), "backup", b.Name)
 	}
 	return nil
 }
@@ -343,6 +440,10 @@ func (s Sources) firewall(ctx context.Context, m *metrics.Set) error {
 		for _, t := range f.Terms {
 			m.Add("axion_firewall_packets_total", metrics.Counter, "Packets that matched a term", float64(t.Packets), "filter", f.Name, "term", t.Name)
 			m.Add("axion_firewall_bytes_total", metrics.Counter, "Bytes that matched a term", float64(t.Bytes), "filter", f.Name, "term", t.Name)
+			if t.MaximumRate > 0 {
+				m.Add("axion_firewall_excess_packets_total", metrics.Counter, "Packets dropped because their term has reached its maximum rate", float64(t.ExcessPackets), "filter", f.Name, "term", t.Name)
+				m.Add("axion_firewall_excess_bytes_total", metrics.Counter, "Bytes dropped because their term has reached its maximum rate", float64(t.ExcessBytes), "filter", f.Name, "term", t.Name)
+			}
 		}
 	}
 	return err

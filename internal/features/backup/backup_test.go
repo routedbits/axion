@@ -25,14 +25,14 @@ func TestApply(t *testing.T) {
 	f := Feature{Configure: func(l []backup.Destination) { got = l }}
 	c := parse(t, `routing-instances { mgmt; } system { host-name Edge1; backup {
   a { url https://git.example.net/x.git; password p; }
-  b { url git@git.example.net:x.git; branch routers/edge1; host-key "`+key+`"; include-secrets; routing-instance mgmt; } } }`)
+  b { url git@git.example.net:x.git; branch routers/edge1; host-key "`+key+`"; include-secrets; include-zones; routing-instance mgmt; } } }`)
 	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...))
 	if err := f.Apply(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
 	want := []backup.Destination{
 		{Name: "a", URL: "https://git.example.net/x.git", Branch: "main", Directory: "edge1", Password: "p", Hostname: "Edge1"},
-		{Name: "b", URL: "git@git.example.net:x.git", Branch: "routers/edge1", Directory: "edge1", HostKeys: []string{key}, IncludeSecrets: true, Instance: "mgmt", Hostname: "Edge1"},
+		{Name: "b", URL: "git@git.example.net:x.git", Branch: "routers/edge1", Directory: "edge1", HostKeys: []string{key}, IncludeSecrets: true, IncludeZones: true, Instance: "mgmt", Hostname: "Edge1"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

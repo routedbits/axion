@@ -24,7 +24,9 @@ const (
 
 // Link is the state of an interface.
 type Link struct {
-	Name      string         `json:"name"`
+	Name string `json:"name"`
+	// Index is the number that the kernel gives to it, until it is removed.
+	Index     int            `json:"index"`
 	Kind      string         `json:"kind"`
 	Up        bool           `json:"up"`      // administratively enabled
 	Carrier   bool           `json:"carrier"` // able to pass traffic
@@ -267,4 +269,9 @@ type Backend interface {
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
 	MACs() ([]LearnedMAC, error)
+	// SetOffloads changes what a network card does by itself. Whatever is not
+	// set returns to what it was before the first change.
+	SetOffloads(name string, o Offloads) error
+	// Offloading returns the state of it, for all cards without a name.
+	Offloading(name string) ([]Offloading, error)
 }

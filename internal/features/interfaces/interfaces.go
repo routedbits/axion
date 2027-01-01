@@ -15,6 +15,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
@@ -185,6 +186,16 @@ func onL2TP(name string) int {
 	return 0
 }
 
+// OuterDevices lists the devices that only exist to carry units with two tags.
+func OuterDevices(c *config.Node) (out []string) {
+	for _, i := range devices(c) {
+		if i.Node == nil {
+			out = append(out, i.Name)
+		}
+	}
+	return out
+}
+
 func outerTag(tags *config.Node) netif.OuterTag {
 	id, tagged := strings.CutPrefix(tags.Str("outer"), tpidDot1AD+".")
 	n, _ := strconv.Atoi(id) // valid by its type
@@ -278,6 +289,14 @@ func (Feature) Schema() []*schema.Node {
 			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN, bondN, bridgeN, l2tpN and vxlanN only)", Kind: schema.Leaf, Type: macType},
 			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
 			{Name: "duplex", Help: "Duplex mode for a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
+			{Name: "offload", Help: "What the network card does for the processors, if its defaults do not fit (ethN only)", Children: []*schema.Node{
+				{Name: "no-receive-checksum", Help: "Check the checksums of received packets with the processor", Kind: schema.Flag},
+				{Name: "no-transmit-checksum", Help: "Calculate the checksums of sent packets with the processor", Kind: schema.Flag},
+				{Name: "no-receive-merge", Help: "Do not join received packets of a connection (GRO, LRO)", Kind: schema.Flag},
+				{Name: "no-transmit-segmentation", Help: "Do not split large packets on sending (TSO, GSO)", Kind: schema.Flag},
+				{Name: "queues", Help: "Number of queues, which different processors serve (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(1, 1024)},
+				{Name: "ring-size", Help: "Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(16, 65536)},
+			}},
 			family,
 			{Name: "unit", Help: "Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN, bondN, bridgeN, l2tpN and vxlanN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
 				description,
@@ -358,7 +377,7 @@ func (Feature) Validate(c *config.Node) []error {
 			if i.Has("mac-address") && framedMTU(i) == 0 && kindOf(i.Name) != netif.Bundle && kindOf(i.Name) != netif.Bridge {
 				fail("mac-address is only possible on ethN, bondN, bridgeN, l2tpN and vxlanN interfaces")
 			}
-			for _, name := range []string{"speed", "duplex"} {
+			for _, name := range []string{"speed", "duplex", "offload"} {
 				if i.Has(name) {
 					fail("%s is only possible on ethN interfaces", name)
 				}
@@ -551,20 +570,22 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			note("routing-instances "+i.Name, f.Net.CreateInstance(i.Name))
 		}
 	}
+	links, err = f.dropServices(c, links)
+	note("dns", err)
 	note("tunnels", f.startOuters(c))
 	wanted, member := devices(c), members(c)
 	f.adopt(links, wanted, member, ports(c))
 	links = f.leave(links, member, ports(c), note)
 	// Those need their source address.
 	slices.SortStableFunc(wanted, func(a, b Interface) int { return cmp.Compare(onL2TP(a.Name), onL2TP(b.Name)) })
+	// The device of an outer tag takes those of the inner ones along.
+	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })
 	replace := func(name string) {
 		if f.StopDHCP != nil { // a client does not notice that its interface is a new one
 			note("dhcp", f.StopDHCP(func(i string) bool { return i == name || strings.HasPrefix(i, name+".") }))
 		}
 		note(name, f.Net.Delete(name))
 	}
-	// The device of an outer tag takes those of the inner ones along.
-	slices.SortStableFunc(links, func(a, b netif.Link) int { return depth(b) - depth(a) })
 
 	for _, l := range links {
 		if l.Kind == netif.Ethernet && member[l.Name] != "" {
@@ -613,6 +634,21 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	note("tunnels", f.finishOuters(c, len(errs) == 0))
 	note("dhcp", f.SetDHCP(Clients(c)))
 	return errors.Join(errs...)
+}
+
+// dropServices leaves the interfaces of DNS servers to those. Only if their routing
+// instance goes away, they go first: the kernel would move them to the default one, and
+// their addresses would be announced there.
+func (f Feature) dropServices(c *config.Node, links []netif.Link) (others []netif.Link, err error) {
+	var errs []error
+	for _, l := range links {
+		if l.Kind != netif.Dummy || !strings.HasPrefix(l.Name, dns.DevicePrefix) {
+			others = append(others, l)
+		} else if l.Instance != "" && c.Entry("routing-instances", l.Instance) == nil {
+			errs = append(errs, f.Net.Delete(l.Name))
+		}
+	}
+	return others, errors.Join(errs...)
 }
 
 // depth is 1 for VLANs with two tags, and negative for bundles, bridges and
@@ -681,6 +717,11 @@ func (f Feature) setMode(l netif.Link, speed, duplex string) error {
 	return nil
 }
 
+func offloads(i Interface) netif.Offloads {
+	n := i.Get("offload")
+	return netif.Offloads{NoRxChecksum: n.Has("no-receive-checksum"), NoTxChecksum: n.Has("no-transmit-checksum"), NoRxMerge: n.Has("no-receive-merge"), NoTxSegmentation: n.Has("no-transmit-segmentation"), Queues: n.Int("queues", 0), RingSize: n.Int("ring-size", 0)}
+}
+
 func (f Feature) shape(l netif.Link, rate string) error {
 	var want, have uint64
 	if rate != "" {
@@ -689,7 +730,8 @@ func (f Feature) shape(l netif.Link, rate string) error {
 	if l.Shaping != nil {
 		have = l.Shaping.Rate
 	}
-	if have == want {
+	// Without classes, it is from an older version, in the network of a container.
+	if have == want && (want == 0 || len(l.Shaping.Classes) > 0) {
 		return nil
 	}
 	if err := f.Net.SetShaping(l.Name, want); err != nil {
@@ -699,7 +741,7 @@ func (f Feature) shape(l netif.Link, rate string) error {
 }
 
 func (f Feature) disable(l netif.Link) error {
-	errs := []error{f.setCard(l, "", "", ""), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
+	errs := []error{f.setCard(l, "", "", ""), f.Net.SetOffloads(l.Name, netif.Offloads{}), f.shape(l, ""), f.Net.SetAdvertised(l.Name, false, false), f.syncAddresses(l, nil)}
 	if l.Instance != "" {
 		errs = append(errs, f.Net.SetInstance(l.Name, ""))
 	}
@@ -738,8 +780,20 @@ func (f Feature) create(c *config.Node, i Interface) error {
 	}
 }
 
+// shared lists the addresses that an interface shares with other routers. They come and go
+// without a change of the configuration, so a commit leaves them alone.
+func shared(c *config.Node, name string) (out []netip.Addr) {
+	for _, g := range c.Get("protocols", "vrrp").Entry("interface", name).Entries("group") {
+		for _, a := range g.Strs("virtual-address") {
+			out = append(out, netip.MustParseAddr(a))
+		}
+	}
+	return out
+}
+
 func (f Feature) configure(c *config.Node, i Interface) (err error) {
 	instance := vrf.Of(c, i.Name)
+	shared := shared(c, i.Name)
 	kind := kindOf(i.Name)
 	// Read again each time: VLANs change with their parent.
 	links, err := f.Net.Links()
@@ -764,10 +818,14 @@ func (f Feature) configure(c *config.Node, i Interface) (err error) {
 		broken := f.join(links, *l, i)
 		defer func() { err = errors.Join(broken, err) }()
 	}
+	var offloadErr error
 	if kind == netif.Ethernet {
 		if err := f.setCard(*l, i.Str("mac-address"), i.Str("speed"), i.Str("duplex")); err != nil {
 			return err
 		}
+		// The card may be another one than when this was configured. The router
+		// must stay reachable without it.
+		offloadErr = f.Net.SetOffloads(i.Name, offloads(i))
 	}
 	if framedMTU(i) > 0 {
 		own := ""
@@ -864,11 +922,11 @@ func (f Feature) configure(c *config.Node, i Interface) (err error) {
 		if i.disabled() {
 			break
 		}
-		if a.Addr().Is4() && i.Entry("family", "inet").Has("dhcp") || a.Addr().Is6() && (v6.Has("dhcp") || v6.Has("autoconf")) {
+		if slices.Contains(shared, a.Addr()) || a.Addr().Is4() && i.Entry("family", "inet").Has("dhcp") || a.Addr().Is6() && (v6.Has("dhcp") || v6.Has("autoconf")) {
 			want = append(want, a)
 		}
 	}
-	return f.syncAddresses(*l, want)
+	return errors.Join(offloadErr, f.syncAddresses(*l, want))
 }
 
 // minMTU6 is the least that the kernel needs for IPv6. Below, it drops all its addresses.

@@ -43,6 +43,8 @@ const (
 	configDir  = "/config"
 	assetsDir  = "/usr/share/axion"
 	birdDir    = "/run/bird"
+	dnsDir     = "/run/axion-dns" // belongs to root, unlike runDir; in memory on machines
+	groupsDir  = "/sys/fs/cgroup"
 	resolvConf = "/run/resolv/resolv.conf"
 	liveBundle = "/run/live/axion.img"
 	syslogFile = runDir + "/log"
@@ -90,6 +92,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		}
 	}
 	p.guard.Load()
+	p.maintenance.Load()
 	p.connect(ctx)
 	tasks.Go(ctx, supervise.Part{Name: "dhcp", Help: "Reports of the DHCP clients", Run: p.leases.Run}) // boot needs it
 
@@ -110,6 +113,9 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	}
 	select {
 	case <-ctx.Done():
+		if container { // elsewhere, the daemon comes back
+			p.vrrp.GiveUp()
+		}
 		return nil
 	case err := <-errs:
 		if errors.Is(err, http.ErrServerClosed) {
@@ -204,7 +210,11 @@ func (p *parts) start(ctx context.Context) {
 	run("cpu", "Measures what the processors do", p.cpu.Run)
 	run("server-names", "Looks up the names of servers in the configuration", p.names.Run)
 	run("gateway-checks", "Pings the gateways of static routes", p.gateways.Run)
+	p.tasks.Go(ctx, supervise.Part{Name: "dns", Help: "Starts and stops DNS servers", Run: p.dns.Run})
+	run("maintenance", "Ends maintenance that has an end", p.maintenance.Run)
 	run("lldp", "Tells the other ends of cables about this router, and hears them", p.lldp.Run)
+	run("vrrp", "Shares addresses with other routers", p.vrrp.Run)
+	run("sflow", "Sends samples of the traffic to collectors", p.sflow.Run)
 	run("certificates", "Obtains and renews certificates", p.certificates.Run)
 	run("backup", "Copies the configuration to git repositories", p.backups.Run)
 	if p.container {

@@ -25,7 +25,7 @@ func WatchCards(ctx context.Context, f func(names []string)) error {
 		return err
 	}
 	seen := map[int]string{} // names by index
-	links, err := netlink.LinkList()
+	links, err := whole(netlink.LinkList)
 	if err != nil {
 		return err
 	}

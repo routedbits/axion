@@ -19,6 +19,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
+	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
@@ -29,7 +31,7 @@ import (
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, slices.Concat((&Feature{}).Schema(),
-		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema()), text)
+		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema(), (dhcprelay.Feature{}).Schema()), text)
 }
 
 // one renders a filter with a single term and returns its rules.
@@ -65,9 +67,18 @@ func TestRules(t *testing.T) {
 		"any":               {"from { source-address 0.0.0.0/0; } then accept;", []string{"meta nfproto ipv4 counter name c_F/T accept"}},
 		"empty list":        {"from { source-prefix-list NONE; } then accept;", nil},
 		"families disagree": {"from { source-address 10.0.0.0/8; destination-address 2001:db8::/32; } then accept;", nil},
-		"only counted":      {"from { limit 10; } then next-term;", []string{"limit rate 10/second burst 10 packets counter name c_F/T"}},
+		"marked by somebody": {"from { dscp [ ef cs1 ]; } then accept;",
+			[]string{"meta nfproto ipv4 ip dscp { 46, 8 } counter name c_F/T accept", "meta nfproto ipv6 ip6 dscp { 46, 8 } counter name c_F/T accept"}},
+		"mark one family": {"from family inet6; then dscp ef;", []string{"meta nfproto ipv6 counter name c_F/T ip6 dscp set 46"}},
+		"mark by address": {"from { source-address 10.0.0.0/8; dscp le; } then { dscp cs0; accept; }",
+			[]string{"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } ip dscp { 1 } counter name c_F/T ip dscp set 0 accept"}},
+		"maximum rate": {"from { source-prefix-list MIXED; interface eth0; } then { maximum-rate 50m; dscp cs1; accept; }",
+			[]string{"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } iifname { eth0 } limit name l_F/T counter name x_F/T drop", "meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } iifname { eth0 } limit name l_F/T counter name x_F/T drop",
+				"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } iifname { eth0 } counter name c_F/T ip dscp set 8 accept", "meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } iifname { eth0 } counter name c_F/T ip6 dscp set 8 accept"}},
+		"maximum rate and next term": {"then maximum-rate 1m;", []string{"limit name l_F/T counter name x_F/T drop", "counter name c_F/T"}},
+		"only counted":               {"from { limit 10; } then next-term;", []string{"limit name l_F/T counter name c_F/T"}},
 		"non-terminal actions": {"from { limit 10; } then { log; }",
-			[]string{`limit rate 10/second burst 10 packets counter name c_F/T log prefix "axion F/T: "`}},
+			[]string{`limit name l_F/T counter name c_F/T log prefix "axion F/T: "`}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -89,6 +100,7 @@ firewall {
   }
   filter TRANSIT { default-action accept; term bad-1.x { from { state invalid; interface eth0; out-interface wg0; } then { discard; } } }
   filter UNUSED { default-action reject; }
+  filter SLOW { term all { then { maximum-rate 64k; accept; } } }
 }`
 
 func TestRenderStructure(t *testing.T) {
@@ -96,13 +108,17 @@ func TestRenderStructure(t *testing.T) {
 	for _, want := range []string{
 		"type filter hook input priority filter; policy accept;\n\t\tiif lo accept\n\t\ticmpv6 type",
 		"type filter hook forward priority filter; policy accept;\n\t\tjump f_TRANSIT\n",
-		"limit rate 10/second burst 10 packets counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
+		"limit l_PROTECT/ping { rate 10/second burst 10 packets; }", "limit l_SLOW/all { rate over 8000 bytes/second burst 131072 bytes; }", "limit name l_PROTECT/ping counter name c_PROTECT/ping accept\n\t\tcounter name c_PROTECT/ drop\n\t}", // default action
 		"chain f_UNUSED {\n\t\tcounter name c_UNUSED/ reject\n\t}",
 		"counter c_TRANSIT/bad-1.x { }",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
+	}
+	got = Render(parse(t, `firewall { control-plane disable; forward F; filter F { term a { from { protocol udp; destination-port 7; } then maximum-rate 1m; } } }`))
+	if !strings.Contains(got, "iif lo accept\n\t\tnotrack") || !strings.Contains(got, "oif lo accept\n\t\tnotrack") {
+		t.Errorf("Docker cannot translate addresses in\n%s", got)
 	}
 	if got := Render(parse(t, "firewall { control-plane { disable; } }")); got != "" {
 		t.Errorf("nothing configured: %q", got)
@@ -112,12 +128,14 @@ func TestRenderStructure(t *testing.T) {
 func TestValidate(t *testing.T) {
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, full)))
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, `firewall { input A; output B;
-  filter A { term a; term b { then { accept; reject; } } term c { from { destination-port 22; } then accept; }
+  filter A { term a; term b { then { accept; reject; } } term h { then dscp ef; } term c { from { destination-port 22; } then accept; }
     term d { from { protocol [ tcp icmp ]; source-port 22; } then accept; }
     term e { from { out-interface eth0; } then accept; } }
-  filter B { term f { from { interface eth0; } then accept; } } }`)),
-		"term a: has no action", "term b: accept, discard, reject and next-term exclude", "term c: matching ports needs",
-		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known")
+  filter B { term f { from { interface eth0; } then accept; } term g { then { dscp ef; discard; } }
+    term i { then { maximum-rate 1m; reject; } } term k { then maximum-rate 101g; } term j { from limit 5; then { maximum-rate 1m; accept; } } } }`)),
+		"term a: has no action", "term b: accept, discard, reject and next-term exclude", "term h: dscp has no effect in an input filter", "term c: matching ports needs",
+		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known", "term g: dscp has no effect on packets that are dropped",
+		"term i: maximum-rate has no effect", "term k: maximum-rate can be up to 100g", "term j: limit and maximum-rate exclude")
 }
 
 func TestApplyLoadsOnlyChanges(t *testing.T) {
@@ -202,7 +220,7 @@ func TestRealNFT(t *testing.T) {
 		for _, x := range got[1:] {
 			names += fmt.Sprint(x.Name, x.Places, len(x.Terms), " ")
 		}
-		if want := "PROTECT[input output] 4 TRANSIT[forward] 2 UNUSED[] 1 "; got[0].Name != ControlPlane || names != want {
+		if want := "PROTECT[input output] 4 TRANSIT[forward] 2 UNUSED[] 1 SLOW[] 2 "; got[0].Name != ControlPlane || names != want {
 			t.Errorf("filters: %s, want %s", names, want)
 		}
 		bad, def := got[2].Terms[0], got[2].Terms[1]
@@ -256,7 +274,35 @@ func TestControlPlane(t *testing.T) {
 	if got := Render(parse(t, "routing-options { autonomous-system 1; } protocols { bgp { group g { type external; listen-range 0.0.0.0/0; } } }")); !strings.Contains(got, "iifname != \"vrf-*\" meta nfproto ipv4 tcp dport 179 accept") {
 		t.Errorf("listening everywhere:\n%s", got)
 	}
+	got = Render(parse(t, "interfaces { eth1; eth2; } routing-instances { red { interface eth2; } } protocols { dhcp-relay { interface eth1 { server [ 192.0.2.1 2001:db8::1 ]; } interface eth2 { server 192.0.2.1; } } }"))
+	established := strings.Index(got, "meta l4proto { tcp, udp } ct state established accept")
+	for _, match := range []string{"iifname { eth1 } ip saddr { 192.0.2.1/32 } udp dport 67", "iifname { eth1 } udp dport 67", "iifname { eth1 } ip6 saddr { 2001:db8::1/128 } udp dport 547", "iifname { eth1 } udp dport 547", "meta sdifname { eth2 } udp dport 67"} {
+		at := strings.Index(got, match+" limit rate 200/second burst 200 packets accept")
+		if at < 0 || at > established || !strings.Contains(got, match+" counter name c_control-plane/dhcp-relay drop") {
+			t.Errorf("missing %q in:\n%s", match, got)
+		}
+	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
+}
+
+func TestDNSServers(t *testing.T) {
+	const server = "dns { server ns1 { service-address [ 192.0.2.53 2001:db8::53 ]; address 198.51.100.1; zone example.net; } }\n"
+	got := Render(parse(t, server+"firewall { control-plane { dns-rate 9; } input IN; filter IN { term a { from { state established; } then accept; } } }"))
+	for _, want := range []string{
+		"meta l4proto { tcp, udp } ip daddr { 192.0.2.53/32, 198.51.100.1/32 } th dport 53 limit rate 9/second burst 9 packets accept",
+		"ip6 daddr { 2001:db8::53/128 } th dport 53 counter name c_control-plane/dns drop",
+		"hook prerouting priority raw; policy accept;\n\t\tip daddr { 192.0.2.53/32, 198.51.100.1/32 } udp dport 53 fib daddr type local notrack",
+		"hook output priority raw; policy accept;\n\t\tip saddr { 192.0.2.53/32, 198.51.100.1/32 } udp sport 53 notrack",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	for _, filter := range []string{"input F; filter F { term a { from { state new; } then accept; } }", "output F; filter F { term a { from { state established; } then accept; } }"} {
+		if got := Render(parse(t, server+"firewall { "+filter+" }")); strings.Contains(got, "53 notrack") {
+			t.Errorf("the filter would not see its packets:\n%s", got)
+		}
+	}
 }
 
 const tunnels = `
@@ -307,6 +353,25 @@ func TestTunnels(t *testing.T) {
 // TestQuestionsInInstance: the router asks something over UDP in an instance,
 // such as the time, while a tunnel uses one. Both ends of a cable are here, each
 // in an instance of its own.
+// TestRelayOfAnotherInstance: with a tunnel between instances, the kernel gives packets of
+// an instance to sockets without one.
+func TestRelayOfAnotherInstance(t *testing.T) {
+	const instances = `routing-instances { red { interface eth2; } blue { interface eth3; } servers { interface eth4; } } interfaces { eth1; eth2; eth3; eth4; } `
+	got := Render(parse(t, instances+`protocols { dhcp-relay { interface eth1 { server 192.0.2.1; routing-instance servers; } interface eth2 { server [ 192.0.2.1 2001:db8::1 ]; } } }`))
+	for rule, want := range map[string]bool{
+		`iifname "vrf-blue" udp dport 67 drop`: true, `iifname "vrf-blue" udp dport 547 drop`: true,
+		`iifname "vrf-red" udp dport 67 drop`: false, `iifname "vrf-red" udp dport 547 drop`: false,
+		`iifname "vrf-servers" udp dport 67 drop`: false, `iifname "vrf-servers" udp dport 547 drop`: true,
+	} {
+		if strings.Contains(got, rule) != want {
+			t.Errorf("%q: want %v in\n%s", rule, want, got)
+		}
+	}
+	if got := Render(parse(t, instances)); strings.Contains(got, "udp dport 67 drop") {
+		t.Errorf("without a relay:\n%s", got)
+	}
+}
+
 func TestQuestionsInInstance(t *testing.T) {
 	testutil.RequireNamespace(t)
 	check := func(err error) {
