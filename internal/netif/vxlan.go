@@ -2,7 +2,6 @@ package netif
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -38,10 +37,10 @@ var vxlanNames = regexp.MustCompile(`^vxlan[1-9][0-9]*$`)
 
 // MAC returns an address that stays the same if the interface is created again. Others in
 // the network have other ones, as their local address differs.
-func (s VXLANSegment) MAC() string { return madeUpMAC(s.Local, s.Instance, s.Port, s.VNI) }
+func (s VXLANSegment) MAC() string { return MadeUpMAC(s.Local, s.Instance, s.Port, s.VNI) }
 
-// madeUpMAC makes an address of something that differs at the other end.
-func madeUpMAC(from ...any) string {
+// MadeUpMAC makes an address of something that differs at the other end.
+func MadeUpMAC(from ...any) string {
 	h := fnv.New64a()
 	_, _ = fmt.Fprint(h, from...)
 	mac := net.HardwareAddr(h.Sum(nil)[:6])
@@ -128,38 +127,4 @@ func segment(l *netlink.Vxlan, names map[int]string) (*VXLANSegment, []netip.Add
 	vxlanRemotes.Lock()
 	defer vxlanRemotes.Unlock()
 	return s, slices.Clone(vxlanRemotes.of[l.Name])
-}
-
-// LearnedMAC is a host in an ethernet network of several routers.
-type LearnedMAC struct {
-	MAC       string     `json:"mac"`
-	Interface string     `json:"interface"`
-	Remote    netip.Addr `json:"remote"` // the end that the host is behind
-}
-
-// MACs lists the hosts that the kernel has learned.
-func (k Kernel) MACs() ([]LearnedMAC, error) {
-	links, err := netlink.LinkList()
-	if err != nil {
-		return nil, fmt.Errorf("list interfaces: %w", err)
-	}
-	out := []LearnedMAC{}
-	for _, l := range links {
-		if kindOf(l) != VXLAN || !vxlanNames.MatchString(l.Attrs().Name) {
-			continue
-		}
-		list, err := netlink.NeighList(l.Attrs().Index, unix.AF_BRIDGE)
-		if err != nil {
-			return nil, fmt.Errorf("list MAC addresses: %w", err)
-		}
-		for _, n := range list {
-			if a, ok := netip.AddrFromSlice(n.IP); ok && !bytes.Equal(n.HardwareAddr, everywhere) {
-				out = append(out, LearnedMAC{n.HardwareAddr.String(), l.Attrs().Name, a.Unmap()})
-			}
-		}
-	}
-	slices.SortFunc(out, func(a, b LearnedMAC) int {
-		return cmp.Or(cmp.Compare(a.Interface, b.Interface), cmp.Compare(a.MAC, b.MAC))
-	})
-	return out, nil
 }

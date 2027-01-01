@@ -25,6 +25,9 @@ It adapts as you add neighbors and services. Change the limits under
 have your own DNS name for a neighbor that changes its address, there is no way
 around a `listen-range`.
 
+**Packets between the members of a bridge are not filtered**, only those that the router
+routes. See [Bridges](interfaces.md#bridges).
+
 **Traffic that passes through the router is not affected.** It is forwarded unless
 a `forward` filter of yours stops it. It is not tracked as
 connections unless a `forward` filter uses `state` or a [NAT](nat.md) rule is about it: a flood of new connections

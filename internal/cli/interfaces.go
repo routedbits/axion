@@ -72,7 +72,9 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 			if n > 0 {
 				s.printf("\n")
 			}
-			s.interfaceDetail(i, slices.DeleteFunc(slices.Clone(all), func(m api.Interface) bool { return m.Member == nil || m.Member.Bundle != i.Name }))
+			s.interfaceDetail(i, slices.DeleteFunc(slices.Clone(all), func(m api.Interface) bool {
+				return (m.Member == nil || m.Member.Bundle != i.Name) && (m.Port == nil || m.Port.Bridge != i.Name)
+			}))
 		}
 	})
 }
@@ -187,6 +189,14 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 		if m := i.Member; m != nil {
 			row("  Member of:", m.Bundle)
 		}
+		if i.Kind == netif.Bridge {
+			for _, m := range members {
+				row("    "+m.Name+":", portState(m))
+			}
+		}
+		if p := i.Port; p != nil {
+			row("  Member of:", p.Bridge)
+		}
 		if v := i.VLAN; v != nil {
 			tag := fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol)
 			if o := v.Outer; o != nil {
@@ -279,6 +289,23 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 	})
 	s.paragraph(fmt.Sprintf("  Input errors: crc %d, frame %d, length %d, overrun %d; multicast %d", i.RxCRC, i.RxFrame, i.RxLength, i.RxOverrun, i.Multicast))
 	s.paragraph(fmt.Sprintf("  Output errors: carrier %d, aborted %d, overrun %d; collisions %d", i.TxCarrier, i.TxAborted, i.TxOverrun, i.Collisions))
+}
+
+// portState says whether a member of a bridge passes packets.
+func portState(l api.Interface) string {
+	state := "blocked"
+	switch {
+	case !l.Up:
+		state = "disabled"
+	case !l.Carrier:
+		state = "no link"
+	case l.Port.Forwarding:
+		state = "forwarding"
+	}
+	if l.Port.Isolated {
+		state += ", isolated from other tunnels"
+	}
+	return state
 }
 
 // memberState says what a card does in its bundle.

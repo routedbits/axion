@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -377,7 +378,14 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/probe", auth.Operator, s.probe)
 	s.route(mux, "GET /v1/capture", auth.Operator, s.capture)
 	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
-	s.route(mux, "GET /v1/mac-addresses", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.MACs() })
+	s.route(mux, "GET /v1/mac-addresses", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		l, err := s.Status.MACs()
+		return slices.DeleteFunc(l, func(m netif.LearnedMAC) bool {
+			name, mac := q.Get("interface"), q.Get("mac")
+			return name != "" && name != m.Interface && name != m.Bridge || mac != "" && !strings.EqualFold(mac, m.MAC)
+		}), err
+	})
 	s.route(mux, "GET /v1/offloads", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Status.Offloading(r.URL.Query().Get("interface"))
 	})

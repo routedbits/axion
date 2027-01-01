@@ -38,7 +38,7 @@ func members(c *config.Node) map[string]string {
 
 // Uses tells whether the configuration refers to a card.
 func Uses(c *config.Node, card string) bool {
-	return c.Entry("interfaces", card) != nil || members(c)[card] != ""
+	return c.Entry("interfaces", card) != nil || members(c)[card] != "" || ports(c)[card] != ""
 }
 
 func bundling(b *config.Node) netif.Bundling {
@@ -48,8 +48,7 @@ func bundling(b *config.Node) netif.Bundling {
 	return netif.Bundling{LACP: true, Fast: b.Str("lacp-rate") == "fast", Passive: b.Has("lacp-passive")}
 }
 
-func validateBundles(c *config.Node) (errs []error) {
-	owner := map[string]string{}
+func validateBundles(c *config.Node, owner map[string]string) (errs []error) {
 	for _, i := range c.Entries("interfaces") {
 		fail := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("interfaces "+i.Key+": "+format, a...))
@@ -84,53 +83,24 @@ func validateBundles(c *config.Node) (errs []error) {
 			}
 		}
 	}
-	return append(errs, checkReferences(c, owner)...)
-}
-
-// checkReferences refuses statements about members: their packets arrive on the bundle, so a
-// filter would silently do nothing. What only cards can have, such as a neighbor at the other
-// end of the cable, stays possible.
-func checkReferences(c *config.Node, owner map[string]string) (errs []error) {
-	var walk func(n *config.Node, path string)
-	walk = func(n *config.Node, path string) {
-		for _, x := range n.Children {
-			here := path + " " + x.Schema.Name
-			if p, ok := x.Schema.Type.(schema.Pointer); ok {
-				values := x.Values
-				if x.Key != "" {
-					values = []string{x.Key}
-				}
-				for _, v := range values {
-					t := p.Target(v)
-					if len(t) < 2 || t[0] != "interfaces" || owner[t[1]] == "" {
-						continue
-					}
-					if _, err := x.Schema.Type.Parse(p.Retarget(v, []string{"interfaces", owner[t[1]]})); err != nil {
-						continue // only for cards
-					}
-					errs = append(errs, fmt.Errorf("%s %s: %s is a member of %s, which has to be used instead", here[1:], v, t[1], owner[t[1]]))
-				}
-			}
-			if x.Key != "" {
-				here += " " + x.Key
-			}
-			walk(x, here)
-		}
-	}
-	walk(c, "")
 	return errs
 }
 
-// adopt recognizes bundles that an earlier process has made in a container, by cards that
-// should be on their own now. Otherwise such a bundle would stay, with the address that now
-// belongs to the card. One with other cards is that of somebody else.
-func (f Feature) adopt(links []netif.Link, wanted []Interface, member map[string]string) {
+// adopt recognizes bundles and bridges that an earlier process has made in a container, by
+// cards that should be on their own now. Otherwise they would stay, with the address that now
+// belongs to the card. A bundle with other cards is that of somebody else. Bridges have names
+// that nobody else uses.
+func (f Feature) adopt(links []netif.Link, wanted []Interface, member, port map[string]string) {
 	if f.Shared == nil {
 		return
 	}
 	others := map[string]bool{}
 	for _, l := range links {
-		if l.Member != nil && (member[l.Name] != "" || !slices.ContainsFunc(wanted, func(i Interface) bool { return i.Name == l.Name })) {
+		known := slices.ContainsFunc(wanted, func(i Interface) bool { return i.Name == l.Name })
+		if known && l.Port != nil && l.Port.Bridge != port[l.Name] {
+			f.Shared[l.Name], f.Shared[l.Port.Bridge] = true, true
+		}
+		if l.Member != nil && (member[l.Name] != "" || !known) {
 			others[l.Member.Bundle] = true
 		}
 	}
@@ -141,20 +111,26 @@ func (f Feature) adopt(links []netif.Link, wanted []Interface, member map[string
 	}
 }
 
-// leave takes cards out of bundles that they no longer belong to. They come back like new
-// ones, so the links are read again.
-func (f Feature) leave(links []netif.Link, member map[string]string, note func(string, error)) []netif.Link {
+// leave takes interfaces out of bundles and bridges that they no longer belong to, before
+// those are deleted. Cards come back from bundles like new ones, so the links are read again.
+func (f Feature) leave(links []netif.Link, member, port map[string]string, note func(string, error)) []netif.Link {
 	left := false
 	for _, l := range links {
-		if l.Member == nil || l.Member.Bundle == member[l.Name] || f.Shared != nil && !f.Shared[l.Name] {
+		if f.Shared != nil && !f.Shared[l.Name] {
 			continue
 		}
-		note(l.Name, f.Net.Leave(l.Name))
-		left = true
+		if l.Member != nil && l.Member.Bundle != member[l.Name] {
+			note(l.Name, f.Net.Leave(l.Name))
+			left = true
+		}
+		if l.Port != nil && l.Port.Bridge != port[l.Name] {
+			note(l.Name, f.disconnect(l))
+			left = true
+		}
 	}
 	if left {
 		if again, err := f.Net.Links(); err != nil {
-			note("bundles", err)
+			note("members", err)
 		} else {
 			return again
 		}

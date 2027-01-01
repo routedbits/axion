@@ -45,7 +45,11 @@ The images in the registry are not signed. Files of a release have checksums nex
   host.
 * GRE and IPIP tunnels need `ip_gre` and `sit`, over IPv6 `ip6_gre` and `ip6_tunnel`.
 * L2TPv3 needs `l2tp_eth`, and without UDP also `l2tp_ip` or `l2tp_ip6`.
-* VXLAN needs `vxlan`.
+* VXLAN needs `vxlan`, and bridges need `bridge` and `nft_meta_bridge`.
+* If the host has loaded the module `br_netfilter`, as Docker may do, the firewall also sees
+  packets between the members of a bridge.
+* `mac-limit` of a bridge needs Linux 6.7 or later on the host. Older ones ignore it. Those of
+  members always work.
 * A WireGuard tunnel with a `routing-instance` also needs
   `--sysctl net.ipv4.udp_l3mdev_accept=1`. Leave it out otherwise: tunnels without a
   `listen-port` then accept packets from all instances.

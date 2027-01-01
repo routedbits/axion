@@ -5,6 +5,7 @@
 | `eth0`, `eth1`, ... | Network cards |
 | `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
 | `bond0`, ... | Several cards as one, see [Bundles](#bundles). They have units, too |
+| `bridge1`, ... | Interfaces that are connected on layer 2, see [Bridges](#bridges). They have units, too. Up to 4 digits |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
 | `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
 | `l2tp1`, ... | [L2TPv3 sessions](#l2tpv3), with units like a card. Up to 4 digits. There is no `l2tp0` |
@@ -129,7 +130,7 @@ protocols {
 * A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
   domain two more than its characters.
 * `show interfaces router-advertisement` tells where they are sent.
-* It works on `ethN`, `bondN` and their units. In a [routing instance](vrf.md), the interface decides:
+* It works on `ethN`, `bondN`, `bridgeN`, `l2tpN`, `vxlanN` and their units. In a [routing instance](vrf.md), the interface decides:
   the statement is always here.
 * There is nothing like it for IPv4.
 
@@ -679,7 +680,112 @@ ip link set vxlan10 up
   well, unless one uses IPv4 and the other IPv6.
 * The MAC address is made from the source address and the numbers of the network, so it stays
   the same. `mac-address` sets another one.
-* Learning hosts through BGP (EVPN) and connecting the network to a card are not supported.
+* To connect the network to a card, make both members of a [bridge](#bridges).
+* Learning hosts through BGP (EVPN) is not supported.
+
+## Bridges
+
+A bridge connects interfaces on layer 2, like the ports of a switch. This router connects a
+VLAN on its card with the same network at another site:
+
+```axion
+interfaces {
+    eth1 {
+        family inet {
+            address 192.0.2.1/24;
+        }
+    }
+    eth2 {
+        unit 100 {
+            vlan-id 100;
+        }
+    }
+    vxlan10 {
+        vxlan {
+            vni 10;
+            local-interface eth1;
+            remote-address 198.51.100.1;
+        }
+    }
+    bridge1 {
+        description "Office, both sites";
+        bridge {
+            member eth2.100;
+            member vxlan10;
+        }
+        family inet {
+            address 10.0.0.1/24;
+        }
+    }
+}
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 192.0.2.254;
+        }
+    }
+}
+```
+
+The other site has the same with its own addresses, such as `10.0.0.2/24`.
+
+* Members can be `ethN`, `bondN`, `l2tpN`, `vxlanN` and their units. Addresses, units, `mtu`,
+  `mac-address` and the routing instance belong to the bridge. Everything else in the
+  configuration refers to `bridge1`, too.
+* **Without `family`, the router is not a part of the network.** It connects the members, and
+  drops what is sent to itself. Units of the bridge can still have addresses.
+* All members have the `mtu` of the bridge, 1500 if it is missing. In tunnels, large packets
+  then travel in two parts, which is slow. If the network between the sites allows larger
+  ones, raise the `mtu` of the card there.
+* VLAN tags stay as they are.
+* Members can be added and removed while it works. The bridge keeps its MAC address, which is
+  made up from those of all network cards. Two virtual machines whose only card has the same
+  default address need a `mac-address` for the bridge.
+* `shaping-rate` of a member limits what is sent there. That of the bridge is only for
+  packets of the router itself and those that it routes.
+* To move the interface that you are connected through, use `commit confirmed`. If its address
+  returns from a bridge to the card, neighbors may need some seconds to notice.
+* In containers, the host needs the modules `bridge` and `nft_meta_bridge`.
+
+### What the members can do to each other
+
+**Whoever is behind one member is in the same network as all others.** The firewall does not
+see packets between members, and there is no protection from forged router advertisements,
+DHCP servers or addresses. Only connect networks that trust each other.
+
+| | |
+|---|---|
+| `mac-limit` | How many hosts the bridge remembers, 8192 if it is missing. Packets to others go to all members |
+| `member eth2 { mac-limit 10; }` | Packets of more hosts behind this member are dropped, until one has been silent for 5 minutes |
+| `flood-rate` | Broadcasts and multicasts per second that each member may send, 1000 if it is missing. Raise it for television over multicast |
+| `between-tunnels` | Pass packets from one tunnel to another |
+
+Packets from one `l2tpN` or `vxlanN` do not go to another one. With tunnels between all sites,
+they would go in circles. For a star, whose sites have a tunnel only to the center, set
+`between-tunnels` there, and only there.
+
+**There is no spanning tree.** If two sites have a second connection on layer 2, or a cable
+leads back to the same switch, packets go in circles until the loop is removed. They can
+fill the connections and occupy the processor. `flood-rate` keeps broadcasts from
+multiplying, so that the router can still be managed. Afterwards, some hosts may not be
+reached for some seconds, until they send something. Messages of the spanning tree of
+switches pass through the bridge, so that switches at both ends can find it.
+
+### Virtual machines
+
+A hypervisor often drops packets from MAC addresses that it does not know, and gives a card
+only those for its own. On the card that is a member, allow both: "promiscuous mode" and
+"forged transmits" in VMware, "MAC address spoofing" in Hyper-V. In Proxmox, turn off the
+MAC filter of its firewall. Most clouds do not allow it.
+
+```
+axion> show interfaces bridge1
+bridge1: enabled, link is up (last change 2h ago, 1 changes)
+  Description:  Office, both sites
+  Type:         bridge, MTU 1500
+    eth2.100:   forwarding
+    vxlan10:    forwarding, isolated from other tunnels
+```
 
 ## Shaping
 
@@ -788,7 +894,7 @@ show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
-show mac-addresses               Hosts behind the other ends of VXLAN interfaces
+show mac-addresses [bridge1]     Hosts behind members of bridges and ends of VXLAN
 show lldp neighbors              the other ends of cables
 monitor interfaces [eth0]        live bandwidth
 ```

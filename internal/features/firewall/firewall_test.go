@@ -141,7 +141,10 @@ func TestValidate(t *testing.T) {
 func TestApplyLoadsOnlyChanges(t *testing.T) {
 	var calls [][]string
 	var fail error
-	f := New(func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	f := New(func(_ context.Context, stdin string, args ...string) ([]byte, error) {
+		if strings.HasPrefix(stdin, "table bridge") {
+			return nil, nil // removes what was left behind
+		}
 		calls = append(calls, args)
 		return nil, fail
 	})

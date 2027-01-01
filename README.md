@@ -116,7 +116,7 @@ This needs only Docker and make. Continue with
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first configuration, commit and rollback |
-| [Interfaces](docs/interfaces.md) | Names, addresses, DHCP, VLANs, WireGuard, GRE, IPIP, L2TPv3, VXLAN, shaping |
+| [Interfaces](docs/interfaces.md) | Names, addresses, DHCP, VLANs, WireGuard, GRE, IPIP, L2TPv3, VXLAN, bridges, shaping |
 | [VRRP](docs/vrrp.md) | One gateway address for several routers |
 | [Static routes](docs/static.md) | IPv4, IPv6, tunnels, several gateways |
 | [BGP](docs/bgp.md) | Transit, peers, route reflection, RPKI, BMP, a complete hobby ASN |
