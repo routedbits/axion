@@ -4,6 +4,7 @@ package collector
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -138,6 +139,13 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		if q := x.Shaping; q != nil {
 			m.Add("axion_interface_shaping_bits_per_second", metrics.Gauge, "Limit of what is sent", float64(q.Rate), labels...)
 			m.Add("axion_interface_shaping_dropped_total", metrics.Counter, "Packets dropped to keep the limit", float64(q.Dropped), labels...)
+			for _, c := range q.Classes {
+				labels := append(slices.Clone(labels), "class", c.Name)
+				m.Add("axion_interface_class_packets_total", metrics.Counter, "Packets for the queue by class, with those dropped", float64(c.Packets), labels...)
+				m.Add("axion_interface_class_bytes_total", metrics.Counter, "Bytes for the queue by class, with those dropped", float64(c.Bytes), labels...)
+				m.Add("axion_interface_class_dropped_total", metrics.Counter, "Packets dropped to keep the limit, by class", float64(c.Dropped), labels...)
+				m.Add("axion_interface_class_delay_seconds", metrics.Gauge, "Time in the queue, average of the last packets that were sent", c.Delay.Seconds(), labels...)
+			}
 		}
 		m.Add("axion_interface_carrier_changes_total", metrics.Counter, "How often the link went up or down", float64(x.CarrierChanges), labels...)
 		for _, c := range []struct {
