@@ -25,6 +25,7 @@ import (
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
+	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/supervise"
 	"github.com/routedbits/axion/internal/vrf"
 )
@@ -316,6 +317,24 @@ func (s *Server) describe(ctx context.Context, a netip.Addr, instance string) Ho
 	return h
 }
 
+// stations adds what BIRD still keeps for the stations to what the relay knows.
+func (s *Server) stations(ctx context.Context) []relay.Status {
+	out := s.BMP.Status()
+	if len(out) == 0 {
+		return out
+	}
+	l, err := s.Routing.Connections(ctx)
+	if err != nil {
+		s.Log.Debug("the amount of data that waits for BMP stations is not complete", "error", err)
+	}
+	for _, c := range l {
+		if i := slices.IndexFunc(out, func(x relay.Status) bool { return c.Kind == bird.BMP && x.Name == c.Name }); i >= 0 {
+			out[i].Queued += c.Pending
+		}
+	}
+	return out
+}
+
 // instance checks that a routing instance exists.
 func (s *Server) instance(name string) error {
 	if name != "" && s.Engine.Running().Entry("routing-instances", name) == nil {
@@ -520,6 +539,19 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		err = s.Routing.ClearCache(r.Context(), req.Server)
 		if errors.Is(err, bird.ErrQuery) {
+			err = badRequest(err)
+		}
+		return nil, err
+	})
+	s.route(mux, "GET /v1/bmp/stations", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.stations(r.Context()), nil
+	})
+	s.route(mux, "POST /v1/bmp/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[ClearStationRequest](w, r)
+		if err == nil {
+			err = s.BMP.Clear(req.Station)
+		}
+		if errors.Is(err, relay.ErrUnknown) || errors.Is(err, relay.ErrUnresolved) {
 			err = badRequest(err)
 		}
 		return nil, err

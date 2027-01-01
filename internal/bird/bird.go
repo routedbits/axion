@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -431,6 +432,8 @@ type Connection struct {
 	State string `json:"state"`
 	Since string `json:"since"` // RFC 3339
 	RPKI  *Cache `json:"rpki,omitempty"`
+	// Pending is what waits for a BMP station, in bytes, rounded.
+	Pending uint64 `json:"pending,omitempty"`
 
 	protocol string
 }
@@ -458,10 +461,29 @@ func (d Daemon) Connections(ctx context.Context) ([]*Connection, error) {
 			cur.Name = val
 		} else if cur != nil && cur.RPKI != nil {
 			cur.RPKI.parse(key, val)
+		} else if cur != nil && key == "Pending TX" {
+			cur.Pending = size(val)
 		}
 		return true
 	})
 	return out, err
+}
+
+// size reads an amount of data such as "12.5 kB (limit 1024 MB)".
+func size(s string) uint64 {
+	s, _, _ = strings.Cut(s, "B")
+	s = strings.TrimSpace(s)
+	shift := 0
+	if n := len(s); n > 0 {
+		if i := strings.IndexByte("kMGTPE", s[n-1]); i >= 0 {
+			s, shift = strings.TrimSpace(s[:n-1]), 10*(i+1)
+		}
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f < 0 {
+		return 0
+	}
+	return uint64(math.Ldexp(f, shift))
 }
 
 // EmptyTable is for protocols that need a table and no routes. Nobody else sees it.

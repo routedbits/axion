@@ -13,6 +13,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show bgp neighbor` | Session with one neighbor, or with all of them | yes |
 | `show configuration` | Active configuration |  |
 | `show bmp` | Connections to BMP collectors | yes |
+| `show bmp station` | Connection to one collector, or to all of them: addresses, amount of data, errors | yes |
 | `show rpki` | Connections to RPKI caches | yes |
 | `show rpki prefixes` | Which AS may announce which prefixes, or only what counts for one address or prefix | yes |
 | `show rpki server` | Connection to one cache, or to all of them: timers, protocol, amount of data | yes |
@@ -91,6 +92,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute` | Show the path to a host | yes |
 | `mtr` | Watch the path to a host | yes |
 | `clear bgp neighbor` | Restart the session with a neighbor |  |
+| `clear bmp station` | Connect to a collector anew and send it all routes again |  |
 | `clear rpki server` | Connect to a cache anew and load its data again |  |
 | `clear system configuration-lock` | Let others change the configuration again, whoever has locked it |  |
 | `clear system lockout` | Let an address log in again, or all without one |  |

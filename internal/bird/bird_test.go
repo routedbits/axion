@@ -634,3 +634,11 @@ func TestNeighborIsNoCommand(t *testing.T) {
 		t.Errorf("two lines: %v", err)
 	}
 }
+
+func TestSize(t *testing.T) {
+	for in, want := range map[string]uint64{"0 B (limit 1024 MB)": 0, "8192 B (limit 64.0 MB)": 8192, "12.5 kB (limit 1024 MB)": 12800, "1.00 GB": 1 << 30, "": 0, "x": 0} {
+		if got := size(in); got != want {
+			t.Errorf("%q: %d, want %d", in, got, want)
+		}
+	}
+}

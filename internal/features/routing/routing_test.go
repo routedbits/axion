@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -384,7 +385,7 @@ func (f *fakeDaemon) Configure(_ context.Context, c string) error {
 
 func TestFeaturePassesErrorsOn(t *testing.T) {
 	d := &fakeDaemon{}
-	f, c := Feature{Daemon: d, SetStations: func([]relay.Station) {}}, parse(t, full)
+	f, c := Feature{Daemon: d, SetStations: func([]relay.Target) {}}, parse(t, full)
 	if f.Check(context.Background(), c) == nil || f.Apply(context.Background(), c) == nil {
 		t.Error("error lost")
 	}
@@ -401,7 +402,7 @@ func TestRealBird(t *testing.T) {
 	d := bird.Daemon{Config: filepath.Join(t.TempDir(), "bird.configured")}
 	for _, text := range []string{"", full, policies} {
 		conf := Render(parse(t, text))
-		if err := (Feature{Daemon: d, SetStations: func([]relay.Station) {}}).Check(context.Background(), parse(t, text)); err != nil {
+		if err := (Feature{Daemon: d, SetStations: func([]relay.Target) {}}).Check(context.Background(), parse(t, text)); err != nil {
 			t.Errorf("%v\n%s", err, conf)
 		}
 	}
@@ -414,11 +415,11 @@ func TestRealBird(t *testing.T) {
 func TestLabelsForBMP(t *testing.T) {
 	c := parse(t, `routing-options { bmp { station a { address 192.0.2.1; } } }
 routing-instances { red { route-distinguisher 65000:1; } blue { route-distinguisher 192.0.2.1:2; } green; }`)
-	want := []relay.Station{{Name: "a", Address: netip.MustParseAddrPort("192.0.2.1:11019"), Labels: "blue=192.0.2.1:2 red=65000:1"}}
-	if l := stations(c, unknown); !slices.Equal(l, want) {
+	want := relay.Station{Name: "a", Address: netip.MustParseAddrPort("192.0.2.1:11019"), Labels: "blue=192.0.2.1:2 red=65000:1"}
+	if l := stations(c, unknown); len(l) != 1 || l[0].Station != want {
 		t.Errorf("got %v", l)
 	}
-	if got := Render(c); !strings.Contains(got, "station address ip "+want[0].Listen().String()+" port 11019;") {
+	if got := Render(c); !strings.Contains(got, "station address ip "+want.Listen().String()+" port 11019;") {
 		t.Errorf("not through the relay:\n%s", got)
 	}
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, "routing-instances { red { route-distinguisher 65000:1; } blue { route-distinguisher 65000:1; } }")),
@@ -450,14 +451,19 @@ protocols { bgp { group g { type internal; neighbor 192.0.2.9; } } }
 routing-options { router-id 1.1.1.1; autonomous-system 65000; rpki { server x { address 192.0.2.5; routing-instance mgmt; } server y { address 192.0.2.6; routing-instance default; } } bmp { station a-1 { address 2001:db8::1; routing-instance mgmt; } station b { address 192.0.2.1; port 1790; local-address 192.0.2.2; monitor [ pre-policy post-policy ]; buffer-limit 64; } } }`)
 	got := Render(c)
 	relayed := relay.Station{Name: "a-1", Instance: "mgmt", Address: netip.MustParseAddrPort("[2001:db8::1]:11019")}
-	if l := stations(c, unknown); !slices.Equal(l, []relay.Station{relayed}) {
-		t.Errorf("relayed: %v", l)
+	direct := relay.Station{Name: "b", Address: netip.MustParseAddrPort("192.0.2.1:1790"), Local: netip.MustParseAddr("192.0.2.2")}
+	want := []relay.Target{
+		{Station: relayed, Host: "2001:db8::1", Monitor: []string{"post-policy"}, BufferLimit: 1024},
+		{Station: direct, Host: "192.0.2.1", Monitor: []string{"pre-policy", "post-policy"}, BufferLimit: 64},
+	}
+	if l := stations(c, unknown); !reflect.DeepEqual(l, want) {
+		t.Errorf("stations: %+v", l)
 	}
 	for _, want := range []string{
-		"protocol bmp bmp_a_m1 {\n\tdescription \"a-1\";\n\tvrf default;\n\tstation address ip " + relayed.Listen().String() + " port 11019;\n\tsystem name \"r1\";\n\tsystem description \"axion\";\n\tmonitoring rib in post_policy;\n}",
+		"protocol bmp bmp_a_m1 {\n\tdescription \"a-1\";\n\tvrf default;\n\tstation address ip " + relayed.Listen().String() + " port 11019;\n\tsystem name \"r1\";\n\tsystem description \"axion\";\n\tmonitoring rib in post_policy;\n\ttx buffer limit 1024;\n}",
 		"protocol rpki rpki_x {\n\tmax version 1;\n\tdescription \"x\";\n\tvrf \"vrf-mgmt\";", "protocol rpki rpki_y {\n\tmax version 1;\n\tdescription \"y\";\n\tvrf default;",
 		"protocol bmp bmp_b {\n\tdescription \"b\";\n\tvrf default;",
-		"\t\timport table on;", "\tlocal address 192.0.2.2;\n\tstation address ip 192.0.2.1 port 1790;", "\tmonitoring rib in pre_policy;\n\tmonitoring rib in post_policy;\n\ttx buffer limit 64;\n}",
+		"\t\timport table on;", "\tstation address ip " + direct.Listen().String() + " port 11019;", "\tmonitoring rib in pre_policy;\n\tmonitoring rib in post_policy;\n\ttx buffer limit 64;\n}",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -552,8 +558,8 @@ func (b book) Address(name string) netip.Addr { return b[name] }
 
 func TestServerNames(t *testing.T) {
 	d := &fakeDaemon{}
-	var relayed []relay.Station
-	f := Feature{Daemon: d, SetStations: func(l []relay.Station) { relayed = l }, Names: book{"known.example.net": netip.MustParseAddr("2001:db8::5")}}
+	var relayed []relay.Target
+	f := Feature{Daemon: d, SetStations: func(l []relay.Target) { relayed = l }, Names: book{"known.example.net": netip.MustParseAddr("2001:db8::5")}}
 	c := parse(t, `routing-options { rpki { server a { address known.example.net; } server b { address unknown.example.net; port 3323; } server c { address 192.0.2.1; } server off { address off.example.net; disable; } }
   bmp { station d { address known.example.net; } station e { address bmp.example.net; } station f { address known.example.net; routing-instance mgmt; } station g { address bmp.example.net; routing-instance mgmt; } } }
 routing-instances { mgmt { interface eth9; } }
@@ -561,7 +567,7 @@ interfaces { eth9 { disable; } }`)
 	_ = f.Apply(context.Background(), c) // the fake always fails
 	for _, want := range []string{"protocol rpki rpki_a {\n\tmax version 1;\n\tdescription", "remote 2001:db8::5 port 323;",
 		"protocol rpki rpki_b {\n\tdisabled;\n", "remote \"unknown.example.net\" port 3323;", "protocol rpki rpki_c {\n\tmax version 1;\n\tdescription",
-		"station address ip 2001:db8::5 port 11019;", "description \"e\";\n\tvrf default;\n\tdisabled;", "description \"g\";\n\tvrf default;\n\tdisabled;"} {
+		"description \"e\";\n\tvrf default;\n\tdisabled;", "description \"g\";\n\tvrf default;\n\tdisabled;"} {
 		if !strings.Contains(d.configured, want) {
 			t.Errorf("missing %q in\n%s", want, d.configured)
 		}
@@ -569,7 +575,7 @@ interfaces { eth9 { disable; } }`)
 	if got := serverNames(c); !slices.Equal(got, []string{"known.example.net", "unknown.example.net", "known.example.net", "bmp.example.net", "known.example.net", "bmp.example.net"}) {
 		t.Errorf("names %q", got)
 	}
-	if len(relayed) != 1 || relayed[0].Name != "f" || relayed[0].Address.String() != "[2001:db8::5]:11019" {
+	if len(relayed) != 4 || relayed[2].Name != "f" || relayed[2].Address.String() != "[2001:db8::5]:11019" || relayed[1].Address.IsValid() || relayed[1].Host != "bmp.example.net" {
 		t.Errorf("relayed %+v", relayed)
 	}
 	checkWithBird(t, d.configured)

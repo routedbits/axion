@@ -226,9 +226,10 @@ func renderRPKI(w *writer, servers []*config.Node, address lookup) {
 }
 
 const (
-	bmpPort    = 11019 // assigned by IANA
-	prePolicy  = "pre-policy"
-	postPolicy = "post-policy"
+	bmpPort     = 11019 // assigned by IANA
+	bufferLimit = 1024  // MiB, as BIRD has it
+	prePolicy   = "pre-policy"
+	postPolicy  = "post-policy"
 )
 
 // beforePolicy tells whether a collector wants the routes as they were
@@ -247,17 +248,21 @@ func from(server *config.Node) string {
 	return instance{Instance: vrf.Instance{Name: vrf.Selected(server)}}.vrf()
 }
 
-// station returns the address of a BMP station, which is missing as long as its
-// name is unknown, and whether it needs the relay.
-func station(root, n *config.Node, address lookup) (s relay.Station, relayed bool) {
-	s = relay.Station{Name: n.Key, Instance: vrf.Selected(n), Labels: labels(root)}
+// station returns a BMP station. Its address is missing as long as its name is
+// unknown.
+func station(root, n *config.Node, address lookup) relay.Target {
+	s := relay.Station{Name: n.Key, Instance: vrf.Selected(n), Labels: labels(root)}
 	a, err := netip.ParseAddr(n.Str("address"))
 	if err != nil {
 		a = address(n.Str("address"))
 	}
 	s.Address = netip.AddrPortFrom(a, uint16(n.Int("port", bmpPort)))
 	s.Local, _ = netip.ParseAddr(n.Str("local-address")) // may be missing
-	return s, s.Instance != "" || s.Labels != ""
+	monitor := n.Strs("monitor")
+	if len(monitor) == 0 {
+		monitor = []string{postPolicy}
+	}
+	return relay.Target{Station: s, Host: n.Str("address"), Monitor: monitor, BufferLimit: n.Int("buffer-limit", bufferLimit)}
 }
 
 // labels returns the route distinguishers of all instances that have one.
@@ -272,43 +277,26 @@ func labels(root *config.Node) relay.Labels {
 	return relay.Labels(strings.Join(out, " "))
 }
 
-func stations(root *config.Node, address lookup) (out []relay.Station) {
+func stations(root *config.Node, address lookup) (out []relay.Target) {
 	for _, n := range root.Get("routing-options", "bmp").Entries("station") {
-		if s, relayed := station(root, n, address); relayed && s.Address.Addr().IsValid() {
-			out = append(out, s)
-		}
+		out = append(out, station(root, n, address))
 	}
 	return out
 }
 
 func renderBMP(w *writer, root *config.Node, address lookup) {
-	for _, s := range root.Get("routing-options", "bmp").Entries("station") {
-		w.line("protocol bmp %s {\n\tdescription \"%s\";\n\tvrf default;", symbol("bmp_", s.Key), s.Key)
-		to, relayed := station(root, s, address)
-		switch {
-		case !to.Address.Addr().IsValid():
-			// BIRD wants an address here in any case.
-			to.Address, to.Local = netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), relay.Port), netip.Addr{}
+	for _, s := range stations(root, address) {
+		w.line("protocol bmp %s {\n\tdescription \"%s\";\n\tvrf default;", symbol("bmp_", s.Name), s.Name)
+		to := s.Listen()
+		if !s.Address.IsValid() {
 			w.line("\tdisabled;")
-		case relayed:
-			to.Address, to.Local = netip.AddrPortFrom(to.Listen(), relay.Port), netip.Addr{}
 		}
-		if to.Local.IsValid() {
-			w.line("\tlocal address %s;", to.Local)
-		}
-		w.line("\tstation address ip %s port %d;", to.Address.Addr(), to.Address.Port())
+		w.line("\tstation address ip %s port %d;", to, relay.Port)
 		w.line("\tsystem name \"%s\";\n\tsystem description \"axion\";", cmp.Or(root.Get("system").Str("host-name"), "axion"))
-		monitor := s.Strs("monitor")
-		if len(monitor) == 0 {
-			monitor = []string{postPolicy}
-		}
-		for _, m := range monitor {
+		for _, m := range s.Monitor {
 			w.line("\tmonitoring rib in %s;", strings.ReplaceAll(m, "-", "_"))
 		}
-		if l := s.Str("buffer-limit"); l != "" {
-			w.line("\ttx buffer limit %s;", l)
-		}
-		w.line("}")
+		w.line("\ttx buffer limit %d;\n}", s.BufferLimit)
 	}
 }
 

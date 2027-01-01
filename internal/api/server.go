@@ -65,6 +65,7 @@ type Server struct {
 	LLDP        LLDP
 	DNS         DNS
 	VRRP        VRRP
+	BMP         BMP
 	SFlow       SFlow
 	Guest       Guest
 	DHCP        DHCP

@@ -85,6 +85,7 @@ type parts struct {
 	cpu         *cpu.Meter
 	gateways    *gateway.Tracker
 	dhcp        *dhcprelay.Agent
+	bmp         *relay.Relay
 	lldp        *lldp.Agent
 	dns         *dns.Manager
 	vrrp        *vrrp.Agent
@@ -124,6 +125,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 	}
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
+	p.bmp = &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks}
 	p.dhcp = &dhcprelay.Agent{Log: p.logOf("dhcp-relay"), Parts: p.tasks}
 	p.lldp = lldp.New(p.logOf("lldp"), "axion "+p.version, p.tasks)
 	p.vrrp = vrrp.New(p.logOf("vrrp"), p.tasks, vrrp.Kernel{})
@@ -339,6 +341,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		LLDP:           p.lldp,
 		DNS:            p.dns,
 		VRRP:           p.vrrp,
+		BMP:            p.bmp,
 		SFlow:          p.sflow,
 		Guest:          p.guest,
 		DHCP:           p.leases,
@@ -387,7 +390,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Names:       p.names,
 		Gateways:    p.gateways,
 		Maintenance: p.maintenance.Work,
-		BMP:         &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks},
+		BMP:         p.bmp,
 		DHCP:        p.leases,
 		System:      sys,
 		Backup:      p.backups,
