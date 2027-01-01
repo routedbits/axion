@@ -45,6 +45,10 @@ interfaces {
     wireguard { private-key %[3]s; listen-port 51820; routing-instance red; local-address 192.0.2.%[1]d;
       peer other { public-key %[4]s; endpoint 192.0.2.%[2]d:51820; allowed-ips 198.18.50.0/24; } }
   }
+  gre1 { family inet { address 198.18.60.%[1]d/24; } tunnel { remote-address 192.0.2.%[2]d; routing-instance red; } }
+  gre2 { family inet { address 198.18.61.%[1]d/24; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
+  ipip1 { family inet6 { address 2001:db8:62::%[1]d/64; } tunnel { remote-address 192.0.2.%[2]d; routing-instance red; } }
+  ipip2 { family inet6 { address 2001:db8:63::%[1]d/64; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
 }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
 policy-options { policy-statement ALL { term all { then accept; } } }
@@ -159,6 +163,10 @@ func TestOperations(t *testing.T) {
 		"ping 198.18.100.2 count 2 size 1472":   "2 received",
 		"ping 2001:db8:100::2 count 2":          "2 received",
 		"ping 198.18.50.2 count 5":              "received, 0.0% loss", // through the tunnel, whose packets are in the instance
+		"ping 198.18.60.2 count 2":              "2 received",          // each kind of tunnel needs a module of its own
+		"ping 198.18.61.2 count 2":              "2 received",
+		"ping 2001:db8:62::2 count 2":           "2 received",
+		"ping 2001:db8:63::2 count 2":           "2 received",
 		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",

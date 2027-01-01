@@ -77,6 +77,10 @@ func (f *fakeNet) CreateVLAN(n string, tag netif.VLANTag) error {
 	f.links = append(f.links, netif.Link{Name: n, Kind: netif.VLAN, MTU: find(f.links, tag.Parent).MTU, VLAN: &tag})
 	return f.do("create "+tag.Protocol, n, func(*netif.Link) {})
 }
+func (f *fakeNet) CreateCarrier(n, k string, c netif.Carrier) error {
+	f.links = append(f.links, netif.Link{Name: n, Kind: k, MTU: 1400, Tunnel: &c})
+	return f.do("tunnel to "+c.Remote.String(), n, func(*netif.Link) {})
+}
 func (f *fakeNet) CreateInstance(n string) error { return f.Create("vrf-"+n, netif.VRF) }
 func (f *fakeNet) SetInstance(n, instance string) error {
 	return f.do("instance", n, func(l *netif.Link) { l.Instance = instance })
@@ -821,4 +825,67 @@ interfaces { eth0 { family inet { address 192.0.2.1/24; } } dum1;
 		}
 		marks[mark] = true
 	}
+}
+
+func TestCarrier(t *testing.T) {
+	node := &schema.Node{Name: "routing-instances", Help: "x", Kind: schema.List, Type: vrf.NameType, Children: []*schema.Node{
+		{Name: "interface", Help: "x", Kind: schema.LeafList, Type: NameType}}}
+	const base = `interfaces { eth0 { family inet { address 192.0.2.1/24; } } dum0 { family inet { address 10.0.0.1/32; } family inet6 { address 2001:db8::1/128; } } }
+routing-instances { red { interface eth0; } } `
+	config := func(text string) *config.Node {
+		return testutil.Config(t, append(Feature{}.Schema(), node), base+"interfaces { "+text+" }")
+	}
+	tunnel := func(name, settings string) string {
+		return name + " { family inet6; tunnel { " + settings + " } } "
+	}
+	for name, tt := range map[string]struct{ in, want string }{
+		"v4":                {tunnel("gre1", "remote-address 198.51.100.1; local-interface dum0; key 4294967295;"), ""},
+		"v6":                {tunnel("ipip1", "remote-address 2001:db8:1::1; local-interface dum0;"), ""},
+		"any source":        {tunnel("gre1", "remote-address 198.51.100.1;"), ""},
+		"instance":          {tunnel("gre1", "remote-address 198.51.100.1; local-address 192.0.2.1; routing-instance red;"), ""},
+		"two with keys":     {tunnel("gre1", "remote-address 198.51.100.1; key 1;") + tunnel("gre2", "remote-address 198.51.100.1; key 2;"), ""},
+		"two instances":     {tunnel("gre1", "remote-address 198.51.100.1;") + tunnel("gre2", "remote-address 198.51.100.1; routing-instance red;"), ""},
+		"same ends":         {tunnel("gre1", "remote-address 198.51.100.1;") + tunnel("gre2", "remote-address 198.51.100.1;"), "gre2: the tunnel has the same ends as gre1, which need different keys"},
+		"v6 without source": {tunnel("gre1", "remote-address 2001:db8:1::1;"), "needs a local-address"},
+		"small":             {"ipip1 { mtu 1000; tunnel { remote-address 198.51.100.1; } }", "needs at least 1280"},
+		"small over v6":     {"ipip1 { mtu 1000; tunnel { remote-address 2001:db8:1::1; local-interface dum0; } }", ""},
+		"ipip in the default instance and another": {tunnel("ipip1", "remote-address 198.51.100.1;") + tunnel("ipip2", "remote-address 198.51.100.1; routing-instance red;"), "ipip2: ipip1 has the same remote-address"},
+		"wrong family":      {tunnel("gre1", "remote-address 198.51.100.1; local-address 2001:db8::1;"), "not of the same family"},
+		"no such family":    {tunnel("gre1", "remote-address 2001:db8:1::1; local-interface eth0; routing-instance red;"), "no address of the same family"},
+		"other instance":    {tunnel("gre1", "remote-address 198.51.100.1; local-address 192.0.2.1;"), "not an address of this router in the default"},
+		"itself":            {tunnel("gre1", "remote-address 10.0.0.1;"), "belongs to this router"},
+		"multicast":         {tunnel("gre1", "remote-address 224.0.0.1;"), "cannot be the other end"},
+		"key of ipip":       {tunnel("ipip1", "remote-address 198.51.100.1; key 1;"), "only greN interfaces can have a key"},
+		"no section":        {"gre1;", "tunnel section is missing"},
+		"section of a card": {"eth0 { tunnel { remote-address 198.51.100.1; } }", "only greN and ipipN"},
+	} {
+		errs := Feature{}.Validate(config(tt.in))
+		if tt.want == "" && len(errs) > 0 || tt.want != "" && (len(errs) == 0 || !strings.Contains(errors.Join(errs...).Error(), tt.want)) {
+			t.Errorf("%s: %v", name, errs)
+		}
+	}
+	if _, err := NameType.Parse("gre0"); err == nil {
+		t.Error("gre0 belongs to the kernel")
+	}
+
+	n := newKernel()
+	step := func(text string, mtu int, want ...string) {
+		t.Helper()
+		n.log = nil
+		if err := (Feature{Net: n, SetDHCP: n.setDHCP}).Apply(context.Background(), config(text)); err != nil {
+			t.Fatal(err)
+		}
+		got := slices.DeleteFunc(n.log, func(s string) bool { return !strings.HasSuffix(s, " gre1") })
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+		if l := find(n.links, "gre1"); mtu > 0 && (l == nil || l.MTU != mtu || !l.Up) {
+			t.Errorf("%s: %+v", text, l)
+		}
+	}
+	step(tunnel("gre1", "remote-address 198.51.100.1;"), 1476, "tunnel to 198.51.100.1 gre1", "mtu gre1", "up gre1")
+	step(tunnel("gre1", "remote-address 198.51.100.1;"), 1476)
+	step(tunnel("gre1", "remote-address 198.51.100.1; key 5;"), 1472, "delete gre1", "tunnel to 198.51.100.1 gre1", "mtu gre1", "up gre1")
+	step(tunnel("gre1", "remote-address 2001:db8:1::1; local-interface dum0;"), 1456, "delete gre1", "tunnel to 2001:db8:1::1 gre1", "mtu gre1", "up gre1")
+	step("", 0, "delete gre1")
 }
