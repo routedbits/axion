@@ -453,6 +453,9 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /v1/routes/connections", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return s.Routing.Connections(r.Context())
 	})
+	s.route(mux, "GET /v1/router-advertisements", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		return s.Routing.Advertisements(r.Context())
+	})
 	s.route(mux, "POST /v1/bgp/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		req, err := body[ClearRequest](w, r)
 		if err != nil {
