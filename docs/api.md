@@ -81,8 +81,8 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 |---|---|---|
 | `POST /v1/login` | none | Open a session |
 | `GET /v1/banner` | none | Text before the login |
-| `POST /v1/logout` | read-only | End the session |
-| `GET /v1/session` | read-only | User and class |
+| `POST /v1/logout` | read-only | End the session. `?reason=idle` logs that nobody used it |
+| `GET /v1/session` | read-only | User and class. Does not count as use in `show users` |
 | `GET /v1/config` | read-only | `source=running\|candidate\|<number>`, `format=text\|set\|json`, `path=...` (repeated) |
 | `GET /v1/config/diff` | read-only | `from`, `to`, as `source` above |
 | `GET /v1/config/history` | read-only | Commits |
