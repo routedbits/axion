@@ -1,0 +1,79 @@
+package interfaces
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/testutil"
+)
+
+func cable(name, mac string) netif.Link {
+	return netif.Link{Name: name, Kind: netif.Ethernet, MTU: 1500, MAC: mac, Hardware: &netif.Hardware{PermanentMAC: mac, LinkMode: netif.LinkMode{Autoneg: true}}}
+}
+
+func TestBundle(t *testing.T) {
+	n := &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{cable("eth0", "02:00:00:00:00:10"), cable("eth1", "02:00:00:00:00:11"), cable("eth2", "02:00:00:00:00:12")}}
+	step := func(text string, want ...string) {
+		t.Helper()
+		n.log = nil
+		if err := apply(t, n, text); err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		if !reflect.DeepEqual(n.log, want) {
+			t.Errorf("%s:\ngot  %q\nwant %q", text, n.log, want)
+		}
+		for _, l := range n.links {
+			if l.Kind == netif.Ethernet && l.Member == nil && l.MAC != l.Hardware.PermanentMAC {
+				t.Errorf("%s has the MAC address %s", l.Name, l.MAC)
+			}
+		}
+	}
+	step("interfaces { eth1 { family inet { address 192.0.2.1/24; } } }", "up eth1", "add eth1")
+
+	// The card that one is connected through becomes a part of a bundle.
+	const bundle = "interfaces { bond0 { bundle { member [ eth1 eth2 ]; lacp-rate fast; } family inet { address 192.0.2.1/24; } unit 7 { vlan-id 7; } } eth2 { description x; speed 1g; } }"
+	step(bundle, "create {LACP:true Fast:true Passive:false} bond0", "minimum 1 bond0", "del eth1", "join bond0 eth1", "join bond0 eth2", "mode eth2",
+		"up bond0", "add bond0", "create 802.1q bond0.7", "up bond0.7")
+	if m := find(n.links, "bond0").MAC; m != "02:00:00:00:00:11" {
+		t.Errorf("the MAC address is %s", m)
+	}
+	step(bundle) // nothing to do
+	step(strings.Replace(bundle, "speed 1g", "disable; speed 1g", 1), "up eth2")
+
+	// The MAC address leaves with its card.
+	step("interfaces { bond0 { bundle { member [ eth2 eth0 ]; lacp-rate fast; minimum-members 2; } family inet { address 192.0.2.1/24; } } eth2 { speed 1g; } }",
+		"leave eth1", "delete bond0.7", "minimum 2 bond0", "up eth2", "join bond0 eth0", "mac bond0")
+	// Another way to work needs a new bundle.
+	step("interfaces { bond0 { mac-address 02:00:00:00:00:99; bundle { member eth0; no-lacp; } } }",
+		"leave eth2", "mode eth2", "delete bond0", "create {LACP:false Fast:false Passive:false} bond0", "minimum 1 bond0", "join bond0 eth0", "mac bond0", "up bond0")
+	step("interfaces { eth0 { family inet { address 192.0.2.1/24; } } }", "leave eth0", "delete bond0", "up eth0", "add eth0")
+}
+
+func TestBrokenMember(t *testing.T) {
+	n := &fakeNet{tunnels: map[string]netif.Tunnel{}, fail: "join bond0 eth0", links: []netif.Link{cable("eth0", "02:00:00:00:00:10"), cable("eth1", "02:00:00:00:00:11")}}
+	err := apply(t, n, "interfaces { bond0 { bundle { member [ eth0 eth1 ]; } family inet { address 192.0.2.1/24; } } }")
+	if err == nil || !strings.Contains(err.Error(), "member eth0: kernel says no") || !slices.Contains(n.log, "join bond0 eth1") || !slices.Contains(n.log, "add bond0") {
+		t.Errorf("%v, %q", err, n.log)
+	}
+	if err := (Feature{Net: n}).Check(t.Context(), parse(t, "interfaces { bond0 { bundle { member eth7; } } }")); err == nil || !strings.Contains(err.Error(), "bond0: eth7 does not exist") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestValidateBundles(t *testing.T) {
+	for text, want := range map[string][]string{
+		"bond0 { bundle { member [ eth0 eth1 ]; minimum-members 2; } family inet { dhcp; } } eth0 { description x; speed 1g; }": nil,
+		"bond0;":                           {"needs 1 to 16 members"},
+		"eth0 { bundle { member eth1; } }": {"only bondN"},
+		"bond0 { bundle { member eth0; minimum-members 2; } speed 1g; }":                                   {"there are only 1", "speed is only possible on ethN"},
+		"bond0 { bundle { member eth0; no-lacp; minimum-members 1; } } bond1 { bundle { member eth0; } }":  {"have no effect with no-lacp", "already a member of bond0"},
+		"bond0 { bundle { member eth0; } } eth0 { mtu 9000; family inet { dhcp; } unit 1 { vlan-id 1; } }": {"must not have family", "must not have unit", "must not have mtu"},
+	} {
+		t.Run(text, func(t *testing.T) {
+			testutil.WantErrors(t, Feature{}.Validate(parse(t, "interfaces { "+text+" }")), want...)
+		})
+	}
+}

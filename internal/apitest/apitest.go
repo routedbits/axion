@@ -89,6 +89,13 @@ func (*Machine) Links() ([]netif.Link, error) {
 		},
 		{Name: "eth0.200", Kind: netif.VLAN, MTU: 1500, Addresses: []netip.Prefix{}, VLAN: &netif.VLANTag{Parent: "eth0", ID: 100, Protocol: netif.Dot1Q, Outer: &netif.OuterTag{ID: 200, Protocol: netif.Dot1AD}}},
 		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
+		{
+			Name: "bond0", Kind: netif.Bundle, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{},
+			Bundled: &netif.BundleState{Bundling: netif.Bundling{LACP: true, Fast: true}, Minimum: 1, Partner: "02:00:5e:00:53:01"},
+		},
+		{Name: "eth2", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0", Active: true, Answered: true}},
+		{Name: "eth3", Kind: netif.Ethernet, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0", Failures: 2}},
+		{Name: "eth4", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0"}},
 	}, nil
 }
 
