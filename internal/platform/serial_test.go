@@ -2,8 +2,10 @@ package platform
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -80,16 +82,37 @@ func (brokenEnv) Load() (image.Env, error) { return nil, errors.New("not a GRUB 
 
 // TestBrokenBootPartition: it must not keep the router from being configured.
 func TestBrokenBootPartition(t *testing.T) {
-	for _, atStart := range []int{0, 9600} {
-		_, r := machine(t)
+	type step struct {
+		baud  int
+		fails bool
+	}
+	for name, steps := range map[string][]step{
+		"default":    {{0, false}, {0, false}, {19200, true}, {0, false}, {19200, true}, {0, false}},
+		"configured": {{9600, false}, {9600, false}, {19200, true}, {9600, true}, {9600, false}, {0, false}},
+	} {
+		m, r := machine(t)
 		r.SlotSet.Env = brokenEnv{}
-		for _, x := range []struct {
-			baud  int
-			fails bool
-		}{{atStart, false}, {atStart, false}, {19200, true}, {19200, true}, {atStart, false}, {0, false}} {
-			if err := r.SetSerialSpeed(x.baud); (err != nil) != x.fails {
-				t.Errorf("started with %d: %d: %v", atStart, x.baud, err)
+		var log strings.Builder
+		m.Log = slog.New(slog.NewTextHandler(&log, nil))
+		for i, x := range steps {
+			if err := m.SetSerialSpeed(x.baud); (err != nil) != x.fails {
+				t.Errorf("%s, step %d: %v", name, i, err)
 			}
 		}
+		if n := strings.Count(log.String(), "not a GRUB environment block"); n != 1 {
+			t.Errorf("%s: %d messages", name, n)
+		}
+	}
+	// It breaks while the commit waits for its confirmation.
+	m, r := machine(t)
+	good := keptEnv{image.Env{}}
+	r.SlotSet.Env = good
+	if err := errors.Join(m.SetSerialSpeed(9600), m.SetSerialSpeed(19200)); err != nil {
+		t.Fatal(err)
+	}
+	r.SlotSet.Env = brokenEnv{}
+	_ = m.SetSerialSpeed(9600)
+	if err := m.SetSerialSpeed(9600); err != nil {
+		t.Errorf("other commits fail: %v", err)
 	}
 }

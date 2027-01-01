@@ -17,26 +17,31 @@ var baudBits = map[int]uint32{9600: unix.B9600, 19200: unix.B19200, 38400: unix.
 
 const serialPort = "ttyS0"
 
-// SetSerialSpeed implements System. Messages of the kernel have the speed of the terminal.
-// Only a commit that changes the speed fails if it cannot be set. A broken port or boot
-// partition must not keep anything else from being configured.
-func (m *Root) SetSerialSpeed(baud int) error {
+// SetSerialSpeed sets the speed of the serial console. Only a commit that changes it fails
+// if that is not possible. A broken port or boot partition must not keep anything else from
+// being configured.
+func (m *Machine) SetSerialSpeed(baud int) error {
 	m.serialMu.Lock()
 	defer m.serialMu.Unlock()
-	err := m.setSerialSpeed(baud)
-	if err != nil {
-		if baud != 0 && m.serial != nil && *m.serial != baud {
-			return err
-		}
-		if m.Log != nil {
-			m.Log.Warn("cannot set the speed of the serial console", "error", err)
-		}
-	}
+	changed := m.serial != nil && *m.serial != baud
 	m.serial = &baud
+	err := m.System.SetSerialSpeed(baud)
+	if err == nil {
+		m.serialErr = ""
+		return nil
+	}
+	if changed && baud != 0 {
+		return err
+	}
+	if m.Log != nil && m.serialErr != err.Error() { // not with every commit
+		m.Log.Warn("cannot set the speed of the serial console", "error", err)
+	}
+	m.serialErr = err.Error()
 	return nil
 }
 
-func (m *Root) setSerialSpeed(baud int) error {
+// SetSerialSpeed implements System. Messages of the kernel have the speed of the terminal.
+func (m *Root) SetSerialSpeed(baud int) error {
 	if m.Stop != nil {
 		if baud != 0 {
 			return ErrContainer

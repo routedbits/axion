@@ -36,11 +36,12 @@ type Machine struct {
 	// System does what needs root.
 	System
 	Version   string
-	Slot      string // that is running, or ""
-	Container bool   // its images and the disks belong to the host
-	Proc      string // /proc
-	Sys       string // /sys
-	Assets    string // see Root
+	Slot      string       // that is running, or ""
+	Container bool         // its images and the disks belong to the host
+	Proc      string       // /proc
+	Sys       string       // /sys
+	Assets    string       // see Root
+	Log       *slog.Logger // optional
 
 	dial func(ctx context.Context, network, address string) (net.Conn, error) // in tests
 
@@ -48,6 +49,10 @@ type Machine struct {
 	sample cpuSample
 	name   string // that is configured, or ""
 	domain string // the same
+
+	serialMu  sync.Mutex
+	serial    *int   // the speed that was asked for last
+	serialErr string // what was logged about it
 }
 
 // System is what only root can do. Whoever may ask for it can neither run
@@ -85,12 +90,8 @@ type Root struct {
 	// RecoveryBaud is the speed of the serial console in recovery mode, which has no
 	// configuration.
 	RecoveryBaud int
-	Log          *slog.Logger // optional
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
-
-	serialMu sync.Mutex
-	serial   *int // the speed that was asked for last
 
 	mounting   sync.Mutex // Work has one place for it
 	freezing   sync.Mutex

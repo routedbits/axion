@@ -173,6 +173,7 @@ func (p *parts) logOf(part string) *slog.Logger { return p.log.With("part", part
 func (p *parts) buildMachine(exit func()) {
 	p.machine = &platform.Machine{
 		System:    privileged.Dial(rootSocket),
+		Log:       p.log,
 		Version:   p.version,
 		Slot:      slot(p.container),
 		Container: p.container,
