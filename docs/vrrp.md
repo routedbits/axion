@@ -59,7 +59,7 @@ and no `priority`, which means 100. Hosts use 192.0.2.1 or fe80::1 as their gate
 * A router with `no-preempt` does not take over from one that works, even if that has lost
   its uplink.
 * `virtual-address` may be for IPv4, IPv6 or both. They are decided apart.
-* Units work like interfaces: `interface eth1.100`. In a [routing instance](vrf.md), the
+* Bundles and units work like cards: `interface bond0.100`. In a [routing instance](vrf.md), the
   interface decides.
 
 Two routers can share the work: with two groups, each has the higher priority in one of

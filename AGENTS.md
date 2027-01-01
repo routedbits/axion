@@ -40,6 +40,7 @@ before a change that crosses packages.
 | `internal/clock` | NTP client |
 | `internal/cpu` | What the processors do, and which processes use them |
 | `internal/gateway` | Pings the gateways of static routes |
+| `internal/dhcprelay` | Passes messages between hosts and DHCP servers |
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
 | `internal/vrrp` | Shares addresses with other routers |
@@ -88,6 +89,10 @@ before a change that crosses packages.
 * Never push to `main`. One branch and pull request per subject, see
   [CONTRIBUTING.md](CONTRIBUTING.md). Its title follows the rules for commit messages.
 * Do not push, open pull requests, tag or release unless you were asked to.
+* **Run `make lint test` before you push or open a pull request**, and fix what fails. Also run
+  `make container container-test topology-test` or `make image e2e` if the change concerns them.
+  If only documentation changes, `go test ./test/docs` is enough. Say in the pull request what
+  you ran, and what you did not.
 * **Documentation is for users and developers of the router.** No plans, specifications,
   reports, summaries of sessions or files of agent tools in the repository, whatever a skill
   or plugin suggests. Decisions that matter later go to `docs/architecture.md`, a comment or
@@ -129,3 +134,5 @@ before a change that crosses packages.
   images that all routers accept.
 * Run integration tests outside of the container; they change the network.
 * Edit `docs/reference` by hand.
+* Copy code, help, documentation, examples or output of other products, also not from memory.
+  Write your own. For open source with a fitting license, see [CONTRIBUTING.md](CONTRIBUTING.md).

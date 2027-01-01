@@ -41,7 +41,7 @@ func TestLogin(t *testing.T) {
 	c, leave := session(t)
 	defer leave()
 	for _, want := range []string{"up 1m1s", "cpu ", " 42%", "of 128 MiB", "BGP sessions", "1,000,000 IPv4, 1 IPv6 routes",
-		"! service axion: no answer", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
+		"! service axion: no answer", "Maintenance: Router, draining for 1h0m, new power supply; and 1 more", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
 		if !strings.Contains(c.text(), want) {
 			t.Errorf("missing %q in %s", want, c.text())
 		}
@@ -178,6 +178,7 @@ func TestShowState(t *testing.T) {
 		"show system guest-agent":                  {"QEMU Standard PC, virtual", "ready", "turn off and restart                     no", "run commands, read files, set passwords  no", "guest-exec      1  0s ago  refused"},
 		"show system memory":                       {"64 of 128 MiB", "BGP and RPKI are stopped until", "nothing could run", "64 MiB  25%         1"},
 		"request system resume-bgp":                {},
+		"show maintenance":                         {"Router, draining", "new power supply", "192.0.2.2  default   Established      12           3  eth0       1.50 kbps  20 bps", "192.0.2.2 cannot send its routes again", "Neighbor 192.0.2.3 in red, shut down"},
 		"show system lockout":                      {"No failed logins lately"},
 		"clear system lockout":                     {"Cleared"},
 		"show system backup":                       {"repo    failed", "ssh-ed25519 AAAA", "connection refused"},
@@ -194,6 +195,7 @@ func TestShowState(t *testing.T) {
 		"show rpki prefixes as 0":                                 {"None.", "Stopped until"},
 		"show bmp":                                                {"collector  start"},
 		"show interfaces router-advertisement":                    {"eth1       30m0s", "3m25s", "eth1.30    -                   -"},
+		"show dhcp relay":                                         {"eth1       192.0.2.67", "12", "red", "192.0.2.68"},
 		"show dhcp":                                               {"eth0       default   192.0.2.1/24  192.0.2.254  192.0.2.53    192.0.2.254  1h0m"},
 		"show route summary":                                      {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
 		"show system services":                                    {"bird     healthy    bird    7  1h1m", "axion    no answer", "ntp      healthy"},
@@ -201,7 +203,12 @@ func TestShowState(t *testing.T) {
 		"show system services bird":                               {"all BGP sessions", "5.0 MiB", "64.0 MiB, 25% used", "Ended by the kernel   1"},
 		"request system service restart ntp":                      {""},
 		"show interfaces eth0.200":                                {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
+		"show interfaces bond0":                                   {"LACP, fast, at least 1 working", "02:00:5e:00:53:01", "eth2:   active, 0 failures", "eth3:   disabled, 2 failures", "eth4:   standby, no LACP from the other side, 0 failures"},
+		"show interfaces eth3":                                    {"Member of:  bond0"},
 		"show interfaces eth0 plug":                               {"eth0: SFP ACME LR"},
+		"show interfaces eth0 offload":                            {"received on, sent off", "TCP on, other not possible", "GRO on, LRO not possible", "2 of 4", "256 of 4,096", "0      1,234,567  8        -", "0          9\n"},
+		"show interfaces offload":                                 {"eth0:"},
+		"show interfaces dum0 offload":                            {"No network card"},
 		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm\n  Read 12s ago\n", "Received power     -19 dBm  warning", "Laser bias"},
 		"show interfaces dum0 pluggables":                         {"No pluggable module"},
 		"show firewall":                                           {"Tracked connections: 12 of 1000"},
@@ -215,7 +222,7 @@ func TestShowState(t *testing.T) {
 		"show system version":                                     {"Axion:    1.0", "BIRD:     3.4.1-r0", "Slot:     a", "SHA-256:  c0ffee"},
 		"show bgp summary":                                        {"Neighbors: 2, 1 established", "destinations", "192.0.2.2  65001  Established", "inet           4       3           2", "192.0.2.3  65002  Active"},
 		"show bgp neighbor":                                       {"192.0.2.2, AS 65001", "192.0.2.3, AS 65002"},
-		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "10.0.0.0/8, not active, static", "2 of 3 routes are shown."},
+		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "RPKI:                  valid", "10.0.0.0/8, not active, static", "Inactive reason:  lower preference", "2 of 3 routes are shown."},
 		"clear bgp neighbor 192.0.2.2 soft":                       {""},
 		"request system service restart bird":                     {""},
 	} {
@@ -240,6 +247,33 @@ func TestShowState(t *testing.T) {
 		"show log match (": "missing closing", "show log since yesterday": "neither", "show log last x": "limit must be",
 		"show firewall filter X": "no filter X", "monitor firewall filter X": "no filter X", "show firewall filter": "the name of one filter is needed", "show route instance x": "no routing instance", "show route vrf x inet6": "no routing instance", "show route inet inet6": "exclude each other", "request system service restart": "usage", "request system service restart x": "no such service", "show system services x": "no such service",
 		"show interfaces eth0 x": "usage", "show interfaces detail pluggables": "usage", "show interfaces eth7 pluggables": "no interface eth7", "show interfaces pluggables x": "unexpected", "monitor interfaces a b": "usage", "show bgp neighbor a b": "unexpected", "show route advertised": "usage",
+	} {
+		r.fails(line, want)
+	}
+}
+
+func TestMaintenance(t *testing.T) {
+	r := newRig(t)
+	r.Calls = nil
+	r.run(`request maintenance start text "new fans" minutes 90`, "request maintenance start neighbor 192.0.2.3 vrf red", "request maintenance shutdown", "request maintenance stop neighbor 192.0.2.3 instance red")
+	if got, want := strings.Join(r.Calls, "\n"), `start "" "" "new fans" 1h30m0s
+start "red" "192.0.2.3" "" 0s
+shutdown "" ""
+stop "red" "192.0.2.3"`; got != want {
+		t.Errorf("calls\n%s", got)
+	}
+	r.answer, r.Calls = false, nil
+	r.run("request maintenance shutdown")
+	if len(r.Calls) > 0 {
+		t.Errorf("not confirmed, but did %v", r.Calls)
+	}
+	r.run("request maintenance shutdown neighbor 192.0.2.3 vrf red") // no session is up
+	if len(r.Calls) != 1 {
+		t.Errorf("asked although nothing is up: %v", r.Calls)
+	}
+	for line, want := range map[string]string{
+		"request maintenance start 192.0.2.3": "unexpected", "request maintenance start minutes 0": "from 1 to", "request maintenance stop minutes 5": "unexpected",
+		"request maintenance stop neighbor 192.0.2.9": "bad request",
 	} {
 		r.fails(line, want)
 	}

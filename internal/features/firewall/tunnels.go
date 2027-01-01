@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
+	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/vrf"
 )
@@ -30,13 +32,27 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	var source strings.Builder
 	tunnels := interfaces.Outers(root)
 	for _, t := range tunnels {
+		// Only these: if the packets go through another tunnel, the ones that
+		// carry them there get a copy of the mark.
 		for _, a := range t.Sources {
-			fmt.Fprintf(&source, "\t\tmeta mark %#x %s saddr set %s\n", t.Mark(), map[bool]string{true: "ip", false: "ip6"}[a.Is4()], a)
+			fmt.Fprintf(&source, "\t\tmeta l4proto udp meta mark %#x %s saddr set %s\n", t.Mark(), map[bool]string{true: "ip", false: "ip6"}[a.Is4()], a)
 		}
 	}
 	if source.Len() > 0 {
 		// Before the connection table, so that answers belong to the connection.
 		fmt.Fprintf(chains, "\tchain tunnel_source {\n\t\ttype filter hook output priority raw; policy accept;\n%s\t}\n", source.String())
+	}
+
+	// The kernel copies the mark to what carries a packet through a GRE or IPIP tunnel. That
+	// one has a route of its own, maybe in another instance. After NAT, which has marks, too.
+	var carried strings.Builder
+	if slices.ContainsFunc(tunnels, func(o interfaces.Outer) bool { return o.Mark() != 0 }) {
+		for _, t := range interfaces.Carriers(root) {
+			fmt.Fprintf(&carried, "\t\toifname %q meta mark set 0\n", t.Name)
+		}
+	}
+	if carried.Len() > 0 {
+		fmt.Fprintf(chains, "\tchain tunnel_marks {\n\t\ttype filter hook postrouting priority 110; policy accept;\n%s\t}\n", carried.String())
 	}
 
 	// Sockets without an instance receive from all of them if a tunnel needs
@@ -48,6 +64,15 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	}
 	rules := ""
 	rule := func(format string, a ...any) { rules += "\t\t" + fmt.Sprintf(format, a...) + "\n" }
+	// If the kernel finds no tunnel with these ends in an instance, it takes
+	// one of another.
+	carriers := carrierMatches(root)
+	for _, match := range carriers {
+		rule("%s accept", match)
+	}
+	if len(carriers) > 0 {
+		rule("meta l4proto { gre, 4, 41 } drop")
+	}
 	for _, t := range tunnels {
 		switch {
 		case t.Port == "" || t.Disabled: // the port is unknown, or free for others
@@ -58,8 +83,17 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 			rule("udp dport %s accept", t.Port)
 		}
 	}
-	// An instance with BFD has a socket of its own.
+	// An instance with BFD or a DHCP relay has a socket of its own. Without one, its packets
+	// must not come to that of the default instance.
 	for _, i := range instances {
+		for _, r := range []struct {
+			v6   bool
+			port int
+		}{{false, 67}, {true, 547}} {
+			if len(dhcprelay.Interfaces(root, r.v6)) > 0 && !dhcprelay.Uses(root, i.Name, r.v6) {
+				rule("iifname %q udp dport %d drop", vrf.Device(i.Name), r.port)
+			}
+		}
 		if !routing.UsesBFD(i) {
 			rule("iifname %q %s drop", vrf.Device(i.Name), bfdPorts)
 		}
@@ -81,4 +115,41 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 	if rules != "" {
 		fmt.Fprintf(chains, "\tchain between_instances {\n\t\ttype filter hook input priority filter - 20; policy accept;\n%s\t}\n", rules)
 	}
+}
+
+// carrierMatches matches the packets that belong to GRE and IPIP tunnels. It has
+// to be as exact as the kernel: without a tunnel that fits, the kernel gives a
+// packet to one of another instance.
+func carrierMatches(root *config.Node) (out []string) {
+	for _, t := range interfaces.Carriers(root) {
+		if t.Disabled {
+			continue
+		}
+		in := fmt.Sprintf("iifname != %q", vrf.Pattern)
+		if t.Instance != "" {
+			in = fmt.Sprintf("iifname %q", vrf.Device(t.Instance))
+		}
+		protocol := "gre"
+		if t.Kind == netif.IPIP {
+			protocol = "{ 4, 41 }" // IPv4 and IPv6 inside
+		}
+		family := map[bool]string{true: "ip", false: "ip6"}[t.Remote.Is4()]
+		match := fmt.Sprintf("%s %s saddr %s", in, family, t.Remote)
+		if t.Local.IsValid() {
+			match += fmt.Sprintf(" %s daddr %s", family, t.Local)
+		}
+		match += " meta l4proto " + protocol
+		if t.Kind == netif.GRE {
+			// The bits say whether there is a checksum and a key. The kernel
+			// drops packets with a checksum, and the key is behind it.
+			match += " @th,0,1 0 @th,2,1 "
+			if t.Key == 0 {
+				match += "0"
+			} else {
+				match += fmt.Sprintf("1 @th,32,32 %d", t.Key)
+			}
+		}
+		out = append(out, match)
+	}
+	return out
 }

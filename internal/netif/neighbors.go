@@ -38,10 +38,10 @@ func (k Kernel) Neighbors() ([]Neighbor, error) {
 	}
 	out := []Neighbor{}
 	for _, l := range links {
-		if kind(l) != Ethernet {
+		if kindOf(l) != Ethernet {
 			continue
 		}
-		list, err := whole(func() ([]netlink.Neigh, error) { return netlink.NeighList(l.Attrs().Index, netlink.FAMILY_ALL) })
+		list, err := perFamily(func(family int) ([]netlink.Neigh, error) { return netlink.NeighList(l.Attrs().Index, family) })
 		if err != nil {
 			return nil, fmt.Errorf("list neighbors: %w", err)
 		}

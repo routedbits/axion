@@ -57,9 +57,11 @@ type Server struct {
 	Platform    Platform
 	Health      Health
 	Memory      Memory
+	Maintenance Maintenance
 	Clock       Clock
 	CPU         CPU
 	Gateways    Gateways
+	DHCPRelay   DHCPRelay
 	LLDP        LLDP
 	DNS         DNS
 	VRRP        VRRP

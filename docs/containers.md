@@ -51,6 +51,7 @@ The images in the registry are not signed. Files of a release have checksums nex
 * The log also goes to `docker logs`.
 * WireGuard and routing instances need the modules `wireguard` and `vrf` of the
   host.
+* GRE and IPIP tunnels need `ip_gre` and `sit`, over IPv6 `ip6_gre` and `ip6_tunnel`.
 * A WireGuard tunnel with a `routing-instance` also needs
   `--sysctl net.ipv4.udp_l3mdev_accept=1`. Leave it out otherwise: tunnels without a
   `listen-port` then accept packets from all instances.
