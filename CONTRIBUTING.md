@@ -6,7 +6,7 @@ is downloaded with locked versions.
 ## Your first change
 
 ```sh
-git clone git@github.com:routedbits/axion.git && cd axion
+gh repo fork routedbits/axion --clone && cd axion   # maintainers clone it directly
 go test ./...            # seconds; skips what needs BIRD or a network of its own
 make container           # a router to play with, see docs/containers.md
 git switch -c my-change
@@ -20,8 +20,8 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
 
 ## How we work together
 
-* **`main` always works.** Changes come as pull requests, and are merged when all checks pass and
-  somebody else has had a look.
+* **`main` always works.** Changes come as pull requests, and maintainers merge them when all
+  checks pass.
 * **Your changes get the license of axion**, GPL version 3 or later. Submit only what you may
   give away under it.
 * **One subject per pull request.** The title follows the rules for commit messages, because
@@ -40,11 +40,8 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
 * **A bug report** has the output of `show system version`, the part of the configuration
   that matters, and what you expected. `show configuration` shows passwords and
   keys to super-users: remove them.
-* **Problems with security** do not belong in an issue, a pull request or a discussion.
-  [Report them privately on GitHub](https://github.com/routedbits/axion/security/advisories/new):
-  tab *Security*, *Report a vulnerability*. Only the maintainers see the report, and answer
-  there. Say which version it is, what somebody could do and how to reproduce it, without
-  real passwords and keys. If GitHub does not offer this, write to a maintainer directly.
+* **Problems with security** do not belong in an issue, a pull request or a discussion. Report
+  them privately, see [SECURITY.md](SECURITY.md).
 
 ## Try it in a virtual machine
 

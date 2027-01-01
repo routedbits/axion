@@ -5,6 +5,12 @@
 
 # axion
 
+> **Pre-release, and an experimental hobby project.** A few people build axion in their
+> spare time. There is no stable release yet: the configuration, commands and API may still
+> change, and things may break. Try it in a lab first, and do not rely on it where an outage
+> would hurt. Help comes as time allows, without any promise. Bug reports and ideas are
+> welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 A small, immutable software router for virtual machines, real servers and
 containers, configured and operated through an API.
 

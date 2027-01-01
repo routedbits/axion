@@ -11,7 +11,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 )
 
-// TestDisks installs on every kind of disk that hypervisors offer. The live
+// TestDisks installs on every kind of disk that hypervisors and small machines offer. The live
 // system is already running from its medium when some of them are found. With
 // -short, only on the two most common ones.
 func TestDisks(t *testing.T) {
@@ -22,10 +22,14 @@ func TestDisks(t *testing.T) {
 		"sata":        {"-device", "ahci,id=c", "-device", "ide-hd,bus=c.0,drive=d"},
 		"ide":         {"-device", "ide-hd,bus=ide.0,drive=d"},
 		"nvme":        {"-device", "nvme,serial=1,drive=d"},
+		"emmc":        {"-device", "sdhci-pci", "-device", "emmc,drive=d"}, // in small machines
 	} {
 		name := "sda"
-		if controller == "nvme" {
+		switch controller {
+		case "nvme":
 			name = "nvme0n1"
+		case "emmc":
+			name = "mmcblk0"
 		}
 		t.Run(controller, func(t *testing.T) {
 			if testing.Short() && controller != "virtio-scsi" && controller != "nvme" {

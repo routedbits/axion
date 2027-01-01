@@ -6,3 +6,7 @@ ehci-pci
 uhci-hcd
 usb-storage
 uas
+# eMMC, which small machines have instead of an SSD
+sdhci-pci
+sdhci-acpi
+mmc_block
