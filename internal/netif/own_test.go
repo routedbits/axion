@@ -38,6 +38,13 @@ func TestRoutedHere(t *testing.T) {
 			check(k.AddAddress(name, netip.MustParsePrefix(a)))
 		}
 	}
+	// The kernel takes its time to add the routes of IPv6 addresses.
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		a, _ := routedHere(netip.MustParseAddr("2001:db8:77::1"))
+		if b, _ := routedHere(netip.MustParseAddr("2001:db8:76::1")); a && b {
+			break
+		}
+	}
 	for address, want := range map[string]bool{
 		"10.9.77.1": true, "2001:db8:77::1": true, "10.9.76.1": true, "2001:db8:76::1": true,
 		"10.9.77.2": false, "2001:db8:77::2": false, "10.9.76.2": false, "2001:db8:76::2": false, "198.51.100.1": false, "2001:db8:ffff::1": false,
