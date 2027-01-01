@@ -58,6 +58,11 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
 				{name: pluggables, help: "Modules in all interfaces: type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
 			}},
+			{name: "lldp", help: "What the other ends of cables say about themselves", sub: []*command{
+				{name: "neighbors", help: "Who is connected where", run: noArgs(showLLDP(false)), data: true, sub: []*command{
+					{name: "detail", help: "Also descriptions and addresses", run: noArgs(showLLDP(true)), data: true},
+				}},
+			}},
 			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
 			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
 			{name: "nat", help: "Rules that translate addresses", run: noArgs(showNAT), data: true, sub: []*command{

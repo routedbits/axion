@@ -29,6 +29,7 @@ type Sources struct {
 	CPU          api.CPU
 	Gateways     api.Gateways
 	DHCPRelay    api.DHCPRelay
+	LLDP         api.LLDP
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
@@ -64,7 +65,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -205,6 +206,20 @@ func (s Sources) dhcpRelay(_ context.Context, m *metrics.Set) error {
 		}{{"request", r.Requests}, {"reply", r.Replies}, {"dropped", r.Dropped}, {"failed", r.Failed}} {
 			m.Add("axion_dhcp_relay_messages_total", metrics.Counter, "Messages between hosts and DHCP servers", float64(n.count), "interface", r.Interface, "family", r.Family, "kind", n.kind)
 		}
+	}
+	return nil
+}
+
+func (s Sources) lldp(_ context.Context, m *metrics.Set) error {
+	// No names: strangers choose them, and each would be a new time series.
+	count, order := map[string]int{}, []string{}
+	for _, n := range s.LLDP.Neighbors() {
+		if count[n.Interface]++; count[n.Interface] == 1 {
+			order = append(order, n.Interface)
+		}
+	}
+	for _, name := range order {
+		m.Add("axion_lldp_neighbors", metrics.Gauge, "How many others this interface hears with LLDP", float64(count[name]), "interface", name)
 	}
 	return nil
 }

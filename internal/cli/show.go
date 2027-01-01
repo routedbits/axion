@@ -1106,6 +1106,7 @@ func monitorLog(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	q.Set("follow", "1")
+	s.endless()
 	return client.Stream(ctx, s.Client, "GET", "/v1/logs", q, nil, func(e logs.Entry) error {
 		return s.show(e, func() { s.logLine(e) })
 	})

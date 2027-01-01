@@ -303,6 +303,25 @@ func TestTunnels(t *testing.T) {
 // TestQuestionsInInstance: the router asks something over UDP in an instance,
 // such as the time, while a tunnel uses one. Both ends of a cable are here, each
 // in an instance of its own.
+// TestRelayOfAnotherInstance: with a tunnel between instances, the kernel gives packets of
+// an instance to sockets without one.
+func TestRelayOfAnotherInstance(t *testing.T) {
+	const instances = `routing-instances { red { interface eth2; } blue { interface eth3; } servers { interface eth4; } } interfaces { eth1; eth2; eth3; eth4; } `
+	got := Render(parse(t, instances+`protocols { dhcp-relay { interface eth1 { server 192.0.2.1; routing-instance servers; } interface eth2 { server [ 192.0.2.1 2001:db8::1 ]; } } }`))
+	for rule, want := range map[string]bool{
+		`iifname "vrf-blue" udp dport 67 drop`: true, `iifname "vrf-blue" udp dport 547 drop`: true,
+		`iifname "vrf-red" udp dport 67 drop`: false, `iifname "vrf-red" udp dport 547 drop`: false,
+		`iifname "vrf-servers" udp dport 67 drop`: false, `iifname "vrf-servers" udp dport 547 drop`: true,
+	} {
+		if strings.Contains(got, rule) != want {
+			t.Errorf("%q: want %v in\n%s", rule, want, got)
+		}
+	}
+	if got := Render(parse(t, instances)); strings.Contains(got, "udp dport 67 drop") {
+		t.Errorf("without a relay:\n%s", got)
+	}
+}
+
 func TestQuestionsInInstance(t *testing.T) {
 	testutil.RequireNamespace(t)
 	check := func(err error) {

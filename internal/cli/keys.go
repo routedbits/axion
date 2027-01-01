@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/routedbits/axion/internal/supervise"
 )
@@ -34,10 +36,15 @@ type keys struct {
 	interrupt   func()      // the running command, if any
 	interrupted bool        // since the last watch
 	live        chan<- byte // gets all keys instead of the queue
+	endless     bool        // the running command only ends with Ctrl-C
+
+	used    time.Time // when the user has last pressed a key, or could not
+	locked  bool      // the session has a lock on the configuration
+	leaving string    // that the session ends soon, unless a key is pressed
 }
 
 func newKeys(rw io.ReadWriter) *keys {
-	k := &keys{Writer: rw}
+	k := &keys{Writer: rw, used: time.Now()}
 	k.changed.L = &k.mu
 	supervise.Go("cli", func() { k.pump(rw) })
 	return k
@@ -48,6 +55,9 @@ func (k *keys) pump(r io.Reader) {
 	for {
 		n, err := r.Read(buf)
 		k.mu.Lock()
+		if n > 0 {
+			k.used, k.leaving = time.Now(), ""
+		}
 		for _, b := range buf[:n] {
 			switch {
 			case b == ctrlC && k.interrupt != nil && !k.reading:
@@ -68,7 +78,9 @@ func (k *keys) pump(r io.Reader) {
 			}
 		}
 		if err != nil {
-			k.err = err
+			if k.err == nil {
+				k.err = err
+			}
 			if k.live != nil { // the user is gone
 				close(k.live)
 				k.live = nil
@@ -96,6 +108,11 @@ func (k *keys) during(interrupt func()) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.interrupt = interrupt
+	k.endless = false
+	k.used = time.Now()
+	if interrupt != nil && errors.Is(k.err, errIdle) {
+		interrupt()
+	}
 }
 
 // watch sends all keys to a channel until the returned function is called. The
@@ -137,6 +154,7 @@ func (k *keys) set(c chan<- byte) {
 		c = nil
 	}
 	k.live = c
+	k.used = time.Now()
 }
 
 func (k *keys) Read(p []byte) (int, error) {

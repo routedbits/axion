@@ -81,8 +81,8 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 |---|---|---|
 | `POST /v1/login` | none | Open a session |
 | `GET /v1/banner` | none | Text before the login |
-| `POST /v1/logout` | read-only | End the session |
-| `GET /v1/session` | read-only | User and class |
+| `POST /v1/logout` | read-only | End the session. `?reason=idle` logs that nobody used it |
+| `GET /v1/session` | read-only | User and class. Does not count as use in `show users` |
 | `GET /v1/config` | read-only | `source=running\|candidate\|<number>`, `format=text\|set\|json`, `path=...` (repeated) |
 | `GET /v1/config/diff` | read-only | `from`, `to`, as `source` above |
 | `GET /v1/config/history` | read-only | Commits |
@@ -100,6 +100,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/interfaces` | read-only | State, counters, rates |
 | `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
+| `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
 | `GET /v1/dhcp` | read-only | Leases |
 | `GET /v1/dhcp/relay` | read-only | What the DHCP relay has passed on |
 | `GET /v1/wireguard` | read-only | Tunnels |

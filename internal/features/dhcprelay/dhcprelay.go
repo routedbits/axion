@@ -55,6 +55,14 @@ func Interfaces(c *config.Node, v6 bool) (out []string) {
 	return out
 }
 
+// Uses tells whether hosts or servers are in a routing instance, for one family.
+func Uses(c *config.Node, instance string, v6 bool) bool {
+	return slices.ContainsFunc(relays(c), func(i *config.Node) bool {
+		hosts, others := instances(c, i)
+		return len(servers(i, v6)) > 0 && (hosts == instance || others == instance)
+	})
+}
+
 // Servers lists all servers of one family, in order.
 func Servers(c *config.Node, v6 bool) (out []netip.Addr) {
 	for _, i := range relays(c) {

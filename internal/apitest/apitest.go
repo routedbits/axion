@@ -37,6 +37,7 @@ import (
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
@@ -419,9 +420,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -469,6 +470,20 @@ func (DHCPRelay) Status() []dhcprelay.Status {
 	return []dhcprelay.Status{
 		{Interface: "eth1", Family: "inet", Servers: []netip.Addr{netip.MustParseAddr("192.0.2.67"), netip.MustParseAddr("192.0.2.68")}, Requests: 12, Replies: 11, Dropped: 1},
 		{Interface: "eth1", Family: "inet6", Instance: "red", Servers: []netip.Addr{netip.MustParseAddr("2001:db8:1234:5678:9abc:def0:1234:5678")}, Requests: 3, Replies: 3},
+	}
+}
+
+// LLDP implements api.LLDP, with a switch that says a lot and one that says nothing.
+type LLDP struct{}
+
+// Neighbors implements api.LLDP.
+func (LLDP) Neighbors() []lldp.Neighbor {
+	now := time.Now()
+	return []lldp.Neighbor{
+		{Interface: "eth0", Chassis: "02:00:5e:00:53:01", Port: "TenGigabitEthernet1/0/24", PortDescription: "edge1 uplink", System: "switch1.lab.example.net",
+			Description: "Example OS, Version 17.12.4, a long description of the software", Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.5"), netip.MustParseAddr("2001:db8::5")},
+			Since: now.Add(-time.Hour), Expires: now.Add(100 * time.Second)},
+		{Interface: "eth1", Chassis: "02:00:5e:00:53:02", Port: "02:00:5e:00:53:03", Addresses: []netip.Addr{}, Since: now.Add(-time.Minute), Expires: now.Add(time.Minute)},
 	}
 }
 

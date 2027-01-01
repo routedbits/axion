@@ -23,8 +23,6 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/schema"
-
-	"golang.org/x/sys/unix"
 )
 
 // Config parses text with the schema of a feature.
