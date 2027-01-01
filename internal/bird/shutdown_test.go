@@ -21,7 +21,7 @@ func TestShutdown(t *testing.T) {
   neighbor range 127.0.0.0/8 external; multihop; dynamic name "` + name + `_"; ipv4 { import all; export all; }; }`
 	d := start(t, fmt.Sprintf(conf, ""))
 	other := start(t, `router id 2.2.2.2; protocol device {}
-protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17903 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import all; export all; }; }`)
+protocol bgp b { local 127.0.0.2 port 17904 as 65002; neighbor 127.0.0.1 port 17903 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import all; export all; }; }`)
 	ctx := t.Context()
 	wait := func(up bool) *Session {
 		t.Helper()

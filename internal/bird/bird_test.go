@@ -421,7 +421,7 @@ func TestDynamicNeighbor(t *testing.T) {
   neighbor range 127.0.0.0/8 external; multihop; dynamic name "`+name+`_"; ipv4 { import keep filtered on; import filter { if net = 11.0.0.0/8 then reject; bgp_local_pref = 777; accept; }; export all; }; }
 protocol static { ipv4; route 12.0.0.0/8 blackhole; }`)
 	other := start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; route 11.0.0.0/8 blackhole; }
-protocol bgp b { local 127.0.0.2 as 65002; neighbor 127.0.0.1 port 17901 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export all; }; }`)
+protocol bgp b { local 127.0.0.2 port 17902 as 65002; neighbor 127.0.0.1 port 17901 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import none; export all; }; }`)
 	ctx := context.Background()
 	routes := func() []*Route {
 		for range 100 {
