@@ -200,10 +200,10 @@ func TestOperations(t *testing.T) {
 		check(t, err)
 		defer func() { _ = collector.Close() }()
 		_, port, _ := net.SplitHostPort(collector.LocalAddr().String())
-		check(t, c.Load(ctx, "text", "merge", strings.NewReader("telemetry { sflow { agent-address 192.0.2.1; collector host { address 10.0.2.2; port "+port+"; } interface eth1 { sample-rate 1; } } }")))
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("telemetry { sflow { agent-address 192.0.2.1; collector host { address 10.0.2.2; port "+port+"; } interface eth0 { sample-rate 10; } } }")))
 		check(t, c.Commit(ctx, api.CommitRequest{}))
-		if out, _ := ssh.run(nil, "ping 192.0.2.2 instance red count 2"); !strings.Contains(out, "2 received") {
-			t.Error(out)
+		for range 30 { // the traffic
+			check(t, c.Do(ctx, "GET", "/v1/logs", nil, nil, nil))
 		}
 		check(t, collector.SetReadDeadline(time.Now().Add(patience)))
 		b := make([]byte, 2000)

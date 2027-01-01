@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -158,13 +159,8 @@ func TestTraffic(t *testing.T) {
 		return []Counters{{Name: "eth56", Index: uint32(card.Attrs().Index), Ethernet: true, InBytes: 1 << 40, OutPackets: 77}, {Name: "eth1", Index: 99}}, nil
 	})
 	table := nft.Table{Run: nft.Exec, Name: "netdev axion_sflow_test"}
-	check(table.Load(t.Context(), fmt.Sprintf(`	chain o { type filter hook egress device "eth56" priority -500; policy accept;
-		%s
-	}
-	chain i { type filter hook ingress device "eth57" priority -500; policy accept;
-		%s
-	}
-`, Rule("eth56", 10), Rule("eth57", 1))))
+	check(table.Load(t.Context(), "\tchain o { type filter hook egress device \"eth56\" priority -500; policy accept;\n"+Rules("eth56", 10)+"\t}\n"+
+		"\tchain i { type filter hook ingress device \"eth57\" priority -500; policy accept;\n"+Rules("eth57", 1)+"\t}\n"))
 	t.Cleanup(func() { _, _ = nft.Exec(context.Background(), "", "delete", "table", "netdev", "axion_sflow_test") })
 	local := netip.MustParseAddrPort(collector.LocalAddr().String())
 	a.Configure(Options{Agent: netip.MustParseAddr("192.0.2.56"), Interfaces: map[string]int{"eth56": 10, "eth57": 1}, Interval: time.Minute,
@@ -244,8 +240,15 @@ func TestTraffic(t *testing.T) {
 	if n := estimated[true]; n < 2*packets-800 || n > 2*packets+800 {
 		t.Errorf("one of ten packets: estimated %d of %d", n, 2*packets)
 	}
+	mu.Unlock()
+	wait("datagrams are missing", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return int(a.Status().Collectors[0].Datagrams) == datagrams
+	})
+	mu.Lock()
 	s := a.Status()
-	if s.Lost != 0 || s.Agent != "192.0.2.56" || int(s.Collectors[0].Datagrams) != datagrams || seen[0] != 1 || s.Collectors[1].Datagrams != 0 || s.Interfaces[0].Index != card.Attrs().Index {
+	if s.Lost != 0 || s.Agent != "192.0.2.56" || seen[0] != 1 || s.Collectors[1].Datagrams != 0 || s.Interfaces[0].Index != card.Attrs().Index {
 		t.Errorf("status %+v, %d datagrams, %d counters", s, datagrams, seen[0])
 	}
 
@@ -265,16 +268,67 @@ func TestTraffic(t *testing.T) {
 // TestLost: numbers that are missing are counted, and told to collectors.
 func TestLost(t *testing.T) {
 	s := session{options: Options{Interfaces: map[string]int{"eth0": 10}}, samples: map[string]uint64{}, writer: writer{agent: netip.MustParseAddr("2001:db8::1"), sources: map[uint32]*source{}}}
+	long := append([]byte{0x45, 0, 5, 220}, make([]byte, headerSize-4)...)
+	early := message(t, "eth9 10 0 255", 0, 0x0800, []byte{0x45})
+	early.Data = early.Data[:len(early.Data)-8-8] // the number and the packet
+	s.take(early, time.Now())
 	for _, seq := range []uint32{0xfffffffe, 0xffffffff, 4} {
-		s.take(message(t, "eth0 10", seq, 0x0800, []byte{0x45, 0, 5, 220, 1, 2, 3, 4}), time.Now())
+		s.take(message(t, "eth0 10 1024 2047", seq, 0x0800, long), time.Now())
 	}
-	s.take(message(t, "eth9 10", 5, 0x0800, []byte{0x45}), time.Now()) // of a rule that is gone
+	s.take(message(t, "eth9 10 0 255", 5, 0x0800, []byte{0x45}), time.Now()) // of a rule that is gone
+	s.take(message(t, "eth9 10 0 255", 0, 0x0800, []byte{0x45}), time.Now()) // from the beginning
 	agent, _, l, err := decode(s.writer.take(time.Now()))
-	if err != nil || agent.String() != "2001:db8::1" || len(l) != 3 || l[2].drops != 4 || s.lost != 4 || l[2].pool != 30 {
+	if err != nil || agent.String() != "2001:db8::1" || len(l) != 3 || l[2].drops != 4 || s.lost != 4 || l[2].pool != 70 {
 		t.Fatalf("%+v %v", l, err)
 	}
 	if l[0].protocol != protoIPv4 || l[0].length != 1500 || l[0].stripped != 0 {
 		t.Errorf("a tunnel: %+v", l[0])
+	}
+}
+
+// TestLength: a stranger does not decide how much a packet counts for.
+func TestLength(t *testing.T) {
+	ether := []byte{2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 2, 8, 0}
+	claim := func(size, total int) []byte {
+		return append([]byte{0x45, 0, byte(total >> 8), byte(total)}, make([]byte, size-4)...)
+	}
+	for _, x := range []struct{ seen, says, least, most, want int }{
+		{46, 65535, 0, 255, 46}, {128, 65535, 0, 255, 255}, {128, 20, 1024, 2047, 1024}, {128, 1500, 1024, 2047, 1500}, {128, 0, 65536, 1 << 20, 65536},
+	} {
+		for _, out := range []bool{false, true} {
+			s, payload := sample{out: out, least: x.least, most: x.most}, claim(x.seen, x.says)
+			if out { // the limits are for all of it, and so is the part that is seen
+				s.least, s.most = s.least+len(ether), s.most+len(ether)
+				payload = append(slices.Clone(ether), payload...)
+				if x.seen == headerSize {
+					payload = payload[:headerSize]
+				}
+			}
+			if s.complete(0x0800, ether, nil, payload); s.length != len(ether)+x.want+checksum {
+				t.Errorf("%+v leaving %v: %d", x, out, s.length)
+			}
+		}
+	}
+}
+
+// TestSlowCollector: others do not wait, or go without, because of one.
+func TestSlowCollector(t *testing.T) {
+	stuck, end := net.Pipe()
+	defer func() { _ = end.Close() }()
+	good, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = good.Close() }()
+	c, err := net.Dial("udp", good.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := session{conns: []net.Conn{stuck, c}, status: make([]CollectorStatus, 2), writer: writer{agent: netip.MustParseAddr("192.0.2.1"), sources: map[uint32]*source{}}}
+	s.writer.flow(&sample{index: 1, rate: 1, header: []byte{1}}, 0)
+	s.send(time.Now().Add(-time.Second)) // it was busy
+	if s.status[0].Failed != 1 || s.status[1].Datagrams != 1 {
+		t.Errorf("%+v", s.status)
 	}
 }
 
@@ -299,12 +353,12 @@ func FuzzPacket(f *testing.F) {
 		if len(tag) != 0 && len(tag) != tagSize || len(ether) > 64 {
 			return
 		}
-		s := sample{rate: 1, index: 1, out: out}
+		s := sample{rate: 1, index: 1, out: out, least: 256, most: 511}
 		s.complete(ethertype, ether, tag, payload)
 		w := writer{agent: netip.MustParseAddr("192.0.2.1"), sources: map[uint32]*source{}}
-		w.flow(&s)
+		w.flow(&s, 0)
 		_, _, l, err := decode(w.take(time.Now()))
-		if err != nil || len(l) != 1 || len(l[0].header) > headerSize || int(l[0].length) < len(l[0].header) {
+		if err != nil || len(l) != 1 || len(l[0].header) > headerSize || int(l[0].length) < len(l[0].header) || len(payload) <= 511 && l[0].length > 511+64+tagSize+checksum {
 			t.Errorf("%+v %v", l, err)
 		}
 	})

@@ -28,6 +28,10 @@ const (
 	priority = -500
 )
 
+// rates begin where samples that are sampled themselves, on their way to several collectors
+// through several interfaces, cannot become more and more.
+var rates = schema.Uint(10, 1e6)
+
 // Feature implements engine.Feature.
 type Feature struct {
 	links     func() ([]netif.Link, error)
@@ -58,8 +62,8 @@ func (*Feature) Schema() []*schema.Node {
 				vrf.Selector()),
 			schema.NewList("interface", "Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances", interfaces.NameType,
 				schema.NewLeaf("direction", "Which packets: those that arrive, those that leave, or both (default)", schema.Enum("incoming", "outgoing", "both")),
-				schema.NewLeaf("sample-rate", "One of how many packets. Default: that of sflow", schema.Uint(1, 1e6))),
-			schema.NewLeaf("sample-rate", fmt.Sprintf("One of how many packets (default: %d)", defaultRate), schema.Uint(1, 1e6)),
+				schema.NewLeaf("sample-rate", "One of how many packets. Default: that of sflow", rates)),
+			schema.NewLeaf("sample-rate", fmt.Sprintf("One of how many packets (default: %d)", defaultRate), rates),
 			schema.NewLeaf("counter-interval", fmt.Sprintf("Seconds between the counters of the interfaces (default: %d)", defaultInterval), schema.Uint(5, 3600)),
 			schema.NewLeaf("agent-address", "Address by which collectors know this router (default: that of the first connection to a collector)", schema.Address)))}
 }
@@ -80,11 +84,11 @@ func (*Feature) Validate(c *config.Node) []error {
 		fail(": at most %d collectors", maxCollectors)
 	}
 	for _, x := range collectors {
-		if a, err := netip.ParseAddr(x.Str("address")); err == nil && (a.IsUnspecified() || a.IsMulticast()) {
+		if a, err := netip.ParseAddr(x.Str("address")); err == nil && !host(a) {
 			fail(" collector %s: %s is not the address of a host", x.Key, a)
 		}
 	}
-	if a, err := netip.ParseAddr(n.Str("agent-address")); err == nil && (a.IsUnspecified() || a.IsMulticast() || a.IsLoopback()) {
+	if a, err := netip.ParseAddr(n.Str("agent-address")); err == nil && (!host(a) || a.IsLoopback()) {
 		fail(" agent-address %s: cannot be the address of a router", a)
 	}
 	if len(n.Entries("interface")) == 0 {
@@ -96,6 +100,11 @@ func (*Feature) Validate(c *config.Node) []error {
 		}
 	}
 	return errs
+}
+
+// host tells whether an address can be that of one machine that can be reached from elsewhere.
+func host(a netip.Addr) bool {
+	return !a.IsUnspecified() && !a.IsMulticast() && !a.IsLinkLocalUnicast() && a != netip.AddrFrom4([4]byte{255, 255, 255, 255})
 }
 
 // Check implements engine.Feature.
@@ -140,7 +149,16 @@ func (f *Feature) load(ctx context.Context, rules string) error {
 	if f.clean {
 		return nil
 	}
-	_, err := f.run(ctx, fmt.Sprintf("table %s\ndelete table %[1]s\n", f.table.Name), "-f", "-")
+	// A kernel may not know this family at all, which matters to nobody without sFlow.
+	tables, err := f.run(ctx, "", "list", "tables")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(string(tables)+"\n", "table "+f.table.Name+"\n") {
+		f.clean = true
+		return nil
+	}
+	_, err = f.run(ctx, fmt.Sprintf("table %s\ndelete table %[1]s\n", f.table.Name), "-f", "-")
 	f.table, f.clean = nft.Table{Run: f.run, Name: f.table.Name}, err == nil
 	return err
 }
@@ -160,8 +178,8 @@ func render(c *config.Node, links []netif.Link) string {
 		for _, hook := range []struct{ name, not string }{{"ingress", "outgoing"}, {"egress", "incoming"}} {
 			if direction != hook.not {
 				// Chains are gone with their device. The number of a new one makes them load again.
-				fmt.Fprintf(&b, "\tchain %s_%s { # device %d\n\t\ttype filter hook %[1]s device \"%[2]s\" priority %[4]d; policy accept;\n\t\t%[5]s\n\t}\n",
-					hook.name, i.Key, links[at].Index, priority, sflow.Rule(i.Key, rate(n, i)))
+				fmt.Fprintf(&b, "\tchain %s_%s { # device %d\n\t\ttype filter hook %[1]s device \"%[2]s\" priority %[4]d; policy accept;\n%[5]s\t}\n",
+					hook.name, i.Key, links[at].Index, priority, sflow.Rules(i.Key, rate(n, i)))
 			}
 		}
 	}

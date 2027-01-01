@@ -35,8 +35,8 @@ func TestValidate(t *testing.T) {
 	testutil.WantErrors(t, validate("interfaces { eth0; }"))
 	testutil.WantErrors(t, validate("telemetry { sflow { sample-rate 10; } }"), "needs at least one collector", "needs at least one interface")
 	testutil.WantErrors(t, validate(`telemetry { sflow { collector a { address 224.0.0.1; } collector b { address 192.0.2.1; } collector c { address 192.0.2.2; }
-  collector d { address 192.0.2.3; } collector e { address 0.0.0.0; } interface eth0; agent-address 127.0.0.1; } }`),
-		"at most 4 collectors", "collector a: 224.0.0.1", "collector e: 0.0.0.0", "agent-address 127.0.0.1", "interface eth0: the interface is not configured")
+  collector d { address 192.0.2.3; } collector e { address fe80::1; } interface eth0; agent-address 127.0.0.1; } }`),
+		"at most 4 collectors", "collector a: 224.0.0.1", "collector e: fe80::1", "agent-address 127.0.0.1", "interface eth0: the interface is not configured")
 }
 
 func TestApply(t *testing.T) {
@@ -89,7 +89,7 @@ func TestApply(t *testing.T) {
 		apply(example)
 		s := rules()
 		if strings.Count(s, "chain ") != 3 || strings.Contains(s, "egress_eth58") || !strings.Contains(s, `device "eth58" priority -500`) ||
-			!strings.Contains(s, `numgen random mod 100 0 log prefix "eth58 100"`) || strings.Count(s, `"eth59 2000"`) != 2 {
+			!strings.Contains(s, "numgen random mod 100 != 0 accept") || strings.Count(s, `"eth59 2000 `) != 18 {
 			t.Errorf("%s: %s", again, s)
 		}
 	}
@@ -115,6 +115,16 @@ func TestErrors(t *testing.T) {
 	run := func(context.Context, string, ...string) ([]byte, error) { return nil, broken }
 	configured := 0
 	f := New(func() ([]netif.Link, error) { return []netif.Link{{Name: "eth58"}}, nil }, run, func(sflow.Options) { configured++ })
+	// Without sFlow, nobody needs a kernel that can do it.
+	old := New(nil, func(_ context.Context, rules string, _ ...string) ([]byte, error) {
+		if rules != "" {
+			return nil, broken
+		}
+		return []byte("table inet axion\n"), nil
+	}, func(sflow.Options) {})
+	if err := old.Apply(t.Context(), parse(t, "")); err != nil {
+		t.Errorf("without sFlow: %v", err)
+	}
 	c := parse(t, example)
 	if err := f.Check(t.Context(), c); !errors.Is(err, broken) {
 		t.Errorf("check: %v", err)

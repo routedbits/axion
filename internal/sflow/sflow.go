@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -23,6 +24,8 @@ const (
 	flush   = time.Second // samples wait no longer
 	retry   = 5 * time.Second
 	timeout = 200 * time.Millisecond // for a collector, as the others wait
+	// renew is how long a connection is used. The address of this side may be gone.
+	renew = time.Minute
 	// most samples in a second. Above that the kernel drops them, and collectors learn how
 	// many.
 	most = 5000
@@ -120,16 +123,17 @@ func same(a, b Options) bool {
 
 // Status tells what was sent since the configuration has changed.
 func (a *Agent) Status() Status {
+	index := map[string]int{}
+	all, _ := net.Interfaces()
+	for _, i := range all {
+		index[i.Name] = i.Index
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.status
 	s.Collectors, s.Interfaces = append([]CollectorStatus{}, s.Collectors...), []InterfaceStatus{}
 	for name, rate := range a.options.Interfaces {
-		i := InterfaceStatus{Name: name, Rate: rate, Samples: a.samples[name]}
-		if d, err := net.InterfaceByName(name); err == nil {
-			i.Index = d.Index
-		}
-		s.Interfaces = append(s.Interfaces, i)
+		s.Interfaces = append(s.Interfaces, InterfaceStatus{Name: name, Index: index[name], Rate: rate, Samples: a.samples[name]})
 	}
 	for _, c := range a.options.Collectors[len(s.Collectors):] { // nothing was sent yet
 		s.Collectors = append(s.Collectors, CollectorStatus{Name: c.Name, Address: c.Address, Instance: c.Instance})
@@ -142,19 +146,30 @@ func (a *Agent) Status() Status {
 
 // Run works until ctx ends.
 func (a *Agent) Run(ctx context.Context) {
+	last := ""
 	for ctx.Err() == nil {
 		a.mu.Lock()
+		select {
+		case <-a.changed: // these are the latest
+		default:
+		}
 		o := a.options
 		a.mu.Unlock()
 		var again <-chan time.Time
 		if o.enabled() {
 			err := a.serve(ctx, o)
 			if err == nil {
+				last = ""
 				continue
 			}
-			a.Log.Error("sFlow does not work", "error", err)
+			if err.Error() != last {
+				last = err.Error()
+				a.Log.Error("sFlow does not work", "error", err)
+			}
 			a.mu.Lock()
-			a.status.Error = err.Error()
+			if len(a.changed) == 0 {
+				a.status.Error = last
+			}
 			a.mu.Unlock()
 			again = time.After(retry)
 		}
@@ -173,10 +188,12 @@ type session struct {
 	writer  writer
 	conns   []net.Conn
 	tried   time.Time
+	dialed  []time.Time
 	status  []CollectorStatus
 	last    uint32 // number of the last sample
 	started bool
 	lost    uint64
+	missing uint32 // that no collector knows about yet
 	samples map[string]uint64
 }
 
@@ -188,7 +205,7 @@ func (a *Agent) serve(ctx context.Context, o Options) error {
 	}
 	defer func() { _ = in.Close() }()
 	now := time.Now()
-	s := session{Agent: a, options: o, conns: make([]net.Conn, len(o.Collectors)), samples: map[string]uint64{},
+	s := session{Agent: a, options: o, conns: make([]net.Conn, len(o.Collectors)), dialed: make([]time.Time, len(o.Collectors)), samples: map[string]uint64{},
 		writer: writer{agent: o.Agent, started: now, sources: map[uint32]*source{}}}
 	for _, c := range o.Collectors {
 		s.status = append(s.status, CollectorStatus{Name: c.Name, Address: c.Address, Instance: c.Instance})
@@ -242,17 +259,19 @@ func (s *session) take(m netlink.Message, now time.Time) {
 	if m.Header.Type != logPacket {
 		return
 	}
-	if s.started {
-		missing := seq - s.last - 1
-		s.lost += uint64(missing)
-		s.writer.drops += missing
+	if seq != nil {
+		if missing := *seq - s.last - 1; s.started && missing < 1<<31 { // or it counts from the beginning again
+			s.lost += uint64(missing)
+			s.missing += missing
+		}
+		s.last, s.started = *seq, true
 	}
-	s.last, s.started = seq, true
 	if _, known := s.options.Interfaces[p.name]; !ok || !known {
 		return
 	}
 	s.samples[p.name]++
-	s.writer.flow(&p)
+	s.writer.flow(&p, s.missing)
+	s.missing = 0
 	if s.writer.full() {
 		s.send(now)
 	}
@@ -276,14 +295,14 @@ func (s *session) count(now time.Time) {
 	}
 }
 
-// dial connects to collectors that there is no connection to.
+// dial connects to collectors that there is no connection to, or an old one.
 func (s *session) dial(ctx context.Context, now time.Time) {
-	if now.Sub(s.tried) < retry || !slices.Contains(s.conns, nil) {
+	if now.Sub(s.tried) < retry {
 		return
 	}
 	s.tried = now
 	for i, c := range s.options.Collectors {
-		if s.conns[i] != nil {
+		if s.conns[i] != nil && now.Sub(s.dialed[i]) < renew {
 			continue
 		}
 		conn, err := outbound.DialerIn(vrf.Device(c.Instance)).DialContext(ctx, "udp", c.Address.String())
@@ -291,7 +310,10 @@ func (s *session) dial(ctx context.Context, now time.Time) {
 			s.status[i].Error = err.Error()
 			continue
 		}
-		s.conns[i] = conn
+		if s.conns[i] != nil {
+			_ = s.conns[i].Close()
+		}
+		s.conns[i], s.dialed[i] = conn, now
 		if local, ok := conn.LocalAddr().(*net.UDPAddr); ok && !s.writer.agent.IsValid() {
 			s.writer.agent = local.AddrPort().Addr().Unmap().WithZone("")
 		}
@@ -313,7 +335,7 @@ func (s *session) send(now time.Time) {
 			s.status[i].Failed++
 			continue
 		}
-		_ = c.SetWriteDeadline(now.Add(timeout))
+		_ = c.SetWriteDeadline(time.Now().Add(timeout))
 		if _, err := c.Write(b); err != nil {
 			s.status[i].Failed++
 			s.status[i].Error = err.Error()
@@ -338,7 +360,5 @@ func (s *session) publish() {
 	if s.writer.agent.IsValid() {
 		s.Agent.status.Agent = s.writer.agent.String()
 	}
-	for name, n := range s.samples {
-		s.Agent.samples[name] = n
-	}
+	s.Agent.samples = maps.Clone(s.samples)
 }

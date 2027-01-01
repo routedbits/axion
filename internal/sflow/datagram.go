@@ -24,20 +24,23 @@ const (
 
 // sample is the start of a packet.
 type sample struct {
-	name     string // of the interface where it was seen
-	index    uint32 // as the kernel numbers it
-	rate     uint32 // one of how many
-	out      bool   // it was leaving
-	protocol uint32
-	length   int // on the wire
-	stripped int // what is missing at its end
-	header   []byte
+	name  string // of the interface where it was seen
+	index uint32 // as the kernel numbers it
+	rate  uint32 // one of how many
+	out   bool   // it was leaving
+	// The kernel has measured that the length is between these.
+	least, most int
+	protocol    uint32
+	length      int // on the wire
+	stripped    int // what is missing at its end
+	header      []byte
 }
 
 // source counts for an interface.
 type source struct {
 	flows, counters uint32 // sequence numbers
-	pool            uint32 // of packets that the samples stand for
+	pool            uint32 // of packets that the samples stand for, with those that were lost
+	drops           uint32
 }
 
 // writer fills datagrams.
@@ -46,7 +49,6 @@ type writer struct {
 	started time.Time
 	seq     uint32
 	sources map[uint32]*source
-	drops   uint32
 
 	body    []byte
 	samples uint32
@@ -66,8 +68,12 @@ func (w *writer) source(index uint32) *source {
 	return w.sources[index]
 }
 
-func (w *writer) flow(s *sample) {
+// flow adds a sample. The kernel does not say from which interface the missing ones before it
+// are. Most likely it is the one that has more than its share, which is this one.
+func (w *writer) flow(s *sample, missing uint32) {
 	from := w.source(s.index)
+	from.drops += missing
+	from.pool += missing * s.rate
 	from.flows++
 	from.pool += s.rate
 	in, out := s.index, uint32(0) // where it goes is not decided yet
@@ -76,7 +82,7 @@ func (w *writer) flow(s *sample) {
 	}
 	padded := (len(s.header) + 3) &^ 3
 	record := 16 + padded
-	w.body = put(w.body, flowSample, uint32(32+8+record), from.flows, s.index, s.rate, from.pool, w.drops, in, out, 1,
+	w.body = put(w.body, flowSample, uint32(32+8+record), from.flows, s.index, s.rate, from.pool, from.drops, in, out, 1,
 		rawHeader, uint32(record), s.protocol, uint32(s.length), uint32(s.stripped), uint32(len(s.header)))
 	w.body = append(w.body, s.header...)
 	w.body = append(w.body, make([]byte, padded-len(s.header))...)

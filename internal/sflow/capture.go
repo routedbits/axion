@@ -30,13 +30,21 @@ const (
 	checksum   = 4 // at the end of Ethernet frames
 )
 
-// Rule is the nftables statement that takes one of rate packets.
-func Rule(name string, rate int) string {
-	match := ""
+// Rules are the nftables statements that take one of rate packets. The kernel does not pass
+// their length on. What a packet says about its own may be a lie, so each rule tells between
+// which limits it is.
+func Rules(name string, rate int) string {
+	var b strings.Builder
 	if rate > 1 {
-		match = fmt.Sprintf("numgen random mod %d == 0 ", rate)
+		fmt.Fprintf(&b, "\t\tnumgen random mod %d != 0 accept\n", rate)
 	}
-	return fmt.Sprintf(`%slog prefix "%s %d" group %d snaplen %d queue-threshold 32`, match, name, rate, group, headerSize)
+	least := 0
+	for next := 256; next <= 32768; next *= 2 {
+		fmt.Fprintf(&b, "\t\tmeta length < %d log prefix \"%s %d %d %d\" group %d snaplen %d queue-threshold 32 accept\n", next, name, rate, least, next-1, group, headerSize)
+		least = next
+	}
+	fmt.Fprintf(&b, "\t\tlog prefix \"%s %d %d %d\" group %d snaplen %d queue-threshold 32\n", name, rate, least, 1<<20, group, headerSize)
+	return b.String()
 }
 
 // listen makes the kernel send what the rules take.
@@ -61,6 +69,9 @@ func listen() (*netlink.Conn, error) {
 	}
 	if err != nil {
 		_ = c.Close()
+		if errors.Is(err, unix.EBUSY) || errors.Is(err, unix.EPERM) {
+			return nil, fmt.Errorf("another program uses log group %d: %w", group, err)
+		}
 		return nil, fmt.Errorf("receive samples of the kernel: %w", err)
 	}
 	return c, nil
@@ -79,14 +90,15 @@ func receive(c *netlink.Conn, until time.Time) (msgs []netlink.Message, err erro
 	return msgs, err
 }
 
-// parse reads a message of the kernel. The packet in it comes from anybody.
-func parse(m netlink.Message) (s sample, seq uint32, ok bool) {
+// parse reads a message of the kernel. The packet in it comes from anybody. The number is nil
+// for those that the kernel sends before it begins to count.
+func parse(m netlink.Message) (s sample, seq *uint32, ok bool) {
 	if m.Header.Type != logPacket || len(m.Data) < 4 {
-		return s, 0, false
+		return s, nil, false
 	}
 	attrs, err := netlink.UnmarshalAttributes(m.Data[4:])
 	if err != nil {
-		return s, 0, false
+		return s, nil, false
 	}
 	var ethertype uint16
 	var ether, tag, payload []byte
@@ -104,12 +116,16 @@ func parse(m netlink.Message) (s sample, seq uint32, ok bool) {
 		case attrPayload:
 			payload = d
 		case attrPrefix:
-			name, rate, _ := strings.Cut(strings.TrimRight(string(d), "\x00"), " ")
-			n, _ := strconv.ParseUint(rate, 10, 32)
-			s.name, s.rate = name, uint32(n)
+			if f := strings.Fields(strings.TrimRight(string(d), "\x00")); len(f) == 4 {
+				n, _ := strconv.ParseUint(f[1], 10, 32)
+				s.name, s.rate = f[0], uint32(n)
+				s.least, _ = strconv.Atoi(f[2])
+				s.most, _ = strconv.Atoi(f[3])
+			}
 		case attrSequence:
 			if len(d) >= 4 {
-				seq = binary.BigEndian.Uint32(d)
+				n := binary.BigEndian.Uint32(d)
+				seq = &n
 			}
 		case attrVLAN:
 			tag = vlan(d)
@@ -141,8 +157,10 @@ func vlan(b []byte) []byte {
 
 // complete puts the packet together as it is on the wire. Tunnels have no Ethernet header.
 func (s *sample) complete(ethertype uint16, ether, tag, payload []byte) {
+	whole, before := len(payload) < headerSize, 0
 	if s.out { // it begins with that header
-		payload = payload[min(len(ether), len(payload)):]
+		before = min(len(ether), len(payload))
+		payload = payload[before:]
 	}
 	if n := len(ether); n >= etherSize {
 		ethertype = binary.BigEndian.Uint16(ether[n-2:])
@@ -156,7 +174,11 @@ func (s *sample) complete(ethertype uint16, ether, tag, payload []byte) {
 			s.protocol = protoIPv6
 		}
 	}
-	s.length = len(s.header) + max(len(payload), length(ethertype, payload)) + s.stripped
+	size := len(payload)
+	if !whole {
+		size = max(size, min(max(length(ethertype, payload), s.least-before), s.most-before))
+	}
+	s.length = len(s.header) + size + s.stripped
 	s.header = append(s.header, payload...)
 	s.header = s.header[:min(len(s.header), headerSize)]
 }

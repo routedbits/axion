@@ -628,12 +628,13 @@ follow.
 * **The rate:** 1000 is good up to about 1 Gbit/s. Use 10000 for 10 Gbit/s and more, and 100
   for a slow line. Large flows are accurate with any rate, small ones may not be seen.
 * `agent-address` is how the collector knows this router. Without it, this is the address that
-  the first connection to a collector comes from, which may change.
+  the first connection to a collector came from, until the configuration changes.
 * A collector can be in a [routing instance](vrf.md): `routing-instance mgmt`. There can be up
   to four.
 
 **The samples are not encrypted.** They show who talks to whom, and the beginning of what is
-not encrypted itself. Use a network for management or a tunnel, if the collector is elsewhere.
+not encrypted itself. If you sample a WireGuard interface, this is the beginning of what the
+tunnel protects. Use a network for management or a tunnel, if the collector is elsewhere.
 
 `show sflow` tells what was sent, and by which number a collector knows an interface:
 
@@ -655,6 +656,7 @@ Collector flows
   learns their number. Use a higher `sample-rate` if this happens all the time.
 * Network cards and the kernel join packets of one connection to large ones. They count as one
   packet, so the number of bytes is right, and the number of packets may be too low.
+* The length is what the packet says. If that is a lie, it is at most wrong by a factor of two.
 * Samples have no AS numbers and next hops. Collectors find them from a BGP session or a
   database.
 * `telemetry` sends the rest: [logs](#logs) and [metrics](#metrics).
