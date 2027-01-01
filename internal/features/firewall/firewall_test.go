@@ -61,7 +61,11 @@ func TestRules(t *testing.T) {
 		"mark one family": {"from family inet6; then dscp ef;", []string{"meta nfproto ipv6 counter name c_F/T ip6 dscp set 46"}},
 		"mark by address": {"from { source-address 10.0.0.0/8; dscp le; } then { dscp cs0; accept; }",
 			[]string{"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } ip dscp { 1 } counter name c_F/T ip dscp set 0 accept"}},
-		"only counted": {"from { limit 10; } then next-term;", []string{"limit name l_F/T counter name c_F/T"}},
+		"maximum rate": {"from { source-prefix-list MIXED; interface eth0; } then { maximum-rate 50m; dscp cs1; accept; }",
+			[]string{"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } iifname { eth0 } limit name l_F/T counter name x_F/T drop", "meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } iifname { eth0 } limit name l_F/T counter name x_F/T drop",
+				"meta nfproto ipv4 ip saddr { 10.0.0.0/8 } iifname { eth0 } counter name c_F/T ip dscp set 8 accept", "meta nfproto ipv6 ip6 saddr { 2001:db8::/32 } iifname { eth0 } counter name c_F/T ip6 dscp set 8 accept"}},
+		"maximum rate and next term": {"then maximum-rate 1m;", []string{"limit name l_F/T counter name x_F/T drop", "counter name c_F/T"}},
+		"only counted":               {"from { limit 10; } then next-term;", []string{"limit name l_F/T counter name c_F/T"}},
 		"non-terminal actions": {"from { limit 10; } then { log; }",
 			[]string{`limit name l_F/T counter name c_F/T log prefix "axion F/T: "`}},
 	}
@@ -111,9 +115,11 @@ func TestValidate(t *testing.T) {
   filter A { term a; term b { then { accept; reject; } } term h { then dscp ef; } term c { from { destination-port 22; } then accept; }
     term d { from { protocol [ tcp icmp ]; source-port 22; } then accept; }
     term e { from { out-interface eth0; } then accept; } }
-  filter B { term f { from { interface eth0; } then accept; } term g { then { dscp ef; discard; } } } }`)),
+  filter B { term f { from { interface eth0; } then accept; } term g { then { dscp ef; discard; } }
+    term i { then { maximum-rate 1m; reject; } } term k { then maximum-rate 101g; } term j { from limit 5; then { maximum-rate 1m; accept; } } } }`)),
 		"term a: has no action", "term b: accept, discard, reject and next-term exclude", "term h: dscp has no effect in an input filter", "term c: matching ports needs",
-		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known", "term g: dscp has no effect on packets that are dropped")
+		"term d: matching ports needs", "term e: out-interface is never known", "term f: interface is never known", "term g: dscp has no effect on packets that are dropped",
+		"term i: maximum-rate has no effect", "term k: maximum-rate can be up to 100g", "term j: limit and maximum-rate exclude")
 }
 
 func TestApplyLoadsOnlyChanges(t *testing.T) {

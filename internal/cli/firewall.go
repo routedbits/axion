@@ -107,6 +107,9 @@ func showFirewall(s *Shell, ctx context.Context, x scope) error {
 				row("  Term", "Action", "Packets", "Bytes")
 				for _, t := range f.Terms {
 					row("  "+t.Name, act(f, t), amounts(count(t.Packets)), amounts(amount(t.Bytes)))
+					if t.MaximumRate > 0 {
+						row("    over "+si(float64(t.MaximumRate), "bps"), "discard", amounts(count(t.ExcessPackets)), amounts(amount(t.ExcessBytes)))
+					}
 				}
 			})
 			s.printf("\n")

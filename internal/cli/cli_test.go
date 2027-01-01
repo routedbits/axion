@@ -232,7 +232,7 @@ func TestShowCommands(t *testing.T) {
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},
 		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3: last error: Connection refused"},
 		"show wireguard":                         {"wg0: port 51820, public key PUB", "Last handshake:  1970", "never"},
-		"show firewall":                          {"control-plane (before input)", "discard over 20/s per source", "F (input, output)", "T          accept up to 7/s, log", "(default)  discard                1,204,331  5.0 GiB", "SPARE (not in use)"},
+		"show firewall":                          {"control-plane (before input)", "discard over 20/s per source", "F (input, output)", "T                   accept up to 7/s, log", "    over 100.00 Mbps  discard                    4,711  6.0 MiB", "(default)           discard                1,204,331  5.0 GiB", "SPARE (not in use)"},
 		"show firewall input":                    {"F (input, output)"},
 		"show firewall forward":                  {"There is no filter for forward, all packets are accepted."},
 		"show firewall control-plane":            {"management"},

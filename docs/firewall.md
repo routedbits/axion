@@ -127,6 +127,8 @@ firewall {
 * What no term decides is discarded, unless `default-action` says otherwise.
 * `limit 100` matches at most 100 packets per second. Accept with a limit, then
   discard the rest in the next term.
+* `then maximum-rate 50m` drops what exceeds 50 Mbit/s, of all packets of the term together,
+  see [QoS](qos.md#limits-for-what-arrives).
 * `clamp-mss wg0` adapts TCP connections to a tunnel.
 * `dscp` matches and sets the mark for the importance of a packet, see [QoS](qos.md).
 
