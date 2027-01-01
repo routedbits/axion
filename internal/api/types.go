@@ -175,6 +175,8 @@ type Session struct {
 	// For interactive sessions.
 	Message    string `json:"message,omitempty"`
 	HideStatus bool   `json:"hide_status,omitempty"`
+	// IdleMinutes without a key end them; 0 is never.
+	IdleMinutes int `json:"idle_minutes,omitempty"`
 }
 
 // Banner is what everyone may see before the login.

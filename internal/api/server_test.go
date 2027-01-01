@@ -307,3 +307,25 @@ func TestLock(t *testing.T) {
 	r.want(204, r.do(r.remote, "super-user", "DELETE", path, ""), "")
 	r.want(204, r.do(r.remote, "super-user", "PATCH", "/v1/config/candidate", "{}"), "")
 }
+
+func TestIdleLogout(t *testing.T) {
+	r := newRig(t)
+	r.withTokens()
+	var log strings.Builder
+	r.srv.Log = slog.New(slog.NewTextHandler(&log, nil))
+	r.want(204, r.do(r.remote, "super-user", "PATCH", "/v1/config/candidate", `{"operations":[{"op":"set","path":["system","login","idle-timeout","15"]}]}`), "")
+	r.want(204, r.do(r.remote, "super-user", "POST", "/v1/config/commit", "{}"), "")
+	token, _, _, err := r.srv.Auth.Login(auth.API, "192.0.2.9:4711", "jo", "correct-horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.want(200, r.do(r.local, token, "GET", "/v1/session", ""), `"idle_minutes":15`)
+	if w := r.do(r.remote, "read-only", "GET", "/v1/session", ""); strings.Contains(w.Body.String(), "idle") {
+		t.Errorf("an API token: %s", w.Body)
+	}
+	r.want(204, r.do(r.local, token, "POST", "/v1/logout?reason=idle", ""), "")
+	r.want(401, r.do(r.local, token, "GET", "/v1/session", ""), "")
+	if s := log.String(); !strings.Contains(s, "no key was pressed") || !strings.Contains(s, "user=jo service=api from=192.0.2.9") {
+		t.Errorf("log: %s", s)
+	}
+}
