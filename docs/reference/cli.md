@@ -17,6 +17,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show rpki prefixes` | Which AS may announce which prefixes, or only what counts for one address or prefix | yes |
 | `show rpki server` | Connection to one cache, or to all of them: timers, protocol, amount of data | yes |
 | `show dhcp` | Addresses from DHCP servers | yes |
+| `show dhcp relay` | Messages passed between hosts and DHCP servers | yes |
 | `show firewall` | Filters: what each term does, and how many packets it has matched | yes |
 | `show firewall control-plane` | Protection of the router against floods, before any filter | yes |
 | `show firewall filter` | One filter | yes |
@@ -31,6 +32,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show interfaces offload` | What the network card does by itself, its queues, and the processors behind them | yes |
 | `show interfaces router-advertisement` | Interfaces where hosts are told about this router | yes |
 | `show interfaces pluggables` | Modules in all interfaces: type, light levels, temperature | yes |
+| `show maintenance` | What is out of service for maintenance, and how much is still in use | yes |
 | `show lldp neighbors` | Who is connected where | yes |
 | `show lldp neighbors detail` | Also descriptions and addresses | yes |
 | `show log` | Messages of the kernel, BIRD and the system | yes |
@@ -89,6 +91,9 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `configure` | Enter configuration mode |  |
 | `configure exclusive` | Lock the configuration, so that nobody else can change it meanwhile |  |
 | `request api-token` | Generate an API token | yes |
+| `request maintenance start` | Move traffic away while all sessions stay up; again for another text or end |  |
+| `request maintenance shutdown` | Close the sessions of what is in maintenance |  |
+| `request maintenance stop` | Return to service |  |
 | `request system backup push` | Push to a git repository now |  |
 | `request system certificate renew` | Obtain a certificate now |  |
 | `request system install` | Install the system to a disk |  |
@@ -193,6 +198,12 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute, mtr` | `vrf <instance>` | Routing instance (VRF) |
 | `clear bgp neighbor` | `soft` | Keep the session and only exchange the routes again |
 | `clear bgp neighbor` | `vrf <instance>` | Routing instance (VRF) |
+| `request maintenance start` | `minutes <number>` | End by itself after this time |
+| `request maintenance start` | `text <text>` | Reason for the log, and for the neighbors when their sessions are closed |
+| `request maintenance start` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
+| `request maintenance start` | `vrf <instance>` | Routing instance (VRF) |
+| `request maintenance shutdown, request maintenance stop` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
+| `request maintenance shutdown, request maintenance stop` | `vrf <instance>` | Routing instance (VRF) |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
 | `request system software add` | `stage` | Only install the image, do not boot it at the next start |
 | `load merge <url>, load replace <url>, load set <url>` | `sha256 <checksum>` | Expected checksum of the file; required for http |

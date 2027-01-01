@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
@@ -786,6 +787,31 @@ func showDHCP(s *Shell, ctx context.Context) error {
 					dns = append(dns, a.String())
 				}
 				row(x.Interface, cmp.Or(x.Instance, "default"), x.Address, gateway, cmp.Or(strings.Join(dns, " "), "-"), cmp.Or(x.Server, "-"), duration(time.Until(x.Expires)))
+			}
+		})
+	})
+}
+
+func showDHCPRelay(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]dhcprelay.Status](ctx, s.Client, "/v1/dhcp/relay", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		if len(l) == 0 {
+			s.printf("No relay is configured.\n")
+			return
+		}
+		s.table(func(row func(...any)) {
+			row("Interface", "Server", "Requests", "Replies", "Failed", optional(1, "Dropped"), optional(2, "Instance"))
+			for _, x := range l {
+				for i, a := range x.Servers {
+					if i == 0 {
+						row(x.Interface, a, x.Requests, x.Replies, x.Failed, x.Dropped, cmp.Or(x.Instance, "default"))
+					} else {
+						row("", a, "", "", "", "", "")
+					}
+				}
 			}
 		})
 	})

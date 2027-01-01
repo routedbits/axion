@@ -30,6 +30,8 @@ type Sources struct {
 	Clock        api.Clock
 	CPU          api.CPU
 	Gateways     api.Gateways
+	Maintenance  api.Maintenance
+	DHCPRelay    api.DHCPRelay
 	LLDP         api.LLDP
 	VRRP         api.VRRP
 	SFlow        api.SFlow
@@ -68,7 +70,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"lldp", s.lldp}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -136,6 +138,9 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		}
 		labels := []string{"interface", x.Name, "instance", instance(x.Instance)}
 		m.Add("axion_interface_up", metrics.Gauge, "Whether the interface passes traffic", boolean(x.Up && x.Carrier), labels...)
+		if b := x.Member; b != nil {
+			m.Add("axion_bundle_member_active", metrics.Gauge, "Whether the member of a bundle carries traffic", boolean(b.Active), "interface", x.Name, "bundle", b.Bundle)
+		}
 		if x.Hardware != nil && x.Hardware.Speed > 0 {
 			m.Add("axion_interface_speed_bits_per_second", metrics.Gauge, "Speed of the link", float64(x.Hardware.Speed)*1e6, labels...)
 		}
@@ -184,6 +189,20 @@ func (s Sources) memory(_ context.Context, m *metrics.Set) error {
 	return nil
 }
 
+func (s Sources) maintenance(_ context.Context, m *metrics.Set) error {
+	const name, help = "axion_maintenance", "Whether the router, or a BGP neighbor, is out of service for maintenance"
+	router := false
+	for _, w := range s.Maintenance.Work() {
+		if w.Neighbor == "" {
+			router = true
+			continue
+		}
+		m.Add(name, metrics.Gauge, help, 1, "instance", instance(w.Instance), "neighbor", w.Neighbor)
+	}
+	m.Add(name, metrics.Gauge, help, boolean(router), "instance", "", "neighbor", "")
+	return nil
+}
+
 func (s Sources) clock(_ context.Context, m *metrics.Set) error {
 	st := s.Clock.Status()
 	m.Add("axion_clock_synchronized", metrics.Gauge, "Whether the clock follows NTP servers", boolean(st.Synchronized))
@@ -205,6 +224,18 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 	}
 	for _, k := range order {
 		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+	}
+	return nil
+}
+
+func (s Sources) dhcpRelay(_ context.Context, m *metrics.Set) error {
+	for _, r := range s.DHCPRelay.Status() {
+		for _, n := range []struct {
+			kind  string
+			count uint64
+		}{{"request", r.Requests}, {"reply", r.Replies}, {"dropped", r.Dropped}, {"failed", r.Failed}} {
+			m.Add("axion_dhcp_relay_messages_total", metrics.Counter, "Messages between hosts and DHCP servers", float64(n.count), "interface", r.Interface, "family", r.Family, "kind", n.kind)
+		}
 	}
 	return nil
 }

@@ -6,8 +6,10 @@ import (
 
 	"github.com/routedbits/axion/internal/backup"
 	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/engine"
 	backupfeature "github.com/routedbits/axion/internal/features/backup"
+	relayfeature "github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/firewall"
 	guestfeature "github.com/routedbits/axion/internal/features/guest"
 	"github.com/routedbits/axion/internal/features/interfaces"
@@ -20,6 +22,7 @@ import (
 	vrrpfeature "github.com/routedbits/axion/internal/features/vrrp"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/lldp"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/vrrp"
@@ -36,6 +39,8 @@ type Backends struct {
 	Names routing.Names
 	// Gateways watches those of static routes.
 	Gateways routing.Gateways
+	// Maintenance tells what is being taken out of service.
+	Maintenance func() []maintenance.Work
 	// BMP reaches stations in routing instances.
 	BMP *relay.Relay
 	// DHCP runs the clients of the interfaces.
@@ -46,6 +51,8 @@ type Backends struct {
 	Telemetry telemetry.Feature
 	// Guest sets what the host of a virtual machine may do.
 	Guest func(guest.Options)
+	// DHCPRelay serves hosts that ask for an address.
+	DHCPRelay func([]dhcprelay.Relay)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
 	// VRRP shares addresses with other routers.
@@ -61,17 +68,18 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 	if b.Shared {
 		ifs.Shared = map[string]bool{}
 	}
-	ifs.SetDHCP = b.DHCP.Set
+	ifs.SetDHCP, ifs.StopDHCP = b.DHCP.Set, b.DHCP.Stop
 	b.System.LearnedDNS = b.DHCP.DNS
 	return []engine.Feature{
 		fw,
 		translation,
 		ifs,
-		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, Maintenance: b.Maintenance, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},
 		guestfeature.Feature{Configure: b.Guest},
+		relayfeature.Feature{Configure: b.DHCPRelay},
 		lldpfeature.Feature{Configure: b.LLDP},
 		vrrpfeature.Feature{Configure: b.VRRP},
 		b.SFlow,

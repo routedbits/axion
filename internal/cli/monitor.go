@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"slices"
 	"strings"
@@ -240,6 +241,7 @@ type dashboard struct {
 	services   []health.Service
 	memory     memguard.Status
 	filters    []firewall.Filter
+	work       []maintenance.Status
 	pluggables []netif.Pluggable
 	commits    []api.Commit
 	asked      int
@@ -261,6 +263,7 @@ func (s *Shell) dashboard(ctx context.Context) dashboard {
 	get("/v1/services", &d.services)
 	get("/v1/system/memory", &d.memory)
 	get("/v1/firewall/filters", &d.filters)
+	get("/v1/maintenance", &d.work)
 	get("/v1/pluggables", &d.pluggables)
 	get("/v1/config/history", &d.commits)
 	return d
@@ -298,6 +301,20 @@ func (d dashboard) problems() (out []string) {
 	}
 	if t := d.info.CommitDeadline; !t.IsZero() {
 		out = append(out, "the last commit needs confirmation until "+t.Local().Format(time.TimeOnly))
+	}
+	return out
+}
+
+// maintenance is one line, however much is out of service. It is what somebody does on purpose
+// and no problem, but has to be seen.
+func (d dashboard) maintenance() string {
+	if len(d.work) == 0 {
+		return ""
+	}
+	w := d.work[0]
+	out := strings.TrimSuffix("Maintenance: "+maintained(w.Work)+" for "+duration(time.Since(w.Since))+", "+w.Text, ", ")
+	if n := len(d.work) - 1; n > 0 {
+		out += fmt.Sprintf("; and %d more", n)
 	}
 	return out
 }
@@ -362,6 +379,9 @@ func (d dashboard) brief(s *Shell) string {
 		c := d.commits[0]
 		fmt.Fprintf(&b, "  last commit %s ago by %s %s\n", duration(time.Since(c.Time)), c.User, s.paint(dim, c.Comment))
 	}
+	if m := d.maintenance(); m != "" {
+		fmt.Fprintf(&b, "  %s\n", s.paint(yellow, m))
+	}
 	problems := d.problems()
 	for n, p := range problems {
 		if n == 4 {
@@ -407,6 +427,9 @@ func (s *Shell) drawDashboard(m *meter, d dashboard) {
 		load += fmt.Sprintf("   zram %d MiB", (i.SwapTotal-i.SwapFree)>>20)
 	}
 	s.paragraph(load)
+	if m := d.maintenance(); m != "" {
+		s.paragraph(s.paint(yellow, m))
+	}
 	for _, p := range d.problems() {
 		s.paragraph(s.paint(yellow, "! "+p))
 	}

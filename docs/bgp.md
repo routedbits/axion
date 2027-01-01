@@ -328,6 +328,81 @@ protocols {
 There is no OSPF or IS-IS. Loopbacks must be reachable by static routes, or by
 external BGP between directly connected routers.
 
+## Maintenance
+
+[`request maintenance start`](operations.md#take-a-router-out-of-service) moves traffic away
+from a router or a neighbor. By default, advertised routes get the community
+`graceful-shutdown` and received ones the local preference 0. Policies replace that, here
+for a provider that does not know the community:
+
+```axion
+routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64496;
+}
+policy-options {
+    community GRACEFUL_SHUTDOWN {
+        members graceful-shutdown;
+    }
+    policy-statement IMPORT {
+        term maintenance {
+            from {
+                community GRACEFUL_SHUTDOWN;
+            }
+            then {
+                local-preference 0;
+                accept;
+            }
+        }
+        term all {
+            then accept;
+        }
+    }
+    policy-statement EXPORT {
+        term own {
+            from {
+                protocol static;
+            }
+            then accept;
+        }
+    }
+    policy-statement PREPEND {
+        term all {
+            then {
+                as-path-prepend 3;
+            }
+        }
+    }
+}
+protocols {
+    bgp {
+        group provider {
+            type external;
+            peer-as 64500;
+            import IMPORT;
+            export EXPORT;
+            maintenance {
+                export PREPEND;
+            }
+            neighbor 198.51.100.1;
+        }
+    }
+}
+```
+
+`maintenance` can be in a neighbor, in a group or directly in `bgp`; the closest one
+counts. Its policies get the routes that the normal ones accept. A route that they neither
+accept nor reject is used with what they changed. With `reject`, it is withdrawn.
+
+If an `import` policy for maintenance sets a local preference and the `export` policy of an
+internal group sets another one, the other routers of the AS see the latter. A policy for
+maintenance that matches `rpki` needs memory for a copy of what the neighbor sent, also
+while there is no maintenance.
+
+The first term of `IMPORT` is the other side of it: when a neighbor wants its traffic
+moved away, its routes are only used if there are no others. This is not done without a
+policy, because it lets the neighbor decide where your traffic goes.
+
 ## The routes of a neighbor
 
 ```

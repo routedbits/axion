@@ -27,6 +27,7 @@ type fakeNet struct {
 	log      []string
 	fail     string // operation that fails
 	listErr  error
+	refuses  bool // to negotiate, like a virtual card
 	clients  []dhcp.Client
 	offloads map[string]netif.Offloads
 	marks    map[uint32]string
@@ -86,8 +87,35 @@ func (f *fakeNet) SetInstance(n, instance string) error {
 }
 func (f *fakeNet) Delete(n string) error {
 	err := f.do("delete", n, func(*netif.Link) {})
+	for i := range f.links {
+		if l := &f.links[i]; l.Member != nil && l.Member.Bundle == n {
+			l.Member, l.Up, l.MAC = nil, false, l.Hardware.PermanentMAC
+		}
+	}
 	f.links = slices.DeleteFunc(f.links, func(l netif.Link) bool { return l.Name == n || l.VLAN != nil && l.VLAN.Parent == n })
 	return err
+}
+func (f *fakeNet) CreateBundle(n string, b netif.Bundling) error {
+	f.links = append(f.links, netif.Link{Name: n, Kind: netif.Bundle, MTU: 1500, Bundled: &netif.BundleState{Bundling: b}})
+	return f.do(fmt.Sprintf("create %+v", b), n, func(*netif.Link) {})
+}
+func (f *fakeNet) SetMinimum(n string, m int) error {
+	return f.do(fmt.Sprintf("minimum %d", m), n, func(l *netif.Link) { l.Bundled = &netif.BundleState{Bundling: l.Bundled.Bundling, Minimum: m} })
+}
+func (f *fakeNet) Join(n, bundle string) error {
+	b := find(f.links, bundle)
+	if b == nil {
+		return errors.New("no bundle")
+	}
+	return f.do("join "+bundle, n, func(l *netif.Link) {
+		if b.MAC == "" {
+			b.MAC = l.MAC
+		}
+		l.Member, l.Up, l.MAC = &netif.Member{Bundle: bundle}, true, b.MAC
+	})
+}
+func (f *fakeNet) Leave(n string) error {
+	return f.do("leave", n, func(l *netif.Link) { l.Member, l.Up, l.MAC = nil, false, l.Hardware.PermanentMAC })
 }
 func (f *fakeNet) SetMTU(n string, m int) error {
 	return f.do("mtu", n, func(l *netif.Link) { l.MTU = m })
@@ -111,10 +139,12 @@ func (f *fakeNet) SetMAC(n, mac string) error {
 	})
 }
 func (f *fakeNet) SetLinkMode(n string, m netif.LinkMode) error {
-	if l := find(f.links, n); l == nil || l.Hardware == nil {
+	if l := find(f.links, n); l == nil || l.Hardware == nil || f.refuses && m.Autoneg {
 		return netif.ErrLinkMode
 	}
-	return f.do("mode", n, func(l *netif.Link) { l.Hardware = &netif.Hardware{PermanentMAC: l.Hardware.PermanentMAC, LinkMode: m} })
+	return f.do("mode", n, func(l *netif.Link) {
+		l.Hardware = &netif.Hardware{PermanentMAC: l.Hardware.PermanentMAC, Driver: l.Hardware.Driver, LinkMode: m}
+	})
 }
 func (f *fakeNet) AddAddress(n string, a netip.Prefix) error {
 	return f.do("add", n, func(l *netif.Link) { l.Addresses = append(l.Addresses, a) })
@@ -565,7 +595,7 @@ func TestValidate(t *testing.T) {
 		"vlans":          {vlans, nil},
 		"no tag":         {"interfaces { eth0 { unit 5; } }", []string{"eth0: unit 5 needs either vlan-id or vlan-tags"}},
 		"both kinds":     {"interfaces { eth0 { unit 5 { vlan-id 5; vlan-tags { outer 5; } } } }", []string{"unit 5 needs either"}},
-		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN interfaces can have units"}},
+		"unit of dummy":  {"interfaces { dum0 { unit 5 { vlan-id 5; } } }", []string{"dum0: only ethN and bondN interfaces can have units"}},
 		"same tag":       {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"same tags":      {"interfaces { eth0 { unit 1 { vlan-tags { outer 5; inner 6; } } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"units 1 and 2 have the same VLAN tags"}},
 		"one and two":    {"interfaces { eth0 { unit 1 { vlan-id 5; } unit 2 { vlan-tags { outer 5; inner 6; } } } }", []string{"the only tag of unit 1 is also the outer one of unit 2"}},

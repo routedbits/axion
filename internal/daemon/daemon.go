@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/cli"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
@@ -89,6 +90,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		}
 	}
 	p.guard.Load()
+	p.maintenance.Load()
 	p.connect(ctx)
 	tasks.Go(ctx, supervise.Part{Name: "dhcp", Help: "Reports of the DHCP clients", Run: p.leases.Run}) // boot needs it
 
@@ -206,6 +208,7 @@ func (p *parts) start(ctx context.Context) {
 	run("cpu", "Measures what the processors do", p.cpu.Run)
 	run("server-names", "Looks up the names of servers in the configuration", p.names.Run)
 	run("gateway-checks", "Pings the gateways of static routes", p.gateways.Run)
+	run("maintenance", "Ends maintenance that has an end", p.maintenance.Run)
 	run("lldp", "Tells the other ends of cables about this router, and hears them", p.lldp.Run)
 	run("vrrp", "Shares addresses with other routers", p.vrrp.Run)
 	run("sflow", "Sends samples of the traffic to collectors", p.sflow.Run)
@@ -323,7 +326,7 @@ func nameCards(e *engine.Engine, log *slog.Logger) {
 	if err != nil {
 		log.Warn("cannot read the saved configuration to reserve interface names", "error", err)
 	}
-	reserved := func(name string) bool { return err != nil || saved.Entry("interfaces", name) != nil }
+	reserved := func(name string) bool { return err != nil || interfaces.Uses(saved, name) }
 	if err := netif.NameCards("/sys", filepath.Join(configDir, "cards.json"), reserved); err != nil {
 		log.Error("interface names may have changed", "error", err)
 	}

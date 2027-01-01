@@ -4,6 +4,7 @@
 |---|---|
 | `eth0`, `eth1`, ... | Network cards |
 | `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
+| `bond0`, ... | Several cards as one, see [Bundles](#bundles). They have units, too |
 | `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
 | `wg0`, ... | WireGuard tunnels. Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
 | `gre1`, ... | [GRE tunnels](#gre-and-ipip). Up to 12 digits. There is no `gre0` |
@@ -119,15 +120,67 @@ protocols {
   that.
 * `default-lifetime 0` tells the prefix, but not that this is a default router. With
   several routers, `preference` says which one hosts should use.
-* `managed` and `other-config` send hosts to a DHCPv6 server, which this router is not.
+* `managed` and `other-config` send hosts to a DHCPv6 server. This router is none, but can
+  pass the questions on to one.
 * When it is removed from the configuration, hosts are told that this router is none any
   more. They keep their addresses and name servers until the lifetimes end.
 * A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
   domain two more than its characters.
 * `show interfaces router-advertisement` tells where they are sent.
-* It works on `ethN` and its units. In a [routing instance](vrf.md), the interface decides:
+* It works on `ethN`, `bondN` and their units. In a [routing instance](vrf.md), the interface decides:
   the statement is always here.
 * There is nothing like it for IPv4.
+
+### DHCP relay
+
+Hosts ask for an address with messages that no router passes on. A relay does, to DHCP
+servers on other networks:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.2/24;
+        }
+    }
+    eth1 {
+        family inet {
+            address 10.1.0.1/24;
+        }
+        family inet6 {
+            address 2001:db8:1::1/64;
+        }
+    }
+}
+protocols {
+    dhcp-relay {
+        interface eth1 {
+            server [ 192.0.2.67 2001:db8::67 ];
+        }
+    }
+}
+```
+
+* All servers are asked. Those with an IPv4 address get DHCPv4, the others DHCPv6.
+* The server needs a route back to the address of the interface, and learns from it which
+  network the host is in. It is the first one of each family.
+* The server also gets the name of the interface: option 82, or the Interface-ID of DHCPv6.
+* Servers in another [routing instance](vrf.md) need `routing-instance` and a
+  `local-address` there. For IPv4, the server must then know the link selection of RFC 3527.
+* Only hosts on the cable are served. Messages that went through another relay are dropped,
+  and so are those of switches that add option 82 (DHCP snooping).
+* Answers count only if they come from the address that was asked. If they arrive on an
+  interface with a relay, the route to the server has to lead there.
+* Questions for the leases of others are not passed on, and neither is the registration of
+  IPv6 addresses (RFC 9686).
+* Hosts with an IPv4 address renew it at the server directly, so they need a route there.
+  Without one, they ask through the relay again shortly before the address expires.
+* If several interfaces have the same `local-address`, the server must repeat option 82 in
+  its answers. Most do.
+* With DHCPv6, prefixes can be delegated too, but the router adds no route for them.
+* `show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count messages.
+* If you write an [input filter](firewall.md) that discards by default, accept UDP to the
+  ports 67 and 547.
 
 ## VLANs
 
@@ -187,6 +240,73 @@ routing-instances {
 * A change of the tags interrupts the unit.
 * The virtual network of most providers drops packets with tags. VLANs are for
   hosts where you decide about the network, and for real hardware.
+
+## Bundles
+
+Several cables to the same switch or router work as one interface, for more bandwidth and
+because one of them may fail:
+
+```axion
+interfaces {
+    bond0 {
+        bundle {
+            member [ eth1 eth2 ];
+            lacp-rate fast;
+        }
+        family inet {
+            address 192.0.2.1/24;
+        }
+        unit 100 {
+            vlan-id 100;
+            family inet6 {
+                address 2001:db8:100::1/64;
+            }
+        }
+    }
+    eth1 {
+        description "switch1 port 7";
+    }
+}
+```
+
+* Everything that `ethN` can have belongs to `bond0`: addresses, units, `mtu`,
+  `mac-address`, `shaping-rate`, the routing instance. A member itself can only have
+  `description`, `speed`, `duplex`, `offload` and `disable`, which takes it out of use.
+* Both sides have to be configured. They ask each other with LACP (802.3ad), so that a cable
+  that leads somewhere else, or to a dead switch with a signal, is not used. If nobody
+  answers on any of them, the bundle is down.
+  `lacp-rate fast` notices that after 3 seconds, `slow`, the default, after 90. A cable
+  without a signal is noticed at once with both.
+* `lacp-passive` waits for the other side to begin. One of the two has to be active.
+* `no-lacp` is for switches that do not speak it. All members with a signal are then used.
+* `minimum-members` takes the whole bundle down if fewer work, for routers that have a
+  better way then. It needs LACP.
+* Packets are spread by address and port. Those of one connection use the same cable, so a
+  single one is never faster than that.
+* The bundle has the MAC address of its first member, unless `mac-address` says otherwise.
+* Members can be added and removed while it works. Another first one changes the MAC
+  address, which neighbors notice. Turning LACP on or off, or changing how
+  it is spoken, makes a new bundle and interrupts it for some seconds.
+* LACP needs the speed of a card, which virtio cards do not know. Members get `10g` then,
+  unless `speed` says otherwise. The bridge of a hypervisor does not pass LACP on.
+* To move the interface that you are connected through, use `commit confirmed`.
+* Firewall, NAT, routing and everything else refer to `bond0`. Only LLDP belongs to the
+  members.
+* In a container, the kernel of the host needs the module `bonding`, and the cards have to
+  belong to the container. Load it there with `max_bonds=0`. With an older kernel, the
+  bundle stays up if nobody answers.
+
+```
+axion> show interfaces bond0
+bond0: enabled, link is up (last change 2h ago, 1 changes)
+  Type:         bond, MTU 1500
+  Bundle:       LACP, fast, at least 1 working
+  Partner:      02:00:5e:00:53:01
+    eth1:       active, 0 failures
+    eth2:       no link, 1 failures
+```
+
+The metric `axion_bundle_member_active` is 1 for members that carry traffic.
 
 ## WireGuard
 
@@ -460,7 +580,7 @@ sends nothing.
 * `management-address` adds addresses under which this router can be managed.
 * `interface all` means all network cards, also those that are added later. What an
   interface says itself takes precedence, such as `disable`.
-* It belongs to the cable: there is none for VLANs, tunnels and routing instances.
+* It belongs to the cable: members of a bundle speak it each, and there is none for VLANs, tunnels and routing instances.
 * What others say is not verified, and is believed for an hour at most. Up to 8 neighbors
   for each interface are kept. The metric `axion_lldp_neighbors` counts them.
 * Some network cards, such as those of Intel with the drivers `i40e` and `ice`, answer LLDP

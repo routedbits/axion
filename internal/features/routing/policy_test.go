@@ -259,6 +259,24 @@ protocol static { ipv4 { table t_src; };
 ` + pc.out.String() + `
 protocol pipe { table t_dst; peer table t_src; import filter { ` + fn + `(); reject; }; export none; }
 `
+	var got []string
+	for _, r := range routesOf(t, conf, "t_dst", 3) {
+		got = append(got, strings.Join([]string{r.Prefix, r.LocalPref, r.MED, r.ASPath, r.Communities, r.ExtendedCommunities}, "|"))
+	}
+	slices.Sort(got)
+	want := []string{
+		"10.1.0.0/16|150|0|65000 65000 65001|3:3 65000:9 65000:1 65000:9:9 65000:1:2|rt:65001:5 ro:192.0.2.1:9",
+		"10.16.0.0/12||||1:1|ro:192.0.2.3:65535 rt:192.0.2.4:5",
+		"10.3.0.0/16||50|||rt:65001:6 ro:65001:5",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// routesOf runs a BIRD until a table has a number of routes, or for a second if there should be none.
+func routesOf(t *testing.T, conf, table string, number int) (routes []*bird.Route) {
+	t.Helper()
 	dir := t.TempDir()
 	d := bird.Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf"), StartTimeout: 5 * time.Second}
 	if err := d.Check(context.Background(), conf); err != nil {
@@ -272,28 +290,15 @@ protocol pipe { table t_dst; peer table t_src; import filter { ` + fn + `(); rej
 		t.Fatal(err)
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	var got []string
-	for range 50 {
+	for i := range 50 {
 		time.Sleep(100 * time.Millisecond)
-		page, err := d.Routes(context.Background(), bird.RouteQuery{Table: "t_dst", Family: bird.Inet})
-		if err != nil {
-			continue
+		page, err := d.Routes(context.Background(), bird.RouteQuery{Table: table, Family: bird.Inet})
+		if err == nil {
+			routes = page.Routes
 		}
-		got = nil
-		for _, r := range page.Routes {
-			got = append(got, strings.Join([]string{r.Prefix, r.LocalPref, r.MED, r.ASPath, r.Communities, r.ExtendedCommunities}, "|"))
-		}
-		if len(got) >= 3 {
+		if len(routes) >= number && (number > 0 || i >= 10) {
 			break
 		}
 	}
-	slices.Sort(got)
-	want := []string{
-		"10.1.0.0/16|150|0|65000 65000 65001|3:3 65000:9 65000:1 65000:9:9 65000:1:2|rt:65001:5 ro:192.0.2.1:9",
-		"10.16.0.0/12||||1:1|ro:192.0.2.3:65535 rt:192.0.2.4:5",
-		"10.3.0.0/16||50|||rt:65001:6 ro:65001:5",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("got  %q\nwant %q", got, want)
-	}
+	return routes
 }

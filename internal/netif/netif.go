@@ -16,6 +16,8 @@ const (
 	VLAN = "vlan"
 	// VRF is the device of a routing instance.
 	VRF = "vrf"
+	// Bundle is several cards that work as one.
+	Bundle = "bond"
 )
 
 // Link is the state of an interface.
@@ -39,6 +41,9 @@ type Link struct {
 	Instance string   `json:"instance,omitempty"`
 	VLAN     *VLANTag `json:"vlan,omitempty"`
 	Tunnel   *Carrier `json:"tunnel,omitempty"` // GRE and IPIP
+	// Bundled is set for bundles, and Member for the cards in one.
+	Bundled *BundleState `json:"bundled,omitempty"`
+	Member  *Member      `json:"member,omitempty"`
 	Counters
 	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
@@ -208,6 +213,14 @@ type Backend interface {
 	// CreateCarrier creates a GRE or IPIP tunnel; its instance must exist.
 	CreateCarrier(name, kind string, c Carrier) error
 	Delete(name string) error
+	// CreateBundle creates an interface for several cards, which have to Join.
+	CreateBundle(name string, b Bundling) error
+	// SetMinimum sets how many members have to work.
+	SetMinimum(name string, members int) error
+	// Join makes a card a part of a bundle, which changes its MAC address and MTU.
+	Join(name, bundle string) error
+	// Leave takes a card out of its bundle and brings it back to what it was.
+	Leave(name string) error
 	// CreateInstance creates the device of a routing instance.
 	CreateInstance(name string) error
 	// SetInstance moves an interface to a routing instance.

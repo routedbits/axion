@@ -26,6 +26,7 @@ sit
 ip6_tunnel
 vrf
 8021q
+bonding
 # Packet capture
 af_packet
 # TCP MD5 for BGP

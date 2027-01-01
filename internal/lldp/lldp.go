@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/supervise"
 )
 
@@ -263,7 +264,7 @@ func (a *Agent) drop(ports map[string]*active, name string) {
 
 // refresh finds the interfaces, and announces this router on them.
 func (a *Agent) refresh(ctx context.Context, out *socket, o Options, ports map[string]*active, news chan<- string) {
-	links, err := net.Interfaces()
+	links, err := netif.Interfaces()
 	if err != nil {
 		a.Log.Warn("cannot list the interfaces", "error", err)
 		return
