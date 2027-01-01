@@ -41,6 +41,7 @@ import (
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/sflow"
 )
 
 // Machine simulates the system below the API and records what is asked of it.
@@ -422,9 +423,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, LLDP: LLDP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -462,6 +463,19 @@ func (f Memory) Resume(context.Context) error { return f.M.call("resume") }
 // Packages implements api.Platform.
 func (*Machine) Packages() ([]packages.Component, error) {
 	return []packages.Component{{Name: "bird", Version: "3.4.1-r0", Kind: "alpine", License: "GPL-2.0-or-later"}, {Name: "stdlib", Version: "1.27.1", Kind: "go"}}, nil
+}
+
+// SFlow implements api.SFlow, with a collector that works and one that does not.
+type SFlow struct{}
+
+// Status implements api.SFlow.
+func (SFlow) Status() sflow.Status {
+	return sflow.Status{Agent: "192.0.2.1", Lost: 12,
+		Interfaces: []sflow.InterfaceStatus{{Name: "eth0", Index: 2, Rate: 1000, Samples: 81234}, {Name: "eth1.100", Rate: 100}},
+		Collectors: []sflow.CollectorStatus{
+			{Name: "flows", Address: netip.MustParseAddrPort("192.0.2.50:6343"), Datagrams: 13539},
+			{Name: "billing", Address: netip.MustParseAddrPort("[2001:db8:1234:5678:9abc:def0:1234:5678]:6343"), Instance: "CUSTOMER-A", Datagrams: 5, Failed: 7, Error: "connect: network is unreachable"},
+		}}
 }
 
 // LLDP implements api.LLDP, with a switch that says a lot and one that says nothing.
