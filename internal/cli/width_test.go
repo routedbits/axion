@@ -49,7 +49,7 @@ func (long) Neighbors() ([]netif.Neighbor, error) {
 }
 
 func (long) MACs() ([]netif.LearnedMAC, error) {
-	return []netif.LearnedMAC{{MAC: "02:00:00:00:00:02", Interface: "vxlan9999", Remote: netip.MustParseAddr(longAddress)}}, nil
+	return []netif.LearnedMAC{{MAC: "02:00:00:00:00:02", Interface: "vxlan9999.9999", Bridge: "bridge9999", Remote: netip.MustParseAddr(longAddress)}}, nil
 }
 
 func (long) Tunnels() ([]netif.TunnelStatus, error) {

@@ -44,6 +44,10 @@ func (Kernel) Links() ([]Link, error) {
 			bundles[b.Index] = bundleState(b)
 		}
 	}
+	members, err := ports(names)
+	if err != nil {
+		return nil, err
+	}
 	var out []Link
 	for _, l := range links {
 		a := l.Attrs()
@@ -51,7 +55,7 @@ func (Kernel) Links() ([]Link, error) {
 		if tunnel == nil {
 			kind = kindOf(l)
 		}
-		if a.Flags&net.FlagLoopback != 0 || kind == "" {
+		if a.Flags&net.FlagLoopback != 0 || kind == "" || kind == Bridge && !bridgeNames.MatchString(a.Name) {
 			continue
 		}
 		var session *L2TPSession
@@ -75,6 +79,7 @@ func (Kernel) Links() ([]Link, error) {
 			Carrier:   a.RawFlags&unix.IFF_LOWER_UP != 0 && a.RawFlags&unix.IFF_RUNNING != 0,
 			Addresses: []netip.Prefix{}, Instance: vrf.FromDevice(names[a.MasterIndex]), Shaping: queues[a.Index],
 			Bundled: bundles[a.Index],
+			Port:    members[a.Index],
 		}
 		if s, ok := a.Slave.(*netlink.BondSlave); ok && bundles[a.MasterIndex] != nil {
 			link.Member = member(s, names[a.MasterIndex], bundles[a.MasterIndex].LACP)
@@ -151,9 +156,12 @@ func order(l Link) int {
 		if l.VLAN != nil && strings.HasPrefix(l.VLAN.Parent, Bundle) {
 			return order(Link{Kind: Bundle})
 		}
+		if l.VLAN != nil && strings.HasPrefix(l.VLAN.Parent, Bridge) {
+			return order(Link{Kind: Bridge})
+		}
 		return order(Link{Kind: Ethernet})
 	}
-	return slices.Index([]string{Ethernet, Bundle, L2TP, VXLAN, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
+	return slices.Index([]string{Ethernet, Bundle, Bridge, L2TP, VXLAN, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
 }
 
 // compareNames compares numbers in names by their value: eth0, eth0.5,
@@ -166,7 +174,7 @@ func compareNames(a, b string) int {
 
 func kindOf(l netlink.Link) string {
 	switch l.Type() {
-	case Dummy, WireGuard, VRF, VLAN, VXLAN, Bundle:
+	case Dummy, WireGuard, VRF, VLAN, VXLAN, Bundle, Bridge:
 		return l.Type()
 	case "device", "veth", "macvlan": // the latter in containers
 		if l2tpNames.MatchString(l.Attrs().Name) {

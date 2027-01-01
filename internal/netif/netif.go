@@ -18,6 +18,8 @@ const (
 	VRF = "vrf"
 	// Bundle is several cards that work as one.
 	Bundle = "bond"
+	// Bridge connects interfaces on layer 2.
+	Bridge = "bridge"
 )
 
 // Link is the state of an interface.
@@ -45,6 +47,8 @@ type Link struct {
 	// Bundled is set for bundles, and Member for the cards in one.
 	Bundled *BundleState `json:"bundled,omitempty"`
 	Member  *Member      `json:"member,omitempty"`
+	// Port is set for the members of a bridge.
+	Port *Port `json:"port,omitempty"`
 	Counters
 	Shaping  *Shaping  `json:"shaping,omitempty"`  // if the rate is limited
 	Hardware *Hardware `json:"hardware,omitempty"` // network cards only
@@ -228,6 +232,14 @@ type Backend interface {
 	Join(name, bundle string) error
 	// Leave takes a card out of its bundle and brings it back to what it was.
 	Leave(name string) error
+	CreateBridge(name string) error
+	// SetMaxMACs limits how many addresses a bridge learns.
+	SetMaxMACs(name string, n int) error
+	// SetBridge makes an interface a member of a bridge, and of nothing else. SetInstance
+	// takes it out again.
+	SetBridge(name, bridge string, isolated bool) error
+	// SetIPv6 turns IPv6 on or off. Without it, an interface has no addresses of its own.
+	SetIPv6(name string, on bool) error
 	// CreateInstance creates the device of a routing instance.
 	CreateInstance(name string) error
 	// SetInstance moves an interface to a routing instance.

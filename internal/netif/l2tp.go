@@ -53,7 +53,7 @@ type L2TPSession struct {
 // MAC returns an address that stays the same if the interface is created again. The
 // other end has another one.
 func (s L2TPSession) MAC() string {
-	return madeUpMAC(s.Local, s.Remote, s.Instance, s.ID, s.SessionID)
+	return MadeUpMAC(s.Local, s.Remote, s.Instance, s.ID, s.SessionID)
 }
 
 // Commands and attributes of the kernel, see linux/l2tp.h.

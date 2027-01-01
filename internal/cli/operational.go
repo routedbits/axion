@@ -62,7 +62,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				}},
 			}},
 			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
-			{name: "mac-addresses", help: "Hosts behind the other ends of VXLAN interfaces", run: noArgs(showMACs), data: true},
+			{name: "mac-addresses", help: "Hosts behind members of bridges and ends of VXLAN, or only an interface or address", run: showMACs, data: true, complete: completeInterface},
 			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
 			{name: "nat", help: "Rules that translate addresses", run: noArgs(showNAT), data: true, sub: []*command{
 				{name: "translations", help: "Active translations, or only those with an address or prefix", run: showTranslations, data: true, complete: hint("<address|prefix>", "Address before or after the translation")},

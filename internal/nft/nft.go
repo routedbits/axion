@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // Run runs nft with the given input.
@@ -35,6 +36,7 @@ type Table struct {
 	// active is what is loaded. Loading resets counters, so an unchanged
 	// ruleset is left alone. Only the engine touches it, which serializes calls.
 	active string
+	loaded atomic.Bool // for requests, which come at any time
 }
 
 // Render makes one transaction of the content of the table.
@@ -56,12 +58,31 @@ func (t *Table) Load(ctx context.Context, content string) error {
 		return nil
 	}
 	t.active = "" // unknown, should loading fail
+	t.loaded.Store(false)
 	if _, err := t.Run(ctx, rules, "-f", "-"); err != nil {
 		return err
 	}
 	t.active = rules
+	t.loaded.Store(true)
 	return nil
 }
+
+// Remove deletes the table, also one that an earlier process has left behind.
+func (t *Table) Remove(ctx context.Context) error {
+	const removed = "-"
+	if t.active == removed {
+		return nil
+	}
+	_, err := t.Run(ctx, fmt.Sprintf("table %s\ndelete table %s\n", t.Name, t.Name), "-f", "-")
+	if err == nil {
+		t.active = removed
+		t.loaded.Store(false)
+	}
+	return err
+}
+
+// Loaded tells whether Load has succeeded since the last Remove.
+func (t *Table) Loaded() bool { return t.loaded.Load() }
 
 // List returns the table as the kernel has it.
 func (t *Table) List(ctx context.Context) (string, error) {

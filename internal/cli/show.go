@@ -733,16 +733,29 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	})
 }
 
-func showMACs(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]netif.LearnedMAC](ctx, s.Client, "/v1/mac-addresses", nil)
+func showMACs(s *Shell, ctx context.Context, args []string) error {
+	q := url.Values{}
+	switch {
+	case len(args) > 1:
+		return errors.New("usage: show mac-addresses [<interface|MAC address>]")
+	case len(args) == 1 && strings.Contains(args[0], ":"):
+		q.Set("mac", args[0])
+	case len(args) == 1:
+		q.Set("interface", args[0])
+	}
+	l, err := client.Get[[]netif.LearnedMAC](ctx, s.Client, "/v1/mac-addresses", q)
 	if err != nil {
 		return err
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("MAC address", "Interface", "Remote address")
+			row("MAC address", "Interface", "Bridge", "Remote address")
 			for _, m := range l {
-				row(m.MAC, m.Interface, m.Remote)
+				remote := "-"
+				if m.Remote.IsValid() {
+					remote = m.Remote.String()
+				}
+				row(m.MAC, m.Interface, cmp.Or(m.Bridge, "-"), remote)
 			}
 		})
 	})
