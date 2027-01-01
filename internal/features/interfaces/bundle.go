@@ -143,6 +143,9 @@ func (f Feature) join(links []netif.Link, bundle netif.Link, i Interface) error 
 	return errors.Join(errs...)
 }
 
+// withoutSpeed is the driver of virtual cards that only know the speed that they are told.
+const withoutSpeed = "virtio_net"
+
 func (f Feature) joinOne(links []netif.Link, name string, bundle Interface) error {
 	l := find(links, name)
 	if l == nil {
@@ -152,17 +155,22 @@ func (f Feature) joinOne(links []netif.Link, name string, bundle Interface) erro
 		f.Shared[name] = true
 	}
 	card := bundle.root.Entry("interfaces", name)
+	// The kernel speaks LACP only with cards that know their speed, and looks when they join.
+	mode := f.setMode(*l, card.Str("speed"), card.Str("duplex"))
+	if h := l.Hardware; h != nil && h.Driver == withoutSpeed && h.Speed == 0 && !card.Has("speed") && !bundle.Get("bundle").Has("no-lacp") {
+		mode = errors.Join(mode, f.Net.SetLinkMode(name, netif.LinkMode{Speed: 10000, Duplex: "full"}))
+	}
 	if l.Member == nil || l.Member.Bundle != bundle.Name {
 		errs := []error{f.shape(*l, ""), f.Net.SetAdvertised(name, false, false), f.syncAddresses(*l, nil)}
 		if l.Instance != "" {
 			errs = append(errs, f.Net.SetInstance(name, ""))
 		}
 		if err := errors.Join(append(errs, f.Net.Join(name, bundle.Name))...); err != nil {
-			return err
+			return errors.Join(mode, err)
 		}
 		l.Up = true // the kernel does that
 	}
-	errs := []error{f.setMode(*l, card.Str("speed"), card.Str("duplex"))}
+	errs := []error{mode}
 	if up := !card.Has("disable"); up != l.Up {
 		errs = append(errs, f.Net.SetUp(name, up))
 	}

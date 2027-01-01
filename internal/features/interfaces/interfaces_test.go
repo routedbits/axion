@@ -26,6 +26,7 @@ type fakeNet struct {
 	log     []string
 	fail    string // operation that fails
 	listErr error
+	refuses bool // to negotiate, like a virtual card
 	clients []dhcp.Client
 }
 
@@ -130,10 +131,12 @@ func (f *fakeNet) SetMAC(n, mac string) error {
 	})
 }
 func (f *fakeNet) SetLinkMode(n string, m netif.LinkMode) error {
-	if l := find(f.links, n); l == nil || l.Hardware == nil {
+	if l := find(f.links, n); l == nil || l.Hardware == nil || f.refuses && m.Autoneg {
 		return netif.ErrLinkMode
 	}
-	return f.do("mode", n, func(l *netif.Link) { l.Hardware = &netif.Hardware{PermanentMAC: l.Hardware.PermanentMAC, LinkMode: m} })
+	return f.do("mode", n, func(l *netif.Link) {
+		l.Hardware = &netif.Hardware{PermanentMAC: l.Hardware.PermanentMAC, Driver: l.Hardware.Driver, LinkMode: m}
+	})
 }
 func (f *fakeNet) AddAddress(n string, a netip.Prefix) error {
 	return f.do("add", n, func(l *netif.Link) { l.Addresses = append(l.Addresses, a) })

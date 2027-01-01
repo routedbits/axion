@@ -232,6 +232,8 @@ interfaces {
 * Members can be added and removed while it works. Another first one changes the MAC
   address, which neighbors notice. Turning LACP on or off, or changing how
   it is spoken, makes a new bundle and interrupts it for some seconds.
+* LACP needs the speed of a card, which virtio cards do not know. Members get `10g` then,
+  unless `speed` says otherwise. The bridge of a hypervisor does not pass LACP on.
 * To move the interface that you are connected through, use `commit confirmed`.
 * In a container, the kernel of the host needs the module `bonding`, and the cards have to
   belong to the container. Load it there with `max_bonds=0`.

@@ -35,7 +35,7 @@ func TestBundle(t *testing.T) {
 
 	// The card that one is connected through becomes a part of a bundle.
 	const bundle = "interfaces { bond0 { bundle { member [ eth1 eth2 ]; lacp-rate fast; } family inet { address 192.0.2.1/24; } unit 7 { vlan-id 7; } } eth2 { description x; speed 1g; } }"
-	step(bundle, "create {LACP:true Fast:true Passive:false} bond0", "minimum 1 bond0", "del eth1", "join bond0 eth1", "join bond0 eth2", "mode eth2",
+	step(bundle, "create {LACP:true Fast:true Passive:false} bond0", "minimum 1 bond0", "del eth1", "join bond0 eth1", "mode eth2", "join bond0 eth2",
 		"up bond0", "add bond0", "create 802.1q bond0.7", "up bond0.7")
 	if m := find(n.links, "bond0").MAC; m != "02:00:00:00:00:11" {
 		t.Errorf("the MAC address is %s", m)
@@ -50,6 +50,24 @@ func TestBundle(t *testing.T) {
 	step("interfaces { bond0 { mac-address 02:00:00:00:00:99; bundle { member eth0; no-lacp; } } }",
 		"leave eth2", "mode eth2", "delete bond0", "create {LACP:false Fast:false Passive:false} bond0", "minimum 1 bond0", "join bond0 eth0", "mac bond0", "up bond0")
 	step("interfaces { eth0 { family inet { address 192.0.2.1/24; } } }", "leave eth0", "delete bond0", "up eth0", "add eth0")
+}
+
+// TestVirtualMember: some virtual cards do not know their speed, and the kernel refuses to
+// speak LACP with them.
+func TestVirtualMember(t *testing.T) {
+	for options, want := range map[string]netif.LinkMode{"": {Speed: 10000, Duplex: "full"}, "no-lacp;": {}} {
+		card := cable("eth0", "02:00:00:00:00:10")
+		card.Hardware.Driver, card.Hardware.LinkMode = "virtio_net", netif.LinkMode{}
+		n := &fakeNet{tunnels: map[string]netif.Tunnel{}, links: []netif.Link{card}, refuses: true}
+		for range 2 {
+			if err := apply(t, n, "interfaces { bond0 { bundle { member eth0; "+options+" } } }"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := find(n.links, "eth0").Hardware.LinkMode; got != want {
+			t.Errorf("%q: %+v, want %+v", options, got, want)
+		}
+	}
 }
 
 func TestBrokenMember(t *testing.T) {
