@@ -153,7 +153,10 @@ func TestOperations(t *testing.T) {
 	r.want(400, do("POST", "/v1/system/software/fetch", `[]`), "")
 	r.want(400, do("POST", "/v1/system/software/boot", `{"slot":"c"}`), "a and b")
 	r.want(400, do("PUT", "/v1/system/software?stage=maybe", ""), "true or false")
-	if got := strings.Join(r.Calls, ","); got != `clear "" 192.0.2.2 true,clear cache cache,fetch https://example.org/i` {
+	r.want(204, do("POST", "/v1/maintenance/restart", `{"text":"fans"}`), "")
+	r.want(400, do("POST", "/v1/maintenance/restart", `{"neighbor":"192.0.2.2"}`), "only the whole router")
+	r.want(400, do("POST", "/v1/maintenance/restart", `{"minutes":-1}`), "from 0 to")
+	if got := strings.Join(r.Calls, ","); got != `clear "" 192.0.2.2 true,clear cache cache,fetch https://example.org/i,restart "fans" 10m0s` {
 		t.Errorf("calls %s", got)
 	}
 }

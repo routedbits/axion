@@ -17,6 +17,7 @@ import (
 	"github.com/routedbits/axion/internal/apitest"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/probe"
 )
 
@@ -335,6 +336,43 @@ stop "red" "192.0.2.3"`; got != want {
 	} {
 		r.fails(line, want)
 	}
+}
+
+func TestReboot(t *testing.T) {
+	r := newRig(t)
+	r.Calls = nil
+	r.run("request system reboot", "request system reboot drain", `request system reboot drain minutes 30 text "new fans"`)
+	if got := strings.Join(r.Calls, "\n"); got != "reboot\nrestart \"\" 10m0s\nrestart \"new fans\" 30m0s" {
+		t.Errorf("calls\n%s", got)
+	}
+	r.fails("request system reboot minutes 5", "need drain")
+	r.fails("request system reboot drain minutes 0", "from 1 to")
+	r.answer, r.Calls = false, nil
+	r.run("request system reboot drain")
+	if len(r.Calls) > 0 {
+		t.Errorf("not confirmed, but did %v", r.Calls)
+	}
+}
+
+// TestShowRestart: what a restart waits for, and how its first wait has ended.
+func TestShowRestart(t *testing.T) {
+	st := maintenance.Status{
+		Work:     maintenance.Work{Since: time.Now(), Restart: &maintenance.Restart{Before: []maintenance.Before{{Routes: 700}, {Routes: 800}}}},
+		Progress: &maintenance.Progress{Interface: "eth0", Traffic: 2.5e6, Sessions: 1, Routes: 690},
+	}
+	show := func(want ...string) {
+		t.Helper()
+		var b strings.Builder
+		(&Shell{Out: &b}).maintenance(st)
+		for _, w := range want {
+			if !strings.Contains(b.String(), w) {
+				t.Errorf("missing %q in\n%s", w, b.String())
+			}
+		}
+	}
+	show("Router, draining before a restart", "Busiest", "eth0, 2.50 Mbps")
+	st.Restart.Returning, st.Restart.Outcome, st.Restart.Traffic = true, maintenance.TimedOut, 3e6
+	show("Router, returning to service", "at the end of the time, with 3.00 Mbps of traffic", "1, before 2", "690, before 1,500")
 }
 
 func TestRates(t *testing.T) {

@@ -137,7 +137,8 @@ type MaintenanceRequest struct {
 	maintenance.Target
 	// Text is for the log and, when the sessions are closed, the neighbors.
 	Text string `json:"text,omitempty"`
-	// Minutes until it ends by itself, 0 for never.
+	// Minutes until it ends by itself, 0 for never. For a restart, the longest time for each of
+	// its waits, 0 for DefaultDrain.
 	Minutes int `json:"minutes,omitempty"`
 }
 
@@ -360,6 +361,7 @@ type Maintenance interface {
 	Start(ctx context.Context, t maintenance.Target, text string, duration time.Duration) error
 	Shutdown(ctx context.Context, t maintenance.Target) error
 	Stop(ctx context.Context, t maintenance.Target) error
+	Restart(ctx context.Context, text string, longest time.Duration) error
 }
 
 // Gateways watches the gateways of static routes.

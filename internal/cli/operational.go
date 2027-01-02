@@ -186,9 +186,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "poweroff", help: "Turn the machine off", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Power off the system?", "/v1/system/poweroff")
 				})},
-				{name: "reboot", help: "Restart the machine", run: noArgs(func(s *Shell, ctx context.Context) error {
-					return s.confirmed(ctx, "Reboot the system?", "/v1/system/reboot")
-				})},
+				{name: "reboot", help: "Restart the machine", run: requestReboot, options: rebootOptions, complete: rebootOptions.completer(nil)},
 				{name: "resume-bgp", help: "Start BGP and RPKI again after they were stopped for want of memory", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.Client.Do(ctx, http.MethodPost, "/v1/system/memory/resume", nil, nil, nil)
 				})},

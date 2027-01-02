@@ -58,6 +58,15 @@ protocol bgp b { local 127.0.0.2 port 17904 as 65002; neighbor 127.0.0.1 port 17
 		t.Error(err)
 	}
 	wait(true)
+	// A restart of the machine has failed: the configuration never kept the session down.
+	if err := d.Shutdown(ctx, "", "", "restart"); err != nil {
+		t.Error(err)
+	}
+	wait(false)
+	if err := d.Configure(ctx, fmt.Sprintf(conf, "")); err != nil {
+		t.Error(err)
+	}
+	wait(true)
 	for _, text := range []string{`"; down`, "a\nb", strings.Repeat("a", 129), "ü"} {
 		if err := d.Shutdown(ctx, "", "", text); !errors.Is(err, ErrQuery) {
 			t.Errorf("%q: %v", text, err)

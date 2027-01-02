@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 )
@@ -532,12 +533,25 @@ func TestInterfaceNames(t *testing.T) {
 	v = boot(t, args(disk, []string{"-nic", "none"}, card("new", "0x8", "bb", ""), card("up", "0x10", "aa", uplink))...)
 	c = remote(t, port)
 	want(c, "eth0=aa eth1=bb")
-	reboot(t, v, c)
+	check(t, c.Do(ctx, "POST", "/v1/maintenance/restart", nil, api.MaintenanceRequest{Minutes: 3}, nil))
+	v.wait()
 
 	// The same machine as a clone: other addresses in the same slots.
 	boot(t, args(disk, []string{"-nic", "none"}, card("new", "0x8", "dd", ""), card("up", "0x10", "cc", uplink))...)
 	c = remote(t, port)
 	want(c, "eth0=cc eth1=dd")
+	work, err := client.Get[[]maintenance.Status](ctx, c, "/v1/maintenance", nil)
+	check(t, err)
+	if len(work) != 1 || work[0].Restart == nil || !work[0].Restart.Returning || work[0].Restart.Outcome != maintenance.Drained {
+		t.Errorf("after a restart without traffic: %+v", work)
+	}
+	for end := time.Now().Add(patience); len(work) > 0; time.Sleep(time.Second) {
+		if time.Now().After(end) {
+			t.Fatal("does not return to service")
+		}
+		work, err = client.Get[[]maintenance.Status](ctx, c, "/v1/maintenance", nil)
+		check(t, err)
+	}
 
 	// Settings of the card itself.
 	set := func(op string, path ...string) {

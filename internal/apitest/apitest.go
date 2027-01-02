@@ -681,6 +681,11 @@ func (m Maintenance) Shutdown(_ context.Context, t maintenance.Target) error {
 	return m.M.call(fmt.Sprintf("shutdown %q %q", t.Instance, t.Neighbor))
 }
 
+// Restart implements api.Maintenance.
+func (m Maintenance) Restart(_ context.Context, text string, longest time.Duration) error {
+	return m.M.call(fmt.Sprintf("restart %q %v", text, longest))
+}
+
 // Stop implements api.Maintenance. Nothing else than the neighbors in Status can end.
 func (m Maintenance) Stop(_ context.Context, t maintenance.Target) error {
 	if t.Neighbor == "192.0.2.9" {

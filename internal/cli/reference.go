@@ -51,6 +51,7 @@ func Reference() string {
 		{"request maintenance start", startOptions},
 		{"request maintenance shutdown, request maintenance stop", maintenanceOptions},
 		{"request speed-test", speedOptions},
+		{"request system reboot", rebootOptions},
 		{"request system software add", softwareOptions},
 		{"load merge <url>, load replace <url>, load set <url>", loadOptions},
 	} {

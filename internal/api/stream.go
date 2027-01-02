@@ -429,6 +429,12 @@ func (s *Server) instance(name string) error {
 // MaxMaintenance is a year, in minutes.
 const MaxMaintenance = 365 * 24 * 60
 
+// How long a restart waits for traffic to go, and for routes to return, in minutes.
+const (
+	DefaultDrain = 10
+	MaxDrain     = 24 * 60
+)
+
 // CaptureOptions select the packets to show.
 type CaptureOptions struct {
 	Interface string
@@ -543,6 +549,16 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 				return badRequest(fmt.Errorf("minutes must be from 0 to %d", MaxMaintenance))
 			}
 			return s.Maintenance.Start(ctx, q.Target, q.Text, time.Duration(q.Minutes)*time.Minute)
+		},
+		// Not an option of /v1/system/reboot: a router without it would restart at once.
+		"restart": func(ctx context.Context, q MaintenanceRequest) error {
+			if q.Target != (maintenance.Target{}) {
+				return badRequest(errors.New("only the whole router can restart"))
+			}
+			if q.Minutes < 0 || q.Minutes > MaxDrain {
+				return badRequest(fmt.Errorf("minutes must be from 0 to %d", MaxDrain))
+			}
+			return s.Maintenance.Restart(ctx, q.Text, time.Duration(cmp.Or(q.Minutes, DefaultDrain))*time.Minute)
 		},
 		"shutdown": func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Shutdown(ctx, q.Target) },
 		"stop":     func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Stop(ctx, q.Target) },

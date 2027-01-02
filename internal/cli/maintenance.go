@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -21,7 +22,33 @@ var (
 		{name: "minutes", value: "<number>", help: "End by itself after this time"},
 		{name: "text", value: "<text>", help: "Reason for the log, and for the neighbors when their sessions are closed"},
 	}, maintenanceOptions...)
+	rebootOptions = options{
+		{name: "drain", help: "Move traffic away first, and return to service when the routes are there again"},
+		{name: "minutes", value: "<number>", help: fmt.Sprintf("With drain: longest time to wait, once for the traffic to go and once for the routes. Default: %d", api.DefaultDrain)},
+		{name: "text", value: "<text>", help: "With drain: reason for the log and the neighbors"},
+	}
 )
+
+func requestReboot(s *Shell, ctx context.Context, args []string) error {
+	values, _, err := rebootOptions.parse(args, 0)
+	if err != nil {
+		return err
+	}
+	if values["drain"] == "" {
+		if len(values) > 0 {
+			return errors.New("minutes and text need drain")
+		}
+		return s.confirmed(ctx, "Reboot the system?", "/v1/system/reboot")
+	}
+	req := api.MaintenanceRequest{Text: values["text"]}
+	if req.Minutes, err = number(values, "minutes", api.DefaultDrain, 1, api.MaxDrain); err != nil {
+		return err
+	}
+	if !s.Confirm(fmt.Sprintf("Reboot the system once its traffic is gone, or after %d minutes?", req.Minutes)) {
+		return nil
+	}
+	return s.Client.Do(ctx, http.MethodPost, "/v1/maintenance/restart", nil, req, nil)
+}
 
 // maintain returns a command that changes what is in maintenance.
 func maintain(action string, o options) func(*Shell, context.Context, []string) error {
@@ -95,8 +122,13 @@ func maintained(w maintenance.Work) string {
 	if w.Instance != "" {
 		name += " in " + w.Instance
 	}
-	if w.Shutdown {
+	switch {
+	case w.Shutdown:
 		phase = "shut down"
+	case w.Restart != nil && w.Restart.Returning:
+		phase = "returning to service"
+	case w.Restart != nil:
+		phase = "draining before a restart"
 	}
 	return name + ", " + phase
 }
@@ -109,7 +141,8 @@ var maintenanceFields = []field{
 
 func (s *Shell) maintenance(m maintenance.Status) {
 	s.printf("%s\n", maintained(m.Work))
-	s.facts([][2]string{{"Since", utc(m.Since) + ", " + since(m.Since)}, {"Until", utc(m.Until)}, {"Text", m.Text}})
+	facts := [][2]string{{"Since", utc(m.Since) + ", " + since(m.Since)}, {"Until", utc(m.Until)}, {"Text", m.Text}}
+	s.facts(append(facts, restartFacts(m)...))
 	if len(m.Sessions) > 0 {
 		s.sorted(maintenanceFields, each(m.Sessions, func(x maintenance.Session) []string {
 			in, out := none, none
@@ -126,4 +159,29 @@ func (s *Shell) maintenance(m maintenance.Status) {
 		}
 		s.paragraph("  " + name + " cannot send its routes again, their preference is unchanged")
 	}
+}
+
+// restartFacts are what a restart waits for.
+func restartFacts(m maintenance.Status) [][2]string {
+	r, p := m.Restart, m.Progress
+	if r == nil || p == nil {
+		return nil
+	}
+	if !r.Returning {
+		busiest := "unknown"
+		if p.Interface != "" {
+			busiest = p.Interface + ", " + si(p.Traffic, "bps")
+		}
+		return [][2]string{{"Busiest", busiest}}
+	}
+	before := uint64(0)
+	for _, b := range r.Before {
+		before += b.Routes
+	}
+	restarted := map[string]string{
+		maintenance.Drained:     "after the traffic was gone",
+		maintenance.TimedOut:    "at the end of the time, with " + si(r.Traffic, "bps") + " of traffic",
+		maintenance.Interrupted: "before the traffic was gone, for another reason",
+	}[r.Outcome]
+	return [][2]string{{"Restarted", restarted}, {"Sessions", fmt.Sprintf("%d, before %d", p.Sessions, len(r.Before))}, {"Routes", count(p.Routes) + ", before " + count(before)}}
 }

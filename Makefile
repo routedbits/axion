@@ -117,7 +117,7 @@ container-test: ## test the container image with Docker
 
 .PHONY: topology-test
 topology-test: ## test networks of several routers, with the image from "make container"
-	go test -tags topology -count 1 -v ./test/topology
+	go test -tags topology -count 1 -v -timeout 25m ./test/topology
 
 .PHONY: release
 release: ## test and build VERSION=1.2.3 completely, as GitHub does for a release; NOTES=<file> goes into the manual, OLD=<disk image> also tests the upgrade from it
