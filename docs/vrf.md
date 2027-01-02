@@ -2,6 +2,8 @@
 
 A routing instance (VRF) has its own interfaces, routing tables, static routes
 and BGP sessions. The same addresses may exist in several instances.
+All statements are in the reference, under [routing-instances](reference/configuration.md#routing-instances)
+and [system](reference/configuration.md#system).
 
 No instance is needed for a normal router. Everything, including management, is
 in the *default instance* unless you say otherwise, which is what you want on a

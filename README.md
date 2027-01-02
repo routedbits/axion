@@ -113,10 +113,16 @@ This needs only Docker and make. Continue with
 
 ## Documentation
 
+**[What do you want to do?](docs/tasks.md)** lists tasks, and where they are explained. On the
+router, `help` shows these pages, and `help configuration` the statements.
+
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, first configuration, commit and rollback |
-| [Interfaces](docs/interfaces.md) | Names, addresses, DHCP, VLANs, WireGuard, GRE, IPIP, L2TPv3, VXLAN, bridges, shaping |
+| [Interfaces](docs/interfaces.md) | Names, VLANs, shaping, offloading, LLDP |
+| [Addresses](docs/addresses.md) | From the provider, for hosts, DHCP relay |
+| [Bundles and bridges](docs/bridges.md) | Several cards as one, and a switch |
+| [Tunnels](docs/tunnels.md) | WireGuard, GRE, IPIP, L2TPv3, VXLAN |
 | [VRRP](docs/vrrp.md) | One gateway address for several routers |
 | [Static routes](docs/static.md) | IPv4, IPv6, tunnels, several gateways |
 | [BGP](docs/bgp.md) | Transit, peers, route reflection, RPKI, BMP, a complete hobby ASN |
@@ -126,7 +132,10 @@ This needs only Docker and make. Continue with
 | [DNS](docs/dns.md) | Answer for your own zones, with DNSSEC and anycast |
 | [NAT](docs/nat.md) | Private networks, port forwarding, prefix translation |
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
-| [Management](docs/management.md) | Users, SSH, API tokens, messages, logs and metrics |
+| [Management](docs/management.md) | Users, SSH, API tokens, time, serial console, virtual machines |
+| [Certificates](docs/certificates.md) | Let's Encrypt, or your own |
+| [Backup to git](docs/backup.md) | Each commit in a repository |
+| [Logs and metrics](docs/monitoring.md) | Loki, syslog, Prometheus, sFlow, alerts |
 | [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
 | [Release notes](docs/releases.md) | Versions, and what they promise |
 | [Maintenance](docs/maintenance.md) | Locked versions, vulnerabilities, updates |

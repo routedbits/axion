@@ -3,6 +3,7 @@
 Hosts know one gateway. If it fails, they are cut off, although another router is next to
 it. With VRRP, routers share the address of the gateway: one of them has it, and another
 one takes over if that fails. Hosts need no change.
+All statements are in the [reference](reference/configuration.md#protocols).
 
 ```axion
 interfaces {
@@ -93,6 +94,6 @@ is in the log, but not more than 10 a minute. The metrics are `axion_vrrp_state`
   another router takes over meanwhile. Before a reboot, the router passes it on.
 * Services of the router, such as SSH, can be reached through the shared address. That is
   a different router from time to time, so manage routers by their own addresses.
-* [Router advertisements](interfaces.md#addresses-for-hosts) announce each router by its own address, and do not
+* [Router advertisements](addresses.md#addresses-for-hosts) announce each router by its own address, and do not
   use the shared one. Set fe80::1 as the gateway of hosts, or leave out VRRP for IPv6.
 * `protocol direct` in a [policy](policy.md) includes the shared address, as 192.0.2.1/32.

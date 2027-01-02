@@ -3,6 +3,14 @@
 Nothing is translated unless a rule says so. `source` rules change where packets
 seem to come from, on their way out. `destination` rules change where they go to,
 on their way in.
+All statements are in the [reference](reference/configuration.md#nat).
+
+* [A public address for a host](#a-public-address-for-a-host): both directions
+* [IPv6](#ipv6): translation of prefixes
+* [Together with the firewall](#together-with-the-firewall): which address filters see
+* [Routing instances](#routing-instances): where rules apply
+* [Memory and asymmetric paths](#memory-and-asymmetric-paths): what NAT costs, and why both directions must pass this router
+* [State](#state): what is translated now
 
 ```axion
 interfaces {

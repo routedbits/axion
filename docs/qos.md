@@ -2,6 +2,17 @@
 
 When a line is full, something has to wait. QoS decides what: calls go on without gaps
 while a backup takes what is left.
+All statements are in the reference, under
+[class-of-service](reference/configuration.md#class-of-service),
+[firewall](reference/configuration.md#firewall) for marks and
+[interfaces](reference/configuration.md#interfaces) for shaping.
+
+* [How it works](#how-it-works): marks, queues, classes
+* [Setting marks](#setting-marks): with filters
+* [Examples](#examples): a line with calls, VLANs, WireGuard, limits
+* [Classes with rates of their own](#classes-with-rates-of-their-own): a share for each
+* [Does it work?](#does-it-work): counters, and what they mean
+* [Common marks](#common-marks): names and numbers
 
 **It does not make a line faster**, and it does nothing while there is room for everything.
 

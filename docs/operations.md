@@ -15,6 +15,20 @@ help search blackhole               search everything
 `man` does the same. `?` lists what may follow, Tab completes. `<enter>` in the list means that the
 command can be run as it is.
 
+* [Output](#output): JSON, filters, pages
+* [Rename and copy](#rename-and-copy): parts of the configuration
+* [Load a configuration from a URL](#load-a-configuration-from-a-url): with a checksum
+* [More than one administrator](#more-than-one-administrator): who changes what, and locks
+* [A look at the router](#a-look-at-the-router): `monitor` and other displays
+* [Troubleshooting](#troubleshooting): where to look first
+* [Services](#services): what runs, and restarts
+* [When the router is busy](#when-the-router-is-busy): what uses the processor
+* [When the memory does not suffice](#when-the-memory-does-not-suffice): what stops, and what goes on
+* [Take a router out of service](#take-a-router-out-of-service): maintenance without loss of packets
+* [Upgrade](#upgrade): images, and the way back
+* [Recovery](#recovery): a lost password, a broken image
+* [Backup](#backup): save and restore the configuration
+
 ## Output
 
 | Behind a command | |

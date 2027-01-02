@@ -3,6 +3,17 @@
 The router can answer for a few zones of your own, such as the reverse zones of your
 networks. It is not a resolver: questions about anything else are refused. Without a
 DNS server in the configuration, nothing of this runs or needs memory.
+All statements are in the [reference](reference/configuration.md#dns).
+
+* [A zone on an address of the router](#a-zone-on-an-address-of-the-router): the smallest example
+* [Which contents are in use](#which-contents-are-in-use): a file, or what was sent to the API
+* [Change a record in an emergency](#change-a-record-in-an-emergency): without the source of the zone
+* [The same address on several routers](#the-same-address-on-several-routers): anycast
+* [DNSSEC](#dnssec): signed zones, and the key at the parent
+* [Several servers](#several-servers): also in routing instances
+* [Protection](#protection): what strangers can do, and limits
+* [Large zones](#large-zones): what they need
+* [Watch it](#watch-it): state, log and alerts
 
 ## A zone on an address of the router
 
@@ -61,7 +72,7 @@ curl -sk -H "Authorization: Bearer $TOKEN" --data-binary @example.net.zone \
 * All zones with their history have up to 16 MB, compressed. If that is full, the oldest
   history goes first.
 * Contents survive restarts and upgrades of the router. They are not part of the
-  configuration and its history. A [backup to git](management.md#contents-of-zones) has them
+  configuration and its history. A [backup to git](backup.md#contents-of-zones) has them
   with `include-zones`.
 
 Every router is independent and gets the contents from you. There are no zone transfers.

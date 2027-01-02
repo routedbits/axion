@@ -2,7 +2,18 @@
 
 Neighbors live in groups. Everything can be set on the group and overridden on
 the neighbor. All statements are in the
-[reference](reference/configuration.md#protocols).
+reference, under [protocols](reference/configuration.md#protocols) and
+[routing-options](reference/configuration.md#routing-options).
+
+* [A hobby ASN](#a-hobby-asn): a complete configuration, with notes
+* [Common options](#common-options): of groups and neighbors
+* [Many neighbors from a range](#many-neighbors-from-a-range): without listing them
+* [Internal BGP and route reflection](#internal-bgp-and-route-reflection): inside of a network
+* [Maintenance](#maintenance): take a session down without loss
+* [The routes of a neighbor](#the-routes-of-a-neighbor): received, filtered, advertised
+* [RPKI](#rpki): drop what others may not announce
+* [BMP](#bmp): report sessions and routes to a collector
+* [Displays](#displays): find routes, and why one is not active
 
 **External sessions exchange nothing without a policy** (RFC 8212). A session
 that is up with 0 routes usually lacks `import` or `export`. Internal sessions
