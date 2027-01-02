@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -283,6 +285,9 @@ func (Kernel) SetOffloads(card string, want Offloads) error {
 		return fmt.Errorf("read the defaults of network cards: %w", err)
 	}
 	was, touched := all[card]
+	if !touched {
+		enlargeRing(card)
+	}
 	if want == (Offloads{}) && !touched {
 		return nil
 	}
@@ -311,6 +316,49 @@ func (Kernel) SetOffloads(card string, want Offloads) error {
 		return saveChanged(all)
 	}
 	return nil
+}
+
+// largerRings are for drivers whose default loses packets in short bursts that the processors
+// could forward. Only what was measured belongs here: on an I225-V, 1024 packets of 580 bytes in
+// a row lose 46 % with 256, the default of igc, and none with 1024. The maximum rate is the same.
+var largerRings = map[string]uint32{"igc": 1024}
+
+// enoughMemory is what machines with 4 GB have. igc keeps a page of 4 KiB for each packet of the
+// ring, in up to 4 queues: 16 MiB for a card that is up, instead of 4 MiB.
+const enoughMemory = 3 << 30
+
+// largerRing returns the size of the ring for received packets that a driver should have by
+// default, or 0 if the ring should stay. That of a card that is up always does, because a change
+// interrupts the link.
+func largerRing(driver string, up bool, memory uint64, r *rings) uint32 {
+	if n := largerRings[driver]; !up && memory >= enoughMemory && r.rx < n && n <= r.maxRx {
+		return n
+	}
+	return 0
+}
+
+// enlargeRing changes the default of a card before it is used. What is configured comes on top of
+// it. Cards also work without.
+func enlargeRing(card string) {
+	l, err := netlink.LinkByName(card)
+	if err != nil {
+		return
+	}
+	driver, err := os.Readlink(filepath.Join(sysfs, "class/net", card, "device/driver"))
+	if err != nil {
+		return // not a real card
+	}
+	var m unix.Sysinfo_t
+	r, err := getRings(card)
+	if err != nil || unix.Sysinfo(&m) != nil {
+		return
+	}
+	up := l.Attrs().Flags&net.FlagUp != 0
+	if n := largerRing(filepath.Base(driver), up, m.Totalram*uint64(m.Unit), r); n > 0 {
+		if err := setRings(card, sizes{int(n), int(r.tx)}); err != nil {
+			slog.Debug("cannot enlarge the ring of a network card", "interface", card, "error", err)
+		}
+	}
 }
 
 func queues(card string) (sizes, error) {

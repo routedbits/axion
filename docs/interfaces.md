@@ -172,7 +172,7 @@ interfaces {
 | `no-receive-merge` | Do not merge received packets of a connection (GRO, LRO) |
 | `no-transmit-segmentation` | Do not segment large packets on the card (TSO, GSO) |
 | `queues` | Number of queues. More queues than processors have no benefit |
-| `ring-size` | Packets that each queue can hold. Larger rings absorb bursts, but use memory. Some drivers round the value, others only accept powers of two |
+| `ring-size` | Packets that each queue can hold. Larger rings absorb bursts, but use memory. Some drivers round the value, others only accept powers of two. The default is that of the driver. For cards with the driver `igc`, it is 1024 for received packets if the router has at least 4 GB of memory. This uses up to 16 MB for each port in use, instead of 4 MB |
 
 * If the card does not support a setting, the commit fails. If this happens at startup, for example
   with a replacement card, the interface works without the setting.
