@@ -1,0 +1,156 @@
+BGP: restart a session whose interface was replaced
+
+BGP hears that something happened to the interface of a neighbor, and then looks
+how things are now. If the interface was gone and is back by then, such as a
+tunnel that is set up again, the session stayed on a connection of the old one
+until the hold time ended. The neighbor now counts how often it was lost, and
+BGP starts the session again if that has changed.
+
+It also reads the state of the neighbor at one moment now, with the lock that
+belongs to it.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/nest/iface.h
++++ b/nest/iface.h
+@@ -162,6 +162,7 @@
+   s16 scope;				/* Address scope, -1 for unreachable neighbors,
+ 					   SCOPE_HOST when it's our own address */
+   uint uc;				/* Use (link) count */
++  uint losses;				/* How often it went down */
+ } neighbor;
+ 
+ #define TLIST_PREFIX proto_neigh
+--- a/nest/neighbor.c
++++ b/nest/neighbor.c
+@@ -374,6 +374,7 @@
+   DBG("Flushing neighbor %I on %s\n", n->addr, n->iface->name);
+ 
+   n->scope = -1;
++  n->losses++;
+ 
+   rem_node(&n->if_n);
+   add_tail(&sticky_neigh_list, &n->if_n);
+--- a/proto/bgp/bgp.c
++++ b/proto/bgp/bgp.c
+@@ -2483,18 +2483,55 @@
+     log(L_ERR "BGP: Error on listening socket: %M", err);
+ }
+ 
++extern DOMAIN(rtable) iface_domain;
++
++/* What a session needs to know of its neighbor, all from the same moment */
++struct bgp_neigh_state {
++  bool ready;				/* There is an interface to it */
++  bool link_up;				/* And that has a link */
++  uint losses;				/* See struct neighbor */
++  ip_addr local_ip;			/* Our address there */
++  ip_addr link_addr;			/* Our link-local address there, or zero */
++  char iface[sizeof(((struct iface *) 0)->name)];
++};
++
++/* The neighbor belongs to the main loop, which may change it any time */
++static struct bgp_neigh_state
++bgp_get_neigh_state(struct bgp_proto *p)
++{
++  struct bgp_neigh_state s = {};
++
++  LOCK_DOMAIN(rtable, iface_domain);
++  neighbor *n = p->neigh;
++  s.losses = n->losses;
++
++  if ((n->scope > 0) && n->iface)
++  {
++    s.ready = true;
++    s.link_up = !!(n->iface->flags & IF_LINK_UP);
++    s.local_ip = n->ifa ? n->ifa->ip : IPA_NONE; /* None with onlink */
++    s.link_addr = n->iface->llv6 ? n->iface->llv6->ip : IPA_NONE;
++    strncpy(s.iface, n->iface->name, sizeof(s.iface) - 1);
++  }
++  UNLOCK_DOMAIN(rtable, iface_domain);
++
++  return s;
++}
++
+ static void
+-bgp_start_neighbor(struct bgp_proto *p)
++bgp_start_neighbor(struct bgp_proto *p, const struct bgp_neigh_state *s)
+ {
+   /* Called only for single-hop BGP sessions */
+ 
++  p->neigh_losses = s->losses;
++
+   if (ipa_zero(p->local_ip))
+-    p->local_ip = p->neigh->ifa->ip;
++    p->local_ip = s->local_ip;
+ 
+   if (ipa_is_link_local(p->local_ip))
+     p->link_addr = p->local_ip;
+-  else if (p->neigh->iface->llv6)
+-    p->link_addr = p->neigh->iface->llv6->ip;
++  else if (ipa_nonzero(s->link_addr))
++    p->link_addr = s->link_addr;
+ 
+   bgp_initiate(p);
+ }
+@@ -2618,8 +2655,10 @@
+     return;
+ 
+   int prepare = (ps == PS_START) && (bgp_start_state(p) == BSS_PREPARE);
++  struct bgp_neigh_state s = bgp_get_neigh_state(p);
+ 
+-  if (n->scope <= 0)
++  /* If it was lost and is back already, connections still belong to the old interface */
++  if (!s.ready || (!prepare && (s.losses != p->neigh_losses)))
+   {
+     if (!prepare)
+     {
+@@ -2629,7 +2668,7 @@
+       bgp_stop(p, 0, NULL, 0);
+     }
+   }
+-  else if (p->cf->check_link && !(n->iface->flags & IF_LINK_UP))
++  else if (p->cf->check_link && !s.link_up)
+   {
+     if (!prepare)
+     {
+@@ -2645,7 +2684,7 @@
+     if (prepare)
+     {
+       BGP_TRACE(D_EVENTS, "Neighbor ready");
+-      bgp_start_neighbor(p);
++      bgp_start_neighbor(p, &s);
+     }
+   }
+ }
+@@ -2932,12 +2971,14 @@
+   p->neigh = n;
+   neigh_link(n);
+ 
+-  if (n->scope <= 0)
++  struct bgp_neigh_state s = bgp_get_neigh_state(p);
++
++  if (!s.ready)
+     BGP_TRACE(D_EVENTS, "Waiting for %I%J to become my neighbor", p->remote_ip, cf->iface);
+-  else if (p->cf->check_link && !(n->iface->flags & IF_LINK_UP))
+-    BGP_TRACE(D_EVENTS, "Waiting for link on %s", n->iface->name);
++  else if (p->cf->check_link && !s.link_up)
++    BGP_TRACE(D_EVENTS, "Waiting for link on %s", s.iface);
+   else
+-    bgp_start_neighbor(p);
++    bgp_start_neighbor(p, &s);
+ 
+   proto_announce_state(&p->p, p->p.ea_state);
+ }
+--- a/proto/bgp/bgp.h
++++ b/proto/bgp/bgp.h
+@@ -454,6 +454,7 @@
+   struct bgp_conn incoming_conn;	/* Incoming connection we have neither accepted nor rejected yet */
+   struct object_lock *lock;		/* Lock for neighbor connection */
+   struct neighbor *neigh;		/* Neighbor entry corresponding to remote ip, NULL if multihop */
++  uint neigh_losses;			/* How often the neighbor was lost before this session */
+   list listen;				/* Requests for shared listening sockets */
+   struct bfd_request_ref *bfd_req;	/* BFD request, if BFD is used */
+   callback bfd_notify;			/* BFD notification callback */
