@@ -30,7 +30,7 @@ func text(t *testing.T, s collector.Sources) string {
 
 func sources(t *testing.T) (collector.Sources, *apitest.Machine) {
 	_, m := apitest.New(t)
-	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, DHCPRelay: apitest.DHCPRelay{}, Maintenance: apitest.Maintenance{M: m}, Places: apitest.Places, LLDP: apitest.LLDP{}, VRRP: apitest.VRRP{}, DNS: apitest.DNS{M: m}, SFlow: apitest.SFlow{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Authorities: apitest.Authorities, Backups: apitest.Backups{M: m}, DynamicDNS: apitest.DynamicDNS{}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
+	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, NAT64: apitest.NAT64{}, Gateways: apitest.Gateways{}, DHCPRelay: apitest.DHCPRelay{}, Maintenance: apitest.Maintenance{M: m}, Places: apitest.Places, LLDP: apitest.LLDP{}, VRRP: apitest.VRRP{}, DNS: apitest.DNS{M: m}, SFlow: apitest.SFlow{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Authorities: apitest.Authorities, Backups: apitest.Backups{M: m}, DynamicDNS: apitest.DynamicDNS{}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
 		return []auth.Source{{Source: "192.0.2.1", Failures: 9, LockedUntil: time.Now()}, {Source: "192.0.2.2", Failures: 1}}, 12
 	}, Log: slog.New(slog.DiscardHandler)}, m
 }
@@ -72,6 +72,7 @@ func TestCollect(t *testing.T) {
 		`axion_dns_signatures_expiry_timestamp_seconds{server="ns1",zone="example.net"} 1.7998416e+09`,
 		"\naxion_maintenance 1\n", `axion_maintenance{routing_instance="red",neighbor="192.0.2.3"} 1`, `axion_maintenance{routing_instance="default",neighbor="fe80::1%eth1"} 1`, `axion_maintenance_interface{interface="eth1"} 1`, `axion_maintenance_interface{interface="gre1"} 1`, `axion_maintenance_gateway{address="192.0.2.1",routing_instance="default"} 1`,
 		`axion_vrrp_state{state="standby",interface="eth1",group="10",family="inet6"} 1`, `axion_vrrp_priority{interface="eth1",group="10",family="inet6"} 50`,
+		"\naxion_nat64_clients 2\n", `axion_nat64_dropped_packets_total{reason="sessions-limit"} 1500`,
 		`axion_sflow_samples_total{interface="eth0"} 81234`, `axion_sflow_lost_samples_total 12`, `axion_sflow_failed_datagrams_total{collector="billing"} 7`,
 		`axion_log_messages_total{source="kernel",level="error"} 1`,
 		`axion_collect_success{part="bgp"} 1`,

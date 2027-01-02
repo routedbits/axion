@@ -7,6 +7,7 @@ import (
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/features/nat"
+	nat64feature "github.com/routedbits/axion/internal/features/nat64"
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/packages"
@@ -27,6 +28,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sflow"
@@ -425,6 +427,14 @@ type ClockRequest struct {
 type NAT interface {
 	Rules(ctx context.Context) ([]nat.Rule, error)
 	Translations(within netip.Prefix, limit int) (l []nat.Translation, more bool, err error)
+}
+
+// NAT64 lets IPv6 hosts reach IPv4 ones.
+type NAT64 interface {
+	State(ctx context.Context) (nat64feature.State, error)
+	// Recent is a state that may be a minute old.
+	Recent(ctx context.Context) (nat64feature.State, error)
+	Clients() ([]nat64.Client, error)
 }
 
 // Translations is the answer to a query for active translations.

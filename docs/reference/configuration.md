@@ -762,6 +762,22 @@ Network address translation. Explained in [NAT](../nat.md).
 | `destination rule <name> then port <1..65535>` | Translate to this port (default: unchanged) |
 | `destination rule <name> then prefix <prefix/length>` | Translate the destination prefix one-to-one to a prefix of the same length |
 | `destination rule <name> then no-translation` | Do not translate, and do not evaluate later rules |
+| `nat64` | NAT64: access to IPv4 hosts for IPv6-only hosts. Requires a separate DNS64 resolver |
+| `nat64 prefix <prefix/length>` | IPv6 prefix of 96 bits that represents the IPv4 addresses (default: 64:ff9b::/96) |
+| `nat64 from` | Clients |
+| `nat64 from source-address [ <prefix/length> ]` | IPv6 prefix of the clients |
+| `nat64 from interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Incoming interface (default: all) |
+| `nat64 then` | IPv4 source address after translation |
+| `nat64 then masquerade` | Use the address of the outgoing interface |
+| `nat64 then address <address\|prefix/length>` | Use this address, or the addresses of this prefix. Each client keeps the same address |
+| `nat64 then port <port[-port]>` | TCP and UDP port range (default: 1024-32767) |
+| `nat64 allow-private-destinations` | Allow private and other special-purpose IPv4 destinations, requires a custom prefix |
+| `nat64 maximum-clients <1..100000>` | Maximum number of client addresses (default: 4096) |
+| `nat64 maximum-clients-per-network <1..100000>` | Maximum number of client addresses in each /64 (default: a quarter of maximum-clients, or all if source-address is a single /64) |
+| `nat64 maximum-sessions <1..65535>` | Maximum number of sessions of each client (default: 1000) |
+| `nat64 mtu <1280..9216>` | Smallest MTU in the network of the clients (default: 1500) |
+| `nat64 routing-instance <instance>` | Routing instance of the IPv6 clients (default: default) |
+| `nat64 outside-routing-instance <instance>` | Routing instance of the IPv4 side (default: default) |
 
 ## dns
 

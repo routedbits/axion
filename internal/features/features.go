@@ -18,6 +18,7 @@ import (
 	"github.com/routedbits/axion/internal/features/interfaces"
 	lldpfeature "github.com/routedbits/axion/internal/features/lldp"
 	"github.com/routedbits/axion/internal/features/nat"
+	nat64feature "github.com/routedbits/axion/internal/features/nat64"
 	"github.com/routedbits/axion/internal/features/qos"
 	"github.com/routedbits/axion/internal/features/routing"
 	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
@@ -62,6 +63,8 @@ type Backends struct {
 	DHCPRelay func([]dhcprelay.Relay)
 	// LLDP talks to the other ends of cables.
 	LLDP func(lldp.Options)
+	// NAT64 lets IPv6 hosts reach IPv4 ones.
+	NAT64 *nat64feature.Feature
 	// Classes share what interfaces may send.
 	Classes *qos.Feature
 	// DNS runs servers for zones.
@@ -90,6 +93,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		fw,
 		translation,
 		ifs,
+		b.NAT64, // between routing instances
 		b.Classes,
 		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, Maintenance: b.Maintenance, Drained: b.Drained, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
 		b.System,

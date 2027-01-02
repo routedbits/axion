@@ -637,13 +637,13 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	return errors.Join(errs...)
 }
 
-// dropServices leaves the interfaces of DNS servers to those. Only if their routing
+// dropServices leaves the interfaces of DNS servers and NAT64 to those. Only if their routing
 // instance goes away, they go first: the kernel would move them to the default one, and
 // their addresses would be announced there.
 func (f Feature) dropServices(c *config.Node, links []netif.Link) (others []netif.Link, err error) {
 	var errs []error
 	for _, l := range links {
-		if l.Kind != netif.Dummy || !strings.HasPrefix(l.Name, dns.DevicePrefix) {
+		if l.Kind != netif.NAT64 && (l.Kind != netif.Dummy || !strings.HasPrefix(l.Name, dns.DevicePrefix)) {
 			others = append(others, l)
 		} else if l.Instance != "" && c.Entry("routing-instances", l.Instance) == nil {
 			errs = append(errs, f.Net.Delete(l.Name))

@@ -54,7 +54,7 @@ jobs:
           cache: false # other workflows fill it, and the signing key is used here
       - name: Prepare the machine for the tests
         run: |
-          sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
+          sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log sch_ingress cls_bpf nft_connlimit
           sudo chmod 666 /dev/kvm
       # The upgrade from it also shows that the key is still the same.
       - name: Fetch the last release

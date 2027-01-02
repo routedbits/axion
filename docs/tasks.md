@@ -62,6 +62,7 @@ Common tasks, and the section that explains each of them. For complete configura
 | Drop packets with spoofed source addresses | [Source address validation](firewall.md#source-address-validation) |
 | Share one public address | [NAT](nat.md#source-nat-and-port-forwarding) |
 | Forward a port to an internal server | [NAT](nat.md#source-nat-and-port-forwarding) |
+| Connect IPv6-only hosts to IPv4 | [NAT64](nat.md#nat64) |
 | Lock out addresses after failed logins | [Failed logins](management.md#failed-logins) |
 | Protect a network from address scans | [Address scans](firewall.md#address-scans) |
 | Blackhole an address during a DDoS attack | [DDoS mitigation](firewall.md#ddos-mitigation) |

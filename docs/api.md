@@ -172,6 +172,8 @@ The class is the minimum [class of the user](management.md#users).
 |---|---|---|
 | `GET /v1/firewall/filters` | read-only | All filters with their directions, terms, packets, and bytes, and the packets above a `maximum-rate` |
 | `GET /v1/nat/rules` | read-only | Connections per NAT rule |
+| `GET /v1/nat64` | read-only | NAT64: settings, number of clients, dropped packets |
+| `GET /v1/nat64/clients` | read-only | IPv6 clients of NAT64 |
 | `GET /v1/nat/translations` | read-only | Active translations: `address` (or prefix), `limit` (up to 10000) |
 | `GET /v1/firewall/rules` | super-user | nftables ruleset, as text |
 

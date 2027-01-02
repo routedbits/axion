@@ -3,6 +3,7 @@ package firewall
 import (
 	"fmt"
 	"github.com/routedbits/axion/internal/features/nat"
+	"github.com/routedbits/axion/internal/features/nat64"
 	"github.com/routedbits/axion/internal/nft"
 	"net/netip"
 	"slices"
@@ -309,6 +310,9 @@ func addresses(l []netip.Addr) string {
 	return nft.Prefixes(nets)
 }
 
+// tracked returns conditions for packets that are translated.
+func tracked(root *config.Node) []string { return append(nat.Tracked(root), nat64.Tracked(root)...) }
+
 // renderForwarding writes what concerns traffic that passes through.
 func renderForwarding(chains *strings.Builder, root *config.Node) {
 	fw := root.Get("firewall")
@@ -358,7 +362,7 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 	}
 	// NAT needs it too, but says for which packets.
 	local := !fw.Get(ControlPlane).Has("disable") || usesState("input") || usesState("output") || usesInstance(root)
-	if whole && !local && !usesState("forward") && len(nat.Tracked(root)) == 0 { // nothing needs a state
+	if whole && !local && !usesState("forward") && len(tracked(root)) == 0 { // nothing needs a state
 		// Docker translates addresses on the loopback interface of a container, to answer DNS.
 		for _, hook := range [][2]string{{"prerouting", "iif"}, {"output", "oif"}} {
 			fmt.Fprintf(chains, "\tchain untracked_%s {\n\t\ttype filter hook %[1]s priority raw; policy accept;\n\t\t%s lo accept\n\t\tnotrack\n\t}\n", hook[0], hook[1])
@@ -367,7 +371,7 @@ func renderForwarding(chains *strings.Builder, root *config.Node) {
 		chains.WriteString("\tchain untracked {\n\t\ttype filter hook prerouting priority raw; policy accept;\n")
 		// Older kernels do not see that an address in an instance is local
 		// unless they are asked about the interface.
-		for _, match := range append(nat.Tracked(root), "fib daddr . iif type local") {
+		for _, match := range append(tracked(root), "fib daddr . iif type local") {
 			fmt.Fprintf(chains, "\t\t%s accept\n", match)
 		}
 		chains.WriteString("\t\tfib daddr type != { local, broadcast, multicast } notrack\n\t}\n")

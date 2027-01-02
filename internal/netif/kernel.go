@@ -250,7 +250,7 @@ func order(l Link) int {
 		}
 		return order(Link{Kind: Ethernet})
 	}
-	return slices.Index([]string{Ethernet, Bond, Bridge, L2TP, VXLAN, Dummy, GRE, IPIP, WireGuard, VRF}, l.Kind)
+	return slices.Index([]string{Ethernet, Bond, Bridge, L2TP, VXLAN, Dummy, GRE, IPIP, WireGuard, NAT64, VRF}, l.Kind)
 }
 
 // compareNames compares numbers in names by their value: eth0, eth0.5,
@@ -268,6 +268,9 @@ func kindOf(l netlink.Link) string {
 	case "device", "veth", "macvlan": // the latter in containers
 		if l2tpNames.MatchString(l.Attrs().Name) {
 			return L2TP
+		}
+		if isTranslation(l.Attrs().Name) {
+			return NAT64
 		}
 		return Ethernet
 	}

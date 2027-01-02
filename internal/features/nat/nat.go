@@ -14,6 +14,7 @@ import (
 	"github.com/routedbits/axion/internal/features/prefixlist"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/schema"
 )
@@ -25,11 +26,16 @@ const (
 )
 
 // Feature implements engine.Feature.
-type Feature struct{ table nft.Table }
+type Feature struct {
+	// Clients, if set, lists those of NAT64, whose connections are translated as well.
+	Clients func() ([]nat64.Client, error)
+
+	table nft.Table
+}
 
 // New returns the feature for the nft program that run reaches.
 func New(run nft.Run) *Feature {
-	return &Feature{nft.Table{Run: run, Name: "inet axion_nat"}}
+	return &Feature{table: nft.Table{Run: run, Name: "inet axion_nat"}}
 }
 
 // Name implements engine.Feature.

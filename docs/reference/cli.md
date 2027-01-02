@@ -46,6 +46,8 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show metrics` | Show all metrics in the Prometheus format |  |
 | `show nat` | Show NAT rules and their connections | yes |
 | `show nat translations` | Show active translations, for all addresses or an address or prefix | yes |
+| `show nat64` | Show the NAT64 configuration, clients in use, and dropped packets | yes |
+| `show nat64 clients` | Show NAT64 clients and their addresses in IPv4 filters | yes |
 | `show neighbors` | Show the neighbor table (ARP, ND) | yes |
 | `show route` | Show the routing table | yes |
 | `show route advertised` | Show routes advertised to a neighbor | yes |

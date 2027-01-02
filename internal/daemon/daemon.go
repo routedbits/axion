@@ -227,6 +227,7 @@ func (p *parts) start(ctx context.Context) {
 	run("maintenance", "Time limit of maintenance mode", p.maintenance.Run)
 	run("lldp", "LLDP", p.lldp.Run)
 	run("vrrp", "VRRP", p.vrrp.Run)
+	run("nat64", "Removes inactive NAT64 clients", p.nat64s.Run)
 	run("sflow", "sFlow", p.sflow.Run)
 	run("speed-test", "Throughput test server", p.speed.Run)
 	run("certificates", "Obtains and renews TLS certificates", p.certificates.Run)

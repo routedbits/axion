@@ -56,6 +56,7 @@ type Server struct {
 	Routing     Routing
 	Firewall    Firewall
 	NAT         NAT
+	NAT64       NAT64
 	Platform    Platform
 	Health      Health
 	Memory      Memory
@@ -240,6 +241,8 @@ var expensive = map[string]bool{
 	"GET /v1/routes":           true,
 	"GET /v1/rpki/prefixes":    true,
 	"GET /v1/nat/translations": true,
+	"GET /v1/nat64":            true,
+	"GET /v1/nat64/clients":    true,
 	"GET /v1/system/software":  true,
 	"GET /v1/config/history":   true,
 	"GET /v1/system/processes": true,

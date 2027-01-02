@@ -31,6 +31,7 @@ type Sources struct {
 	Routing     api.Routing
 	Firewall    api.Firewall
 	NAT         api.NAT
+	NAT64       api.NAT64
 	Platform    api.Platform
 	Health      api.Health
 	Memory      api.Memory
@@ -86,7 +87,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"dynamic-dns", s.dynamicDNS}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"dns", s.dns}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"nat64", s.nat64}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"dynamic-dns", s.dynamicDNS}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"dns", s.dns}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -560,6 +561,25 @@ func (s Sources) nat(ctx context.Context, m *metrics.Set) error {
 		m.Add("axion_nat_connections_total", metrics.Counter, "Connections that matched a NAT rule", float64(r.Connections), "direction", r.Direction, "rule", r.Name)
 	}
 	return err
+}
+
+func (s Sources) nat64(ctx context.Context, m *metrics.Set) error {
+	x, err := s.NAT64.Recent(ctx)
+	if err != nil || !x.Enabled {
+		return err
+	}
+	m.Add("axion_nat64_clients", metrics.Gauge, "IPv6 hosts that use NAT64", float64(x.Clients))
+	m.Add("axion_nat64_clients_limit", metrics.Gauge, "How many there may be", float64(x.Limit))
+	for _, d := range []struct {
+		reason string
+		n      uint64
+	}{
+		{"unsupported", x.Unsupported}, {"clients-limit", x.Full}, {"network-limit", x.Crowded}, {"unknown-client", x.Unknown},
+		{"source", x.Sources}, {"destination", x.Destinations}, {"sessions-limit", x.Excess}, {"unsolicited", x.Unsolicited},
+	} {
+		m.Add("axion_nat64_dropped_packets_total", metrics.Counter, "Packets that NAT64 has dropped or refused", float64(d.n), "reason", d.reason)
+	}
+	return nil
 }
 
 func (s Sources) logs(_ context.Context, m *metrics.Set) error {

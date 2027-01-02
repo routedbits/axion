@@ -74,7 +74,7 @@ routing-instances { red {
 var natConfig = []string{`
 interfaces {
   eth1 {
-    unit 301 { vlan-id 301; family inet { address 10.77.0.1/24; } }
+    unit 301 { vlan-id 301; family inet { address 10.77.0.1/24; } family inet6 { address 2001:db8:77::1/64; } }
     unit 302 { vlan-id 302; family inet { address 198.51.100.1/24; address 198.51.100.50/32; } }
   }
 }
@@ -82,15 +82,16 @@ routing-instances { edge { interface [ eth1.301 eth1.302 ]; } }
 nat {
   source { rule LAN { from { out-interface eth1.302; source-address 10.77.0.0/24; } then masquerade; } }
   destination { rule ONE { from destination-address 198.51.100.50/32; then address 10.77.0.2; } }
+  nat64 { from source-address 2001:db8:77::/64; then masquerade; routing-instance edge; outside-routing-instance edge; }
 }`, `
 interfaces {
   eth1 {
-    unit 301 { vlan-id 301; family inet { address 10.77.0.2/24; } }
+    unit 301 { vlan-id 301; family inet { address 10.77.0.2/24; } family inet6 { address 2001:db8:77::2/64; } }
     unit 302 { vlan-id 302; family inet { address 198.51.100.2/24; } }
   }
 }
 routing-instances {
-  lan { interface eth1.301; routing-options { static { 0.0.0.0/0 { next-hop 10.77.0.1; } } } }
+  lan { interface eth1.301; routing-options { static { 0.0.0.0/0 { next-hop 10.77.0.1; } ::/0 { next-hop 2001:db8:77::1; } } } }
   wan { interface eth1.302; }
 }`}
 
@@ -232,6 +233,12 @@ func TestOperations(t *testing.T) {
 		}
 		if n := answers("198.51.100.50", "wan"); n < 5 {
 			t.Errorf("%d answers through the destination rule", n)
+		}
+		if n := answers("64:ff9b::198.51.100.2", "lan"); n < 5 { // with modules and the kernel of the image
+			t.Errorf("%d answers through NAT64", n)
+		}
+		if out, _ := ssh.run(nil, "show nat translations 2001:db8:77::2"); !strings.Contains(out, "198.51.100.1") {
+			t.Errorf("translations of NAT64:\n%s", out)
 		}
 		out, _ := ssh.run(nil, "show nat | display json")
 		var l []nat.Rule

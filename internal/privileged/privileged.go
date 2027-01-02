@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/platform"
 	"github.com/routedbits/axion/internal/speedtest"
 )
@@ -37,6 +38,9 @@ type request struct {
 	// Of a DNS server.
 	Instance string `json:"instance,omitempty"`
 	Memory   int    `json:"memory,omitempty"`
+	// Of NAT64.
+	Translation nat64.Options `json:"translation,omitzero"`
+	Idle        time.Duration `json:"idle,omitempty"`
 }
 
 type failure struct {
@@ -79,6 +83,10 @@ func Handler(s platform.System) http.Handler {
 	handle("speed-server-ended", func(request) (any, error) { return nil, s.AwaitSpeedServer() })
 	handle("serials", func(request) (any, error) { return s.Serials() })
 	handle("dns-running", func(request) (any, error) { return s.RunningDNS() })
+	handle("nat64-start", func(r request) (any, error) { return nil, s.StartNAT64(r.Translation) })
+	handle("nat64-stop", func(request) (any, error) { return nil, s.StopNAT64() })
+	handle("nat64-forget", func(r request) (any, error) { return s.ForgetNAT64(r.Idle) })
+	handle("nat64-clients", func(request) (any, error) { return s.NAT64Clients() })
 	mux.HandleFunc("POST /upgrade", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		stage, err := strconv.ParseBool(q.Get("stage"))
@@ -298,4 +306,22 @@ func (c *Client) follow(ctx context.Context, path string, options any, w io.Writ
 // Serials implements platform.System.
 func (c *Client) Serials() (hardware.Serials, error) {
 	return call[hardware.Serials](c, "serials", request{})
+}
+
+// StartNAT64 implements platform.System.
+func (c *Client) StartNAT64(o nat64.Options) error {
+	return c.do("nat64-start", request{Translation: o})
+}
+
+// StopNAT64 implements platform.System.
+func (c *Client) StopNAT64() error { return c.do("nat64-stop", request{}) }
+
+// ForgetNAT64 implements platform.System.
+func (c *Client) ForgetNAT64(idle time.Duration) (nat64.Status, error) {
+	return call[nat64.Status](c, "nat64-forget", request{Idle: idle})
+}
+
+// NAT64Clients implements platform.System.
+func (c *Client) NAT64Clients() ([]nat64.Client, error) {
+	return call[[]nat64.Client](c, "nat64-clients", request{})
 }
