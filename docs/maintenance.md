@@ -302,14 +302,18 @@ to the newest one.
 
 ### The signing key
 
-The workflow needs it as a secret:
+The workflow needs it as a secret of the environment `release`:
 
 ```sh
-gh secret set RELEASE_KEY <keys/release.key
+gh secret set RELEASE_KEY --env release <keys/release.key
 ```
 
-Whoever may push to the repository can get at this secret with a workflow of their own.
-Only use it if you trust all of them.
+Only runs for tags `v*` can use this environment, and only administrators of the repository can
+create, move or delete such tags. In a fork, set up both first, under *Environments* and *Rules*:
+otherwise whoever may push gets at the key with a workflow of their own. Never store it as a secret
+of the whole repository, which every branch can read.
+
+What is on `main` when you make a release runs next to the key. Look at what others have merged.
 
 ### On your machine
 
@@ -336,7 +340,7 @@ To replace the signing key:
 1. Create the next standby key: `make key NAME=standby-2027`. In `build/image/trusted-keys`,
    replace the line of the current standby key with the new one, and commit it.
 2. Sign with the current standby key from now on: on GitHub with
-   `gh secret set RELEASE_KEY <standby.key`, for builds on your machine by copying it to
+   `gh secret set RELEASE_KEY --env release <standby.key`, for builds on your machine by copying it to
    `keys/release.key`.
 3. Make a release and upgrade all routers to it.
 
