@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -309,6 +310,12 @@ func TestTwoRouters(t *testing.T) {
 			}
 			if n == want {
 				return
+			}
+		}
+		for i, c := range routers {
+			for _, path := range []string{"/v1/wireguard", "/v1/neighbors", "/v1/interfaces"} {
+				state, err := client.Get[json.RawMessage](ctx, c, path, nil)
+				t.Logf("r%d %s: %s %v", i+1, path, state, err)
 			}
 		}
 		t.Fatalf("want %d sessions, got %+v", want, l)
