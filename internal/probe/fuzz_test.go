@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"encoding/binary"
+	"net/netip"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,6 +20,14 @@ func FuzzAnswer(f *testing.F) {
 	f.Add(append(tooBig, 128, 0, 0, 0, 0, 7, 0, 1), false)
 	f.Fuzz(func(t *testing.T, b []byte, is4 bool) {
 		fuzz.Limit(t)
+		for _, target := range []netip.Addr{addr(1), wire6} {
+			flows := &flowSocket{target: target, port: 443, ports: []int{40000, 40001}, base: []uint32{1, 2}}
+			for _, read := range []func([]byte) (flowAnswer, bool){flows.segment, flows.report} {
+				if a, ok := read(b); ok && (a.flow < 0 || a.flow > 1 || a.Kind == "") {
+					t.Errorf("%+v", a)
+				}
+			}
+		}
 		if a, ok := parse(b, is4, 7); ok && a.Kind == "" {
 			t.Fatalf("%+v", a)
 		}

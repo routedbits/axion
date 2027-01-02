@@ -202,6 +202,11 @@ type ProbeRequest struct {
 	// PathMTU searches the largest packet that gets through, instead of sending
 	// probes of one size.
 	PathMTU bool `json:"path_mtu,omitempty"`
+	// Paths tests so many flows, each with its own source port. Results with a hop
+	// belong to the search for the way, the others are packets to the destination.
+	Paths int `json:"paths,omitempty"`
+	// Port is the TCP port to test paths with, 443 by default.
+	Port int `json:"port,omitempty"`
 }
 
 // ProbeEvent is a line of the answer. One of the fields is set.
@@ -227,11 +232,15 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) (any, error) {
 	if req.PathMTU && (req.Hops != 0 || req.Count != 0 || req.Size != 0 || req.IntervalMS != 0) {
 		return nil, badRequest(errors.New("path_mtu cannot be combined with hops, count, size or interval_ms"))
 	}
+	if req.Paths != 0 && (req.PathMTU || req.DF || req.Size != 0 || req.TimeoutMS != 0) {
+		return nil, badRequest(errors.New("paths cannot be combined with path_mtu, size, do_not_fragment or timeout_ms"))
+	}
 	target, err := s.resolve(r.Context(), req)
 	if err != nil {
 		return nil, badRequest(err)
 	}
 	o := probe.Options{
+		Paths: req.Paths, Port: req.Port,
 		Target: target, Device: vrf.Device(req.Instance), Hops: req.Hops, Count: req.Count, Size: req.Size, DF: req.DF,
 		Interval: time.Duration(req.IntervalMS) * time.Millisecond, Timeout: time.Duration(req.TimeoutMS) * time.Millisecond,
 	}

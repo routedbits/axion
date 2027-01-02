@@ -76,7 +76,9 @@ func start(t *testing.T, routers map[string]string, links ...link) network {
 		}
 		docker(t, slices.Concat([]string{"create", "--name", name, "--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST",
 			"--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv6.conf.all.forwarding=1",
-			"--sysctl", "net.ipv4.udp_l3mdev_accept=1"}, interfaces[r], command)...)
+			"--sysctl", "net.ipv4.udp_l3mdev_accept=1",
+			// Ports decide as well about the way through several links.
+			"--sysctl", "net.ipv4.fib_multipath_hash_policy=1", "--sysctl", "net.ipv6.fib_multipath_hash_policy=1"}, interfaces[r], command)...)
 		// Copied and not mounted: the Docker daemon may run somewhere else.
 		file := filepath.Join(t.TempDir(), "startup.conf")
 		if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {

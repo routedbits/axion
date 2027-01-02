@@ -21,6 +21,7 @@ command can be run as it is.
 * [More than one administrator](#more-than-one-administrator): who changes what, and locks
 * [A look at the router](#a-look-at-the-router): `monitor` and other displays
 * [Troubleshooting](#troubleshooting): where to look first
+* [Test several paths](#test-several-paths): one bad link among many
 * [Find the path MTU](#find-the-path-mtu): the largest packet that gets through
 * [Measure the throughput](#measure-the-throughput): how much fits through a line
 * [Services](#services): what runs, and restarts
@@ -195,6 +196,7 @@ show system processes           all processes, the busiest first
 |---|---|
 | Is the host reachable? | `ping 192.0.2.1`, `ping 2001:db8::1 source 2001:db8:ffff::1` |
 | Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers; `×` in the history is a lost packet |
+| Do only some connections suffer? | `mtr 192.0.2.1 paths 16`, see [below](#test-several-paths) |
 | Which way do packets take? | `traceroute 1.1.1.1`, shown while it runs |
 | Does the MTU fit? | `ping 192.0.2.1 path-mtu`, see [below](#find-the-path-mtu) |
 | Which way does a packet go? | `show route 192.0.2.1`, or with a name: `show route www.example.com` |
@@ -220,6 +222,63 @@ Look at packets in Wireshark:
 ```sh
 ssh admin@edge1 monitor traffic eth0 pcap | wireshark -k -i -
 ```
+
+## Test several paths
+
+Providers spread traffic over several links, by a hash of addresses and ports. If one of them
+loses packets, only some connections suffer. `paths` tests many flows at once. Each has a source
+port of its own, which does not change, so it keeps to one path:
+
+```
+admin@edge1> mtr 192.0.2.1 paths 6
+Flows to 192.0.2.1 with TCP port 443
+Flow  Source port  Sent  Lost   Loss   Avg  Best  Worst  Jitter
+   1        40719    60     0   0.0%  12.3  12.1   13.0     0.1
+   2        41903    60     8  13.3%  12.4  12.1   13.2     0.2
+   3        50947    60     0   0.0%  12.3  12.1   12.9     0.1
+   4        47809    60    11  18.3%  12.3  12.1   13.1     0.1
+   5        50411    60     0   0.0%  12.4  12.2   13.4     0.2
+   6        37297    60     0   0.0%  12.3  12.1   12.8     0.1
+
+Hops, with the loss of their flows to 192.0.2.1
+Hop  Address       Name                  AS     Flows  Lossy  Sent  Lost   Loss
+  1  198.51.100.1  gw.provider.example   64500      6      2   360    19   5.3%
+  2  198.51.100.9  ae1.provider.example  64500      4      0   240     0   0.0%
+  2  198.51.100.5  ae2.provider.example  64500      2      2   120    19  15.8%
+  3  no answer                                      6      2   360    19   5.3%
+```
+
+* First it looks for the hops of each flow, which takes half a second for each, and longer if
+  some do not answer. Then it sends `count` packets in each flow to the destination, 60 by
+  default, one per `interval`, which is at least a second.
+* `Lost` are packets to the destination that got no answer within a second. At the hops, it is
+  the sum of the flows that go through them, and `Lossy` is how many of these flows have lost
+  any. Whether a hop itself answers does not count.
+* `Reported` appears if a router has refused packets to the destination, with its reason.
+* If all flows through one hop have loss and the others do not, the fault is likely there, on the
+  link to it or behind it. A bad member of a bundle has no address of its own: then only some of
+  the flows through the same hops have loss.
+* A few lost packets can hit one flow by chance. Look at the numbers, and repeat it with a higher
+  `count`. The source ports are others each time.
+* `port` is the TCP port at the destination, 443 by default. The router only asks for a connection
+  and resets it at once, so the service does not notice. A closed port is fine too, if it refuses
+  connections. There is no choice of UDP or ICMP, as many destinations answer only about one such
+  packet per second, which looks like loss.
+* If the destination answers nothing, it says so and shows the hops without loss.
+
+What it cannot know:
+
+* Answers have a way back of their own. Loss there looks the same, and can depend on the flow
+  too.
+* If all flows lose packets, that can be anywhere on the part that they share, or at the
+  destination.
+* A firewall on the way may answer in the name of the destination. Then the path ends there.
+* A router that chooses by addresses alone sends all flows the same way. This one does as well,
+  if it has several equal routes to the destination.
+
+It sends at most 50 packets per second, in 2 to 32 flows, with a `count` of up to 1000. `count` times
+`interval` is at most an hour, and the search for the hops comes on top. `size` and
+`do-not-fragment` are not possible with `paths`.
 
 ## Find the path MTU
 

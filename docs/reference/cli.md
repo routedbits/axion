@@ -213,14 +213,24 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `ping` | `family <family>` | Address family for names |
 | `ping` | `do-not-fragment` | Find out what fits through the path |
 | `ping` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `traceroute, mtr` | `count <count>` | Probes per hop |
-| `traceroute, mtr` | `hops <count>` | Largest distance (default: 30) |
-| `traceroute, mtr` | `source <address>` | Address of this router to use |
-| `traceroute, mtr` | `size <bytes>` | Size of the payload |
-| `traceroute, mtr` | `interval <seconds>` | Time between probes |
-| `traceroute, mtr` | `family <family>` | Address family for names |
-| `traceroute, mtr` | `do-not-fragment` | Find out what fits through the path |
-| `traceroute, mtr` | `instance <instance>` | Routing instance, or "vrf" for short |
+| `traceroute` | `count <count>` | Probes per hop |
+| `traceroute` | `hops <count>` | Largest distance (default: 30) |
+| `traceroute` | `source <address>` | Address of this router to use |
+| `traceroute` | `size <bytes>` | Size of the payload |
+| `traceroute` | `interval <seconds>` | Time between probes |
+| `traceroute` | `family <family>` | Address family for names |
+| `traceroute` | `do-not-fragment` | Find out what fits through the path |
+| `traceroute` | `instance <instance>` | Routing instance, or "vrf" for short |
+| `mtr` | `paths <count>` | Test so many flows at once, from 2 to 32, which load balancing spreads |
+| `mtr` | `port <port>` | TCP port to test paths with (default: 443) |
+| `mtr` | `count <count>` | Probes per hop |
+| `mtr` | `hops <count>` | Largest distance (default: 30) |
+| `mtr` | `source <address>` | Address of this router to use |
+| `mtr` | `size <bytes>` | Size of the payload |
+| `mtr` | `interval <seconds>` | Time between probes |
+| `mtr` | `family <family>` | Address family for names |
+| `mtr` | `do-not-fragment` | Find out what fits through the path |
+| `mtr` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `clear bgp neighbor` | `soft` | Keep the session and only exchange the routes again |
 | `clear bgp neighbor` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `request maintenance start` | `minutes <number>` | End by itself after this time |

@@ -96,6 +96,19 @@ func TestSearchMTU(t *testing.T) {
 	}
 }
 
+func TestProbePaths(t *testing.T) {
+	r := newRig(t)
+	do := func(body string) *httptest.ResponseRecorder { return r.do(r.local, "", "POST", "/v1/probe", body) }
+	w := do(`{"target":"192.0.2.9","paths":2,"port":443,"count":4}`)
+	r.want(200, w, `{"result":{"flow":2,"source_port":40002,"round":1,"hop":2,"kind":"ttl-exceeded","from":"198.51.100.2","rtt_ms":1}}`)
+	r.want(200, w, `{"result":{"flow":2,"source_port":40002,"round":4,"hop":0,"kind":"timeout"}}`)
+	for _, o := range []string{`"path_mtu":true`, `"do_not_fragment":true`, `"size":100`, `"timeout_ms":500`} {
+		r.want(400, do(`{"target":"192.0.2.9","paths":2,`+o+`}`), "cannot be combined")
+	}
+	r.want(400, do(`{"target":"192.0.2.9","paths":33}`), "from 2 to 32")
+	r.want(400, do(`{"target":"192.0.2.9","port":443}`), "needs a number of paths")
+}
+
 func TestProbeInInstance(t *testing.T) {
 	r := newRig(t)
 	r.want(204, r.do(r.local, "", "PATCH", "/v1/config/candidate", `{"operations":[{"op":"set","path":["routing-instances","red"]}]}`), "")

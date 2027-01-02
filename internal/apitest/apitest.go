@@ -428,6 +428,9 @@ var Slow = netip.MustParseAddr("192.0.2.250")
 // probe simulates a path with one silent hop.
 func (m *Machine) probe(ctx context.Context, o probe.Options, emit func(probe.Result) error) error {
 	m.Probed = o
+	if o.Paths > 0 {
+		return twoWays(o, emit)
+	}
 	round := func(n int) []probe.Result {
 		if o.Hops == 0 {
 			return []probe.Result{{Round: n, Kind: probe.Reply, From: o.Target, RTT: 1.5 * float64(n), TTL: 60, Bytes: 64}}
@@ -454,6 +457,38 @@ func (m *Machine) probe(ctx context.Context, o probe.Options, emit func(probe.Re
 				return nil
 			case <-time.After(20 * time.Millisecond):
 			}
+		}
+	}
+	return nil
+}
+
+// twoWays simulates two routers that share the flows. Behind the second one, every
+// fourth packet is lost. A Slow target does not answer.
+func twoWays(o probe.Options, emit func(probe.Result) error) error {
+	var out []probe.Result
+	for flow := 1; flow <= o.Paths; flow++ {
+		add := func(r probe.Result) {
+			if o.Target == Slow && r.Kind == probe.Reply {
+				r = probe.Result{Round: r.Round, Hop: r.Hop, Kind: probe.Timeout}
+			}
+			r.Flow, r.SourcePort = flow, 40000+flow
+			out = append(out, r)
+		}
+		add(probe.Result{Round: 1, Hop: 1, Kind: probe.Exceeded, From: netip.MustParseAddr("127.0.0.1"), RTT: 0.5})
+		add(probe.Result{Round: 1, Hop: 2, Kind: probe.Exceeded, From: netip.AddrFrom4([4]byte{198, 51, 100, byte(2 - flow%2)}), RTT: 1})
+		add(probe.Result{Round: 1, Hop: 3, Kind: probe.Timeout})
+		add(probe.Result{Round: 1, Hop: 4, Kind: probe.Reply, From: o.Target, RTT: 12})
+		for n := 1; n <= o.Count; n++ {
+			if flow%2 == 0 && n%4 == 0 {
+				add(probe.Result{Round: n, Kind: probe.Timeout})
+			} else {
+				add(probe.Result{Round: n, Kind: probe.Reply, From: o.Target, RTT: 12})
+			}
+		}
+	}
+	for _, r := range out {
+		if err := emit(r); err != nil {
+			return err
 		}
 	}
 	return nil
