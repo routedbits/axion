@@ -2,10 +2,7 @@
 
 From the source to a router that can be reached.
 
-* [Build](#build): the images
-* [Boot and install](#boot-and-install): from the ISO, or a finished disk
-* [First configuration](#first-configuration): an address, a user, SSH
-* [Commit and rollback](#commit-and-rollback): and how not to lock yourself out
+* [Commit and rollback](configuration-management.md#commit-and-rollback): and how not to lock yourself out
 
 ## Build
 
@@ -22,7 +19,7 @@ to the newest build:
 |---|---|
 | `axion.iso` | Boot from a (virtual) CD, try it, install to disk |
 | `axion.qcow2` | Disk image with the system already installed |
-| `axion.img` | Signed image for [upgrades](operations.md#upgrade) |
+| `axion.img` | Signed image for [upgrades](upgrade.md) |
 
 The first build creates a signing key in `keys/`. Keep a copy in a safe place:
 routers only accept upgrades signed with it.
@@ -78,7 +75,7 @@ From now on the console asks for a login, and you can use
 [SSH](management.md#ssh).
 
 You can also paste a whole configuration: `load merge` or `load replace`, then
-the text, then Ctrl-D. Or [from a URL](operations.md#load-a-configuration-from-a-url). A complete one for a provider with a static address:
+the text, then Ctrl-D. Or [from a URL](configuration-management.md#load-a-configuration-from-a-url). A complete one for a provider with a static address:
 
 ```axion
 system {
@@ -131,41 +128,3 @@ Passwords are stored as hashes; the plain text never reaches the disk.
 
 `domain-name` completes names without a dot, wherever a name is allowed: `ping cache1`
 asks for `cache1.example.net`.
-
-## Commit and rollback
-
-Changes collect in the *candidate* and do nothing until `commit`. A commit is
-checked completely first, by BIRD and nftables too, and applied as a whole. If
-a part fails, the configuration before is restored.
-
-| Command | |
-|---|---|
-| `show \| compare` | What would change |
-| `commit check` | Only check |
-| `commit confirmed 5` | Go back in 5 minutes unless you `commit` again. **Use it for everything that may lock you out** |
-| `commit comment "new peer"` | Leave a note |
-| `run show system commit` | History: the last 50 commits, with date, user and comment |
-| `run show system commit 3` | What commit 3 changed |
-| `run show system rollback 3` | What would change if you went back to commit 3 |
-| `run show system rollback compare 5 2` | The difference between two of them |
-| `rollback 1`, then `commit` | The configuration before the last commit |
-| `rollback 0` | Forget the changes in the candidate |
-| `exit` | Leave. Asks before it discards changes that you have not committed |
-| `exit discard` | Leave and discard them, without the question |
-
-`run` works with every command of operational mode, such as `run show interfaces` or
-`run ping 192.0.2.1`. Without it, `show` is about the candidate.
-
-The numbers count back from the newest commit, which is 0. Press `?` or Tab
-behind `rollback` for a list with the dates. `rollback 3` only fills the
-candidate: look at it with `show | compare`, change it further if you want, and
-`commit`. That is a new commit, so nothing is ever lost by going back.
-
-Commits are kept on the router. To keep them [in a git
-repository](backup.md) as well takes a few lines.
-
-Until then, the prompt of configuration mode shows how much time is left.
-
-A confirmed commit that nobody confirms is undone by a reboot as well.
-
-Continue with [BGP](bgp.md).

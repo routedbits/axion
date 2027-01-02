@@ -3,6 +3,11 @@
 How much memory a router needs, measured with a full internet table: 1,290,000
 prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 
+* [What needs memory](#what-needs-memory)
+* [How it is saved](#how-it-is-saved)
+* [Need less](#need-less)
+* [When the memory does not suffice](#when-the-memory-does-not-suffice): what stops, and what goes on
+
 | Memory of the VM | Full tables | Loaded after | Available then | Compressed |
 |---|---|---|---|---|
 | 1024 MB | 1 | 2 min | 37 to 43 MB | 0 |
@@ -11,7 +16,7 @@ prefixes, 1,050,000 of them IPv4, all of them installed in the kernel.
 **Take 1 GB for one full table, 2 GB for two**, and more if you can: tables grow, and an
 upgrade needs memory too. BIRD has a limit, so that the router stays reachable when a
 table does not fit: about 600 MB with 1 GB, and 1.3 GB with 2 GB. Beyond it, [BGP is
-stopped](operations.md#when-the-memory-does-not-suffice) for a while.
+stopped](#when-the-memory-does-not-suffice) for a while.
 Without a full table, 256 MB are enough. With less, an upgrade can take so much of the
 memory that the router does not answer meanwhile, or restarts.
 
@@ -67,4 +72,60 @@ somewhat, and real VMs load much faster.
   too: add a `receive-limit`, which counts everything that the neighbor sends.
 
 If the memory still does not suffice, be it for routes or for RPKI data, the router
-[stops BGP and RPKI before it freezes](operations.md#when-the-memory-does-not-suffice).
+[stops BGP and RPKI before it freezes](#when-the-memory-does-not-suffice).
+
+## When the memory does not suffice
+
+A machine without memory does not fail, it crawls: it spends its time on moving
+memory around, forwards badly and answers nobody. The router ends that state
+before you have to pull the plug:
+
+1. BIRD has a limit, so that some memory is always left for the rest: the API, SSH and
+   the firewall keep working. `show system memory` tells whether BIRD was stopped.
+   The management daemon must not take the memory of BIRD either. If it leaks, it starts
+   again: when it uses a quarter of the memory on machines with less than about 512 MB,
+   and 96 to 192 MB on others. Routing goes on, but logins and changes that are not
+   committed are lost. It waits for a commit to be confirmed, and if it happens again and
+   again, the pauses grow to an hour. If the memory runs out faster than that, the kernel
+   ends it at 128 to 256 MB. The small machines do not have this second limit, and their
+   watchdog reboots them.
+2. If nothing could run for want of memory for 40 % of the time, two minutes long,
+   or for 70 %, ten seconds long, or if the machine stood still for ten seconds,
+   or if BIRD reached its limit and the kernel ended it, **BGP and RPKI are stopped**: BIRD starts
+   again with all sessions down and connects to no RPKI server, as their data may be what is too
+   large. Neighbors use other paths; static routes, interfaces and the firewall stay.
+3. After 5 minutes both may start again. If that fails, the pause is 10
+   minutes, then 20, up to an hour.
+4. If the machine still crawls without BGP, it reboots.
+
+The log says when BIRD or the daemon has used 70 % of its limit, and why the daemon was
+started again. `show system memory` shows how much of the limits is used, and how many
+processes were ended for want of memory since the start. If the memory runs out before
+anything reaches a limit, the kernel ends what uses the most, and rather BIRD than the
+management. The metrics `axion_service_memory_limit_bytes`,
+`axion_service_memory_limit_used_bytes` and `axion_service_memory_ends_total` tell the
+same.
+
+Little free memory alone is no reason to stop, because a table that just fits is
+fine. `show system memory`, the login message and the metrics
+`axion_memory_stalled_ratio` and `axion_bgp_held` show what is going on.
+
+```
+show system memory
+request system resume-bgp        after you made room, without waiting
+```
+
+It is better not to get there: a `prefix-limit` for each neighbor stops the one
+that sends too much instead of all, and [memory.md](#memory) tells how much a
+table needs. The defaults can be changed:
+
+```axion
+system {
+    memory-protection {
+        retry-minutes 15;
+    }
+}
+```
+
+`disable` turns it off. In a container it is not active; limit the memory of the
+container instead.

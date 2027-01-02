@@ -1,7 +1,7 @@
 # Updates and vulnerabilities
 
 For whoever builds the images. To install a new image on a router, see
-[Upgrade](operations.md#upgrade).
+[Upgrade](upgrade.md).
 
 * [What is locked](#what-is-locked): versions of everything that ships
 * [Is anything vulnerable?](#is-anything-vulnerable): the audit
@@ -85,7 +85,7 @@ make lint test image e2e    do they work together?
 git commit -a
 ```
 
-Then [upgrade](operations.md#upgrade) the routers. If a router does not work with
+Then [upgrade](upgrade.md) the routers. If a router does not work with
 the new image, it goes back to the old one by itself.
 
 If tests say that a package has no license text or another license now, see
@@ -286,7 +286,7 @@ checksums, no source and no signing key. They show up under *Actions*, *Attestat
 that nobody can delete from also keeps the repository, the tag and the commit, even if you give up
 the release. Its files still pass the check then, so **use a new version number** once something
 was attested. Check one file and the container image
-[as users do](operations.md#check-where-a-file-was-built) after a release.
+[as users do](upgrade.md#check-where-a-file-was-built) after a release.
 
 To try the whole process, use a version such as `v1.2.3-rc.1` and select *Set as a pre-release*.
 

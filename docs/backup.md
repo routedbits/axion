@@ -54,6 +54,18 @@ system {
 * A git server with a certificate of an authority of your own works with https as soon as
   that authority is [installed](certificates.md#private-certificate-authorities).
 
+## Backup with SSH
+
+```sh
+ssh admin@edge1 show configuration > edge1.conf
+```
+
+As super-user this contains secrets. To restore it:
+
+```sh
+(echo configure; echo load replace; cat edge1.conf; echo .; echo commit confirmed 5) | ssh admin@edge1
+```
+
 ## Contents of zones
 
 With `include-zones`, the directory of a [DNS server](dns.md) also has the contents of its

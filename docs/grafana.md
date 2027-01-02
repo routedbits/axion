@@ -138,12 +138,12 @@ an alert waits for.
 | Alert | |
 |---|---|
 | `AxionRouterSilent` | A router that sent metrics in the last day sends none |
-| `AxionBgpSessionDown` | A session is down, and not in [maintenance](operations.md#take-a-router-out-of-service) |
+| `AxionBgpSessionDown` | A session is down, and not in [maintenance](maintenance-mode.md) |
 | `AxionBgpSessionFlaps` | A session changed more than four times in half an hour |
 | `AxionBgpPrefixLimit` | More than 90 % of a prefix limit are used |
 | `AxionBgpHeld` | The router has stopped BGP, as its memory did not suffice |
 | `AxionRoutingConnectionDown` | An RPKI cache or BMP collector is gone |
-| `AxionLinkDown` | An interface that passed traffic in the last day does not, and is not in [maintenance](operations.md#an-interface) |
+| `AxionLinkDown` | An interface that passed traffic in the last day does not, and is not in [maintenance](maintenance-mode.md#an-interface) |
 | `AxionLinkFlaps` | A link changed more than four times in half an hour |
 | `AxionBundleMemberDown` | A member of a bundle carries no traffic |
 | `AxionInterfaceErrors` | Packets arrive damaged |
@@ -152,7 +152,7 @@ an alert waits for.
 | `AxionDnsDown` | A DNS server does not answer |
 | `AxionDnsZoneNotLoaded` | A DNS server does not have the newest contents of a zone |
 | `AxionDnsSignaturesExpire` | Signatures of a zone were not renewed |
-| `AxionGatewayDown` | The gateway of a static route does not answer, and is not on an interface in [maintenance](operations.md#an-interface) |
+| `AxionGatewayDown` | The gateway of a static route does not answer, and is not on an interface in [maintenance](maintenance-mode.md#an-interface) |
 | `AxionVrrpDown` | The router cannot take part in a VRRP group |
 | `AxionLoginFailures` | Somebody guesses passwords |
 | `AxionDynamicDnsFails` | A name in DNS may not have the addresses of its interface |
@@ -178,7 +178,7 @@ rules and in the dashboards.
 * **A router that you remove or rename is silent for a day**, then it is forgotten. The same goes
   for an interface that you `disable`: it is a lost link for a day.
 * **A session that you `disable` counts as down.** Use
-  [maintenance](operations.md#take-a-router-out-of-service) for work, or delete the neighbor.
+  [maintenance](maintenance-mode.md) for work, or delete the neighbor.
 * *Packets by filter and term* counts all packets that a term matched. Whether it accepts or
   drops them is not part of the metrics.
 * The total traffic is that of physical interfaces. What passes two of your routers counts twice

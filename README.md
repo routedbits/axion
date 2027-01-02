@@ -139,7 +139,7 @@ router, `help` shows these pages, and `help configuration` the statements.
 | [Backup to git](docs/backup.md) | Each commit in a repository |
 | [Logs and metrics](docs/monitoring.md) | Loki, syslog, Prometheus, sFlow |
 | [Grafana dashboards](docs/grafana.md) | All routers at a glance, everything about one, alerts |
-| [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
+| [Operations](docs/command-line.md) | Commands, troubleshooting, upgrades, recovery |
 | [Release notes](docs/releases.md) | Versions, and what they promise |
 | [Maintenance](docs/maintenance.md) | Locked versions, vulnerabilities, updates |
 | [API](docs/api.md) | Automation |

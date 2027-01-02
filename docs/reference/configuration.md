@@ -190,7 +190,7 @@ Who goes first when an interface has more to send than it may. Explained in [QoS
 
 ## routing-options
 
-Settings shared by all routing protocols. Explained in [Static routes](../static.md), [BGP](../bgp.md), [Route policy](../policy.md).
+Settings shared by all routing protocols. Explained in [Static routes](../static.md), [BGP](../bgp.md), [Route policy](../policy.md), [RPKI](../rpki.md), [BMP](../bmp.md).
 
 | Statement | Meaning |
 |---|---|
@@ -309,7 +309,7 @@ Routing policy. Explained in [Route policy](../policy.md).
 
 ## protocols
 
-Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [Addresses](../addresses.md), [Interfaces](../interfaces.md).
+Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [Addresses](../addresses.md), [DHCP relay](../dhcp-relay.md), [Interfaces](../interfaces.md).
 
 | Statement | Meaning |
 |---|---|
@@ -677,7 +677,7 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 
 ## system
 
-Host settings. Explained in [Management](../management.md), [Certificates](../certificates.md), [Backup to git](../backup.md), [Operations](../operations.md).
+Host settings. Explained in [Management](../management.md), [Certificates](../certificates.md), [Backup to git](../backup.md), [Dynamic DNS](../dynamic-dns.md), [Measure the throughput](../speed-test.md), [Memory](../memory.md), [Virtual machines](../virtual-machines.md).
 
 | Statement | Meaning |
 |---|---|
@@ -776,7 +776,7 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 
 ## telemetry
 
-Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
+Logs and metrics. Explained in [Logs and metrics](../monitoring.md), [sFlow](../sflow.md).
 
 | Statement | Meaning |
 |---|---|

@@ -5,12 +5,6 @@ Names and settings of cards and VLANs. Other pages are about [addresses](address
 All statements are in the reference, under [interfaces](reference/configuration.md#interfaces)
 and [protocols](reference/configuration.md#protocols).
 
-* [VLANs](#vlans): units of a card
-* [Shaping](#shaping): send less than a card can
-* [What the network card does](#what-the-network-card-does): offloading
-* [LLDP](#lldp): which port a cable leads to
-* [State](#state): counters, modules, errors
-
 | Name | Kind |
 |---|---|
 | `eth0`, `eth1`, ... | Network cards |
@@ -31,6 +25,12 @@ never renames the others. `show interfaces eth0` prints the slot.
 
 Interfaces that are not configured are down. Configured ones without `disable`
 are up.
+
+* [VLANs](#vlans): units of a card
+* [Shaping](#shaping): send less than a card can
+* [What the network card does](#what-the-network-card-does): offloading
+* [LLDP](#lldp): which port a cable leads to
+* [State](#state): counters, and what was dropped
 
 ```axion
 interfaces {

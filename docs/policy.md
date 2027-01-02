@@ -5,13 +5,6 @@ accepts or rejects it. If none does, the next policy in `import` or `export` is
 tried, and after the last one the route is rejected.
 All statements are in the [reference](reference/configuration.md#policy-options).
 
-* [Parameters and variables](#parameters-and-variables): one policy for many neighbors
-* [Conditions](#conditions): what a term can ask for
-* [Communities](#communities): set, add, remove
-* [Actions](#actions): what a term can change
-* [Honor blackhole requests from a neighbor](#honor-blackhole-requests-from-a-neighbor): drop traffic to an address under attack
-* [What the kernel gets](#what-the-kernel-gets): a policy for it, and a check for wrong routes
-
 ```
 policy-statement NAME {
     parameter <name> { default <value>; }
@@ -29,6 +22,12 @@ policy-statement NAME {
   next term.
 * Terms run in the order in which they are written. `insert ... term new before
   term old` moves them.
+
+* [Parameters and variables](#parameters-and-variables): one policy for many neighbors
+* [Conditions](#conditions): what a term can ask for
+* [Communities](#communities): set, add, remove
+* [Actions](#actions): what a term can change
+* [What the kernel gets](#what-the-kernel-gets): a policy for it, and a check for wrong routes
 
 ## Parameters and variables
 
@@ -158,190 +157,8 @@ small AS number in the format for large ones. It looks the same, but does not ma
 | `community { set A; add B; delete C; }` | `delete` also takes sets with `*`, such as `64496:*:*` |
 | `as-path-prepend 2` | Prepend the own AS |
 | `next-hop 192.0.2.9` | Change the BGP next hop |
-| `next-hop discard` | Drop the packets that follow the route. For policies that import routes. It does not decide: `accept` is still needed. A later `next-hop` with an address does not undo it |
 | `apply [ CLEAN OTHER(x=1) ]` | Run other policies here. They may decide; otherwise the term goes on |
 | `accept`, `reject` | Decide |
-
-## Honor blackhole requests from a neighbor
-
-A customer whose address is under attack can ask you to drop the traffic to it: they
-announce the address with the community `blackhole` (65535:666, RFC 7999). This router
-does nothing special with that community unless a policy says so.
-
-In this example, AS 64501 may request it for single addresses in its own prefixes:
-
-```axion
-routing-options {
-    router-id 192.0.2.1;
-    autonomous-system 64496;
-}
-policy-options {
-    community BLACKHOLE {
-        members blackhole;
-    }
-    community HONORED {
-        members 64496:666;
-    }
-    community NO-EXPORT {
-        members no-export;
-    }
-    policy-statement AS64501-IN {
-        term clean {
-            then {
-                community {
-                    delete HONORED;
-                }
-            }
-        }
-        term blackhole {
-            from {
-                community BLACKHOLE;
-                route-filter 198.19.0.0/16 {
-                    match longer;
-                }
-                route-filter 2001:db8:19::/48 {
-                    match longer;
-                }
-            }
-            except {
-                route-filter 0.0.0.0/0 {
-                    upto 31;
-                }
-                route-filter ::/0 {
-                    upto 127;
-                }
-            }
-            then {
-                next-hop discard;
-                community {
-                    add [ HONORED NO-EXPORT ];
-                }
-                accept;
-            }
-        }
-        term other-blackhole {
-            from community BLACKHOLE;
-            then reject;
-        }
-        term prefixes {
-            from {
-                route-filter 198.19.0.0/16 {
-                    upto 24;
-                }
-                route-filter 2001:db8:19::/48;
-            }
-            then accept;
-        }
-    }
-}
-protocols {
-    bgp {
-        group customers {
-            type external;
-            import AS64501-IN;
-            neighbor 192.0.2.12 {
-                peer-as 64501;
-                family inet {
-                    prefix-limit 50;
-                    prefix-limit-action block;
-                }
-            }
-            neighbor 2001:db8::12 {
-                peer-as 64501;
-                family inet6 {
-                    prefix-limit 50;
-                    prefix-limit-action block;
-                }
-            }
-        }
-    }
-}
-```
-
-| Term | |
-|---|---|
-| `clean` | Removes the community `HONORED`, which only this network may set |
-| `blackhole` | Accepts only /32 and /128 routes: `except` excludes all shorter prefixes. The more specific route wins over the prefix that contains it, so only the traffic to this address is dropped. `HONORED` marks the route for your other routers |
-| `other-blackhole` | Rejects every other request, such as one for a whole /24 or for an address of somebody else. Otherwise the next term could accept it as a normal route and pass the community on to your providers |
-| `prefixes` | The normal announcements, no longer than /24 and /48 |
-
-To verify, show the route. Its next hop is `blackhole`:
-
-```
-show route 198.19.0.66
-show route 198.19.0.66 detail
-show bgp neighbor 192.0.2.12 routes
-```
-
-* **Always limit requests to the prefixes of the neighbor.** Without the route filters, a
-  neighbor can drop your traffic to any address on the internet.
-* **With RPKI**, a /32 is usually `invalid`, because the ROA does not allow that length.
-  Place the term `blackhole` before a term that rejects [invalid](bgp.md#rpki) routes.
-* **Exclude your BGP neighbors and next hops** if their addresses are in the range of the
-  neighbor: add `route-filter 198.19.255.0/24 { match orlonger; }` to `except`, for example.
-  A request for a next hop also drops the traffic of all routes that resolve through it.
-* `no-export` keeps the route in your AS. With `no-advertise` instead, no neighbor receives it.
-* `prefix-limit` counts the routes that the policy accepts, requests and normal prefixes
-  together. `block` ignores what exceeds it; the default closes the session.
-* The traffic is dropped in both directions on interfaces with a
-  [source check](firewall.md#source-addresses-that-cannot-be-right), because there is no route
-  back to the address.
-* The address is unreachable until the neighbor withdraws the route.
-
-### Drop the traffic on all routers
-
-Your other routers receive the request over internal sessions as a normal route and forward
-the traffic to the router that accepted it. To drop the traffic where it enters your network,
-use this import policy on the internal sessions of each router:
-
-```axion
-routing-options {
-    router-id 192.0.2.2;
-    autonomous-system 64496;
-}
-policy-options {
-    community HONORED {
-        members 64496:666;
-    }
-    policy-statement INTERNAL-IN {
-        term blackhole {
-            from community HONORED;
-            except {
-                route-filter 0.0.0.0/0 {
-                    upto 31;
-                }
-                route-filter ::/0 {
-                    upto 127;
-                }
-            }
-            then {
-                next-hop discard;
-                accept;
-            }
-        }
-        term rest {
-            then accept;
-        }
-    }
-}
-protocols {
-    bgp {
-        group internal {
-            type internal;
-            import INTERNAL-IN;
-            neighbor 192.0.2.1;
-        }
-    }
-}
-```
-
-* **Match your own community, not `blackhole`.** Any network can add `blackhole` to its
-  routes, and your other import policies may accept them as normal routes.
-* **Delete your own community in the import policies of all external neighbors**, as the term
-  `clean` does. Otherwise a neighbor can set it and have traffic dropped.
-* The term `rest` is necessary: a route that no term accepts is rejected.
-
-To send such a request to your own provider, see [Under attack](firewall.md#under-attack).
 
 ## What the kernel gets
 

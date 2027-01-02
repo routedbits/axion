@@ -81,9 +81,9 @@ is in the log, but not more than 10 a minute. The metrics are `axion_vrrp_state`
 
 ## Maintenance
 
-While the whole router is [in maintenance](operations.md#take-a-router-out-of-service), it
+While the whole router is [in maintenance](maintenance-mode.md), it
 leaves the addresses to any other router that is ready. The same for the addresses on a single
-[interface](operations.md#an-interface) in maintenance. Its priority is 2, and it works until
+[interface](maintenance-mode.md#an-interface) in maintenance. Its priority is 2, and it works until
 another one takes over. That takes three to four intervals.
 
 * A router with `no-preempt` takes over as well: 2 means maintenance.
