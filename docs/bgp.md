@@ -653,8 +653,8 @@ Set a `prefix-limit` for every external neighbor, somewhat above the expected nu
 single neighbor from [exhausting the memory](memory.md#memory-protection). A session that exceeded
 its limit has the state `Down`. `show bgp neighbor` contains the error `Route limit exceeded`. If
 the larger number of routes is expected, increase the limit: the session starts again with the
-commit. Otherwise, contact the neighbor. `clear bgp neighbor` does not start a session that was
-stopped by a limit.
+commit. Otherwise, contact the neighbor. Once the cause is fixed, `clear bgp neighbor 192.0.2.1`
+starts the session again.
 
 ## Verification
 
