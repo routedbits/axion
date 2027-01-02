@@ -402,6 +402,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Preferred lifetime of addresses in seconds (default: 14400, at most the valid-lifetime) |
 | `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> name-server [ <address> ]` | IPv6 address of a DNS resolver |
 | `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> search-domain [ <domain> ]` | DNS search domain for hosts |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> nat64-prefix <prefix/length>` | NAT64 prefix for hosts (PREF64), of this or another router |
 | `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> managed` | Managed flag: hosts obtain addresses with DHCPv6 |
 | `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> other-config` | Other-config flag: hosts obtain other settings with DHCPv6 |
 | `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> mtu <1280..9216>` | MTU for hosts on this network |

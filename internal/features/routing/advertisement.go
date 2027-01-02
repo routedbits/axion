@@ -55,7 +55,27 @@ func messageSize(i *config.Node, prefixes int) int {
 		}
 		n += 8 + (domains+7)/8*8
 	}
+	if i.Has("nat64-prefix") {
+		n += 16
+	}
 	return n
+}
+
+// prefixLengths are those that a prefix for NAT64 can have (RFC 6052), at the place of their
+// number in the option.
+var prefixLengths = []int{96, 64, 56, 48, 40, 32}
+
+// nat64Option is the option that tells hosts the prefix for NAT64 (RFC 8781). BIRD does not
+// know it by name. Like the router itself, it is valid for three intervals.
+func nat64Option(p netip.Prefix, interval int) string {
+	// Units of 8 seconds are also the 3 bits for the length of the prefix.
+	lifetime := (3*interval + 7) / 8 * 8
+	b := p.Addr().As16()
+	out := fmt.Sprintf("custom option type 38 value hex:%02x:%02x", lifetime>>8, lifetime&0xff|slices.Index(prefixLengths, p.Bits()))
+	for _, x := range b[:12] {
+		out += fmt.Sprintf(":%02x", x)
+	}
+	return out
 }
 
 // advertisementNodes make this router the one that hosts find by themselves. It follows
@@ -72,6 +92,7 @@ func advertisementNodes() *schema.Node {
 					seconds("preferred-lifetime", "Preferred lifetime of addresses in seconds (default: 14400, at most the valid-lifetime)", 0, 4294967295)),
 				leafList("name-server", "IPv6 address of a DNS resolver", schema.Address),
 				leafList("search-domain", "DNS search domain for hosts", schema.Domain),
+				leaf("nat64-prefix", "NAT64 prefix for hosts (PREF64), of this or another router", schema.Prefix),
 				flag("managed", "Managed flag: hosts obtain addresses with DHCPv6"),
 				flag("other-config", "Other-config flag: hosts obtain other settings with DHCPv6"),
 				leaf("mtu", "MTU for hosts on this network", schema.Uint(1280, 9216)),
@@ -118,6 +139,15 @@ func validateAdvertisements(c *config.Node, fail func(string, ...any)) {
 		for _, a := range i.Strs("name-server") {
 			if ip := netip.MustParseAddr(a); ip.Is4() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLoopback() {
 				fail("name-server %s: has to be the IPv6 address of a host", a)
+			}
+		}
+		if s := i.Str("nat64-prefix"); s != "" {
+			if p := netip.MustParsePrefix(s); p.Addr().Is4() || !slices.Contains(prefixLengths, p.Bits()) {
+				fail("nat64-prefix %s: has to be an IPv6 prefix of 32, 40, 48, 56, 64 or 96 bits", s)
+			} else if a := p.Addr(); a.As16()[8] != 0 {
+				fail("nat64-prefix %s: bits 64 to 71 have to be zero (RFC 6052)", s)
+			} else if a.IsMulticast() || a.IsLinkLocalUnicast() || p.Contains(netip.IPv6Unspecified()) || a.Is4In6() {
+				fail("nat64-prefix %s cannot be routed", s)
 			}
 		}
 		told := len(i.Entries("prefix"))
@@ -183,6 +213,9 @@ func renderAdvertisements(w *writer, c *config.Node) {
 		}
 		for _, d := range i.Strs("search-domain") {
 			add("dnssl %q", d)
+		}
+		if p := i.Str("nat64-prefix"); p != "" {
+			add("%s", nat64Option(netip.MustParsePrefix(p), interval))
 		}
 		in := instance{Instance: vrf.Instance{Name: vrf.Of(c, i.Key)}}
 		w.line("protocol radv ra_%s { %s ipv6 { table %s; export none; }; interface %q {%s }; }", strings.ReplaceAll(i.Key, ".", "_"), in.vrf(), bird.EmptyTable, i.Key, b.String())

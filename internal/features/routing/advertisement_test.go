@@ -47,6 +47,22 @@ protocols { router-advertisement { interface eth1 { prefix 2001:db8::/48 { no-au
 	checkWithBird(t, got)
 }
 
+// TestNAT64Prefix compares with what RFC 8781 says about the option: 13 bits with the lifetime
+// in units of 8 seconds, 3 with the length of the prefix, and its first 96 bits.
+func TestNAT64Prefix(t *testing.T) {
+	for conf, want := range map[string]string{
+		"nat64-prefix 64:ff9b::/96;":                     "hex:07:08:00:64:ff:9b:00:00:00:00:00:00:00:00", // 1800 seconds
+		"interval 1799; nat64-prefix 2001:db8:a:b::/64;": "hex:15:19:20:01:0d:b8:00:0a:00:0b:00:00:00:00", // 5397 become 5400
+		"nat64-prefix 2001:db8:100::/40;":                "hex:07:0c:20:01:0d:b8:01:00:00:00:00:00:00:00",
+	} {
+		got := Render(parse(t, lan+"protocols { router-advertisement { interface eth1 { "+conf+" } } }"))
+		if want = " custom option type 38 value " + want + "; }; }"; !strings.Contains(got, want) {
+			t.Errorf("%s: missing %s in\n%s", conf, want, got)
+		}
+		checkWithBird(t, got)
+	}
+}
+
 func TestValidateAdvertisements(t *testing.T) {
 	var servers []string
 	for n := range 52 {
@@ -58,6 +74,10 @@ func TestValidateAdvertisements(t *testing.T) {
 		"interface eth1 { prefix 2001:db8:1::/64 { valid-lifetime 60; } }":                    nil,
 		"interface eth3;": {"not link-local"},
 		"interface eth1 { name-server [ " + strings.Join(servers, " ") + " ]; }": {"only 896 fit"},
+		"interface eth1 { nat64-prefix 64:ff9b::/100; }":                         {"nat64-prefix 64:ff9b::/100"},
+		"interface eth1 { nat64-prefix 2001:db8:0:0:ff00::/96; }":                {"bits 64 to 71"},
+		"interface eth1 { nat64-prefix ff02::/96; }":                             {"cannot be routed"},
+		"interface eth1 { nat64-prefix 192.0.2.0/24; }":                          {"nat64-prefix 192.0.2.0/24"},
 		"interface eth9;": {"is not configured"},
 		"interface wg0;":  {"only ethN"},
 		"interface eth2;": {"gets its own address"},

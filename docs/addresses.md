@@ -108,14 +108,15 @@ eth1                      30m     0s ago      15s
 | `no-autonomous` | Advertise a prefix without letting hosts derive addresses from it. Hosts only derive addresses from a `/64` |
 | `default-lifetime 0` | Advertise the prefix, but not this router as a default gateway |
 | `preference` | Preference of this router if there are several |
+| `nat64-prefix` | Advertise the prefix of a NAT64 router, such as `64:ff9b::/96` (PREF64, RFC 8781). Hosts that support it can use IPv4 addresses without DNS64 |
 | `managed`, `other-config` | Refer hosts to a DHCPv6 server. The router is not a DHCPv6 server, but can [relay](dhcp-relay.md) requests to one |
 
 * Supported on `ethN`, `bondN`, `bridgeN`, `l2tpN`, `vxlanN`, and their units. For an interface in
   a [routing instance](vrf.md), the statement is also configured under the global `protocols`.
 * When the configuration is removed, the router tells hosts that it is no longer a default gateway.
   Hosts keep their addresses and name servers until the lifetimes expire.
-* A message holds 896 bytes of options. A prefix uses 32 bytes, a name server 16, and a search
-  domain its length plus 2.
+* A message holds 896 bytes of options. A prefix uses 32 bytes, a name server or the
+  `nat64-prefix` 16, and a search domain its length plus 2.
 * With [VRRP](vrrp.md), router advertisements contain the address of each router and not the
   virtual address.
 
