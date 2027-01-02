@@ -211,14 +211,16 @@ routing-options { static { 0.0.0.0/0 { next-hop [ 10.1.0.2 10.2.0.2 ]; } } }`)
 	}
 }
 
-// farEnd has a session with each address of a router, and advertises some prefixes there.
+// farEnd has a session with a router, which waits for it, and advertises some prefixes there. No
+// other package may have the same ports: tests of several packages run at the same time, and BIRD
+// gives a session up for good if its port is taken.
 func farEnd(name, near, far string, port, as int, nextHop string, prefixes ...string) string {
 	routes := ""
 	for _, p := range prefixes {
 		routes += " route " + p + " blackhole;"
 	}
 	return fmt.Sprintf(`router id %[2]s; protocol device {} protocol static { ipv4; %[6]s }
-protocol bgp %[1]s { local %[3]s port %[4]d as %[5]d; neighbor %[2]s as 65000; multihop; connect delay time 1; connect retry time 1;
+protocol bgp %[1]s { local %[3]s port %[4]d as %[5]d; neighbor %[2]s as 65000; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1;
   ipv4 { import all; export filter { bgp_next_hop = %[7]s; bgp_local_pref = 100; accept; }; }; }`, name, near, far, port, as, routes, nextHop)
 }
 
@@ -255,12 +257,12 @@ func TestBackupOfBGP(t *testing.T) {
 	c := parse(t, `policy-options { policy-statement ALL { term a { then { accept; } } } }
 routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 0.0.0.0/0 { backup 4 { next-hop 10.77.2.2; } } } }
 protocols { bgp {
-  group up { type external; peer-as 64500; multihop 2; local-address 127.0.0.1; import ALL; neighbor 127.0.0.2 { port 17904; } }
-  group core { type internal; local-address 127.0.0.1; neighbor 127.0.0.3 { port 17905; } }
+  group up { type external; peer-as 64500; multihop 2; local-address 127.0.0.1; import ALL; neighbor 127.0.0.2 { port 17931; passive; } }
+  group core { type internal; local-address 127.0.0.1; neighbor 127.0.0.3 { port 17932; passive; } }
 } }`)
 	d := run(t, Render(c))
-	run(t, farEnd("up", "127.0.0.1", "127.0.0.2", 17904, 64500, "10.77.1.2", both, alone))
-	run(t, farEnd("core", "127.0.0.1", "127.0.0.3", 17905, 65000, "198.51.100.77", alone)) // nobody knows the way there
+	run(t, farEnd("up", "127.0.0.1", "127.0.0.2", 17931, 64500, "10.77.1.2", both, alone))
+	run(t, farEnd("core", "127.0.0.1", "127.0.0.3", 17932, 65000, "198.51.100.77", alone)) // nobody knows the way there
 	settle := func(what, want string) {
 		t.Helper()
 		eventually(t, what, want, func() string {
@@ -296,9 +298,9 @@ func TestDrainedStaticInTheAS(t *testing.T) {
 	c := parse(t, `policy-options { policy-statement ALL { term a { then { accept; } } } }
 interfaces { eth90 { family inet { address 10.77.1.1/24; } } }
 routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 203.0.113.0/24 { next-hop 10.77.1.2; } } }
-protocols { bgp { group core { type internal; local-address 127.0.0.1; export ALL; neighbor 127.0.0.3 { port 17905; } } } }`)
+protocols { bgp { group core { type internal; local-address 127.0.0.1; export ALL; neighbor 127.0.0.3 { port 17932; passive; } } } }`)
 	d := run(t, Render(c))
-	other := run(t, farEnd("core", "127.0.0.1", "127.0.0.3", 17905, 65000, "10.77.1.2"))
+	other := run(t, farEnd("core", "127.0.0.1", "127.0.0.3", 17932, 65000, "10.77.1.2"))
 	for _, x := range []struct {
 		name, want string
 		work       []maintenance.Work
