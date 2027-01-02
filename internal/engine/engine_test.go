@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/routedbits/axion/internal/config"
@@ -21,6 +22,7 @@ type fakeFeature struct {
 	applies int
 	fail    map[string]error // by value
 	check   error
+	during  func(v string) // is called by Apply
 }
 
 func (f *fakeFeature) Name() string { return f.name }
@@ -34,9 +36,18 @@ func (f *fakeFeature) Validate(c *config.Node) []error {
 	return nil
 }
 func (f *fakeFeature) Check(context.Context, *config.Node) error { return f.check }
-func (f *fakeFeature) Apply(_ context.Context, c *config.Node) error {
+func (f *fakeFeature) Apply(ctx context.Context, c *config.Node) error {
 	f.applies++
 	v := c.Str(f.name)
+	if f.during != nil {
+		f.during(v)
+	}
+	if v == "hangs" {
+		<-ctx.Done()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := f.fail[v]; err != nil {
 		return err
 	}
@@ -132,6 +143,51 @@ func TestFailedApplyRestoresPreviousState(t *testing.T) {
 	if h, _ := f.History(); len(h) != 1 {
 		t.Errorf("failed commit was recorded: %+v", h)
 	}
+}
+
+// TestTimeoutRestoresPreviousState: a commit that has used up its time does not leave the system
+// half configured.
+func TestTimeoutRestoresPreviousState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := setup(t)
+		f.set("a", "1")
+		f.commit(CommitOptions{})
+		f.set("a", "2")
+		f.set("b", "hangs")
+		err := f.Commit(t.Context(), CommitOptions{})
+		if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "restoring") {
+			t.Errorf("err = %v", err)
+		}
+		f.wantState("1", "")
+	})
+}
+
+// TestRunningDoesNotWait: the daemon is asked all the time whether it still works, and restarted if
+// it does not answer. A commit that takes long must not look like that.
+func TestRunningDoesNotWait(t *testing.T) {
+	f := setup(t)
+	f.set("a", "1")
+	f.commit(CommitOptions{})
+	began, end, done := make(chan bool), make(chan bool), make(chan error, 1)
+	f.a.during = func(string) { close(began); <-end }
+	f.set("a", "2")
+	go func() { done <- f.Commit(context.Background(), CommitOptions{}) }()
+	<-began
+	got := make(chan string, 1)
+	go func() { got <- f.Running().Str("a") }()
+	select {
+	case v := <-got:
+		if v != "1" {
+			t.Errorf("a is %q before the commit is over", v)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("waits for the commit")
+	}
+	close(end)
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	f.wantState("2", "")
 }
 
 func TestFailedRestoreIsReported(t *testing.T) {

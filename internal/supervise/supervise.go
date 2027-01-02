@@ -27,8 +27,8 @@ const (
 	// five minutes. Too short would be worse than too long.
 	busyLimit = 10 * time.Minute
 	// grace is how long a part has to stop when it is told to. It may be waiting for a
-	// commit or for BIRD, which take up to a minute each.
-	grace = 3 * time.Minute
+	// commit that fails, which takes up to two minutes, and then for one of its own.
+	grace = 5 * time.Minute
 )
 
 // Part describes something that runs in the background.

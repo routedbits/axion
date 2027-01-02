@@ -677,7 +677,11 @@ func (s *Server) loadText(r *http.Request, format, mode, in string, empty bool) 
 	})
 }
 
-const configTimeout = time.Minute
+const (
+	configTimeout = time.Minute
+	// commitTimeout is for another commit and this one. Each takes up to two minutes if it fails.
+	commitTimeout = 5 * time.Minute
+)
 
 // loadFrom loads a configuration from another machine.
 func (s *Server) loadFrom(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -709,6 +713,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) (any, error) {
 	if req.ConfirmMinutes < 0 || req.ConfirmMinutes > maxConfirm {
 		return nil, badRequest(fmt.Errorf("confirm_minutes must be from 0 to %d", maxConfirm))
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(commitTimeout)) // keep the default if unsupported
 	return nil, s.Engine.Commit(r.Context(), engine.CommitOptions{
 		User: identity(r).User, Comment: req.Comment, Revision: req.Revision, Lock: r.Header.Get(lockHeader),
 		Confirm: time.Duration(req.ConfirmMinutes) * time.Minute,
