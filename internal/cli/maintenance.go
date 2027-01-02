@@ -132,6 +132,8 @@ func maintained(w maintenance.Work) string {
 		name += " in " + w.Instance
 	}
 	switch {
+	case w.Ending:
+		phase = "returning to service"
 	case w.Shutdown:
 		phase = "shut down"
 	case w.Restart != nil && w.Restart.Returning:

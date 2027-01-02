@@ -681,6 +681,8 @@ const (
 	configTimeout = time.Minute
 	// commitTimeout is for another commit and this one. Each takes up to two minutes if it fails.
 	commitTimeout = 5 * time.Minute
+	// maintenanceTimeout is for the same, and a wait for the routes of the neighbors.
+	maintenanceTimeout = 5 * time.Minute
 )
 
 // loadFrom loads a configuration from another machine.

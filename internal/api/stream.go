@@ -568,6 +568,7 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, err
 			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(maintenanceTimeout)) // keep the default if unsupported
 			err = f(r.Context(), req)
 			if errors.Is(err, maintenance.ErrRequest) {
 				err = badRequest(err)

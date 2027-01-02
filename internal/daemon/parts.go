@@ -268,6 +268,7 @@ func (p *parts) buildMachine(exit func()) {
 		Scope: func(w maintenance.Work) maintenance.Scope {
 			return routing.MaintenanceScope(p.engine.Running(), w)
 		},
+		Own: func() []maintenance.Target { return routing.MaintenanceImports(p.engine.Running()) },
 		Apply: func(ctx context.Context) error {
 			// In this order, the routes are there before the hosts return.
 			for _, f := range []engine.Feature{routing.Feature{}, vrrpfeature.Feature{}} {

@@ -195,7 +195,7 @@ The class is the minimum [class of the user](management.md#users).
 | `POST /v1/maintenance/start` | operator | Move traffic away: `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, `{"interface": "eth0"}`, or `{}` for the router. Repeat the request to change the text or the time limit |
 | `POST /v1/maintenance/shutdown` | operator | Close the sessions, with the same `neighbor` and `instance`, or `interface` |
 | `POST /v1/maintenance/restart` | operator | Move traffic away, restart, and return to service when the routes are back: `{"text": "new kernel", "minutes": 10}`, or `{}`. `minutes` limits each of the two waiting periods. After it is complete, `GET /v1/maintenance` no longer contains it |
-| `POST /v1/maintenance/stop` | operator | Return to service, with the same `neighbor` and `instance`, or `interface` |
+| `POST /v1/maintenance/stop` | operator | Return to service, with the same `neighbor` and `instance`, or `interface`. The response is sent when this is complete, which can take slightly more than a minute. Meanwhile, `GET /v1/maintenance` contains it with `ending` |
 
 ### Monitoring and diagnostics
 
