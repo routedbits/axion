@@ -82,7 +82,7 @@ func TestIdle(t *testing.T) {
 			do(t, admin, "run show system configuration-lock")
 			var b strings.Builder
 			admin.Out = &b
-			if do(t, admin, "show", "run show system configuration-lock"); strings.Contains(b.String(), "late") || !strings.Contains(b.String(), "Nobody") {
+			if do(t, admin, "show", "run show system configuration-lock"); strings.Contains(b.String(), "late") || !strings.Contains(b.String(), "None.") {
 				t.Errorf("left behind: %s", b.String())
 			}
 		})

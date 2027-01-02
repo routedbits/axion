@@ -151,10 +151,10 @@ earlier have one without this setting: there, only the login changes.
 
 ```
 admin@edge1> show users
-  ID  User   Class       Service  From           Since                Idle
-  4   jo     read-only   api      2001:db8:7::9  2026-12-30 09:58:10  12m4s
-  5   admin  super-user  console  -              2026-12-30 10:02:31  3h5m
-* 9   admin  super-user  ssh      198.51.100.20  2026-12-30 13:07:45  0s
+  ID  User   Class       Service  From            Idle  Since
+  4   jo     read-only   api      2001:db8:7::9  12m4s  2026-12-30 09:58:10 UTC
+  5   admin  super-user  console  -               3h5m  2026-12-30 10:02:31 UTC
+* 9   admin  super-user  ssh      198.51.100.20     0s  2026-12-30 13:07:45 UTC
 ```
 
 `*` is you. A program that uses the API with a password stays in the list until it logs
@@ -229,9 +229,9 @@ system {
 
 ```
 admin@edge1> show system lockout
-Source             Failures  Service  Last user  Last                 Locked out until
-198.51.100.7       6         ssh      root       2026-12-30 10:12:44  2026-12-30 10:22:44
-2001:db8:7:1::/64  2         api      jo         2026-12-30 10:09:03  -
+Source             Locked out until         Failures  Last user  Service
+198.51.100.7       2026-12-30 10:22:44 UTC         6  root       ssh
+2001:db8:7:1::/64  -                               2  jo         api
 admin@edge1> show log | match login
 admin@edge1> clear system lockout 198.51.100.7
 ```

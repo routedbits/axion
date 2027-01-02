@@ -24,7 +24,7 @@ func TestExclusive(t *testing.T) {
 		}
 		return out.String()
 	}
-	r.contains(r.run("show system configuration-lock"), "Nobody")
+	r.contains(r.run("show system configuration-lock"), "None.")
 	r.fails("clear system configuration-lock", "nobody has locked")
 
 	r.contains(r.run("configure exclusive"), "Nobody else")
@@ -65,7 +65,7 @@ func TestExitDiscard(t *testing.T) {
 		if r.contains(r.run("exit discard"), "are discarded"); r.configuring || len(r.path) > 0 {
 			t.Errorf("%s: still configuring at %q", configure, r.path)
 		}
-		r.contains(r.run("show system configuration-lock"), "Nobody")
+		r.contains(r.run("show system configuration-lock"), "None.")
 		if s := r.run("configure", "show"); strings.Contains(s, "unwanted") {
 			t.Errorf("%s: kept: %s", configure, s)
 		}
@@ -113,21 +113,21 @@ func TestLeaveExclusive(t *testing.T) {
 	r.contains(r.run("run show system configuration-lock"), "root")
 	r.answer = true
 	r.run("exit")
-	r.contains(r.run("show system configuration-lock"), "Nobody")
+	r.contains(r.run("show system configuration-lock"), "None.")
 	if s := r.run("configure", "show"); strings.Contains(s, "unfinished") {
 		t.Errorf("kept: %s", s)
 	}
 	r.run("exit", "configure exclusive")
 	r.answer = false
 	r.run("exit") // nothing to ask about
-	r.contains(r.run("show system configuration-lock"), "Nobody")
+	r.contains(r.run("show system configuration-lock"), "None.")
 
 	// The terminal goes away, also while the question waits.
 	term := &typist{Reader: strings.NewReader("configure exclusive\rset system host-name x\rexit\r")}
 	if err := Interact(context.Background(), r.Client, term, nil); err != nil {
 		t.Error(err)
 	}
-	r.contains(r.run("show system configuration-lock"), "Nobody")
+	r.contains(r.run("show system configuration-lock"), "None.")
 }
 
 // TestLockEndsWithItsHolder: no session can leave a lock behind.
@@ -136,7 +136,7 @@ func TestLockEndsWithItsHolder(t *testing.T) {
 	free := func(name string) {
 		t.Helper()
 		for range 200 {
-			if strings.Contains(r.run("show system configuration-lock"), "Nobody") {
+			if strings.Contains(r.run("show system configuration-lock"), "None.") {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)

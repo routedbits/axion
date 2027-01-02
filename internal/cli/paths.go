@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -95,23 +98,39 @@ func (s *Shell) paths(ctx context.Context, args []string) error {
 	return err
 }
 
+// flowFields are the columns of several paths. The note is what a router has reported instead of
+// an answer, and its address.
+var flowFields = []field{
+	{name: "Flow", right: true}, {name: "Source port", right: true}, {name: "Sent", right: true}, {name: "Lost", right: true}, {name: "Loss", right: true},
+	{name: "Avg", right: true, rank: 4}, {name: "Best", right: true, rank: 5}, {name: "Worst", right: true, rank: 4}, {name: "Jitter", right: true, rank: 5},
+	{name: "Note", usual: none, rank: 1, shorten: cutEnd, least: map[int]int{9: 40, 3: 20}},
+}
+
+// sharedFields are the columns of the routers on these paths.
+var sharedFields = []field{
+	{name: "Hop", right: true}, {name: "Address"}, {name: "Name", rank: 1, shorten: cutEnd, least: map[int]int{9: 40, 3: 20}}, {name: "AS", rank: 4}, {name: "Flows", right: true},
+	{name: "Lossy", right: true, usual: none}, {name: "Sent", right: true, usual: none}, {name: "Lost", right: true, usual: none}, {name: "Loss", right: true, usual: none},
+}
+
 func (s *Shell) printFlows(p *flows) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	all, reached := p.flows.All(), p.flows.Reached()
-	sent, refused := 0, false
-	for _, f := range all {
-		sent += f.Stats.Sent
-		refused = refused || f.Refused != ""
+	reached, sent := p.flows.Reached(), 0
+	var all []*probe.Flow
+	for _, f := range p.flows.All() {
+		if f.Stats.Sent > 0 {
+			all, sent = append(all, f), sent+f.Stats.Sent
+		}
 	}
-	loss := func(sent, received int) amounts {
-		color := green
-		if lost := sent - received; lost*5 >= sent {
+	// loss has the packets that were sent, those that were lost, and their share.
+	loss := func(sent, received int) []string {
+		color, lost := green, sent-received
+		if lost*5 >= sent {
 			color = red
 		} else if lost > 0 {
 			color = yellow
 		}
-		return amounts(s.paint(color, fmt.Sprintf("%.1f%%", 100*float64(sent-received)/float64(sent))))
+		return []string{count(uint64(sent)), count(uint64(lost)), s.paint(color, fmt.Sprintf("%.1f%%", 100*float64(lost)/float64(sent)))}
 	}
 	switch {
 	case sent == 0:
@@ -122,59 +141,35 @@ func (s *Shell) printFlows(p *flows) {
 		s.paragraph(fmt.Sprintf("%s has not answered any of %d packets with TCP port %d.", p.target, sent, p.request.Port))
 	default:
 		s.printf("Flows to %s with TCP port %d\n", p.target, p.request.Port)
-		s.table(func(row func(...any)) {
-			head := []any{"Flow", "Source port", "Sent", "Lost", "Loss", optional(2, "Avg"), optional(1, "Best"), optional(2, "Worst"), optional(1, "Jitter")}
-			if refused {
-				head = append(head, "Reported")
+		s.list(flowFields, each(all, func(f *probe.Flow) []string {
+			x, times := f.Stats, []string{none, none, none, none}
+			if x.Received > 0 {
+				for i, ms := range []float64{x.Avg, x.Best, x.Worst, x.Jitter} {
+					times[i] = fmt.Sprintf("%.1f", ms)
+				}
 			}
-			row(head...)
-			ms := func(v float64) amounts { return amounts(fmt.Sprintf("%.1f", v)) }
-			for _, f := range all {
-				x := f.Stats
-				if x.Sent == 0 {
-					continue
-				}
-				cells := []any{f.Number, f.SourcePort, x.Sent, x.Sent - x.Received, loss(x.Sent, x.Received)}
-				if x.Received > 0 {
-					cells = append(cells, ms(x.Avg), ms(x.Best), ms(x.Worst), ms(x.Jitter))
-				} else {
-					cells = append(cells, "", "", "", "")
-				}
-				if refused {
-					cells = append(cells, f.Refused)
-				}
-				row(cells...)
-			}
-		})
+			return slices.Concat([]string{strconv.Itoa(f.Number), strconv.Itoa(f.SourcePort)}, loss(x.Sent, x.Received), times, []string{cmp.Or(f.Refused, none)})
+		}))
 	}
 	hops := p.flows.Hops()
 	if len(hops) == 0 {
 		return
 	}
-	known := sent > 0 && reached
-	if known {
+	if reached {
 		s.printf("\nHops, with the loss of their flows to %s\n", p.target)
 	} else {
 		s.printf("\nHops\n")
 	}
-	s.table(func(row func(...any)) {
-		head := []any{"Hop", "Address", freeText(1, "Name"), optional(2, "AS"), "Flows"}
-		if known {
-			head = append(head, "Lossy", "Sent", "Lost", "Loss")
+	s.list(sharedFields, each(hops, func(h probe.SharedHop) []string {
+		address, host, losses := s.paint(dim, "no answer"), api.Host{}, []string{none, none, none, none}
+		if h.Address.IsValid() {
+			address, host = h.Address.String(), p.hosts[h.Address]
 		}
-		row(head...)
-		for _, h := range hops {
-			address, host := s.paint(dim, "no answer"), api.Host{}
-			if h.Address.IsValid() {
-				address, host = h.Address.String(), p.hosts[h.Address]
-			}
-			cells := []any{h.Hop, address, host.Name, host.AS, len(h.Flows)}
-			if known && h.Sent > 0 {
-				cells = append(cells, h.Lossy, h.Sent, h.Sent-h.Received, loss(h.Sent, h.Received))
-			}
-			row(cells...)
+		if reached && h.Sent > 0 {
+			losses = append([]string{strconv.Itoa(h.Lossy)}, loss(h.Sent, h.Received)...)
 		}
-	})
+		return append([]string{strconv.Itoa(h.Hop), address, cmp.Or(host.Name, none), cmp.Or(host.AS, none), strconv.Itoa(len(h.Flows))}, losses...)
+	}))
 }
 
 // flowData is one of several paths, for programs. Without any answer of the

@@ -98,21 +98,31 @@ func addresses(l netif.Link) string {
 
 // interfaceFields are the columns of the list of interfaces.
 var interfaceFields = []field{
-	{name: "Interface"}, {name: "Instance", usual: vrf.Default}, {name: "State"}, description, lasting,
+	{name: "Interface"}, instance, {name: "State"}, description, lasting,
 	{name: "Input", right: true, rank: 5}, {name: "Output", right: true, rank: 5}, {name: "Errors", right: true, rank: 4}, {name: "Drops", right: true, rank: 4},
 	{name: "Speed", right: true, rank: 6}, {name: "MTU", right: true, rank: 7},
 }
 
+// linkState is a word for what an interface does.
+func linkState(l netif.Link) string {
+	if !l.Up {
+		return "disabled"
+	}
+	return upDown(l.Carrier)
+}
+
+// linkFor is how long the link is up or down. Without it, only the time when it was lost is known.
+func linkFor(l netif.Link) string {
+	if !l.Up {
+		return none
+	}
+	return since(l.LastChange)
+}
+
 // interfaceTable has the errors and drops of both directions in one number.
 func (s *Shell) interfaceTable(l []api.Interface) {
-	rows := make([][]string, len(l))
-	for n, i := range l {
-		state, since, in, out, speed := upDown(i.Carrier), none, none, none, none
-		if !i.Up {
-			state = "disabled" // since when is not known, only when the link was lost
-		} else if !i.LastChange.IsZero() {
-			since = duration(time.Since(i.LastChange))
-		}
+	s.list(interfaceFields, each(l, func(i api.Interface) []string {
+		in, out, speed := none, none, none
 		if r := i.Rates; r != nil {
 			in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
 		}
@@ -122,10 +132,9 @@ func (s *Shell) interfaceTable(l []api.Interface) {
 				speed += " half"
 			}
 		}
-		rows[n] = []string{i.Name, cmp.Or(i.Instance, vrf.Default), state, cmp.Or(i.Description, none), since, in, out,
+		return []string{i.Name, cmp.Or(i.Instance, vrf.Default), linkState(i.Link), cmp.Or(i.Description, none), linkFor(i.Link), in, out,
 			count(i.RxErrors + i.TxErrors), count(i.RxDropped + i.TxDropped), speed, strconv.Itoa(i.MTU)}
-	}
-	s.list(interfaceFields, rows)
+	}))
 }
 
 // showAddresses has a line per address, so that many of them stay readable.
@@ -148,19 +157,16 @@ func showAddresses(s *Shell, ctx context.Context) error {
 		}
 	}
 	return s.show(all, func() {
-		s.table(func(row func(...any)) {
-			row("Interface", "Address", optional(1, "Origin"), "Instance", freeText(2, "Description"))
-			for _, a := range all {
-				origin := "static"
-				if a.Dynamic {
-					origin = "dynamic"
-				}
-				if p := netip.MustParsePrefix(a.Address).Addr(); p.IsLinkLocalUnicast() && p.Is6() {
-					origin = "link-local"
-				}
-				row(a.Interface, a.Address, origin, cmp.Or(a.Instance, "default"), a.Description)
+		s.list([]field{{name: "Interface"}, {name: "Address"}, instance, {name: "Origin", rank: 4}, description}, each(all, func(a address) []string {
+			origin := "static"
+			if a.Dynamic {
+				origin = "dynamic"
 			}
-		})
+			if p := netip.MustParsePrefix(a.Address).Addr(); p.IsLinkLocalUnicast() && p.Is6() {
+				origin = "link-local"
+			}
+			return []string{a.Interface, a.Address, cmp.Or(a.Instance, vrf.Default), origin, cmp.Or(a.Description, none)}
+		}))
 	})
 }
 
@@ -170,143 +176,138 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 		state = "enabled"
 	}
 	changes := fmt.Sprintf("%d changes", i.CarrierChanges)
-	if !i.LastChange.IsZero() {
-		changes = fmt.Sprintf("last change %s ago, %s", duration(time.Since(i.LastChange)), changes)
+	if known(i.LastChange) {
+		changes = fmt.Sprintf("last change %s, %s", ago(i.LastChange), changes)
 	}
 	s.printf("%s: %s, link is %s (%s)\n", i.Name, state, upDown(i.Carrier), changes)
-	s.table(func(row func(...any)) {
-		if i.Description != "" {
-			row("  Description:", i.Description)
-		}
-		if i.Instance != "" {
-			row("  Instance:", i.Instance)
-		}
-		row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
-		if b := i.Bundled; b != nil {
-			how := "without LACP"
-			if b.LACP {
-				how = "LACP, " + map[bool]string{true: "fast", false: "slow"}[b.Fast]
-				if b.Passive {
-					how += ", passive"
-				}
-			}
-			row("  Bundle:", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
-			if b.LACP {
-				row("  Partner:", cmp.Or(b.Partner, "none"))
-			}
-			for _, m := range members {
-				row("    "+m.Name+":", memberState(m, b.LACP))
-			}
-		}
-		if m := i.Member; m != nil {
-			row("  Member of:", m.Bundle)
-		}
-		if i.Kind == netif.Bridge {
-			for _, m := range members {
-				row("    "+m.Name+":", portState(m))
-			}
-		}
-		if p := i.Port; p != nil {
-			row("  Member of:", p.Bridge)
-		}
-		if v := i.VLAN; v != nil {
-			tag := fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol)
-			if o := v.Outer; o != nil {
-				tag = fmt.Sprintf("outer %d (%s), inner %d (%s) on %s", o.ID, o.Protocol, v.ID, v.Protocol, v.Parent)
-			}
-			row("  VLAN:", tag)
-		}
-		if t := i.Tunnel; t != nil {
-			local := "any address"
-			if t.Local.IsValid() {
-				local = t.Local.String()
-			}
-			row("  Tunnel:", fmt.Sprintf("%s to %s", local, t.Remote))
-			if t.Key != 0 {
-				row("  Key:", fmt.Sprint(t.Key))
-			}
-			if t.Instance != "" {
-				row("  Carried in:", "routing instance "+t.Instance)
-			}
-		}
-		if t := i.L2TP; t != nil {
-			end := func(a netip.Addr, port uint16) string {
-				if port == 0 {
-					return a.String()
-				}
-				return fmt.Sprintf("%s port %d", a, port)
-			}
-			row("  Tunnel:", fmt.Sprintf("%s to %s over %s", end(t.Local, t.LocalPort), end(t.Remote, t.RemotePort), strings.ToUpper(t.Encapsulation)))
-			row("  Tunnel ID:", fmt.Sprintf("%d, remote %d", t.ID, t.RemoteID))
-			row("  Session ID:", fmt.Sprintf("%d, remote %d", t.SessionID, t.RemoteSessionID))
-			if t.Instance != "" {
-				row("  Carried in:", "routing instance "+t.Instance)
-			}
-		}
-		if t := i.VXLAN; t != nil {
-			row("  VNI:", fmt.Sprint(t.VNI))
-			row("  Tunnel:", fmt.Sprintf("%s port %d", t.Local, t.Port))
-			for _, r := range i.Remotes {
-				row("  Remote:", r.String())
-			}
-			if t.Instance != "" {
-				row("  Carried in:", "routing instance "+t.Instance)
-			}
-		}
-		mac := i.MAC
-		if h := i.Hardware; h != nil {
-			if h.PermanentMAC != "" && h.PermanentMAC != mac {
-				mac += " (card: " + h.PermanentMAC + ")"
-			}
-			mode := "unknown to the card"
-			if h.Speed > 0 {
-				how := "fixed"
-				if h.Autoneg {
-					how = "negotiated"
-				}
-				mode = fmt.Sprintf("%s, %s duplex, %s", speedName(h.Speed), h.Duplex, how)
-			}
-			row("  Speed:", mode)
-			row("  Slot:", h.Slot+", driver "+h.Driver)
-		}
-		if mac != "" {
-			row("  MAC address:", mac)
-		}
-		if q := i.Shaping; q != nil {
-			row("  Shaping:", fmt.Sprintf("%s, %d bytes queued, %d packets dropped", si(float64(q.Rate), "bps"), q.Queued, q.Dropped))
-		}
-		if len(i.Addresses) > 0 {
-			row("  Addresses:", addresses(i.Link))
-		}
-	})
-	if q := i.Shaping; q != nil && len(q.Classes) > 0 {
-		s.table(func(row func(...any)) {
-			if q.Classes[0].Maximum > 0 {
-				row("  Class", "Rate", "Packets", "Bytes", "Dropped", "Queued")
-				for _, c := range slices.Backward(q.Classes) {
-					row("    "+c.Name, bandwidth(c.Guaranteed)+"-"+bandwidth(c.Maximum), count(c.Packets), amount(c.Bytes), count(c.Dropped), amount(c.Queued))
-				}
-				return
-			}
-			row("  Class", "Packets", "Bytes", "Dropped", "Queued", "Delay")
-			for _, c := range slices.Backward(q.Classes) {
-				row("    "+c.Name, count(c.Packets), amount(c.Bytes), count(c.Dropped), amount(c.Queued), c.Delay.Round(time.Microsecond))
-			}
-		})
+	var facts [][2]string
+	row := func(name, text string) { facts = append(facts, [2]string{name, text}) }
+	if i.Description != "" {
+		row("  Description:", i.Description)
 	}
-	s.table(func(row func(...any)) {
-		if r := i.Rates; r != nil {
-			row(fmt.Sprintf("  Rate (%.0f s)", r.Seconds), "Input", "Output")
-			row("    Bits", si(r.RxBits, "bps"), si(r.TxBits, "bps"))
-			row("    Packets", si(r.RxPackets, "pps"), si(r.TxPackets, "pps"))
+	if i.Instance != "" {
+		row("  Instance:", i.Instance)
+	}
+	row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
+	if b := i.Bundled; b != nil {
+		how := "without LACP"
+		if b.LACP {
+			how = "LACP, " + map[bool]string{true: "fast", false: "slow"}[b.Fast]
+			if b.Passive {
+				how += ", passive"
+			}
 		}
-		row("  Total", "Input", "Output")
-		both := func(name string, in, out uint64) { row("    "+name, amounts(count(in)), amounts(count(out))) }
-		both("Bytes", i.RxBytes, i.TxBytes)
-		both("Packets", i.RxPackets, i.TxPackets)
-		both("Errors", i.RxErrors, i.TxErrors)
-		both("Drops", i.RxDropped, i.TxDropped)
-	})
+		row("  Bundle:", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
+		if b.LACP {
+			row("  Partner:", cmp.Or(b.Partner, "none"))
+		}
+		for _, m := range members {
+			row("    "+m.Name+":", memberState(m, b.LACP))
+		}
+	}
+	if m := i.Member; m != nil {
+		row("  Member of:", m.Bundle)
+	}
+	if i.Kind == netif.Bridge {
+		for _, m := range members {
+			row("    "+m.Name+":", portState(m))
+		}
+	}
+	if p := i.Port; p != nil {
+		row("  Member of:", p.Bridge)
+	}
+	if v := i.VLAN; v != nil {
+		tag := fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol)
+		if o := v.Outer; o != nil {
+			tag = fmt.Sprintf("outer %d (%s), inner %d (%s) on %s", o.ID, o.Protocol, v.ID, v.Protocol, v.Parent)
+		}
+		row("  VLAN:", tag)
+	}
+	if t := i.Tunnel; t != nil {
+		local := "any address"
+		if t.Local.IsValid() {
+			local = t.Local.String()
+		}
+		row("  Tunnel:", fmt.Sprintf("%s to %s", local, t.Remote))
+		if t.Key != 0 {
+			row("  Key:", fmt.Sprint(t.Key))
+		}
+		if t.Instance != "" {
+			row("  Carried in:", "routing instance "+t.Instance)
+		}
+	}
+	if t := i.L2TP; t != nil {
+		end := func(a netip.Addr, port uint16) string {
+			if port == 0 {
+				return a.String()
+			}
+			return fmt.Sprintf("%s port %d", a, port)
+		}
+		row("  Tunnel:", fmt.Sprintf("%s to %s over %s", end(t.Local, t.LocalPort), end(t.Remote, t.RemotePort), strings.ToUpper(t.Encapsulation)))
+		row("  Tunnel ID:", fmt.Sprintf("%d, remote %d", t.ID, t.RemoteID))
+		row("  Session ID:", fmt.Sprintf("%d, remote %d", t.SessionID, t.RemoteSessionID))
+		if t.Instance != "" {
+			row("  Carried in:", "routing instance "+t.Instance)
+		}
+	}
+	if t := i.VXLAN; t != nil {
+		row("  VNI:", fmt.Sprint(t.VNI))
+		row("  Tunnel:", fmt.Sprintf("%s port %d", t.Local, t.Port))
+		for _, r := range i.Remotes {
+			row("  Remote:", r.String())
+		}
+		if t.Instance != "" {
+			row("  Carried in:", "routing instance "+t.Instance)
+		}
+	}
+	mac := i.MAC
+	if h := i.Hardware; h != nil {
+		if h.PermanentMAC != "" && h.PermanentMAC != mac {
+			mac += " (card: " + h.PermanentMAC + ")"
+		}
+		mode := "unknown to the card"
+		if h.Speed > 0 {
+			how := "fixed"
+			if h.Autoneg {
+				how = "negotiated"
+			}
+			mode = fmt.Sprintf("%s, %s duplex, %s", speedName(h.Speed), h.Duplex, how)
+		}
+		row("  Speed:", mode)
+		row("  Slot:", h.Slot+", driver "+h.Driver)
+	}
+	if mac != "" {
+		row("  MAC address:", mac)
+	}
+	if q := i.Shaping; q != nil {
+		row("  Shaping:", fmt.Sprintf("%s, %d bytes queued, %d packets dropped", si(float64(q.Rate), "bps"), q.Queued, q.Dropped))
+	}
+	if len(i.Addresses) > 0 {
+		row("  Addresses:", addresses(i.Link))
+	}
+	s.pairs(facts)
+	if q := i.Shaping; q != nil && len(q.Classes) > 0 {
+		fields := []field{{name: "  Class"}, {name: "Rate", usual: none}, {name: "Packets", right: true}, {name: "Bytes", right: true}, {name: "Dropped", right: true}, {name: "Queued", right: true, rank: 4}, {name: "Delay", right: true, usual: none}}
+		rows := each(q.Classes, func(c netif.ShapingClass) []string {
+			rate, delay := none, none
+			if c.Maximum > 0 {
+				rate = bandwidth(c.Guaranteed) + "-" + bandwidth(c.Maximum)
+			} else {
+				delay = c.Delay.Round(time.Microsecond).String()
+			}
+			return []string{"  " + c.Name, rate, count(c.Packets), amount(c.Bytes), count(c.Dropped), amount(c.Queued), delay}
+		})
+		slices.Reverse(rows)
+		s.list(fields, rows)
+	}
+	both := func(title string, rows ...[]string) {
+		s.list([]field{{name: "  " + title}, {name: "Input", right: true}, {name: "Output", right: true}}, rows)
+	}
+	if r := i.Rates; r != nil {
+		both(fmt.Sprintf("Rate (%.0f s)", r.Seconds), []string{"    Bits", si(r.RxBits, "bps"), si(r.TxBits, "bps")}, []string{"    Packets", si(r.RxPackets, "pps"), si(r.TxPackets, "pps")})
+	}
+	both("Total", []string{"    Bytes", count(i.RxBytes), count(i.TxBytes)}, []string{"    Packets", count(i.RxPackets), count(i.TxPackets)},
+		[]string{"    Errors", count(i.RxErrors), count(i.TxErrors)}, []string{"    Drops", count(i.RxDropped), count(i.TxDropped)})
 	s.paragraph(fmt.Sprintf("  Input errors: crc %s, frame %s, length %s, overrun %s; multicast %s", count(i.RxCRC), count(i.RxFrame), count(i.RxLength), count(i.RxOverrun), count(i.Multicast)))
 	s.paragraph(fmt.Sprintf("  Output errors: carrier %s, aborted %s, overrun %s; collisions %s", count(i.TxCarrier), count(i.TxAborted), count(i.TxOverrun), count(i.Collisions)))
 }

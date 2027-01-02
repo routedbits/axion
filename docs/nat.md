@@ -178,13 +178,13 @@ Both directions of a translated connection must pass this router.
 
 ```
 show nat                   connections per rule since the last change, and the size of the table
-show nat translations      connections that are translated now: addresses before and after, state
+show nat translations      connections that are translated now: state, addresses before and after
 show nat translations 10.0.0.5        only those with this address, before or after; a prefix works too
 show log source kernel     "table full" if there are more than it can take
 monitor traffic eth0       packets as they are on the wire, after translation
 ```
 
 `show nat translations` lists connections of all routing instances. It stops after
-1000; the [API](api.md) returns more with `limit`. `Expires` is when the router
+1000; the [API](api.md) returns more with `limit`. `Expires in` is when the router
 forgets a connection if no more packets come. For TCP, `State` is that of the
 connection; for others it says whether there was an answer.

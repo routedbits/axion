@@ -51,7 +51,8 @@ All statements are in the [reference](reference/configuration.md#system).
   again after a minute, then less and less often.
 
 ```
-show system dynamic-dns                             addresses, last change, last error
+show system dynamic-dns                             all names: state, addresses, last change
+show system dynamic-dns <name>                      one of them, with its last error
 request system dynamic-dns update <name>            choose the best address and compare now
 request system dynamic-dns update <name> adopt      and replace records of others
 ```

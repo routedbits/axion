@@ -1,54 +1,43 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dyndns"
 )
 
-func showDynamicDNS(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]dyndns.Status](ctx, s.Client, "/v1/system/dynamic-dns", nil)
-	if err != nil {
-		return err
-	}
-	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Name", "State", optional(1, "Interface"), optional(2, "Updated"), "Addresses")
-			for _, n := range l {
-				state, updated, addresses := s.paint(green, "up to date"), "-", []string{}
-				switch {
-				case n.Error != "":
-					state = s.paint(red, "failed")
-				case len(n.Addresses) == 0:
-					state = "waiting"
-				}
-				if !n.Updated.IsZero() {
-					updated = n.Updated.Format(time.DateTime)
-				}
-				for _, a := range n.Addresses {
-					addresses = append(addresses, a.String())
-				}
-				if len(addresses) == 0 {
-					addresses = []string{"-"}
-				}
-				row(n.Name, state, n.Interface, updated, strings.Join(addresses, " "))
-			}
-		})
-		for _, n := range l {
-			if n.Error != "" {
-				s.printf("\n")
-				s.paragraph(n.Name + ": " + n.Error)
-				s.printf("Next attempt at %s.\n", n.NextAttempt.Format(time.DateTime))
-			}
+func showDynamicDNS() *command {
+	addresses := func(n dyndns.Status) string {
+		var out []string
+		for _, a := range n.Addresses {
+			out = append(out, a.String())
 		}
-	})
+		return strings.Join(out, " ")
+	}
+	state := func(s *Shell, n dyndns.Status) string {
+		switch {
+		case n.Error != "":
+			return s.paint(red, "failed")
+		case len(n.Addresses) == 0:
+			return "waiting"
+		}
+		return s.paint(green, "up to date")
+	}
+	return entries(command{name: "dynamic-dns", help: "Names in DNS that follow the addresses of this router; one of them with its last error"}, "/v1/system/dynamic-dns", func(n dyndns.Status) string { return n.Name },
+		func(s *Shell, l []dyndns.Status) {
+			s.sorted([]field{{name: "Name"}, {name: "State"}, {name: "Interface", rank: 2}, {name: "Updated", rank: 4}, {name: "Addresses", rank: 1, shorten: cutWords}}, each(l, func(n dyndns.Status) []string {
+				return []string{n.Name, state(s, n), cmp.Or(n.Interface, none), cmp.Or(utc(n.Updated), none), cmp.Or(addresses(n), none)}
+			}))
+		}, func(s *Shell, n dyndns.Status) {
+			s.facts([][2]string{{"State", state(s, n)}, {"Provider", n.Provider}, {"Interface", n.Interface}, {"Addresses", addresses(n)}, {"Updated", utc(n.Updated)}, {"Last error", n.Error}, {"Next attempt", utc(n.NextAttempt)}})
+		})
 }
 
 func updateDynamicDNS(s *Shell, ctx context.Context, args []string) error {
@@ -62,7 +51,7 @@ func updateDynamicDNS(s *Shell, ctx context.Context, args []string) error {
 	if err := s.Client.Do(ctx, http.MethodPost, "/v1/system/dynamic-dns/"+url.PathEscape(args[0])+"/update", q, nil, nil); err != nil {
 		return err
 	}
-	s.printf("Started. See: show system dynamic-dns\n")
+	s.printf("Started.\n")
 	return nil
 }
 

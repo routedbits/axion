@@ -217,9 +217,9 @@ func TestInterfaceTables(t *testing.T) {
 		t.Errorf("table:\n%s", out)
 	}
 	r.contains(r.run("show interfaces addresses"),
-		"eth0       192.0.2.1/24     static      default",
-		"eth0       198.51.100.7/24  dynamic     default",
-		"eth0       fe80::1/64       link-local  default")
+		"eth0       192.0.2.1/24     static      -",
+		"eth0       198.51.100.7/24  dynamic     -",
+		"eth0       fe80::1/64       link-local  -")
 	r.contains(r.run("show interfaces addresses | display json"), `"address": "198.51.100.7/24"`, `"dynamic": true`)
 }
 
@@ -227,9 +227,9 @@ func TestShowCommands(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
 		"show interfaces":          {"1.50 Gbps  12.35 kbps       5      9     1g  1500", "dum0       disabled  -"},
-		"show bgp v red":           {"Neighbor"},
+		"show bgp v red":           {"None."},
 		"ping 192.0.2.1 i 1 c 1":   {"192.0.2.1"},
-		"show interfaces eth0.200": {"Class      Rate ", "    server   30m-95m "},
+		"show interfaces eth0.200": {"  Class    Rate ", "  server   30m-95m "},
 		"show interfaces bridge1":  {"eth5:     blocked", "vxlan10:  forwarding, isolated from other tunnels"},
 		"show interfaces eth5":     {"Member of:", "bridge1"},
 		"show interfaces vxlan10":  {"10010", "192.0.2.1 port 4789", "Remote:      198.51.100.1", "Remote:      203.0.113.1", "routing instance red"},
@@ -239,18 +239,21 @@ func TestShowCommands(t *testing.T) {
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},
 		"show bgp neighbor 192.0.2.3":            {"Last error:", "Connection refused"},
 		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3  65002  Active "},
-		"show wireguard":                         {"wg0: port 51820, public key PUB", "Last handshake:  1970", "never", "wg1: ", "  Routing instance: red\n  Source: 192.0.2.1\n  Source: 2001:db8::9, no interface has this address\n"},
-		"show firewall":                          {"control-plane (before input)", "discard over 20/s per source", "F (input, output)", "T                   accept up to 7/s, log", "    over 100.00 Mbps  discard                    4,711  6.0 MiB", "(default)           discard                1,204,331  5.0 GiB", "SPARE (not in use)"},
-		"show firewall input":                    {"F (input, output)"},
-		"show firewall forward":                  {"There is no filter for forward, all packets are accepted."},
+		"show wireguard":                         {"wg0        A     default   disabled     2h ago ", "wg0        B     default   disabled      never ", "wg1        -     red       disabled "},
+		"show wireguard wg0":                     {"wg0\n  State:       disabled\n  Port:        51820\n  Public key:  PUB\n", "Last handshake:  20", " UTC\n", "never"},
+		"show wireguard wg1":                     {"  Instance:    red\n  Source:      192.0.2.1\n  Source:      2001:db8::9, no interface has this address\n"},
+		"show firewall":                          {"discard over 20/s per source          5    300 B  ", "F              T           accept up to 7/s, log ", "accept up to 100.00 Mbps        912,345  1.0 GiB           4,711       6.0 MiB  input, output\n", "(default)   discard                       1,204,331  5.0 GiB ", "SPARE ", "not in use"},
+		"show firewall input":                    {"F       T ", "input, output"},
+		"show firewall forward":                  {"None."},
 		"show firewall control-plane":            {"management"},
-		"show firewall source-check":             {"source-check (before all others)", "eth1/inet6"},
+		"show firewall source-check":             {"source-check  eth1/inet6  discard ", "before all others"},
 		"show firewall filter SPARE":             {"(default)"},
-		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "valid  65001\n", "blackhole", "2 of 3 routes are shown."},
+		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "valid  65001\n", "blackhole"},
 		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show users":                             {"* -   root  super-user  console  -"},
 		"show system disks":                      {"vda", "1024 MiB"},
-		"show system software":                   {"9.9", "running, default", "next boot, not a system image", "a  c0ffee"},
+		"show system software":                   {"9.9", "running, default", "next boot, not usable", "c0ffee"},
+		"show system software b":                 {"not a system image"},
 		"show log":                               {"info    bird     one\n", "error   kernel   TWO\n"},
 		"show log | match two":                   {"kernel   TWO\n"},
 		"request api-token":                      {"axt_", "set system services api token"},
@@ -266,7 +269,7 @@ func TestShowCommands(t *testing.T) {
 	}
 	r.Live = true
 	r.contains(r.run("show system"), "ISO (not installed)")
-	r.contains(r.run("show system software"), "No system image is installed")
+	r.contains(r.run("show system software"), "None.")
 }
 
 func TestRequests(t *testing.T) {

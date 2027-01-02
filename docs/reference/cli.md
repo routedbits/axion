@@ -22,6 +22,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show dns` | DNS servers and their zones | yes |
 | `show dns contents` | Contents of a zone, as somebody has sent them | yes |
 | `show dns history` | Versions of the contents of a zone | yes |
+| `show dns zone` | State of a zone, its last problem, and what was changed here | yes |
 | `show dns keys` | Keys that sign zones, and the DS records for the zones above | yes |
 | `show firewall` | Filters: what each term does, and how many packets it has matched | yes |
 | `show firewall control-plane` | Protection of the router against floods, before any filter | yes |
@@ -36,7 +37,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show interfaces addresses` | Addresses of all interfaces | yes |
 | `show interfaces offload` | What the network card does by itself, its queues, and the processors behind them | yes |
 | `show interfaces router-advertisement` | Interfaces where hosts are told about this router | yes |
-| `show interfaces pluggables` | Modules in all interfaces: type, light levels, temperature | yes |
+| `show interfaces pluggables` | Modules in all interfaces, one line each: state, type, light levels, temperature | yes |
 | `show maintenance` | What is out of service for maintenance, and how much is still in use | yes |
 | `show lldp neighbors` | Who is connected where | yes |
 | `show lldp neighbors detail` | Also descriptions and addresses | yes |
@@ -56,10 +57,10 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show speed-test` | Server against which others measure their throughput, and the last tests | yes |
 | `show sflow` | Samples of the traffic for collectors | yes |
 | `show system` | System information | yes |
-| `show system certificates` | Certificates and how long they are valid | yes |
-| `show system certificate-authorities` | Private certificate authorities that this router trusts | yes |
-| `show system backup` | Copies of the configuration in git repositories | yes |
-| `show system dynamic-dns` | Names in DNS that follow the addresses of this router | yes |
+| `show system certificates` | TLS certificates: until when they are valid; one of them with its last error | yes |
+| `show system certificate-authorities` | Private authorities whose certificates are accepted, and until when | yes |
+| `show system backup` | Copies of the configuration in git repositories; one of them with its key and last error | yes |
+| `show system dynamic-dns` | Names in DNS that follow the addresses of this router; one of them with its last error | yes |
 | `show system commit` | Commit history, or what one commit changed | yes |
 | `show system configuration-lock` | Who has locked the configuration | yes |
 | `show system lockout` | Failed logins, and which addresses may not try for a while | yes |
@@ -74,11 +75,11 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system hardware` | Manufacturer, model, firmware, processor and network cards; serial numbers for operators | yes |
 | `show system disks` | Installation targets | yes |
 | `show system version` | Version of axion and its main parts | yes |
-| `show system software` | Installed system images | yes |
+| `show system software` | Installed system images; one of them with its checksum and what is wrong with it | yes |
 | `show users` | Who is logged in, and from where | yes |
 | `show vrrp` | Addresses that this router shares with others, and who has them | yes |
 | `show vrrp detail` | Also priorities, and why the state has changed | yes |
-| `show wireguard` | WireGuard tunnels | yes |
+| `show wireguard` | Peers of WireGuard tunnels; those of one interface with its public key and source | yes |
 | `monitor` | Watch the router in real time |  |
 | `monitor bgp` | Sessions and update rates |  |
 | `monitor firewall` | Packet rates of the terms |  |

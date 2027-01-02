@@ -3,12 +3,25 @@ package cli
 import (
 	"fmt"
 	"net/netip"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/backup"
 	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/certs"
+	"github.com/routedbits/axion/internal/dhcp"
+	"github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/dyndns"
+	"github.com/routedbits/axion/internal/gateway"
+	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/lldp"
+	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/vrrp"
 )
@@ -21,6 +34,8 @@ func atWidths(t *testing.T, data map[string]any) func(columns int, line string) 
 	}
 }
 
+// before is a time. Tests that compare how long ago it is use whole hours, which stay the same
+// for a minute, however slow the machine is.
 func before(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
 
 const otherAddress = "2001:db8:ffff:eeee:dddd:cccc:bbbb:aaaa"
@@ -33,7 +48,7 @@ func harshSessions(instance string) []*bird.Session {
 	return []*bird.Session{
 		{Neighbor: longAddress, Instance: instance, PeerAS: 4200000001, State: established, Since: before(1000 * time.Hour), Description: longText, Families: full(1234567)},
 		{Neighbor: "198.51.100.0/24", State: "Passive", Since: before(2 * time.Hour), Description: "Customers"},
-		{Neighbor: "192.0.2.10", PeerAS: 64497, State: "OpenConfirm", Since: before(25 * time.Minute), LastError: longText},
+		{Neighbor: "192.0.2.10", PeerAS: 64497, State: "OpenConfirm", Since: before(25 * time.Hour), LastError: longText},
 		{Neighbor: "192.0.2.9", PeerAS: 64496, State: established, Since: before(3 * time.Second), Description: "Peer", Families: []*bird.Family{{Name: "inet"}}},
 		{Neighbor: "192.0.2.11", PeerAS: 64498, State: "Down", Disabled: true, Since: before(51 * 24 * time.Hour), Families: full(0)},
 	}
@@ -43,7 +58,7 @@ func harshInterfaces() []api.Interface {
 	busy := netif.Link{Name: "eth10.4094", Instance: "CUSTOMER-AB", Up: true, Carrier: true, MTU: 9216, LastChange: time.Now().Add(-1000 * time.Hour),
 		Rates: &netif.Rates{Seconds: 30, RxBits: 123.45e9, TxBits: 999.99e6}, Counters: netif.Counters{RxErrors: 1234567890, TxErrors: 1, TxDropped: 1234567890},
 		Hardware: &netif.Hardware{LinkMode: netif.LinkMode{Speed: 100000, Duplex: "full"}}}
-	return []api.Interface{{Link: netif.Link{Name: "eth0", Up: true, MTU: 1500, LastChange: time.Now().Add(-25 * time.Minute)}, Description: "Customer 4711"},
+	return []api.Interface{{Link: netif.Link{Name: "eth0", Up: true, MTU: 1500, LastChange: time.Now().Add(-25 * time.Hour)}, Description: "Customer 4711"},
 		{Link: busy, Description: longText}, {Link: netif.Link{Name: "wg0", MTU: 1420, LastChange: time.Now()}}}
 }
 
@@ -120,7 +135,7 @@ func TestListOrder(t *testing.T) {
 		{120, "show bgp", "Neighbor AS State For Description"},
 		{80, "show bgp", "Neighbor AS State Description"}, // next to the longest address, there is no room for both
 		{0, "show interfaces", "Interface Instance State Description For Input Output Errors Drops Speed MTU"},
-		{130, "show interfaces", "Interface Instance State Description For Errors Drops Speed MTU"},
+		{130, "show interfaces", "Interface Instance State Description For Errors Drops"},
 		{80, "show interfaces", "Interface Instance State Description For"},
 		{0, "show route", "Prefix Protocol Next hop Interface Age RPKI AS path"},
 		{200, "show route", "Prefix Protocol Next hop Interface Age RPKI AS path"},
@@ -133,7 +148,7 @@ func TestListOrder(t *testing.T) {
 	}
 	for text, line := range map[string]string{
 		" 41d16h  Transit from the north, circuit 4711-ABC, call…\n": show(120, "show bgp"),
-		" 25m     -\n":                     show(120, "show bgp"),
+		" 1d1h    -\n":                     show(120, "show bgp"),
 		"  1,234,567  308,641  Transit":    show(0, "show bgp"),
 		"  1,234,567,891  1,234,567,890  ": show(0, "show interfaces"),
 		" 4200000001 4200000001 …\n":       show(200, "show route"),
@@ -192,6 +207,213 @@ func TestKeptRoutes(t *testing.T) {
 		if got := strings.Join(strings.Fields(lines[i+1]), " "); !strings.HasPrefix(got, want) {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+// TestLiveSessions: what is wrong does not move the lines of others.
+func TestLiveSessions(t *testing.T) {
+	out := atWidths(t, map[string]any{"/v1/bgp/sessions": harshSessions("")})(120, "monitor bgp")
+	at := -1
+	for _, a := range []string{"\n192.0.2.9 ", "\n192.0.2.10 ", "\n192.0.2.11 ", "\n198.51.100.0/24 ", "\n" + longAddress} {
+		i := strings.Index(out, a)
+		if i <= at {
+			t.Errorf("%q is not in order:\n%s", a, out)
+		}
+		at = i
+	}
+}
+
+// TestCutLists: a list that is not complete says so.
+func TestCutLists(t *testing.T) {
+	show := atWidths(t, harsh())
+	for line, want := range map[string]string{"show route": "\n2 of 1,105,498 routes are shown.\n", "show nat translations": "\nOnly 1 translations are shown.\n", "show rpki prefixes": "\nOnly 1 prefixes are shown.\n"} {
+		if got := show(80, line); !strings.HasSuffix(got, want) {
+			t.Errorf("%s: no %q in:\n%s", line, want, got)
+		}
+	}
+}
+
+// TestUnknownTimes: what has never happened was neither in 1970 nor in the year 1.
+func TestUnknownTimes(t *testing.T) {
+	for _, never := range []time.Time{{}, time.Unix(0, 0)} {
+		show := atWidths(t, map[string]any{
+			"/v1/system/backup":      []backup.Status{{Name: "repo", Pushed: never, NextAttempt: never}},
+			"/v1/system/software":    []image.Slot{{Name: "a", Manifest: &image.Manifest{Version: "1.0", Built: never}}},
+			"/v1/system/lockouts":    []auth.Source{{Source: "192.0.2.1", Last: never, LockedUntil: never}},
+			"/v1/system/dynamic-dns": []dyndns.Status{{Name: "r1", Updated: never}},
+			"/v1/users":              []auth.Login{{User: "jo", Since: never, LastUsed: never}},
+			"/v1/dhcp":               []dhcp.Lease{{Interface: "eth0", Expires: never}},
+			"/v1/lldp/neighbors":     []lldp.Neighbor{{Interface: "eth0", Since: never, Expires: never}},
+			"/v1/wireguard":          []netif.TunnelStatus{{Name: "wg0", Peers: []netif.PeerStatus{{PublicKey: "A", LastHandshake: never}}}},
+			"/v1/routes/checks":      []gateway.Status{{Since: never}},
+			"/v1/vrrp":               []vrrp.Status{{Interface: "eth0", Since: never}},
+			"/v1/config/lock":        api.LockStatus{Lock: &api.Lock{User: "jo", Since: never}},
+			"/v1/interfaces":         []api.Interface{{Link: netif.Link{Name: "eth0", Up: true, LastChange: never}}},
+			"/v1/pluggables":         []netif.Pluggable{{Interface: "eth0", ReadAt: never}},
+		})
+		for _, line := range []string{"show system backup", "show system backup repo", "show system software", "show system software a", "show system lockout", "show system dynamic-dns", "show users", "show dhcp", "show lldp neighbors", "show lldp neighbors detail", "show wireguard", "show wireguard wg0",
+			"show route checks", "show vrrp", "show vrrp detail", "show system configuration-lock", "show interfaces", "show interfaces eth0", "show interfaces eth0 pluggables", "monitor interfaces"} {
+			if got := show(0, line); regexp.MustCompile(`1970|0001|\d{5}d| 0s|- ago`).MatchString(got) {
+				t.Errorf("%s:\n%s", line, got)
+			}
+		}
+	}
+}
+
+// TestModules has a line for each module, and the readings of one below it.
+func TestModules(t *testing.T) {
+	limits := &netif.Limits{LowAlarm: -20, LowWarning: -18, HighWarning: 1, HighAlarm: 3}
+	lane := func(rx float64) netif.Lane {
+		return netif.Lane{RxPower: netif.Reading{Value: rx, Limits: limits}, TxPower: netif.Reading{Value: -2.5, Limits: limits}}
+	}
+	module := netif.Pluggable{Interface: "eth10", ReadAt: time.Now(), Type: "QSFP28", Vendor: "ACME", Part: "LR4", Serial: "S1", Temperature: &netif.Reading{Value: 30}, Lanes: []netif.Lane{lane(-3), lane(-19)}}
+	show := atWidths(t, map[string]any{"/v1/interfaces": []api.Interface{{Link: netif.Link{Name: "eth10"}}}, "/v1/pluggables": []netif.Pluggable{module, {Interface: "eth9", Type: "SFP", Vendor: "ACME", Part: "T"}}})
+	if got := strings.Join(strings.Fields(show(0, "show interfaces pluggables")), " "); got != "Interface State Type Vendor Part Received Transmitted Temperature Wavelength Serial number eth9 - SFP ACME T - - - - - eth10 warning QSFP28 ACME LR4 -3 -19 dBm -2.5 -2.5 dBm 30 °C - S1" {
+		t.Errorf("got %s", got)
+	}
+	if got := show(80, "show interfaces eth10 pluggables"); !strings.Contains(got, "Received power 2     warning   -19 dBm ") {
+		t.Errorf("got %s", got)
+	}
+}
+
+// TestDamagedZone: a zone that is answered from older contents is not like any other.
+func TestDamagedZone(t *testing.T) {
+	old := dns.Version{Time: time.Now().Add(-2 * time.Hour), SHA256: "0123"}
+	edited := old
+	edited.Edited = []string{"www.example.net. A"}
+	for want, z := range map[string]dns.ZoneStatus{
+		"loaded": {Contents: &old, Loaded: true}, "loaded, old contents": {Contents: &old, Loaded: true, Problem: longText},
+		"edited": {Contents: &edited, Loaded: true}, "edited, old contents": {Contents: &edited, Loaded: true, Problem: longText},
+		"old contents": {Contents: &old, Problem: longText}, "no contents": {Problem: longText},
+	} {
+		z.Name = "example.net"
+		got := atWidths(t, map[string]any{"/v1/dns": dns.Status{Servers: []dns.ServerStatus{{Name: "ns1", State: dns.Answering, Zones: []dns.ZoneStatus{z}}}}})(0, "show dns")
+		if !strings.Contains(got, "  example.net  "+want+"  ") {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+}
+
+// TestKeysCanBeCopied: what somebody pastes elsewhere has no line breaks.
+func TestKeysCanBeCopied(t *testing.T) {
+	key := "ssh-ed25519 " + strings.Repeat("A", 68) + " axion"
+	got := atWidths(t, map[string]any{"/v1/system/backup": []backup.Status{{Name: "repo", Error: longText, PublicKey: key}}})(60, "show system backup repo")
+	if !strings.HasSuffix(got, "  Public key:       "+key+"\n") || !strings.Contains(got, "  Files waiting:    0\n") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+func TestTunnelStates(t *testing.T) {
+	missing := []netif.TunnelSource{{Address: netip.MustParseAddr("192.0.2.1"), Missing: true}}
+	show := atWidths(t, map[string]any{"/v1/wireguard": []netif.TunnelStatus{{Name: "wg0", Up: true, Peers: []netif.PeerStatus{{PublicKey: "A"}}}, {Name: "wg1", Up: true, Sources: missing}, {Name: "wg2", Sources: missing}}})
+	for _, columns := range []int{0, 80} {
+		got := strings.Join(strings.Fields(show(columns, "show wireguard")), " ")
+		for _, want := range []string{"Interface Peer State ", "wg0 A up never ", "wg1 - no source address ", "wg2 - disabled "} {
+			if !strings.Contains(got, want) {
+				t.Errorf("no %q in %s", want, got)
+			}
+		}
+	}
+}
+
+// TestLiveHeading names the sessions that may be below the end of a small terminal.
+func TestLiveHeading(t *testing.T) {
+	show := atWidths(t, map[string]any{"/v1/bgp/sessions": harshSessions("")})
+	for columns, want := range map[int]string{
+		0:  "3 of 5 established\nNot established: 192.0.2.10, 192.0.2.11, 198.51.100.0/24\n\n",
+		50: "\nNot established: 192.0.2.10, 192.0.2.11, 1 more\n\n", 36: "\nNot established: 192.0.2.10, 2 more\n\n", 20: "\nNot established: 3\n\n",
+	} {
+		if got := show(columns, "monitor bgp"); !strings.Contains(got, strings.Replace(want, "3 of 5", "2 of 5", 1)) {
+			t.Errorf("%d columns: no %q in:\n%s", columns, want, got)
+		}
+	}
+	if got := atWidths(t, map[string]any{"/v1/bgp/sessions": harshSessions("")[:1]})(80, "monitor bgp"); strings.Contains(got, "Not established") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// TestLiveWidths: a time that gets longer does not move the columns behind it.
+func TestLiveWidths(t *testing.T) {
+	at := func(d time.Duration) [2]int {
+		show := atWidths(t, map[string]any{"/v1/bgp/sessions": []*bird.Session{{Neighbor: "192.0.2.1", State: established, Since: before(d)}},
+			"/v1/interfaces": []api.Interface{{Link: netif.Link{Name: "eth0", Up: true, LastChange: time.Now().Add(-d)}}}})
+		return [2]int{strings.Index(show(0, "monitor bgp"), "IPv4"), strings.Index(show(0, "monitor interfaces"), "Input")}
+	}
+	if a, b := at(2*time.Hour), at(365*24*time.Hour+23*time.Hour); a != b || a[0] < 0 || a[1] < 0 {
+		t.Errorf("columns at %v and %v", a, b)
+	}
+}
+
+// TestUpdateRates: withdrawn routes are work as well.
+func TestUpdateRates(t *testing.T) {
+	var b strings.Builder
+	s, m := &Shell{Out: &b, plain: true}, newMeter()
+	start := time.Now().Add(-100 * time.Second)
+	m.rate(" 192.0.2.1 in", 0, start)
+	m.rate(" 192.0.2.1 out", 0, start)
+	s.bgpRates(m, []*bird.Session{{Neighbor: "192.0.2.1", State: established, Families: []*bird.Family{
+		{Name: "inet", UpdatesReceived: 20000, WithdrawsReceived: 10000, UpdatesSent: 2000, WithdrawsSent: 1000}, {Name: "inet6", UpdatesReceived: 6000, WithdrawsReceived: 4000, UpdatesSent: 600, WithdrawsSent: 400}}}})
+	f := strings.Fields(strings.Split(b.String(), "\n")[1])
+	in, _ := strconv.Atoi(f[6])
+	out, _ := strconv.Atoi(f[7])
+	if in <= 360 || in > 400 || out <= 36 || out > 40 { // less on a slow machine
+		t.Errorf("%d in, %d out:\n%s", in, out, b.String())
+	}
+}
+
+// TestImportance: nothing stays while something more important goes.
+func TestImportance(t *testing.T) {
+	fields := []field{{name: "Name"}, {name: "Packets", right: true, rank: 3}, {name: "Bytes", right: true, rank: 5}}
+	rows := [][]string{{"abcdefghij", "123456789012", "1 B"}}
+	for limit, want := range map[int][]int{31: {10, 12, 5}, 30: {10, 12, 0}, 24: {10, 12, 0}, 23: {10, 0, 0}} {
+		if got := fit(fields, rows, limit); !slices.Equal(got, want) {
+			t.Errorf("%d columns: %v, want %v", limit, got, want)
+		}
+	}
+}
+
+// TestCacheStates: a connection that is down says what it does.
+func TestCacheStates(t *testing.T) {
+	c := func(name, state string, x *bird.Cache) bird.Connection {
+		return bird.Connection{Kind: bird.RPKI, Name: name, Up: state == "up Established", State: state, RPKI: x}
+	}
+	data := map[string]any{"/v1/system/memory": memguard.Status{}, "/v1/routes/connections": []bird.Connection{c("a", "up Established", &bird.Cache{}), c("b", "start Connecting", &bird.Cache{}),
+		c("c", "up Cache-Error-No-Data-Available", &bird.Cache{Session: "7", IPv4: 1234}), c("d", "down Down", nil), c("e", "down", nil)}}
+	got := strings.Join(strings.Fields(atWidths(t, data)(0, "show rpki")), " ")
+	if want := "a up - 0 0 - b down, connecting - - - - c down, cache error no data available - 1,234 0 - d down - - - - e down - - - -"; !strings.HasSuffix(got, want) {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// TestLineBreaks: a text with lines does not break the line of a list.
+func TestLineBreaks(t *testing.T) {
+	show := atWidths(t, map[string]any{"/v1/config/history": []api.Commit{{ID: 1, User: "jo", Comment: "one\ntwo\tthree"}}})
+	for _, columns := range []int{0, 120} {
+		if got := show(columns, "show system commit"); !strings.HasSuffix(got, "  -     jo    one two three\n") || strings.Count(got, "\n") != 2 {
+			t.Errorf("got: %q", got)
+		}
+	}
+}
+
+func TestRenewalFailed(t *testing.T) {
+	show := atWidths(t, map[string]any{"/v1/system/certificates": []certs.Status{{Name: "web", Valid: true, Error: longText, NotAfter: time.Now()}, {Name: "www", Valid: true, NotAfter: time.Now()}}})
+	if got := show(0, "show system certificates"); !strings.Contains(got, "web          valid, renewal failed  ") || !strings.Contains(got, "www          valid                  ") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// TestGreeting counts the problems if they are too many for it.
+func TestGreeting(t *testing.T) {
+	d := dashboard{}
+	for range 6 {
+		d.sessions = append(d.sessions, &bird.Session{Neighbor: "192.0.2.1", State: "Active", Since: before(time.Hour)})
+	}
+	if got := d.brief(&Shell{plain: true}); !strings.Contains(got, "  ! 6 problems\n") || strings.Count(got, "! ") != 5 {
+		t.Errorf("got:\n%s", got)
+	}
+	d.sessions = d.sessions[:4]
+	if got := d.brief(&Shell{plain: true}); strings.Contains(got, "problems") || strings.Count(got, "! ") != 4 {
+		t.Errorf("got:\n%s", got)
 	}
 }
 

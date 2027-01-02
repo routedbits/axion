@@ -116,9 +116,6 @@ func pad(text string, columns int) string {
 	return text + strings.Repeat(" ", max(0, columns-width(text)))
 }
 
-// amounts are numbers that were written for people.
-type amounts string
-
 const barGlyphs = "▏▎▍▌▋▊▉█"
 
 // bar draws a horizontal bar that is filled to a share from 0 to 1.

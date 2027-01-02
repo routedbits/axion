@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -188,13 +189,27 @@ func TestDrawing(t *testing.T) {
 	}
 	var b strings.Builder
 	s.Out = &b
-	s.table(func(row func(...any)) {
-		row("Name", "Count", "Text")
-		row(s.paint(green, "a"), 5, "x")
-		row("b", 12345, "y")
-	})
+	s.list([]field{{name: "Name"}, {name: "Count", right: true}, {name: "Text"}}, [][]string{{s.paint(green, "a"), "5", "x"}, {"b", "12345", "y"}})
 	if got, want := b.String(), "Name  Count  Text\n\x1b[32ma\x1b[0m         5  x\nb     12345  y\n"; got != want {
-		t.Errorf("table\n%q\n%q", got, want)
+		t.Errorf("list\n%q\n%q", got, want)
+	}
+}
+
+func TestSorted(t *testing.T) {
+	var b strings.Builder
+	s := &Shell{Out: &b}
+	s.sorted([]field{{name: "Address"}, {name: "Instance"}}, [][]string{{"2001:db8::1", "default"}, {"192.0.2.10", "blue"}, {"192.0.2.9", "default"}, {"192.0.2.10", "default"}})
+	if got, want := strings.Join(strings.Fields(b.String()), " "), "Address Instance 192.0.2.9 default 192.0.2.10 default 192.0.2.10 blue 2001:db8::1 default"; got != want {
+		t.Errorf("got %q", got)
+	}
+	names := []string{"default", "", "a2", "eth0", "eth1.100", "eth2", "eth10", "eth10.100", "eth10.1000", "eth10a", "wg0"}
+	got := slices.Clone(names)
+	slices.Reverse(got)
+	if slices.SortFunc(got, compareCells); !slices.Equal(got, names) {
+		t.Errorf("got %q", got)
+	}
+	if compareCells("02:00:00:00:00:9a", "02:00:00:00:00:10") <= 0 {
+		t.Error("MAC addresses are not in order")
 	}
 }
 

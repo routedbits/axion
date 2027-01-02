@@ -1,16 +1,17 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
 	"net/netip"
-	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/maintenance"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 var (
@@ -100,30 +101,23 @@ func maintained(w maintenance.Work) string {
 	return name + ", " + phase
 }
 
+// maintenanceFields are the columns of the sessions of something in maintenance.
+var maintenanceFields = []field{
+	{name: "  Neighbor"}, instance, {name: "State"}, {name: "Active", right: true}, {name: "Advertised", right: true, rank: 5},
+	{name: "Input", right: true, rank: 4}, {name: "Output", right: true, rank: 4}, {name: "Interface", rank: 1},
+}
+
 func (s *Shell) maintenance(m maintenance.Status) {
 	s.printf("%s\n", maintained(m.Work))
-	until := ""
-	if !m.Until.IsZero() {
-		until = m.Until.Local().Format(time.DateTime)
-	}
-	s.facts([][2]string{{"Since", m.Since.Local().Format(time.DateTime) + ", " + duration(time.Since(m.Since))}, {"Until", until}, {"Text", m.Text}})
+	s.facts([][2]string{{"Since", utc(m.Since) + ", " + since(m.Since)}, {"Until", utc(m.Until)}, {"Text", m.Text}})
 	if len(m.Sessions) > 0 {
-		s.table(func(row func(...any)) {
-			row("  Neighbor", "Instance", "State", "Active", optional(3, "Advertised"), optional(2, "Interface"), optional(1, "Input"), optional(1, "Output"))
-			for _, x := range m.Sessions {
-				in, out, name, instance := "-", "-", x.Interface, x.Instance
-				if r := x.Rates; r != nil {
-					in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
-				}
-				if name == "" {
-					name = "-"
-				}
-				if instance == "" {
-					instance = "default"
-				}
-				row("  "+x.Neighbor, instance, x.State, x.Active, x.Advertised, name, in, out)
+		s.sorted(maintenanceFields, each(m.Sessions, func(x maintenance.Session) []string {
+			in, out := none, none
+			if r := x.Rates; r != nil {
+				in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
 			}
-		})
+			return []string{"  " + x.Neighbor, cmp.Or(x.Instance, vrf.Default), x.State, count(x.Active), count(x.Advertised), in, out, cmp.Or(x.Interface, none)}
+		}))
 	}
 	for _, k := range m.Kept {
 		name := k.Neighbor

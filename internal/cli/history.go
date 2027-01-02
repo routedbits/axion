@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,11 +36,9 @@ func showCommits(s *Shell, ctx context.Context, args []string) error {
 	}
 	if len(args) == 0 {
 		return s.show(l, func() {
-			s.table(func(row func(...any)) {
-				for _, c := range l {
-					row(c.ID, c.Time.Format(time.DateTime), c.User, c.Comment)
-				}
-			})
+			s.list([]field{{name: "Commit", right: true}, {name: "Time", rank: 2}, {name: "User"}, {name: "Comment", rank: 1, shorten: cutEnd}}, each(l, func(c api.Commit) []string {
+				return []string{strconv.Itoa(c.ID), utc(c.Time), cmp.Or(c.User, none), cmp.Or(c.Comment, none)}
+			}))
 		})
 	}
 	id, err := strconv.Atoi(args[0])
@@ -47,7 +46,7 @@ func showCommits(s *Shell, ctx context.Context, args []string) error {
 		return errors.New("usage: show system commit [<number>]")
 	}
 	if id < 0 || id >= len(l) {
-		return fmt.Errorf("there is no commit %d, see: show system commit", id)
+		return fmt.Errorf("there is no commit %d", id)
 	}
 	d := Difference{Commit: &l[id], From: strconv.Itoa(id + 1), To: strconv.Itoa(id)}
 	oldest := id == len(l)-1
@@ -59,7 +58,7 @@ func showCommits(s *Shell, ctx context.Context, args []string) error {
 		d.From = ""
 	}
 	return s.show(d, func() {
-		s.printf("Commit %d, %s by %s\n", id, d.Commit.Time.Format(time.DateTime), d.Commit.User)
+		s.printf("Commit %d, %s by %s\n", id, utc(d.Commit.Time), d.Commit.User)
 		if d.Commit.Comment != "" {
 			s.printf("%s\n", d.Commit.Comment)
 		}
@@ -138,39 +137,28 @@ func completeRollback(s *Shell, ctx context.Context, args []string) []config.Can
 	return nil
 }
 
-func showBackup(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]backup.Status](ctx, s.Client, "/v1/system/backup", nil)
-	if err != nil {
-		return err
+func showBackup() *command {
+	state := func(s *Shell, b backup.Status) string {
+		switch {
+		case b.Error != "":
+			return s.paint(red, "failed")
+		case b.Waiting+b.WaitingFiles > 0:
+			return "waiting"
+		}
+		return s.paint(green, "up to date")
 	}
-	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Backup", "State", "Pushed", optional(3, "Commit"), optional(2, "Branch"), optional(1, "Directory"), "Repository")
-			for _, b := range l {
-				state, pushed, commit := s.paint(green, "up to date"), "-", "-"
-				switch {
-				case b.Error != "":
-					state = s.paint(red, "failed")
-				case b.Waiting+b.WaitingFiles > 0:
-					state = "waiting"
-				}
-				if !b.Pushed.IsZero() {
-					pushed, commit = b.Pushed.Format(time.DateTime), b.Commit[:min(12, len(b.Commit))]
-				}
-				row(b.Name, state, pushed, commit, b.Branch, b.Directory, b.URL)
+	return entries(command{name: "backup", help: "Copies of the configuration in git repositories; one of them with its key and last error"}, "/v1/system/backup", func(b backup.Status) string { return b.Name },
+		func(s *Shell, l []backup.Status) {
+			s.sorted([]field{{name: "Backup"}, {name: "State"}, {name: "Pushed", rank: 4}, {name: "Repository", rank: 1, shorten: cutEnd}, {name: "Branch", rank: 5}, {name: "Directory", rank: 5}, {name: "Commit", rank: 6}}, each(l, func(b backup.Status) []string {
+				return []string{b.Name, state(s, b), cmp.Or(utc(b.Pushed), none), b.URL, cmp.Or(b.Branch, none), cmp.Or(b.Directory, none), cmp.Or(b.Commit, none)}
+			}))
+		}, func(s *Shell, b backup.Status) {
+			s.facts([][2]string{{"State", state(s, b)}, {"Repository", b.URL}, {"Branch", b.Branch}, {"Directory", b.Directory}, {"Pushed", utc(b.Pushed)}, {"Commit", b.Commit},
+				{"Commits waiting", strconv.Itoa(b.Waiting)}, {"Files waiting", strconv.Itoa(b.WaitingFiles)}, {"Last error", b.Error}, {"Next attempt", utc(b.NextAttempt)}})
+			if b.PublicKey != "" { // on one line on any terminal, as people copy it
+				s.printf("  Public key:%s%s\n", strings.Repeat(" ", width("Commits waiting")-width("Public key")+gap), b.PublicKey)
 			}
 		})
-		for _, b := range l {
-			if b.PublicKey != "" {
-				s.printf("\n%s: key of this backup, allow it to write to the repository:\n%s\n", b.Name, b.PublicKey)
-			}
-			if b.Error != "" {
-				s.printf("\n")
-				s.paragraph(fmt.Sprintf("%s: %s", b.Name, b.Error))
-				s.printf("Next attempt at %s.\n", b.NextAttempt.Format(time.DateTime))
-			}
-		}
-	})
 }
 
 func pushBackup(s *Shell, ctx context.Context, args []string) error {
@@ -184,7 +172,7 @@ func pushBackup(s *Shell, ctx context.Context, args []string) error {
 	if err := s.Client.Do(ctx, http.MethodPost, "/v1/system/backup/"+url.PathEscape(args[0])+"/push", q, nil, nil); err != nil {
 		return err
 	}
-	s.printf("Started. See: show system backup\n")
+	s.printf("Started.\n")
 	return nil
 }
 

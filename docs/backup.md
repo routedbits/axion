@@ -115,7 +115,7 @@ not use `adopt` before, as it removes the other zones from the branch.
 With **ssh** the router logs in with a key and needs no password. It makes one by itself:
 
 1. Configure the backup with an address for ssh, and commit.
-2. `show system backup` prints the public key.
+2. `show system backup <name>` prints the public key.
 3. Allow it to read and write, on GitHub under *Settings, Deploy keys*, with
    *Allow write access*.
 

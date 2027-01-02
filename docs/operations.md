@@ -179,7 +179,7 @@ could confirm it.
 ```
 monitor                         everything on one screen
 monitor interfaces              bandwidth
-monitor bgp                     sessions, routes, updates per second
+monitor bgp                     sessions, which are not established, updates per second
 monitor firewall                packets per second and term
 show system                     version, memory, CPU
 show system hardware            manufacturer, model, firmware, network cards
@@ -245,7 +245,7 @@ Hop  Address       Name                  AS     Flows  Lossy  Sent  Lost   Loss
   1  198.51.100.1  gw.provider.example   64500      6      2   360    19   5.3%
   2  198.51.100.9  ae1.provider.example  64500      4      0   240     0   0.0%
   2  198.51.100.5  ae2.provider.example  64500      2      2   120    19  15.8%
-  3  no answer                                      6      2   360    19   5.3%
+  3  no answer     -                     -          6      2   360    19   5.3%
 ```
 
 * First it looks for the hops of each flow, which takes half a second for each, and longer if
@@ -254,7 +254,7 @@ Hop  Address       Name                  AS     Flows  Lossy  Sent  Lost   Loss
 * `Lost` are packets to the destination that got no answer within a second. At the hops, it is
   the sum of the flows that go through them, and `Lossy` is how many of these flows have lost
   any. Whether a hop itself answers does not count.
-* `Reported` appears if a router has refused packets to the destination, with its reason.
+* The column `Note` appears if a router has refused packets to the destination, with its reason.
 * If all flows through one hop have loss and the others do not, the fault is likely there, on the
   link to it or behind it. A bad member of a bundle has no address of its own: then only some of
   the flows through the same hops have loss.
@@ -620,14 +620,12 @@ published with the image (`axion-<version>.sha256`):
 ```
 admin@edge1> request system software add https://example.net/axion.img sha256 <checksum>
 admin@edge1> show system software
-Slot  Version  Built                State
-a     1.4      2026-11-02 10:12:44  running, default
-b     1.5      2026-12-30 03:32:10  next boot
-
-SHA-256 of the images, as sha256sum prints it for the file:
-a  5f0c...
-b  91ae...
+Slot  State             Version  Built                    SHA-256
+a     running, default  1.4      2026-11-02 10:12:44 UTC  5f0c7f2be91d…
+b     next boot         1.5      2026-12-30 03:32:10 UTC  91ae0417c6b8…
 ```
+
+`show system software b` has the whole checksum, as sha256sum prints it for the file.
 
 * With `sha256`, an image with any other checksum is refused.
 * `show system software` reads both slots each time, the running one too, and
@@ -643,6 +641,7 @@ the machine is back in the old version after the next start.
 ```
 show system version                     what runs: axion, BIRD, kernel, image
 show system software                    versions and checksums in both slots
+show system software b                  one of them, and what is wrong with it
 request system software rollback        boot the other one next time
 ```
 

@@ -291,14 +291,15 @@ firewall {
 
 ```
 admin@edge1> show firewall forward
-LIMITS (forward)
-  Term                Action       Packets     Bytes
-  server              next-term     81,230  97.1 MiB
-    over 10.00 Mbps   discard        2,408   3.3 MiB
-  customer            accept     1,234,567   1.5 GiB
-    over 100.00 Mbps  discard            0       0 B
-  (default)           accept     2,345,678   2.9 GiB
+Tracked connections: 812 of 262,144
+
+Filter  Term       Action                       Packets     Bytes  Excess packets
+LIMITS  server     next-term up to 10.00 Mbps    81,230  97.1 MiB           2,408
+LIMITS  customer   accept up to 100.00 Mbps   1,234,567   1.5 GiB               0
+LIMITS  (default)  accept                     2,345,678   2.9 GiB               -
 ```
+
+`Excess` is what was over the rate and dropped.
 
 ### Through a WireGuard tunnel
 

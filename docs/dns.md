@@ -84,10 +84,13 @@ axion> show dns
 ns1, answering for 3d4h
   Addresses:  198.51.100.1 2001:db8:1::1
 
-  Zone                     State        Changed     Signed until  SHA-256
-  100.51.198.in-addr.arpa  loaded       3d4h ago    not signed    0d1f83bc2f0a
-  example.net              loaded       12m5s ago   2027-01-15    4f9d6a0e77c1
+  Zone                     State   Changed    Signed until  SHA-256
+  100.51.198.in-addr.arpa  loaded  3d4h ago   not signed    0d1f83bc2f0a…
+  example.net              loaded  12m5s ago  2027-01-15    4f9d6a0e77c1…
 ```
+
+`show dns zone ns1 example.net` tells more about one of them, such as its whole checksum and its
+last problem.
 
 The checksum is that of the text as you have sent it, so it is the same on all routers
 with the same contents. The serial number in the SOA record does not matter to the router.
@@ -100,8 +103,8 @@ axion> show dns contents ns1 example.net version 1
 axion> request dns rollback ns1 example.net
 ```
 
-A file that is damaged on the disk does not count: the router uses the version before, and
-`show dns` says so. Sending the contents again repairs that.
+A file that is damaged on the disk does not count: the router uses the version before, `show dns`
+has the state `loaded, old contents`, and `show dns zone` the reason. Sending the contents again repairs that.
 
 Contents belong to the name of the server. If you rename it, it has none until you send
 them again, and its address is not announced meanwhile.
@@ -133,14 +136,13 @@ axion> request dns record delete ns1 example.net old A
   history keeps the last contents that were sent as a whole, unless the 16 MB are full.
 * Only this router changes. Do the same on the others that answer for the zone.
 
-Until somebody sends the whole zone again, `show dns` has the state `edited` and what was
-changed, and the checksum is another one than that of the text that was sent:
+Until somebody sends the whole zone again, `show dns` has the state `edited`, and the checksum
+is another one than that of the text that was sent. `show dns zone ns1 example.net` has what was
+changed, next to `Changed here`:
 
 ```
-  Zone                     State        Changed     Signed until  SHA-256
-  example.net              edited       20s ago     2027-01-15    91c07be21d3f
-
-  example.net: changed here since it was sent: example.net. MX, www.example.net. AAAA
+  Zone         State   Changed  Signed until  SHA-256
+  example.net  edited  20s ago  2027-01-15    91c07be21d3f…
 ```
 
 **The next whole zone replaces all of these changes**, also if it is the same as the last
