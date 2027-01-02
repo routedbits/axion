@@ -1,7 +1,20 @@
 # Dynamic DNS
 
-A name in DNS that follows the addresses of an interface. This helps if the provider of your
-line changes them, for example for the other ends of WireGuard tunnels:
+The router can update a DNS name with the current addresses of an interface. Use this if your
+provider assigns changing addresses, for example for the remote ends of WireGuard tunnels. All
+statements are in the [reference](reference/configuration.md#system).
+
+* [Updates at Cloudflare](#updates-at-cloudflare): with an API token
+* [Updates to your own DNS server](#updates-to-your-own-dns-server): RFC 2136 with a TSIG key
+* [Verification](#verification): state, immediate update
+* [Address selection](#address-selection): which address is published
+* [Record ownership](#record-ownership): records that the router does not change
+* [Limitations](#limitations): NAT
+
+## Updates at Cloudflare
+
+Create a token in the Cloudflare dashboard under *My Profile, API Tokens*. It needs the permissions
+*Zone / Zone / Read* and *Zone / DNS / Edit*, restricted to this zone:
 
 ```axion
 interfaces {
@@ -30,53 +43,12 @@ system {
 }
 ```
 
-For domains at Cloudflare, create the token there under *My Profile, API Tokens* with the
-permissions *Zone / Zone / Read* and *Zone / DNS / Edit*, for this zone only. Domains on a
-DNS server of your own work [with a key](#a-dns-server-of-your-own).
-[Certificates](certificates.md#without-port-80) can use the same `dns-provider`.
-All statements are in the [reference](reference/configuration.md#system).
+The router creates records without the Cloudflare proxy. With the proxy, the name would resolve to
+Cloudflare instead of the router, which does not work for tunnels.
 
-* The name gets one IPv4 and one IPv6 address, or only one of them with `family`. If there are
-  several, static ones come first. The name keeps its address while that is there.
-* If the provider of the line changes the prefix without a word, the old address stays for a
-  while, but is no longer renewed. After two hours or a little more, the name moves to the new one.
-  `request system dynamic-dns update <name>` does it at once.
-* Addresses that only work in a local network are left out, unless there is `allow-private`.
-  So are link-local and temporary ones.
-* The interface can be in any [routing instance](vrf.md). The requests to the provider use the
-  management instance, or the default one.
-* A change arrives at the provider within seconds. Others remember the old address for `ttl`
-  seconds, 60 by default.
-* Every six hours the router compares the records with the provider. After an error it tries
-  again after a minute, then less and less often.
+## Updates to your own DNS server
 
-```
-show system dynamic-dns                             all names: state, addresses, last change
-show system dynamic-dns <name>                      one of them, with its last error
-request system dynamic-dns update <name>            choose the best address and compare now
-request system dynamic-dns update <name> adopt      and replace records of others
-```
-
-## What the router leaves alone
-
-The router writes `axion` and its `host-name` into the comment of its records, or next to them on
-a DNS server of your own, so each router
-needs a `host-name` of its own. An address record of this name without this comment is from
-somebody else: the router reports it and leaves the records of this kind, A or AAAA, as they
-are until you allow it with `adopt`. This is also so after the `host-name` has changed.
-
-The router makes records without Cloudflare's proxy, and `adopt` turns it off: with it, the name
-leads to Cloudflare and not to the router, which does not work for tunnels. If you turn it on
-later, it stays on. A CNAME of this name must go before, `adopt` does not touch it.
-
-**Records stay** if the interface has no address for a while, and also if you remove the
-statement, or a family from it. Delete them at the provider then: the address may belong to
-somebody else one day, who would get what is meant for you.
-
-## A DNS server of your own
-
-BIND, Knot and others accept updates that are signed with a key (RFC 2136, TSIG).
-This works for [certificates](certificates.md#without-port-80) too:
+BIND, Knot DNS, and other servers accept updates that are signed with a key (RFC 2136, TSIG):
 
 ```axion
 interfaces {
@@ -102,22 +74,66 @@ system {
 }
 ```
 
-* `server` is the primary server of the zone, reached over TCP. The router finds the zone by
-  itself.
-* `tsig-keygen edge1` of BIND and `keymgr -t edge1` of Knot make a key. The algorithm is
-  `hmac-sha256` unless `algorithm` says otherwise; `hmac-sha384` and `hmac-sha512` work too.
-* **Allow the key only what it needs:** the types A, AAAA and TXT of this name, and TXT of
-  `_acme-challenge` below it for certificates. In BIND this is an `update-policy`, in Knot an
-  `acl` with `update-owner` and `update-type`.
-* The key proves who changes something and that answers are from the server. It does not
-  encrypt: whoever can listen sees the names and addresses.
+* `server` is the primary server of the zone. The router connects to it over TCP and determines the
+  zone automatically.
+* Generate a key with `tsig-keygen edge1` (BIND) or `keymgr -t edge1` (Knot DNS). The default
+  `algorithm` is `hmac-sha256`. `hmac-sha384` and `hmac-sha512` are also supported.
+* **Restrict the permissions of the key** to the types A, AAAA, and TXT of this name, and for
+  certificates to TXT of `_acme-challenge` below it. Use an `update-policy` in BIND, or an `acl`
+  with `update-owner` and `update-type` in Knot DNS.
+* The key authenticates updates and responses, but does not encrypt them.
 * The clocks of the router and the server must not differ by more than five minutes.
 
-Records in DNS have no comments. Instead, a TXT record of the same name says whose address it
-is, such as `axion edge1 A 192.0.2.1`. Delete it together with the address.
+[Certificates](certificates.md#acme-with-a-dns-challenge) can use the same `dns-provider`, with
+both methods.
 
-## Behind NAT
+## Verification
 
-The router publishes addresses that it has itself. Behind the NAT of somebody else it does not
-know the public one, and it asks nobody on the internet for it. IPv6 works there, with
-`family inet6`.
+```
+show system dynamic-dns                          all names: state, addresses, last change
+show system dynamic-dns <name>                   one name, with its last error
+request system dynamic-dns update <name>         select the address and update now
+request system dynamic-dns update <name> adopt   also replace records of others
+```
+
+* A change reaches the provider within seconds. Resolvers keep the old address for up to `ttl`
+  seconds, 60 by default.
+* The router compares the records with the provider every six hours. After an error, it tries again
+  after a minute, and then at increasing intervals.
+
+## Address selection
+
+* The name receives one IPv4 and one IPv6 address, or only one of them with `family`.
+* If the interface has several addresses, static addresses are preferred. The name keeps its
+  address as long as it exists.
+* Private addresses are ignored unless `allow-private` is set. Link-local and temporary addresses
+  are always ignored.
+* If the provider changes the IPv6 prefix without withdrawing the old one, the old address remains
+  on the interface but is no longer renewed. The name changes to the new address after about two
+  hours. To change it immediately, use `request system dynamic-dns update <name>`.
+* The interface can be in any [routing instance](vrf.md). Connections to the provider use the
+  management instance, or the default instance if there is none.
+
+## Record ownership
+
+The router marks its records with `axion` and its `host-name`, in the comment of the record, or in
+a TXT record of the same name on your own DNS server, such as `axion edge1 A 192.0.2.1`. Each
+router therefore needs a unique `host-name`.
+
+* If an address record of this name has no such mark, the router reports it, and does not change
+  records of this type (A or AAAA) until you allow it with `adopt`. This also applies after you
+  change the `host-name`.
+* `adopt` disables the Cloudflare proxy for the record. If you enable the proxy later, it stays
+  enabled.
+* A CNAME record of this name must be deleted manually. `adopt` does not replace it.
+
+**Records are not deleted** if the interface temporarily has no address, or if you remove the
+statement or one of its address families. In this case, delete the records at the provider,
+together with the TXT record on your own DNS server. Otherwise, traffic for the name can reach
+someone else when the provider assigns the address again.
+
+## Limitations
+
+The router publishes the addresses of its own interface. Behind the NAT of another device, it does
+not know the public IPv4 address, and does not query external services for it. In this case, use
+`family inet6`, which works without NAT.

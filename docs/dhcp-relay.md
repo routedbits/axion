@@ -1,7 +1,8 @@
 # DHCP relay
 
-Hosts ask for an address with messages that no router passes on. A relay does, to DHCP
-servers on other networks:
+Hosts request addresses with messages that are not routed. A DHCP relay forwards them to DHCP
+servers on other networks, for IPv4 and IPv6. The router itself is not a DHCP server. All
+statements are in the [reference](reference/configuration.md#protocols).
 
 ```axion
 interfaces {
@@ -28,25 +29,40 @@ protocols {
 }
 ```
 
-* It works on `ethN`, `bondN`, `bridgeN`, `l2tpN`, `vxlanN` and their units. With a tunnel or a
-  bridge, hosts at the other ends can ask the servers, too.
-* All servers are asked. Those with an IPv4 address get DHCPv4, the others DHCPv6.
-* The server needs a route back to the address of the interface, and learns from it which
-  network the host is in. It is the first one of each family.
-* The server also gets the name of the interface: option 82, or the Interface-ID of DHCPv6.
-* Servers in another [routing instance](vrf.md) need `routing-instance` and a
-  `local-address` there. For IPv4, the server must then know the link selection of RFC 3527.
-* Only hosts on the cable are served. Messages that went through another relay are dropped,
-  and so are those of switches that add option 82 (DHCP snooping).
-* Answers count only if they come from the address that was asked. If they arrive on an
-  interface with a relay, the route to the server has to lead there.
-* Questions for the leases of others are not passed on, and neither is the registration of
-  IPv6 addresses (RFC 9686).
-* Hosts with an IPv4 address renew it at the server directly, so they need a route there.
-  Without one, they ask through the relay again shortly before the address expires.
-* If several interfaces have the same `local-address`, the server must repeat option 82 in
-  its answers. Most do.
-* With DHCPv6, prefixes can be delegated too, but the router adds no route for them.
-* `show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count messages.
-* If you write an [input filter](firewall.md) that discards by default, accept UDP to the
-  ports 67 and 547.
+The router forwards each request to all configured servers: DHCPv4 to those with an IPv4 address,
+and DHCPv6 to those with an IPv6 address.
+
+Configure the servers as follows:
+
+* The server needs a route back to the address of the interface. This is the first address of each
+  family, and identifies the network of the host.
+* The server also receives the interface name, as option 82 in DHCPv4 and as Interface-ID in
+  DHCPv6.
+
+## Verification
+
+`show dhcp relay` and the metric `axion_dhcp_relay_messages_total` count the relayed messages.
+
+If hosts do not get an address:
+
+| Check | Reason |
+|---|---|
+| `input` filter | A filter that discards by default must accept UDP to the ports 67 and 547 |
+| Route from the server | The server replies to the address of the interface where the request arrived |
+| Route to the server | Replies are only accepted from the configured server address. If they arrive on an interface with a relay, the route to the server must lead through this interface |
+| Other relays | Messages that passed another relay are dropped, and so are messages of switches that add option 82 (DHCP snooping) |
+
+## Options and limitations
+
+* **Interfaces:** `ethN`, `bondN`, `bridgeN`, `l2tpN`, `vxlanN`, and their units. With a tunnel or
+  a bridge, hosts at the remote ends can also reach the servers.
+* **Servers in another routing instance** (see [VRF](vrf.md)) require `routing-instance` and a
+  `local-address` in that instance. For IPv4, the server must support the link selection of RFC
+  3527.
+* **Renewals:** IPv4 hosts renew their lease directly at the server, so they need a route to it.
+  Without one, they use the relay again shortly before the lease expires.
+* **Several interfaces with the same `local-address`** require a server that returns option 82 in
+  its replies. Most servers do.
+* **Prefix delegation:** DHCPv6 can delegate prefixes, but the router does not add routes for them.
+* **Blocked messages:** queries for the leases of other hosts, and the registration of IPv6
+  addresses (RFC 9686), are not forwarded.

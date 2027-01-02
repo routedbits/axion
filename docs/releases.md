@@ -1,11 +1,13 @@
 # Release notes
 
-`show system version` tells which version a router runs, and `help releases` shows the notes
-of that version. Those of all versions are on the *Releases* page of the project on GitHub.
+`show system version` displays the version of a router, and `help releases` the notes of this
+version. The notes of all versions are on the [releases
+page](https://github.com/routedbits/axion/releases) of the project.
 
-Versions are `MAJOR.MINOR.PATCH`. Until 1.0, a new minor version may change the
-configuration, commands, API or metrics; the notes then say what you have to do. A patch
-version only fixes something. From 1.0 on, only a new major version may break anything.
+Versions are numbered `MAJOR.MINOR.PATCH`. Before version 1.0, a new minor version can change the
+configuration, commands, API, or metrics. Its release notes then describe the required steps. A
+patch version only contains fixes. From version 1.0, only a new major version can contain
+incompatible changes.
 
 ## This version
 

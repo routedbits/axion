@@ -1,7 +1,16 @@
 # Static routes
 
-IPv4 and IPv6 routes are in the same place; the prefix tells which one it is.
-All statements are in the [reference](reference/configuration.md#routing-options).
+Static routes for IPv4 and IPv6, backup routes, and gateway checks. All statements are in the
+[reference](reference/configuration.md#routing-options).
+
+* [Basic configuration](#basic-configuration): next hops, interfaces, discard routes
+* [Backup routes](#backup-routes): use a second gateway if the first one fails
+* [Gateway checks](#gateway-checks): detect a failed gateway with pings
+* [Verification](#verification): commands and their output
+
+## Basic configuration
+
+IPv4 and IPv6 routes are configured in the same place:
 
 ```axion
 interfaces {
@@ -38,7 +47,7 @@ routing-options {
 }
 ```
 
-The same as commands:
+The default routes as `set` commands:
 
 ```
 set routing-options static 0.0.0.0/0 next-hop 192.0.2.1
@@ -46,27 +55,28 @@ set routing-options static ::/0 next-hop fe80::1
 set routing-options static ::/0 interface eth0
 ```
 
-| Statement | |
+| Statement | Meaning |
 |---|---|
-| `next-hop` | The gateway. Several share the traffic |
-| `interface` | Needed for gateways that start with `fe80:`. Without a `next-hop`, everything goes into the interface, as for a tunnel: `10.99.0.0/16 { interface wg0; }` |
-| `discard` | Drop the packets silently |
-| `reject` | Drop them and tell the sender |
+| `next-hop` | Gateway. With several, traffic is shared between them |
+| `interface` | Outgoing interface. Required for link-local gateways (`fe80::/10`). Without a `next-hop`, all packets are sent into the interface, as for a tunnel: `10.99.0.0/16 { interface wg0; }` |
+| `discard` | Drop packets silently |
+| `reject` | Drop packets, and send an error to the sender |
 
-* A route is only used while its interface is up and has a link. The router does not notice
-  a gateway that stops answering behind a link that stays up, for example behind a switch
-  or the bridge of a hypervisor, unless there is a [check](#check-the-gateway).
-* Routes of a VRF are below `routing-instances <name> routing-options static`, see
-  [Routing instances](vrf.md).
-* A default route from DHCP or router advertisements needs no static one, see
-  [Addresses](addresses.md#addresses-from-the-provider).
-* BGP announces static routes only if an export policy accepts them:
-  `from protocol static`, see [Policy](policy.md).
+* A route is active while its interface is up and has a link. If a gateway fails behind a link that
+  stays up, for example behind a switch or the bridge of a hypervisor, the route remains active
+  unless it has a [gateway check](#gateway-checks).
+* Static routes of a VRF are configured under `routing-instances <name> routing-options static`,
+  see [Routing instances](vrf.md).
+* A default route from DHCP or router advertisements does not need a static route, see [Dynamic
+  addresses](addresses.md#dynamic-addresses).
+* BGP only advertises static routes that an export policy accepts, for example with
+  `from protocol static`, see [Routing policy](policy.md).
 
 ## Backup routes
 
-A `backup` takes over while there is no other route to the prefix, and steps back when there
-is one again. The lowest number comes first, from 1 to 4:
+A `backup` becomes active while there is no other route to the prefix. Backups are numbered from 1
+to 4, and the lowest number has the highest priority. This default route uses a second gateway, and
+rejects packets if neither is available:
 
 ```axion
 interfaces {
@@ -96,20 +106,18 @@ routing-options {
 }
 ```
 
-* A backup has the same statements as the route itself.
-* "No other route" includes those from BGP, DHCP and router advertisements. So a prefix with
-  only a `backup` is a static route for the time when BGP does not deliver one:
-  `0.0.0.0/0 { backup 1 { next-hop 198.51.100.1; } }`. During
-  [maintenance](maintenance-mode.md), it takes over once the sessions are
-  closed, and not before.
-* For a policy, a backup in use is a static route too: `from protocol static` accepts it.
-* `show route` lists backups that wait, with a low preference and without the mark of a route
-  in use.
+* A backup accepts the same statements as the route itself.
+* "No other route" includes routes from BGP, DHCP, and router advertisements. A prefix with only a
+  `backup` is therefore a fallback for a route from BGP:
+  `0.0.0.0/0 { backup 1 { next-hop 198.51.100.1; } }`. In [maintenance mode](maintenance-mode.md),
+  such a backup becomes active when the sessions are closed, not before.
+* For policies, an active backup is a static route: `from protocol static` matches it.
+* `show route` lists inactive backups with a low preference and without the mark `*`.
 
-## Check the gateway
+## Gateway checks
 
-In a virtual machine, the link stays up when the cable of the host is unplugged or the gateway
-fails. A `check` notices that with pings. Here, both ways to the internet have one:
+In a virtual machine, the link stays up if the cable of the host is disconnected or the gateway
+fails. A `check` detects this with pings. In this example, both gateways are checked:
 
 ```axion
 interfaces {
@@ -142,17 +150,23 @@ routing-options {
 }
 ```
 
-* One ping per second. After 3 without an answer, the route is avoided; after 10 answers in a
-  row, it is used again. `interval`, `failures` and `successes` change that.
-* A route that is avoided stays as a last resort behind all others. If nobody answers, the
-  first one is used. So a gateway that ignores pings does no harm as long as it has no backup.
-* Of several `next-hop`, only those that answer are used.
-* If your `input` filter discards by default, it must accept `icmp` and `icmpv6`, or
-  `state established`. Otherwise the answers do not arrive.
-* After a restart, gateways count as reachable until the first pings are lost.
+| Statement | Default | Meaning |
+|---|---|---|
+| `interval` | 1 | Seconds between pings |
+| `failures` | 3 | Consecutive lost pings until the route is avoided |
+| `successes` | 10 | Consecutive replies until the route is used again |
+| `address` | the next hop | Host behind the gateway to ping instead |
 
-If the gateway answers but the internet behind it is gone, ping a host there instead. It needs a
-route of its own through the same gateway, so that the pings do not take the backup:
+* An avoided route remains as a last resort behind all others. If no gateway responds, the first
+  route is used. A gateway that does not answer pings therefore causes no harm if there is no
+  backup.
+* If a route has several next hops, only those that respond are used.
+* An [input filter](firewall.md) that discards by default must accept `icmp` and `icmpv6`, or
+  `state established`. Otherwise, the replies are lost.
+* After a restart, gateways are considered reachable until the first pings are lost.
+
+To detect a failure behind the gateway, ping a host on the internet. This host needs its own route
+through the same gateway, so that the pings do not follow the backup:
 
 ```axion
 interfaces {
@@ -164,14 +178,14 @@ interfaces {
 }
 routing-options {
     static {
-        1.1.1.1/32 {
+        203.0.113.53/32 {
             next-hop 192.0.2.1;
         }
         0.0.0.0/0 {
             next-hop 192.0.2.1;
             check {
                 enable;
-                address 1.1.1.1;
+                address 203.0.113.53;
             }
             backup 1 {
                 next-hop 192.0.2.2;
@@ -181,14 +195,28 @@ routing-options {
 }
 ```
 
-The router itself and everybody behind it then reach 1.1.1.1 only through this gateway.
+The router and all hosts behind it then reach 203.0.113.53 only through this gateway.
 
-## Displays
+## Verification
 
 ```
-show route                      IPv4
-show route inet6                IPv6
-show route checks               whether the gateways answer
-show route instance customers   a routing instance
-show route 10.20.1.1 detail     which route is used for an address
+show route                      IPv4 routing table
+show route inet6                IPv6 routing table
+show route 10.20.1.1 detail     route for an address, with all attributes
+show route checks               state of the gateway checks
+show route instance customers   routing table of an instance
+```
+
+With the primary gateway unreachable, the backup is active (`*`):
+
+```
+admin@edge1> show route checks
+Address    Interface  State      For  Last answer  Lost  Sent
+192.0.2.1  -          no answer  2s       0.08 ms     5    24
+admin@edge1> show route
+  Prefix           Protocol  Next hop      Interface  Age  AS path
+* 0.0.0.0/0        static    198.51.100.1  eth1       25s  -
+  0.0.0.0/0        static    192.0.2.1     eth0       3s   -
+* 192.0.2.0/30     device    direct        eth0       25s  -
+* 198.51.100.0/30  device    direct        eth1       25s  -
 ```

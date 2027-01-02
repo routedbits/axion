@@ -1,24 +1,33 @@
-# Logs and metrics
+# Logging and metrics
 
-What happened on the router, how it is, and who uses the bandwidth.
-All statements are in the [reference](reference/configuration.md#telemetry).
+The router keeps a local log, sends logs to syslog and Loki, and provides metrics for Prometheus.
+All statements are in the [reference](reference/configuration.md#telemetry). Related pages:
+[Grafana dashboards](grafana.md) with alert rules, [sFlow](sflow.md) for traffic analysis, and
+[BMP](bmp.md) for BGP monitoring.
 
-## Logs
+## Logging
 
-The log is kept in memory (1 MiB by default) and contains the kernel, BIRD, the
-firewall and the router itself.
+The local log is kept in memory, 1 MiB by default. It contains messages of the kernel, BIRD, the
+firewall, and the router itself:
 
 ```
 show log                                    the last 200 messages
-show log source bird level warning
-show log since 1h match "192.0.2.1"
-monitor log source firewall
+show log source bird level warning          one source, this level and above
+show log since 1h match "192.0.2.1"         a time range and a regular expression
+monitor log source firewall                 live messages
 ```
 
-Times are in UTC. Any of them can follow `since`, as it is shown:
+```
+admin@edge1> show log last 3
+2027-01-02T13:03:10.158Z info    bird     Enabling protocol bgp_192_0_2_5
+2027-01-02T13:03:10.158Z info    bird     Reconfigured
+2027-01-02T13:03:10.176Z info    axion    commit user=admin comment="Provider B back" confirm=0s
+```
+
+Times are in UTC. A time in this format can follow `since`:
 `show log since 2027-01-15T09:30:00.000Z`.
 
-It is lost with a reboot. Send it somewhere to keep it:
+**The local log is lost at a reboot.** Send it to a server to keep it:
 
 ```axion
 telemetry {
@@ -43,14 +52,18 @@ telemetry {
 }
 ```
 
-If the server has a certificate of an authority of your own,
-[install that](certificates.md#private-certificate-authorities). If it wants one from the
-router, there are [client certificates](certificates.md#client-certificates).
+* `level` and `source` select the messages for each destination. `label` adds labels in Loki.
+* If the server uses a certificate from a private CA, [install the
+  CA](certificates.md#private-certificate-authorities). If it requires a certificate from the
+  router, see [Client certificates](certificates.md#client-certificates).
+* A destination can be in a [routing instance](vrf.md#connections-to-configured-servers).
 
 ## Metrics
 
-Prometheus **remote write** sends metrics, so that nothing has to reach the
-router. It works with Prometheus, Mimir, VictoriaMetrics and Grafana Cloud:
+### Remote write
+
+With Prometheus remote write, the router sends its metrics, so no inbound access is required. It
+works with Prometheus, Mimir, VictoriaMetrics, and Grafana Cloud. No separate agent is needed:
 
 ```axion
 telemetry {
@@ -68,18 +81,20 @@ telemetry {
 }
 ```
 
-If the other side does not answer, data is kept for a while and sent later.
+If the server does not respond, the router keeps the data for a limited time and sends it later.
 
-In metrics and in the logs at Loki, the label `instance` is the `host-name` of the router, and
-`job` is `axion`. Labels that you add win over these two. `routing_instance` is the
-[routing instance](vrf.md) of an interface, a session or a route.
+| Label | Content |
+|---|---|
+| `instance` | `host-name` of the router, also in the logs at Loki |
+| `job` | `axion` |
+| `routing_instance` | [Routing instance](vrf.md) of an interface, session, or route |
 
-This takes the place of an agent such as Grafana Alloy, which needs more memory
-than the rest of the router together.
+Labels that you configure override `instance` and `job`.
 
-Prometheus can also collect, at `http://<address>:9100/metrics`, and sets `instance`
-itself. There is no login, so select an address or filter it. With a
-[certificate](certificates.md) it is encrypted:
+### Scraping
+
+Prometheus can also collect the metrics from `http://<address>:9100/metrics`, and then sets
+`instance` itself:
 
 ```axion
 telemetry {
@@ -92,6 +107,8 @@ telemetry {
 }
 ```
 
-`show metrics` prints all metrics.
+**The endpoint has no authentication.** Limit `listen-address`, or use an [input
+filter](firewall.md#firewall-filters). With a [certificate](certificates.md), the connection is
+encrypted.
 
-[Dashboards for Grafana and rules for alerts](grafana.md) are ready to use.
+`show metrics` prints all metrics with a description.

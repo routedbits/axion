@@ -1,10 +1,41 @@
-# Addresses
+# IP addressing
 
-How interfaces get addresses from a provider, and how hosts get theirs from this router.
-All statements are in the reference, under [interfaces](reference/configuration.md#interfaces)
-and [protocols](reference/configuration.md#protocols).
+Static and dynamic addresses of the router, and IPv6 router advertisements for hosts. All
+statements are in the reference, under [interfaces](reference/configuration.md#interfaces) and
+[protocols](reference/configuration.md#protocols). To pass DHCP requests on to a server, see [DHCP
+relay](dhcp-relay.md).
 
-## Addresses from the provider
+## Static addresses
+
+Each address is configured with its prefix length. An interface can have several addresses of each
+family:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.10/24;
+            address 192.0.2.11/32;
+        }
+        family inet6 {
+            address 2001:db8:1::10/64;
+        }
+    }
+}
+```
+
+Static addresses require a [static default route](static.md), or BGP. Verify them with
+`show interfaces addresses`:
+
+```
+admin@edge1> show interfaces addresses
+Interface  Address                       Origin      Description
+eth0       192.0.2.2/30                  static      Provider A
+eth0       2001:db8:a::2/64              static      Provider A
+eth0       fe80::1cff:79ff:fe89:577d/64  link-local  Provider A
+```
+
+## Dynamic addresses
 
 ```axion
 interfaces {
@@ -20,31 +51,31 @@ interfaces {
 }
 ```
 
-| Statement | Gets |
+| Statement | Provides |
 |---|---|
-| `family inet dhcp` | Address, default route, other routes, name servers |
-| `family inet6 autoconf` | Address and default route from router advertisements |
-| `family inet6 dhcp` | An additional address by DHCPv6; the default route still comes from router advertisements |
+| `family inet dhcp` | IPv4 address, default route, other routes, name servers |
+| `family inet6 autoconf` | IPv6 address and default route from router advertisements |
+| `family inet6 dhcp` | An additional IPv6 address by DHCPv6. The default route still comes from router advertisements |
 
-* `show dhcp` lists the leases. Static addresses may be used as well.
-* The network of a lease has the same low preference as its other routes. But a server
-  may send routes to any network, and more specific ones win: use `dhcp` only where you
-  trust the segment.
-* Name servers from DHCP are used if `system name-server` is not set.
-* Learned routes have the lowest preference: static and BGP routes for the same
-  prefix win. They are never advertised to BGP neighbors.
-* An MTU sent by the server is not used. Set `mtu` if your provider needs a
-  smaller one, such as 1460 at Google Cloud.
-* Restarting the management daemon does not lose the address.
-* If you write an [input filter](firewall.md) that discards by default, accept
-  ICMPv6, and UDP from port 547 to 546 for DHCPv6.
+* `show dhcp` lists the leases. Static and dynamic addresses can be combined.
+* Dynamic addressing works in [routing instances](vrf.md). The routes are added to the instance of
+  the interface.
+* Learned routes have the lowest preference, including the route to the network of the lease. A
+  static or BGP route to the same prefix takes precedence. Learned routes are never advertised to
+  BGP neighbors.
+* **A DHCP server can send routes to any network, and more specific routes take precedence.** Only
+  use `dhcp` on networks that you trust.
+* The router uses name servers from DHCP if `system name-server` is not configured.
+* The router ignores an MTU from the server. If your provider requires a smaller MTU, such as 1460
+  at Google Cloud, configure `mtu`.
+* A restart of the management daemon does not affect the address.
+* An [input filter](firewall.md) that discards by default must accept ICMPv6, and for DHCPv6, UDP
+  from port 547 to port 546.
 
-It works in [routing instances](vrf.md) too.
+## Router advertisements
 
-## Addresses for hosts
-
-With router advertisements, hosts on an IPv6 network find their address and router by
-themselves:
+With router advertisements, hosts configure their own IPv6 addresses and learn their default
+gateway and name servers:
 
 ```axion
 interfaces {
@@ -64,18 +95,28 @@ protocols {
 }
 ```
 
-* All IPv6 prefixes of the interface are told. `prefix` selects some, and sets lifetimes.
-* Hosts only choose an address in a `/64`. `no-autonomous` tells another prefix without
-  that.
-* `default-lifetime 0` tells the prefix, but not that this is a default router. With
-  several routers, `preference` says which one hosts should use.
-* `managed` and `other-config` send hosts to a DHCPv6 server. This router is none, but can
-  pass the questions on to one.
-* When it is removed from the configuration, hosts are told that this router is none any
-  more. They keep their addresses and name servers until the lifetimes end.
-* A message has room for 896 bytes: a prefix needs 32, a name server 16, and a search
-  domain two more than its characters.
-* `show interfaces router-advertisement` tells where they are sent.
-* It works on `ethN`, `bondN`, `bridgeN`, `l2tpN`, `vxlanN` and their units. In a [routing instance](vrf.md), the interface decides:
-  the statement is always here.
-* There is nothing like it for IPv4.
+```
+admin@edge1> show interfaces router-advertisement
+Interface  Default router for  Last sent  Next in
+eth1                      30m     0s ago      15s
+```
+
+| Statement | Effect |
+|---|---|
+| `prefix` | Advertise only these prefixes, with their own lifetimes. By default, all IPv6 prefixes of the interface are advertised |
+| `no-autonomous` | Advertise a prefix without letting hosts derive addresses from it. Hosts only derive addresses from a `/64` |
+| `default-lifetime 0` | Advertise the prefix, but not this router as a default gateway |
+| `preference` | Preference of this router if there are several |
+| `managed`, `other-config` | Refer hosts to a DHCPv6 server. The router is not a DHCPv6 server, but can [relay](dhcp-relay.md) requests to one |
+
+* Supported on `ethN`, `bondN`, `bridgeN`, `l2tpN`, `vxlanN`, and their units. For an interface in
+  a [routing instance](vrf.md), the statement is also configured under the global `protocols`.
+* When the configuration is removed, the router tells hosts that it is no longer a default gateway.
+  Hosts keep their addresses and name servers until the lifetimes expire.
+* A message holds 896 bytes of options. A prefix uses 32 bytes, a name server 16, and a search
+  domain its length plus 2.
+* With [VRRP](vrrp.md), router advertisements contain the address of each router and not the
+  virtual address.
+
+The router does not assign IPv4 addresses to hosts. Use a DHCP server on the network, or [DHCP
+relay](dhcp-relay.md).

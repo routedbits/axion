@@ -1,52 +1,76 @@
 # Configuration management
 
-* [Commit and rollback](#commit-and-rollback): and how not to lock yourself out
-* [Rename and copy](#rename-and-copy): parts of the configuration
-* [Load a configuration from a URL](#load-a-configuration-from-a-url): with a checksum
-* [More than one administrator](#more-than-one-administrator): who changes what, and locks
+Changes are collected in a *candidate configuration* and have no effect until `commit`. A commit
+first validates the whole candidate, including a check by BIRD and nftables, and then applies it as
+a whole. If a part cannot be applied, the previous configuration is restored.
+
+* [Commit and rollback](#commit-and-rollback): compare, commit with automatic rollback, history
+* [Rename and copy](#rename-and-copy): change names with all references
+* [Load a configuration from a URL](#load-a-configuration-from-a-url): merge, replace, or run set commands
+* [Multiple administrators](#multiple-administrators): the shared candidate, and the exclusive lock
+
+See also [Configuration backup](backup.md) to save and restore the configuration, and the
+[configuration reference](reference/configuration.md) for all statements.
 
 ## Commit and rollback
 
-Changes collect in the *candidate* and do nothing until `commit`. A commit is
-checked completely first, by BIRD and nftables too, and applied as a whole. If
-a part fails, the configuration before is restored.
+A typical change, with a comment for the history:
 
-| Command | |
+```
+admin@edge1> configure
+[edit]
+admin@edge1# set protocols bgp group transit neighbor 192.0.2.5 disable
+[edit]
+admin@edge1# show | compare
+[edit protocols bgp group transit neighbor 192.0.2.5]
++  disable;
+[edit]
+admin@edge1# commit confirmed 5 comment "Provider B: circuit change"
+[edit]
+admin@edge1# run show bgp
+[edit]
+admin@edge1# commit
+```
+
+**Use `commit confirmed` for every change that could interrupt your own access.** Without a second
+`commit`, the router restores the previous configuration after the given number of minutes, or when
+it reboots. The prompt shows the remaining time.
+
+| Command | Purpose |
 |---|---|
-| `show \| compare` | What would change |
-| `commit check` | Only check |
-| `commit confirmed 5` | Go back in 5 minutes unless you `commit` again. **Use it for everything that may lock you out** |
-| `commit comment "new peer"` | Leave a note |
-| `run show system commit` | History: the last 50 commits, with date, user and comment |
-| `run show system commit 3` | What commit 3 changed |
-| `run show system rollback 3` | What would change if you went back to commit 3 |
-| `run show system rollback compare 5 2` | The difference between two of them |
-| `rollback 1`, then `commit` | The configuration before the last commit |
-| `rollback 0` | Forget the changes in the candidate |
-| `exit` | Leave. Asks before it discards changes that you have not committed |
-| `exit discard` | Leave and discard them, without the question |
+| `show \| compare` | Show the uncommitted changes |
+| `commit check` | Validate the candidate without activating it |
+| `commit` | Activate the candidate, or confirm a `commit confirmed` |
+| `commit confirmed 5` | Activate the candidate, and roll back after 5 minutes unless confirmed |
+| `commit comment "new peer"` | Add a comment to the history |
+| `rollback 1` | Load the configuration before the last commit into the candidate |
+| `rollback 0` | Discard the uncommitted changes |
+| `run show system commit` | List the last 50 commits with time, user, and comment |
+| `run show system commit 3` | Show what commit 3 changed |
+| `run show system rollback 3` | Show what a rollback to commit 3 would change |
+| `run show system rollback compare 5 2` | Compare two earlier configurations |
+| `exit` | Leave configuration mode. Asks before it discards uncommitted changes |
+| `exit discard` | Leave and discard uncommitted changes without asking |
 
-`run` works with every command of operational mode, such as `run show interfaces` or
-`run ping 192.0.2.1`. Without it, `show` is about the candidate.
+Commits are numbered backward from the newest one, which is 0:
 
-The numbers count back from the newest commit, which is 0. Press `?` or Tab
-behind `rollback` for a list with the dates. `rollback 3` only fills the
-candidate: look at it with `show | compare`, change it further if you want, and
-`commit`. That is a new commit, so nothing is ever lost by going back.
+```
+admin@edge1> show system commit
+Commit  Time                     User   Comment
+     0  2027-01-02 13:03:10 UTC  admin  Provider B back
+     1  2027-01-02 13:03:09 UTC  admin  Provider B: circuit change
+     2  2027-01-02 13:01:29 UTC  -      startup configuration
+```
 
-Commits are kept on the router. To keep them [in a git
-repository](backup.md) as well takes a few lines.
+`rollback` only changes the candidate. Review it with `show | compare`, and `commit` it. This
+creates a new commit, so the history is preserved.
 
-Until then, the prompt of configuration mode shows how much time is left.
-
-A confirmed commit that nobody confirms is undone by a reboot as well.
-
-Continue with [BGP](bgp.md).
+In configuration mode, `show` displays the candidate. `run` executes commands of operational mode,
+such as `run show interfaces`.
 
 ## Rename and copy
 
-Everything in the configuration that has a name can get another one, or be copied with
-all that is in it:
+Every named element can be renamed, or copied with its contents:
 
 ```
 rename policy-options policy-statement IN to policy-statement IMPORT-TRANSIT
@@ -56,22 +80,23 @@ copy group UPSTREAMS neighbor 192.0.2.1 to neighbor 192.0.2.9
 rename group UPSTREAMS neighbor 192.0.2.1 to group OTHERS neighbor 192.0.2.1
 ```
 
-* Behind `to` is another name at the same place, or a path from the current level to
-  another place for the same kind of thing, also in a routing instance.
-* `rename` changes everything that refers to the old name, and lists it. `copy` changes
-  nothing else.
-* Names in the arguments of a policy, such as `IN(list=NETS)`, and in the default of a
-  parameter stay as they are, because they could mean anything. Parameters and variables
-  themselves can be copied but not renamed.
-* The new name must not exist. If anything does not fit, nothing changes.
-* What is renamed keeps its place in the order, a copy comes directly behind the original.
-  `insert` moves it.
-* A copy also has the addresses and VLAN tags of the original. The commit fails until they
-  are different, where that is necessary.
-* **For BGP and the kernel, a neighbor or routing instance with another name is a new one:
-  its sessions start again.** To rename an interface moves its configuration to another
-  card. For a certificate that the router gets by itself, it asks for a new one.
-  Policies, filters and groups can be renamed while they are in use.
+* The target after `to` is a new name at the same place, or a path relative to the current level,
+  where the same type of element is allowed. It can be in a routing instance. The name must not
+  exist.
+* `rename` updates all references to the old name and lists them. `copy` changes nothing else.
+* Names in the arguments of a policy, such as `IN(list=NETS)`, and in the default of a parameter
+  are not updated, because their meaning is ambiguous. Parameters and variables can be copied, but
+  not renamed.
+* If a rename or copy fails, the candidate is unchanged.
+* A renamed element keeps its position in the order. A copy is placed directly after the original.
+  Use `insert` to move it.
+* A copy includes the addresses and VLAN tags of the original. Where these must be unique, the
+  commit fails until you change them.
+
+**Renaming a BGP neighbor or a routing instance restarts its sessions**, because BGP and the kernel
+treat it as a new object. Renaming an interface moves its configuration to another port. Renaming a
+certificate that the router obtains by ACME requests a new certificate. Policies, filters, and
+groups can be renamed while in use.
 
 ## Load a configuration from a URL
 
@@ -81,43 +106,46 @@ load replace https://config.example.net/edge1.conf
 load set https://config.example.net/commands.txt
 ```
 
-* Only the candidate changes: look at it with `show | compare` before the `commit`. If
-  something fails, it stays as it was.
-* `https` checks the certificate. `http` needs the checksum of the file at the end:
-  `sha256 <checksum>`.
-* The router downloads the file by itself, up to 8 MB. It does not ask itself or
-  link-local addresses. Its `management-instance` applies.
-* A configuration has secrets. For files with a login, `https://user:password@...`
-  works. The log only has the name of the server, but the terminal shows what you type.
-  Another way is to [send the file](backup.md#backup-with-ssh) with SSH.
-* A URL with `?`, `;`, `[` or `]` has to be in quotes:
+`load merge` adds to the candidate, `load replace` replaces it, and `load set` runs `set` and
+`delete` commands. Without a URL, all three read from the terminal until Ctrl-D. Only the candidate
+changes: review it with `show | compare` before the commit. If loading fails, the candidate is
+unchanged.
+
+* `https` verifies the certificate of the server. `http` requires the checksum of the file at the
+  end of the command: `sha256 <checksum>`.
+* The router downloads the file itself, up to 8 MB, through the [management
+  instance](vrf.md#management-instance). It refuses its own addresses and link-local addresses.
+* A URL can include credentials: `https://user:password@...`. The log only contains the name of the
+  server, but the terminal shows what you type. A configuration contains secrets, so consider
+  [sending the file over SSH](backup.md#save-and-restore-over-ssh) instead.
+* Put a URL that contains `?`, `;`, `[`, or `]` in quotes:
   `load merge "https://[2001:db8::1]/edge1.conf"`.
 
-## More than one administrator
+## Multiple administrators
 
-The candidate is shared: everybody edits the same one, and a `commit` activates the
-changes of all. If you leave configuration mode with changes that are not committed, you
-are asked whether to discard them, which includes those of others. Whoever only looked
-is not asked, and leaves them alone. `exit discard` does the same without the question,
-from any level. If a session breaks off, its changes stay.
+All users share one candidate, and a `commit` activates the changes of everyone. If you leave
+configuration mode with uncommitted changes, you are asked whether to discard them, including
+changes of other users. Users who changed nothing are not asked, and the changes of others remain.
+Changes also remain if a session is interrupted.
 
-To work alone:
+To prevent others from changing the configuration, lock it:
 
 ```
 configure exclusive
 ```
 
-Others can look at the configuration, but neither change nor commit it, until you leave
-configuration mode. The lock also ends with your session, however that ends; if the
-network fails, after a few minutes. What you have not committed by then is discarded, so
-that nobody else activates half of your work. Leaving asks first.
+Other users can view the configuration, but not change or commit it. The lock ends when you leave
+configuration mode or your session ends, and a few minutes after a network failure. Uncommitted
+changes are then discarded, so nobody else activates an incomplete change. Leaving asks first.
 
 ```
-show system configuration-lock      who has it, and since when
-clear system configuration-lock     take it away, as a super-user
+show system configuration-lock      who holds the lock, and since when
+clear system configuration-lock     remove the lock, as a super-user
 ```
 
-Whoever lost it gets an error at the next change, and nothing is committed by accident.
-To start, the candidate must have no open changes: `commit` them, or discard them with
-`rollback 0`. It also cannot be locked while a `commit confirmed` waits, as nobody else
-could confirm it.
+* A user whose lock was removed gets an error at the next change, and nothing is committed by
+  accident.
+* The lock requires a candidate without uncommitted changes. Commit them, or discard them with
+  `rollback 0`.
+* The configuration cannot be locked while a `commit confirmed` waits for confirmation, because
+  nobody else could confirm it.

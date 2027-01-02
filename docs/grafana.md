@@ -1,54 +1,59 @@
 # Grafana dashboards
 
-Two dashboards and a file with alert rules show what the router [measures](monitoring.md#metrics):
-is it healthy, are all sessions and links up, where does the traffic go, and what changed just
-before it went wrong. No agent and no exporter is needed.
+Two dashboards and a file with alert rules for the [metrics](monitoring.md#metrics) and logs of the
+router. They show the health of all routers, the state of sessions and links, the traffic, and the
+changes before a problem. No agent or exporter is required.
 
-* [What they show](#what-they-show): all routers, and everything about one
-* [Get the data there](#get-the-data-there): remote write or scraping, and logs
-* [Import them](#import-them): in Grafana, or from files
+* [Dashboards](#dashboards): all routers, and details of one
+* [Send metrics and logs](#send-metrics-and-logs): remote write or scraping
+* [Import the dashboards](#import-the-dashboards): in Grafana, or from files
 * [Alerts](#alerts): rules for Prometheus
-* [Good to know](#good-to-know): what the colors and lines mean, and what is missing
+* [Limitations and notes](#limitations-and-notes): how values are calculated
 
-## What they show
+## Dashboards
 
-**axion fleet** has all routers in one table, and a list of everything that is wrong right now.
-A click on a router opens it.
+**axion fleet** lists all routers in one table, and all current problems. Click a router to open
+its dashboard.
 
 ![All routers: what needs attention, a table of the routers, traffic and route updates](images/grafana-fleet.webp)
 
-**axion router** has everything about one of them. The first lines say whether anything needs
-attention, everything below explains it:
+**axion router** shows one router. The first rows summarize its health, and the rest provides
+details:
 
-| Part | |
+| Section | Content |
 |---|---|
-| The first lines | Problems, sessions, links, processors, memory, clock, traffic |
-| BGP | State, age and changes of each session, its routes and how close it is to its limit, updates and withdrawals by neighbor, size of the routing table, RPKI caches, BMP collectors, memory of the routing daemon |
-| Interfaces | Traffic, use of the link, packets, errors, drops, when a link went down, members of bundles; and a graph for each interface |
-| Traffic classes | Rate, drops and delay, next to what is guaranteed and allowed |
-| Optics | Light, bias, temperature and voltage of each module, with the limits of its vendor |
-| Firewall, NAT and logins | What the protection of the router drops, packets by term, connections by rule, failed logins |
-| Services | Gateways, VRRP, DNS zones and their signatures, names that follow an interface, WireGuard, DHCP relay, sFlow |
+| First rows | Problems, sessions, links, processors, memory, clock, traffic |
+| BGP | State, age, and changes of each session, routes compared with the limit, updates and withdrawals by neighbor, size of the routing table, RPKI caches, BMP collectors, memory of the routing daemon |
+| Interfaces | Traffic, utilization, packets, errors, drops, link failures, members of aggregated interfaces, and a graph for each interface |
+| Traffic classes | Rate, drops, and delay, compared with the guaranteed and maximum rates |
+| Optics | Light level, bias current, temperature, and voltage of each module, with the limits of its vendor |
+| Firewall, NAT and logins | Packets dropped by the control plane protection, packets by term, connections by rule, failed logins |
+| Services | Gateway checks, VRRP, DNS zones and their signatures, dynamic DNS, WireGuard, DHCP relay, sFlow |
 | System | Each processor, memory, services and their restarts, certificates, backups, clock |
-| Logs | Of the router and of BIRD, with a field to search them |
+| Logs | Logs of the router and BIRD, with a search field |
 
 ![One router while a transit is down: the problems, and the state of all BGP sessions over time](images/grafana-router.webp)
 
-Vertical lines in all graphs are changes: red and green ones are sessions that went down and up,
-orange ones links, purple ones restarts, and blue ones commits. Point at the foot of one to see
-what it was.
+Vertical lines in all graphs mark events. Point to the foot of a line to see details:
+
+| Color | Event |
+|---|---|
+| Red, green | BGP session down, up |
+| Orange | Link change |
+| Purple | Restart |
+| Blue | Commit |
 
 ![Traffic and state of the interfaces of a router, with a link that was down for a while](images/grafana-interfaces.webp)
 
 ![Traffic classes of a line that is full, and the services of a router](images/grafana-services.webp)
 
-The pictures are from a lab. Its routers are containers, which have neither optics nor a speed
-of their links: the speeds and the module are made up.
+The pictures are from a lab with containers, which have no optical modules and no link speed. The
+speeds and the module in the pictures are simulated.
 
-## Get the data there
+## Send metrics and logs
 
-The dashboards know a router by the label `instance`. With remote write and in the logs, this is
-its `host-name`, so there is nothing to configure but where to send them. `site` is optional:
+The dashboards identify a router by the label `instance`. With remote write, and in the logs, this
+is the `host-name`. The label `site` is optional:
 
 ```axion
 system {
@@ -74,15 +79,15 @@ telemetry {
 }
 ```
 
-Each `host-name` must exist only once in a site. Two routers with the same name become one.
+* Each `host-name` must be unique within a site. Two routers with the same name appear as one.
+* Send or scrape at least once per minute. With a longer `interval`, rates remain empty, and
+  healthy routers are reported as silent.
+* Prometheus accepts remote write if it is started with `--web.enable-remote-write-receiver`.
+* Loki is optional. It provides the logs, and the lines that mark commits.
 
-Send or scrape at least once a minute. With a longer `interval`, rates stay empty, and healthy
-routers count as silent.
-
-Prometheus itself accepts this if it was started with `--web.enable-remote-write-receiver`.
-
-If Prometheus [collects](monitoring.md#metrics) instead, `instance` is the address of the router.
-Set the `host-name` as below to see names, and to find the logs of the router:
+If Prometheus [scrapes](monitoring.md#scraping) the routers, `instance` is the address of the
+router by default. Set it to the `host-name`, so that the dashboards show names and find the logs
+of the router:
 
 ```yaml
 scrape_configs:
@@ -94,97 +99,95 @@ scrape_configs:
         labels: {instance: edge2, site: fra1}
 ```
 
-Both ways can be mixed, but not for the same router: it would be there twice. Loki is optional:
-it has the logs, and the lines for commits.
+You can use both methods, but only one for each router. Otherwise, the router appears twice.
 
-## Import them
+## Import the dashboards
 
-They were made with Grafana 12. Nothing has to be installed in it.
+The dashboards were created with Grafana 12 and require no plugins.
 
 1. Download [axion-fleet.json](../examples/grafana/axion-fleet.json) and
    [axion-router.json](../examples/grafana/axion-router.json).
 2. In Grafana, open *Dashboards, New, Import*, and upload the first file.
-3. Select the Prometheus that has the metrics, and *Import*.
-4. Do the same with the other file. The two find each other.
+3. Select the Prometheus data source that contains the metrics, and choose *Import*.
+4. Repeat these steps with the second file. The dashboards link to each other.
 
-If there are several data sources for logs, select the right one at the top of the dashboard,
-and save it.
+If you have several data sources for logs or metrics, select the correct one at the top of the
+dashboard, and save the dashboard.
 
 The files also work with the
-[provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/) of Grafana,
-without any change: put them into the directory of a provider. If there is more than one
-Prometheus, select the right one at the top of the dashboards.
+[provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/) of Grafana
+without changes. Place them in the directory of a provider.
 
-To update, import the new files again and confirm that they replace the old ones. Save your own
-changes under another name before.
+To update, import the new files and confirm the replacement. Save your own changes under a
+different name first.
 
 ## Alerts
 
-[axion-alerts.yml](../examples/grafana/axion-alerts.yml) has rules for Prometheus, Mimir and
-others. Name it in `prometheus.yml`:
+[axion-alerts.yml](../examples/grafana/axion-alerts.yml) contains rules for Prometheus, Mimir, and
+compatible systems. Reference it in `prometheus.yml`, and restart or reload Prometheus:
 
 ```yaml
 rule_files:
   - axion-alerts.yml
 ```
 
-Prometheus reads it after a restart or reload. It shows the alerts itself, but an
-[Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/) is needed to notify
-somebody.
+Prometheus displays the alerts. To send notifications, use an
+[Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/).
 
-*Needs attention* in both dashboards is the same list with the same limits. It shows at once what
-an alert waits for.
+*Needs attention* in both dashboards uses the same conditions and limits, but shows a problem
+immediately, while an alert waits for a period first.
 
-| Alert | |
+| Alert | Condition |
 |---|---|
-| `AxionRouterSilent` | A router that sent metrics in the last day sends none |
-| `AxionBgpSessionDown` | A session is down, and not in [maintenance](maintenance-mode.md) |
+| `AxionRouterSilent` | A router that sent metrics in the last day no longer sends any |
+| `AxionBgpSessionDown` | A session is down, and not in [maintenance mode](maintenance-mode.md) |
 | `AxionBgpSessionFlaps` | A session changed more than four times in half an hour |
-| `AxionBgpPrefixLimit` | More than 90 % of a prefix limit are used |
-| `AxionBgpHeld` | The router has stopped BGP, as its memory did not suffice |
-| `AxionRoutingConnectionDown` | An RPKI cache or BMP collector is gone |
-| `AxionLinkDown` | An interface that passed traffic in the last day does not, and is not in [maintenance](maintenance-mode.md#an-interface) |
+| `AxionBgpPrefixLimit` | More than 90 % of a prefix limit is used |
+| `AxionBgpHeld` | The router stopped BGP because of [insufficient memory](memory.md#memory-protection) |
+| `AxionRoutingConnectionDown` | The connection to an RPKI cache or BMP collector is down |
+| `AxionLinkDown` | An interface that carried traffic in the last day is down, and not in [maintenance mode](maintenance-mode.md#drain-an-interface) |
 | `AxionLinkFlaps` | A link changed more than four times in half an hour |
-| `AxionBundleMemberDown` | A member of a bundle carries no traffic |
-| `AxionInterfaceErrors` | Packets arrive damaged |
-| `AxionInterfaceFull` | More than 90 % of the speed of a link are used for ten minutes |
-| `AxionOpticsLimit` | Light, bias, temperature or voltage of a module is beyond its limits. Interfaces that are down do not count |
-| `AxionDnsDown` | A DNS server does not answer |
-| `AxionDnsZoneNotLoaded` | A DNS server does not have the newest contents of a zone |
-| `AxionDnsSignaturesExpire` | Signatures of a zone were not renewed |
-| `AxionGatewayDown` | The gateway of a static route does not answer, and is not on an interface in [maintenance](maintenance-mode.md#an-interface) |
-| `AxionVrrpDown` | The router cannot take part in a VRRP group |
-| `AxionLoginFailures` | Somebody guesses passwords |
-| `AxionDynamicDnsFails` | A name in DNS may not have the addresses of its interface |
-| `AxionBackupFails` | The configuration, or contents of zones, cannot be pushed to git |
-| `AxionCertificateExpires` | A certificate has less than a week left |
-| `AxionAuthorityExpires` | A [private authority](certificates.md#private-certificate-authorities) has less than 30 days left |
-| `AxionCertificateInvalid` | There is no valid certificate |
-| `AxionServiceUnhealthy` | A service, or a part of the daemon, does not work |
-| `AxionServiceRestarts` | A service, or a part of the daemon, failed in the last hour. A restart of the daemon itself does not count |
-| `AxionMemoryLow` | Less than a tenth of the memory is available |
-| `AxionClockNotSynchronized` | NTP servers are configured, but the clock does not follow them |
-| `AxionMetricsIncomplete` | The router cannot collect a part of its metrics |
+| `AxionBundleMemberDown` | A member of an aggregated interface carries no traffic |
+| `AxionInterfaceErrors` | An interface receives damaged packets |
+| `AxionInterfaceFull` | More than 90 % of the speed of a link is used for ten minutes |
+| `AxionOpticsLimit` | Light level, bias current, temperature, or voltage of a module exceeds its limits. Interfaces that are down are excluded |
+| `AxionDnsDown` | A DNS server does not respond |
+| `AxionDnsZoneNotLoaded` | A DNS server does not serve the latest contents of a zone |
+| `AxionDnsSignaturesExpire` | DNSSEC signatures of a zone were not renewed |
+| `AxionGatewayDown` | The gateway of a static route does not respond, and is not on an interface in [maintenance mode](maintenance-mode.md#drain-an-interface) |
+| `AxionVrrpDown` | The router cannot participate in a VRRP group |
+| `AxionLoginFailures` | Many logins fail, such as in a password attack |
+| `AxionDynamicDnsFails` | A dynamic DNS name may not have the current addresses of its interface |
+| `AxionBackupFails` | The configuration, or the contents of zones, cannot be pushed to git |
+| `AxionCertificateExpires` | A certificate expires in less than a week |
+| `AxionAuthorityExpires` | A [private CA](certificates.md#private-certificate-authorities) expires in less than 30 days |
+| `AxionCertificateInvalid` | A configured certificate is missing or invalid |
+| `AxionServiceUnhealthy` | A service, or a part of the management daemon, is not healthy |
+| `AxionServiceRestarts` | A service, or a part of the management daemon, failed in the last hour. A restart of the daemon itself is excluded |
+| `AxionMemoryLow` | Less than 10 % of the memory is available |
+| `AxionClockNotSynchronized` | NTP servers are configured, but the clock is not synchronized |
+| `AxionMetricsIncomplete` | The router cannot collect some of its metrics |
 | `AxionRouterRestarted` | The router started less than 15 minutes ago |
 
-The label `severity` is `critical`, `warning` or `info`. Change the limits as you like, in the
-rules and in the dashboards.
+The label `severity` is `critical`, `warning`, or `info`. To change a limit, change it in the rules
+and in the dashboards.
 
-## Good to know
+## Limitations and notes
 
-* **What is not configured says so**, such as `No VRRP groups`. It is not a failure.
-* **Lost links** are interfaces that worked in the last 24 hours. A free port is none, and a link
-  that stays down is forgotten after a day.
-* **A router that you remove or rename is silent for a day**, then it is forgotten. The same goes
-  for an interface that you `disable`: it is a lost link for a day.
-* **A session that you `disable` counts as down.** Use
-  [maintenance](maintenance-mode.md) for work, or delete the neighbor.
-* *Packets by filter and term* counts all packets that a term matched. Whether it accepts or
-  drops them is not part of the metrics.
-* The total traffic is that of physical interfaces. What passes two of your routers counts twice
-  in the fleet.
-* Without a *speed*, as in many virtual machines, there is no use in percent and no alert about a
-  full link.
-* Containers use the clock and the processors of their host.
-* The graphs show rates over at least four samples. If the `interval` of the router is not 15
-  seconds, set the same *Scrape interval* in the data source of Grafana.
+* **Features that are not configured** are shown as such, for example `No VRRP groups`. This is not
+  an error.
+* **Lost links** are interfaces that were up within the last 24 hours. Unused ports are not
+  included, and a link that stays down is removed from the list after a day.
+* **A removed or renamed router** is reported as silent for a day. An interface that you `disable`
+  is also reported as a lost link for a day.
+* **A session with `disable` is reported as down.** Use [maintenance mode](maintenance-mode.md) for
+  temporary work, or delete the neighbor.
+* *Packets by filter and term* counts all packets that a term matched. The metrics do not contain
+  the action of the term.
+* The total traffic is the sum of physical interfaces. Traffic that passes two of your routers
+  counts twice in the fleet dashboard.
+* Without a link speed, as in many virtual machines, utilization in percent and the alert for a
+  saturated link are not available.
+* Containers report the clock and the processors of their host.
+* Graphs show rates over at least four samples. If the `interval` of the router is not 15 seconds,
+  set the same *Scrape interval* in the data source of Grafana.

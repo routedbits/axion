@@ -1,41 +1,51 @@
 # Getting started
 
-From the source to a router that can be reached.
+Install axion on a virtual machine or a physical server, and bring up the first interface, a user,
+and SSH.
 
-* [Commit and rollback](configuration-management.md#commit-and-rollback): and how not to lock yourself out
+* [Get the image](#get-the-image): download a release, or build it
+* [Install](#install): boot from the ISO, install to disk
+* [Initial configuration](#initial-configuration): address, user, SSH
+* [Example with a static address](#example-with-a-static-address): a complete configuration to paste
+* [Next steps](#next-steps): where to continue
 
-## Build
+## Get the image
 
-You need Docker and make.
+Requirements: a 64-bit x86 processor, 256 MB of memory without a full routing table, and BIOS or
+UEFI firmware. See [Memory](memory.md) for sizing. The same images run in virtual machines and on
+physical servers with common network cards, and boot from SATA, NVMe, and eMMC.
+
+Download a [release](https://github.com/routedbits/axion/releases), or build the images from source
+with Docker and make:
 
 ```sh
 make image
 ```
 
-The files have the version in their names, such as `out/axion-1.2.3.iso`. These links lead
-to the newest build:
+File names include the version, such as `axion-1.2.3.iso`. After a build, these links in `out/`
+point to the newest files:
 
-| Link in `out/` | Use |
+| File | Use |
 |---|---|
-| `axion.iso` | Boot from a (virtual) CD, try it, install to disk |
-| `axion.qcow2` | Disk image with the system already installed |
+| `axion.iso` | Boot from a (virtual) CD or USB drive, try axion, install it to disk |
+| `axion.qcow2` | Virtual disk with axion already installed |
 | `axion.img` | Signed image for [upgrades](upgrade.md) |
 
-The first build creates a signing key in `keys/`. Keep a copy in a safe place:
-routers only accept upgrades signed with it.
+The first build creates a signing key in `keys/`. Store a copy in a safe place: routers only accept
+upgrades that are signed with this key, or with the [standby
+key](maintenance.md#replace-the-signing-key) in the image. To run axion as a container instead, see
+[Containers](containers.md).
 
-A VM needs a 64-bit x86 CPU and 256 MB of memory, plus what the routes take:
-see [Memory](memory.md). BIOS and UEFI both work. The same images are made for real
-servers with common network cards, and start from SATA, NVMe and eMMC.
+## Install
 
-## Boot and install
-
-Boot the ISO. For a real machine, write it to a USB stick, which erases the stick: with
-balenaEtcher, `dd if=axion.iso of=/dev/sdX bs=4M conv=fsync`, or Rufus in *DD Image mode*. Its
-*ISO Image mode* is for machines with UEFI only. In the setup of the machine, switch Secure
-Boot off. The console, on screen and the first
-[serial port](management.md#serial-console) with 115200 baud, starts without a login as
-long as no user exists.
+1. For a physical server, write the ISO to a USB drive. This erases the drive. Use balenaEtcher,
+   `dd if=axion.iso of=/dev/sdX bs=4M conv=fsync`, or Rufus in *DD Image mode*. The *ISO Image
+   mode* of Rufus only works on servers with UEFI.
+2. Disable Secure Boot in the firmware setup.
+3. Boot from the ISO. The console is available on the screen and on the first [serial
+   port](management.md#serial-console) at 115200 baud. No login is required until a user is
+   configured.
+4. Find the disk, and install. This erases the disk. The active configuration is copied to it.
 
 ```
 axion> show system disks
@@ -43,12 +53,17 @@ axion> request system install vda
 axion> request system reboot
 ```
 
-This erases the disk. The active configuration comes along. Remove the ISO.
+5. Remove the ISO while the machine restarts.
 
-## First configuration
+The disk image `axion.qcow2` needs none of these steps: attach it to a virtual machine and start
+it.
 
-Type `?` for help at any place and Tab to complete. Commands can be shortened:
-`sh int` is `show interfaces`.
+## Initial configuration
+
+Type `?` for help at any point, and press Tab to complete a word. Commands can be shortened:
+`sh int` is `show interfaces`. See [Command line interface](command-line.md).
+
+Set a host name, create a user, enable SSH, and request an address by DHCP:
 
 ```
 axion> configure
@@ -70,18 +85,29 @@ axion# show | compare
 axion# commit
 ```
 
-From now on the console asks for a login, and you can use
-`ssh admin@<address>`. If your OpenSSH is older than 9.9, see
-[SSH](management.md#ssh).
+Changes take effect with `commit`. After this commit, the console requires a login, and the router
+accepts `ssh admin@<address>` with the configured key. If your OpenSSH client is older than 9.9,
+see [SSH](management.md#ssh).
 
-You can also paste a whole configuration: `load merge` or `load replace`, then
-the text, then Ctrl-D. Or [from a URL](configuration-management.md#load-a-configuration-from-a-url). A complete one for a provider with a static address:
+Verify the result:
+
+```
+show interfaces addresses        addresses, and where they come from
+show dhcp                        DHCP leases
+show route                       routing table
+```
+
+## Example with a static address
+
+This is a complete configuration for a router with a static address. Paste it after `load replace`
+and press Ctrl-D, or [load it from a
+URL](configuration-management.md#load-a-configuration-from-a-url). Then `commit`.
 
 ```axion
 system {
     host-name edge1;
     domain-name example.net;
-    name-server [ 9.9.9.9 2620:fe::fe ];
+    name-server [ 192.0.2.53 2001:db8::53 ];
     ntp {
         server [ 0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org ];
     }
@@ -124,7 +150,14 @@ routing-options {
 }
 ```
 
-Passwords are stored as hashes; the plain text never reaches the disk.
+* Passwords are stored as hashes. The plain text is never written to disk.
+* `domain-name` completes names without a dot wherever a name is allowed: `ping cache1` resolves
+  `cache1.example.net`.
 
-`domain-name` completes names without a dot, wherever a name is allowed: `ping cache1`
-asks for `cache1.example.net`.
+## Next steps
+
+* [Commit, confirm, and roll back](configuration-management.md) changes without losing access.
+* Connect to providers with [BGP](bgp.md) or [static routes](static.md).
+* Restrict access with the [firewall](firewall.md).
+* Start from a complete [configuration example](examples.md), or find a page in the [task
+  index](tasks.md).

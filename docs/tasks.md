@@ -1,94 +1,104 @@
-# What do you want to do?
+# Task index
 
-Tasks, and where they are explained.
+Common tasks, and the section that explains each of them. For complete configurations, see
+[Configuration examples](examples.md).
 
-* [Set up a router](#set-up-a-router): install, users, backup
-* [Connect networks](#connect-networks): providers, VLANs, tunnels
-* [Serve hosts](#serve-hosts): addresses, NAT, DNS, QoS
-* [Decide about routes and packets](#decide-about-routes-and-packets): policies and filters
-* [Find out what is wrong](#find-out-what-is-wrong): routes, traffic, alerts
-* [Keep it running](#keep-it-running): upgrades, maintenance, automation
+* [Install and manage](#install-and-manage): installation, users, configuration
+* [Interfaces and connectivity](#interfaces-and-connectivity): providers, VLANs, tunnels
+* [Routing](#routing): BGP, static routes, policies, VRFs
+* [Security](#security): filters, NAT, validation
+* [Services for hosts](#services-for-hosts): addresses, DNS, QoS, gateway redundancy
+* [Monitoring and troubleshooting](#monitoring-and-troubleshooting): routes, traffic, alerts
+* [Maintenance and upgrades](#maintenance-and-upgrades): drain, upgrade, recover
 
-## Set up a router
+## Install and manage
 
-| Task | Page |
+| Task | Section |
 |---|---|
-| Install it, and reach it over SSH | [Getting started](getting-started.md) |
-| Change something without locking yourself out | [Commit and rollback](configuration-management.md#commit-and-rollback) |
-| Let others log in, with fewer rights | [Users](management.md#users) |
-| Keep management apart from the traffic | [A network for management](vrf.md#management) |
-| Set the clock | [Time](management.md#time) |
-| Have a certificate that browsers trust | [Certificates](certificates.md) |
-| Connect to servers with certificates of my own authority | [Private certificate authorities](certificates.md#private-certificate-authorities) |
+| Install axion and enable SSH | [Getting started](getting-started.md) |
+| Commit with automatic rollback | [Commit and rollback](configuration-management.md#commit-and-rollback) |
+| Create users with limited rights | [Users](management.md#users) |
+| Separate management from transit traffic | [Management instance](vrf.md#management-instance) |
+| Synchronize the clock | [Time](management.md#time) |
 | Use the serial console | [Serial console](management.md#serial-console) |
-| Save and restore the configuration | [Backup](backup.md#backup-with-ssh) |
-| Keep each configuration in git | [Backup to git](backup.md) |
-| Run it as a container, or a lab of several | [Containers](containers.md) |
+| End the session of another user | [Logged-in users](management.md#logged-in-users) |
+| Install a trusted TLS certificate | [TLS certificates](certificates.md) |
+| Trust a private certificate authority | [Private certificate authorities](certificates.md#private-certificate-authorities) |
+| Save and restore the configuration | [Save and restore over SSH](backup.md#save-and-restore-over-ssh) |
+| Store every commit in git | [Back up to git](backup.md#back-up-to-git) |
+| Change the configuration from a program | [Change the configuration](api.md#change-the-configuration) |
+| Run axion in a container or a lab | [Containers](containers.md), [containerlab](containerlab.md) |
 
-## Connect networks
+## Interfaces and connectivity
 
-| Task | Page |
+| Task | Section |
 |---|---|
-| Get an address from a provider | [Addresses from the provider](addresses.md#addresses-from-the-provider) |
-| Connect to a provider with BGP | [A hobby ASN](bgp.md#a-hobby-asn) |
-| Use a second line if the first one fails | [Backup routes](static.md#backup-routes), and [a check of the gateway](static.md#check-the-gateway) |
-| Divide a card into VLANs | [VLANs](interfaces.md#vlans) |
-| Use several cards as one | [Bundles](bridges.md#bundles) |
-| Connect cards like a switch | [Bridges](bridges.md#bridges) |
-| Connect sites over the internet | [WireGuard](tunnels.md#wireguard) |
-| Have the same Ethernet network in two places | [L2TPv3](tunnels.md#l2tpv3), or [VXLAN](tunnels.md#vxlan) for more than two |
-| Keep customers apart, with the same addresses | [Routing instances](vrf.md) |
+| Get an address by DHCP or router advertisements | [Dynamic addresses](addresses.md#dynamic-addresses) |
+| Configure VLANs | [VLANs](interfaces.md#vlans) |
+| Aggregate several ports | [Link aggregation](bridges.md#link-aggregation) |
+| Bridge ports on layer 2 | [Bridging](bridges.md#bridging) |
+| Connect sites with an encrypted tunnel | [WireGuard](tunnels.md#wireguard) |
+| Extend an Ethernet network to another site | [L2TPv3](tunnels.md#l2tpv3), or [VXLAN](tunnels.md#vxlan) for more than two sites |
+| Find out which switch port a cable leads to | [LLDP](interfaces.md#lldp) |
 
-## Serve hosts
+## Routing
 
-| Task | Page |
+| Task | Section |
 |---|---|
-| Give hosts IPv6 addresses | [Addresses for hosts](addresses.md#addresses-for-hosts) |
-| Pass DHCP on to a server | [DHCP relay](dhcp-relay.md) |
-| Share one public address | [NAT](nat.md) |
-| Reach a server behind NAT | [NAT](nat.md) |
-| Have a gateway that survives a router | [VRRP](vrrp.md) |
-| Keep calls clear while a line is full | [Examples for QoS](qos.md#examples) |
-| Send less than a card can | [Shaping](interfaces.md#shaping) |
-| Give each customer a rate | [Customers on VLANs](qos.md#customers-on-vlans) |
-| Answer for your own domains | [DNS](dns.md) |
-| Have a name that follows a changing address | [Dynamic DNS](dynamic-dns.md) |
-
-## Decide about routes and packets
-
-| Task | Page |
-|---|---|
-| Announce your own prefixes only | [A hobby ASN](bgp.md#a-hobby-asn) |
+| Connect to a provider with BGP | [Minimal configuration](bgp.md#minimal-configuration) |
+| Connect to two providers and a customer | [Dual-homed edge router](bgp.md#dual-homed-edge-router) |
+| Distribute routes inside an AS | [Internal BGP and route reflection](bgp.md#internal-bgp-and-route-reflection) |
+| Use a second provider as a backup | [Backup routes](static.md#backup-routes), with a [gateway check](static.md#gateway-checks) |
 | Use one policy for many neighbors | [Parameters and variables](policy.md#parameters-and-variables) |
-| Drop routes that others may not announce | [RPKI](rpki.md) |
-| Block or allow traffic | [Filters](firewall.md#filters) |
-| Drop packets with forged addresses | [Source addresses that cannot be right](firewall.md#source-addresses-that-cannot-be-right) |
-| Log somebody out, now | [Log out others](management.md#log-out-others) |
-| See who tries passwords | [Failed logins](management.md#failed-logins) |
-| Keep scans from causing ARP | [Scans of your networks](firewall.md#scans-of-your-networks) |
-| Hold out during an attack | [Under attack](firewall.md#under-attack) |
+| Separate customers with overlapping addresses | [Routing instances](vrf.md) |
+| Reject routes with an invalid origin | [RPKI origin validation](rpki.md) |
 
-## Find out what is wrong
+## Security
 
-| Task | Page |
+| Task | Section |
 |---|---|
-| Know where to look first | [Troubleshooting](troubleshooting.md) |
-| See why a route is missing | [The routes of a neighbor](bgp.md#the-routes-of-a-neighbor) |
-| See why a route is not used | [Why a route is not the active one](routes.md#why-a-route-is-not-the-active-one) |
-| Find a route | [Find routes](routes.md#find-routes) |
-| See who uses the bandwidth | [sFlow](sflow.md) |
-| Measure a line | [Measure the throughput](speed-test.md) |
-| Let others measure a line to this router | [Let others measure](speed-test.md#let-others-measure) |
-| See the state of all routers | [Grafana dashboards](grafana.md) |
-| Hear about problems | [Alerts](grafana.md#alerts) |
-| Keep the log | [Logs](monitoring.md#logs) |
-| Get back in without a password | [Recovery](upgrade.md#recovery) |
+| Allow or block traffic | [Firewall filters](firewall.md#firewall-filters) |
+| Drop packets with spoofed source addresses | [Source address validation](firewall.md#source-address-validation) |
+| Share one public address | [NAT](nat.md#source-nat-and-port-forwarding) |
+| Forward a port to an internal server | [NAT](nat.md#source-nat-and-port-forwarding) |
+| Lock out addresses after failed logins | [Failed logins](management.md#failed-logins) |
+| Protect a network from address scans | [Address scans](firewall.md#address-scans) |
+| Respond to a flood | [DDoS mitigation](firewall.md#ddos-mitigation) |
 
-## Keep it running
+## Services for hosts
 
-| Task | Page |
+| Task | Section |
 |---|---|
-| Install a new version, or go back | [Upgrade](upgrade.md) |
-| Work on a router without losing packets | [Take a router out of service](maintenance-mode.md) |
-| Make it fit into little memory | [Need less memory](memory.md#need-less) |
-| Change the configuration with a program | [Change the configuration with the API](api.md#change-the-configuration) |
+| Advertise IPv6 prefixes to hosts | [Router advertisements](addresses.md#router-advertisements) |
+| Relay DHCP to a server | [DHCP relay](dhcp-relay.md) |
+| Provide a redundant default gateway | [VRRP](vrrp.md) |
+| Prioritize voice over bulk traffic | [QoS examples](qos.md#examples) |
+| Limit the rate of an interface | [Shaping](qos.md#traffic-shaping) |
+| Assign a rate to each customer | [Customers on VLANs](qos.md#customers-on-vlans) |
+| Serve your own DNS zones | [Authoritative DNS server](dns.md) |
+| Update a DNS name when an address changes | [Dynamic DNS](dynamic-dns.md) |
+
+## Monitoring and troubleshooting
+
+| Task | Section |
+|---|---|
+| Choose the right diagnostic command | [Troubleshooting](troubleshooting.md) |
+| Find out why a route is missing | [Routes of a neighbor](bgp.md#routes-of-a-neighbor) |
+| Find out why a path is not preferred | [Best path selection](routes.md#best-path-selection) |
+| Search the routing table | [Filter routes](routes.md#filter-routes) |
+| See which flows use the bandwidth | [sFlow](sflow.md) |
+| Measure throughput | [Throughput tests](speed-test.md) |
+| Send logs to a server | [Logging](monitoring.md#logging) |
+| Monitor all routers | [Grafana dashboards](grafana.md) |
+| Receive alerts | [Alerts](grafana.md#alerts) |
+| Find the process that uses the CPU | [CPU usage](system-health.md#cpu-usage) |
+
+## Maintenance and upgrades
+
+| Task | Section |
+|---|---|
+| Drain a router, a neighbor, or an interface | [Maintenance mode](maintenance-mode.md) |
+| Install a new version, or return to the previous one | [Upgrade and recovery](upgrade.md) |
+| Upgrade without packet loss | [Upgrade with drain](upgrade.md#upgrade-with-drain) |
+| Recover from a lost password | [Recovery](upgrade.md#recovery) |
+| Reduce memory usage | [Reduce memory usage](memory.md#reduce-memory-usage) |

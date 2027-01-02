@@ -1,51 +1,118 @@
-# RPKI
+# RPKI origin validation
 
-Every `rpki server` is a cache such as
-[Routinator](https://routinator.docs.nlnetlabs.nl) that speaks RTR.
-`address` is an address or a DNS name; names need `system name-server`. The router
-looks them up again every five minutes and follows a change. If DNS fails, it keeps
-the last address. As long as a name was never found, the server is `down` in
-`show rpki`, and the log says why.
+RPKI origin validation checks whether the origin AS of a route is authorized to announce the
+prefix. The router receives validated data from an RPKI cache, such as
+[Routinator](https://routinator.docs.nlnetlabs.nl), over the RTR protocol. Use it on sessions with
+providers, peers, and customers to reject hijacked and misconfigured routes. All statements are in
+the [reference](reference/configuration.md#routing-options).
 
-`set routing-options rpki server cache1 disable` turns a server off and keeps its
-configuration; `delete` the word to use it again. What it said is forgotten at once, so
-that without another server all routes are `unknown`.
+* [Configuration](#configuration): caches, and a policy that rejects invalid routes
+* [Validation states](#validation-states): valid, invalid, unknown
+* [Verification](#verification): servers and prefixes
+* [Timers and protocol version](#timers-and-protocol-version): options of a server
+* [Operational notes](#operational-notes): memory, outages
 
-If the memory does not suffice, the router stops BGP and all RPKI servers
-[for a while](memory.md#when-the-memory-does-not-suffice). They are `stopped` in
-`show rpki` then, and `show rpki server` says until when.
+## Configuration
 
-`from rpki invalid` matches in policies. When the data of the cache changes, or arrives
-after the routes, as it does after a start, the routes are evaluated again. For that, the
-router remembers what neighbors with such an import policy sent, as with `keep-filtered`. As long as no cache answers, all routes are `unknown`, so reject `invalid` and not
-"everything but valid". The data needs [memory](memory.md#what-needs-memory), about 540 MB.
+Two caches, and an import policy that rejects invalid routes:
 
-| | |
+```axion
+routing-options {
+    router-id 192.0.2.2;
+    autonomous-system 64496;
+    rpki {
+        server cache1 {
+            address 198.51.100.53;
+            port 3323;
+        }
+        server cache2 {
+            address 198.51.100.54;
+            port 3323;
+        }
+    }
+}
+policy-options {
+    policy-statement TRANSIT-IN {
+        term invalid {
+            from rpki invalid;
+            then reject;
+        }
+        term rest {
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group transit {
+            type external;
+            import TRANSIT-IN;
+            neighbor 192.0.2.1 {
+                peer-as 64500;
+            }
+        }
+    }
+}
+```
+
+**Reject `invalid`, and not "everything except `valid`".** While no cache responds, all routes are
+`unknown`. Routes to prefixes without a ROA are also `unknown`.
+
+`address` is an address or a DNS name. A name requires `system name-server`. The router resolves it
+again every five minutes and follows a change. If DNS fails, it keeps the last address. If the name
+was never resolved, the server is `down` in `show rpki`, and the log contains the reason. Use
+`routing-instance` if the cache is not reachable through the default instance.
+
+## Validation states
+
+| State | Condition |
 |---|---|
-| `show rpki` | All servers, and how many prefixes each has sent |
-| `show rpki server cache1` | One connection: address, instance, protocol, serial number of the data, when it was updated last and will be next, and when the data expires if the cache stays away |
-| `show rpki prefixes 192.0.2.0/24` | The entries that decide about a prefix or address: its own, and those of larger networks around it |
-| `show rpki prefixes as 65001` | What an AS may announce |
-| `show rpki prefixes server cache1` | Only what this server says, to compare it with another one |
-| `clear rpki server cache1` | Connect anew now, without waiting for the next attempt |
+| `valid` | An entry covers the prefix, with the origin AS of the route and a maximum length that allows it |
+| `invalid` | Entries cover the prefix, but none matches the origin AS and the length |
+| `unknown` | No entry covers the prefix |
+
+AS 0 in an entry means that nobody may announce the prefix.
+
+## Verification
+
+| Command | Output |
+|---|---|
+| `show rpki` | All servers, and the number of prefixes from each |
+| `show rpki server cache1` | One connection: address, instance, protocol, serial number, last and next update, and the expiration of the data |
+| `show rpki prefixes 192.0.2.0/24` | Entries that cover a prefix or address |
+| `show rpki prefixes as 64510` | Prefixes that an AS may announce |
+| `show rpki prefixes server cache1` | Only the entries of one server, to compare servers |
+| `show route bgp rpki invalid` | Invalid routes in the routing table |
+| `clear rpki server cache1` | Reconnect immediately |
 
 ```
 admin@edge1> show rpki prefixes 192.0.2.0/24
 Prefix        Up to     AS  Servers
-192.0.2.0/24    /24  65001  cache1 cache2
-192.0.0.0/16    /20  65003  cache1 cache2
+192.0.2.0/24    /24  64510  cache1 cache2
+192.0.0.0/16    /20  64511  cache1 cache2
 ```
 
-A route is `valid` if one of the entries has its origin AS and allows its length ("Up to"),
-`invalid` if there are entries but none fits, and `unknown` without any. AS 0 means that
-nobody may announce the prefix.
+`Up to` is the maximum length that the entry allows.
 
-Settings of a server that are seldom needed. The server suggests times itself; yours come
-first:
+## Timers and protocol version
 
-| | |
-|---|---|
-| `refresh-time` | Seconds between questions for new data (3600) |
-| `retry-time` | Seconds until the next attempt after a failure (600) |
-| `expire-time` | Seconds until the data is dropped if the server stays away (7200) |
-| `version` | Newest version of the RTR protocol to use (1). Set 0 if an old server hangs up at once: the state is then `Transport-Error`, although its port can be reached |
+The server suggests its timers. Configured values take precedence:
+
+| Statement | Default | Meaning |
+|---|---|---|
+| `refresh-time` | 3600 | Seconds between queries for new data |
+| `retry-time` | 600 | Seconds until the next attempt after a failure |
+| `expire-time` | 7200 | Seconds until the data is discarded if the server is unreachable |
+| `version` | 1 | Highest version of the RTR protocol. Use 0 if an old server closes the connection immediately. The state is then `Transport-Error` although the port is reachable |
+
+## Operational notes
+
+* When the data of a cache changes or arrives, the router evaluates the affected routes again. For
+  this, it stores the received routes of neighbors whose import policy uses `rpki`, as with
+  `keep-filtered`.
+* The data uses about 540 MB of [memory](memory.md#memory-usage).
+* If the memory is exhausted, the router [stops BGP and all RPKI servers
+  temporarily](memory.md#memory-protection). `show rpki` then shows `stopped`, and
+  `show rpki server` the time of the next start.
+* `set routing-options rpki server cache1 disable` disables a server and keeps its configuration.
+  Its data is discarded immediately. Without another server, all routes are then `unknown`.

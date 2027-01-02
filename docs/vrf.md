@@ -1,13 +1,23 @@
 # Routing instances
 
-A routing instance (VRF) has its own interfaces, routing tables, static routes
-and BGP sessions. The same addresses may exist in several instances.
-All statements are in the reference, under [routing-instances](reference/configuration.md#routing-instances)
-and [system](reference/configuration.md#system).
+A routing instance (VRF) has its own interfaces, routing tables, static routes, and BGP sessions.
+Several instances can use the same addresses. Typical uses are customer networks and a separate
+management network. All statements are in the reference, under
+[routing-instances](reference/configuration.md#routing-instances) and
+[system](reference/configuration.md#system).
 
-No instance is needed for a normal router. Everything, including management, is
-in the *default instance* unless you say otherwise, which is what you want on a
-VM with a single interface.
+* [Customer VRF](#customer-vrf): interfaces, BGP, route import
+* [Management instance](#management-instance): SSH, API, and connections of the router
+* [Commands](#commands): diagnostics in an instance
+* [Limitations and notes](#limitations-and-notes): names, filters, restarts
+
+Everything that is not assigned to an instance belongs to the *default instance*, including
+management. A router without VRFs needs no configuration on this page.
+
+## Customer VRF
+
+This instance has one interface, a static route, BGP with the customer, and access to a service
+network in the default instance:
 
 ```axion
 interfaces {
@@ -54,7 +64,7 @@ routing-instances {
             bgp {
                 group ce {
                     type external;
-                    peer-as 65010;
+                    peer-as 64510;
                     import ALL;
                     export ALL;
                     neighbor 10.1.0.2;
@@ -69,24 +79,21 @@ routing-instances {
 }
 ```
 
-* A name has up to 11 letters, digits and `-`, with a letter first. Capital letters count, but
-  two names cannot differ in them only.
-* An interface belongs to one instance. Moving it interrupts its traffic.
-* `router-id` and `autonomous-system` are taken from the global
-  `routing-options` unless the instance has its own.
-* `import-from` copies routes that a policy selects from another instance, or
-  from `default`. The way back needs routes too.
-* Commands take `instance customer-a`: `show route`, `show bgp`, `ping`,
-  `traceroute`, `mtr`, `clear bgp neighbor`. `show instances` gives an overview.
-* DHCP and `autoconf` put their routes into the instance of the interface.
-* Firewall filters are global. Match `from interface eth1` to tell instances
-  apart.
+* `router-id` and `autonomous-system` are inherited from the global `routing-options`, unless the
+  instance has its own.
+* `import-from` copies the routes that a policy accepts from another instance, or from `default`.
+  Import the routes for the return direction in the other instance.
+* DHCP and `autoconf` add their routes to the instance of the interface.
+* For BMP, assign a [`route-distinguisher`](bmp.md#routing-instances).
 
-## Management
+An example with two customers and overlapping addresses is in [Provider edge with customer
+VRFs](examples.md#provider-edge-with-customer-vrfs).
 
-SSH, the API and metrics accept connections in the default instance only. The
-connections that the router makes (DNS, image downloads, certificates) use
-it too. `management-instance` moves all of this into another instance:
+## Management instance
+
+By default, SSH, the API, and the metrics endpoint accept connections in the default instance, and
+the router uses it for its own connections, such as DNS, image downloads, and ACME.
+`management-instance` moves all of this to another instance:
 
 ```axion
 interfaces {
@@ -110,14 +117,19 @@ routing-instances {
     }
 }
 system {
-    name-server 9.9.9.9;
+    name-server 192.0.2.53;
     management-instance mgmt;
 }
 ```
 
-Connections to servers that you configure do not follow `management-instance`.
-Each names its own `routing-instance`. Without that statement, or with
-`routing-instance default`, it uses the default instance:
+If you are connected through the interface that you move, use `commit confirmed 3`. The connection
+is interrupted briefly. Connect again, and `commit`.
+
+### Connections to configured servers
+
+Connections to servers that you configure do not follow `management-instance`. Each has its own
+`routing-instance`. Without this statement, or with `routing-instance default`, it uses the default
+instance:
 
 ```axion
 interfaces {
@@ -137,7 +149,7 @@ system {
 }
 routing-options {
     router-id 192.0.2.10;
-    autonomous-system 65000;
+    autonomous-system 64496;
     rpki {
         server cache {
             address 198.51.100.61;
@@ -161,10 +173,36 @@ telemetry {
 }
 ```
 
-This holds for BMP stations, RPKI servers, syslog, Loki, remote write and
-backups to git. Names
-of servers are looked up with the `name-server` of the router, through the
-management instance.
+This applies to BMP stations, RPKI servers, syslog, Loki, remote write, and backups to git. Names
+of servers are resolved by the `name-server` of the router, through the management instance.
 
-Moving the interface you are connected through cuts the connection for a
-moment. Use `commit confirmed 3`, connect again, and `commit`.
+## Commands
+
+`show instances` lists all instances with their established and configured BGP sessions:
+
+```
+admin@edge1> show instances
+Instance  BGP  IPv4 routes  IPv6 routes  Interfaces
+default   6/6            9            7  eth0 eth1 eth2 dum0
+```
+
+Add `instance <name>` to diagnostic commands:
+
+```
+show route instance customer-a
+show bgp instance customer-a
+ping 10.1.0.2 instance customer-a
+traceroute 10.2.0.1 instance customer-a
+clear bgp neighbor 10.1.0.2 instance customer-a
+```
+
+## Limitations and notes
+
+* A name has up to 11 letters, digits, and `-`, and starts with a letter. Names are case-sensitive,
+  but two names cannot differ only in case.
+* An interface belongs to one instance. Moving it interrupts its traffic.
+* Renaming an instance [restarts its sessions](configuration-management.md#rename-and-copy).
+* Firewall filters are global. Use `from interface eth1` to match the traffic of an instance.
+* NAT does not connect instances, see [NAT](nat.md#routing-instances).
+* Containers require the kernel module `vrf` on the host, see
+  [Containers](containers.md#kernel-modules).

@@ -19,7 +19,7 @@ type Page struct {
 
 // order is that of reading. Pages that are missing here come last.
 var order = []string{
-	"getting-started", "command-line", "configuration-management", "tasks",
+	"getting-started", "command-line", "configuration-management", "tasks", "examples",
 	"management", "certificates", "backup",
 	"interfaces", "addresses", "bridges", "tunnels",
 	"static", "bgp", "policy", "routes", "vrf",

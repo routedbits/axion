@@ -1,42 +1,122 @@
 # BGP
 
-Neighbors live in groups. Everything can be set on the group and overridden on
-the neighbor. All statements are in the
-reference, under [protocols](reference/configuration.md#protocols) and
-[routing-options](reference/configuration.md#routing-options).
+BGP for IPv4 and IPv6, with external and internal sessions, route reflection, and dynamic
+neighbors. All statements are in the reference, under
+[protocols](reference/configuration.md#protocols) and
+[routing-options](reference/configuration.md#routing-options). Related pages: [Routing
+policy](policy.md), [Route lookup and path selection](routes.md), [RPKI origin
+validation](rpki.md), and [Maintenance mode](maintenance-mode.md).
 
-* [Maintenance](maintenance-mode.md#policies-for-maintenance): take a session down without loss
-* [RPKI](rpki.md): drop what others may not announce
-* [BMP](bmp.md): report sessions and routes to a collector
-* [Displays](routes.md): find routes, and why one is not active
+* [Minimal configuration](#minimal-configuration): one provider
+* [Dual-homed edge router](#dual-homed-edge-router): two providers and a customer
+* [Internal BGP and route reflection](#internal-bgp-and-route-reflection): several routers in an AS
+* [Dynamic neighbors](#dynamic-neighbors): accept sessions from a prefix
+* [Session options](#session-options): multihop, authentication, BFD, graceful restart
+* [Prefix limits](#prefix-limits): protection from route leaks
+* [Verification](#verification): sessions and their states
+* [Routes of a neighbor](#routes-of-a-neighbor): received, rejected, advertised
+* [Troubleshooting](#troubleshooting): common problems
 
-**External sessions exchange nothing without a policy** (RFC 8212). A session
-that is up with 0 routes usually lacks `import` or `export`. Internal sessions
-accept everything and pass on BGP routes.
+Neighbors are configured in groups. Every option can be set for the group and overridden for a
+neighbor.
 
-* [A hobby ASN](#a-hobby-asn): a complete configuration, with notes
-* [Common options](#common-options): of groups and neighbors
-* [Many neighbors from a range](#many-neighbors-from-a-range): without listing them
-* [Internal BGP and route reflection](#internal-bgp-and-route-reflection): inside of a network
-* [The routes of a neighbor](#the-routes-of-a-neighbor): received, filtered, advertised
+**External sessions do not exchange routes without a policy** (RFC 8212). An established session
+with 0 routes usually lacks `import` or `export`. Internal sessions accept all routes and advertise
+routes from BGP without a policy.
 
-## A hobby ASN
+## Minimal configuration
 
-Two transits with full tables, an exchange, one downstream. Replace AS 64496
-and the prefixes with yours.
+This router announces one prefix to a provider and accepts all routes from it:
 
 ```axion
 interfaces {
     eth0 {
         family inet {
-            address 192.0.2.10/24;
+            address 192.0.2.2/30;
+        }
+    }
+}
+routing-options {
+    router-id 192.0.2.2;
+    autonomous-system 64496;
+    static {
+        203.0.113.0/24 {
+            discard;
+        }
+    }
+}
+policy-options {
+    policy-statement ACCEPT-ALL {
+        term all {
+            then accept;
+        }
+    }
+    policy-statement OWN-PREFIX {
+        term own {
+            from {
+                protocol static;
+                route-filter 203.0.113.0/24;
+            }
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group provider {
+            type external;
+            import ACCEPT-ALL;
+            export OWN-PREFIX;
+            neighbor 192.0.2.1 {
+                peer-as 64500;
+            }
+        }
+    }
+}
+```
+
+The static `discard` route is the origin of the announcement, and keeps it stable if the networks
+behind it change. More specific routes inside the prefix still take precedence.
+
+## Dual-homed edge router
+
+AS 64496 has its own prefixes, two providers with full tables, and a customer with BGP. Replace the
+AS numbers, addresses, and prefixes with yours.
+
+```axion
+system {
+    host-name edge1;
+}
+interfaces {
+    eth0 {
+        description "Provider A";
+        family inet {
+            address 192.0.2.2/30;
         }
         family inet6 {
-            address 2001:db8:1::10/64;
+            address 2001:db8:a::2/64;
+        }
+    }
+    eth1 {
+        description "Provider B";
+        family inet {
+            address 192.0.2.6/30;
+        }
+        family inet6 {
+            address 2001:db8:b::2/64;
+        }
+    }
+    eth2 {
+        description "Customer, AS 64511";
+        family inet {
+            address 192.0.2.9/30;
+        }
+        family inet6 {
+            address 2001:db8:c::1/64;
         }
     }
     dum0 {
-        description "Address in our own prefix";
+        description "Loopback";
         family inet {
             address 203.0.113.1/32;
         }
@@ -49,7 +129,6 @@ routing-options {
     router-id 203.0.113.1;
     autonomous-system 64496;
     static {
-        /* The prefixes to announce. More specific routes still win. */
         203.0.113.0/24 {
             discard;
         }
@@ -58,40 +137,33 @@ routing-options {
         }
     }
     forwarding-table {
-        /* The router itself talks to the internet with these addresses. */
         source-address [ 203.0.113.1 2001:db8:ffff::1 ];
-    }
-    rpki {
-        server cache1 {
-            address 198.51.100.53;
-            port 3323;
-        }
     }
 }
 policy-options {
-    prefix-list OURS {
+    prefix-list OWN {
         prefix [ 203.0.113.0/24 2001:db8:ffff::/48 ];
     }
-    prefix-list BOGONS {
+    prefix-list DEFAULT {
         prefix [ 0.0.0.0/0 ::/0 ];
     }
     prefix-list CUSTOMER-64511 {
-        prefix 198.18.7.0/24;
+        prefix [ 198.51.100.0/24 2001:db8:511::/48 ];
     }
-    community FROM-CUSTOMER {
+    community CUSTOMER {
         members 64496:1:1;
     }
-    community OUR-MARKS {
+    community INTERNAL {
         members 64496:*:*;
     }
-    policy-statement CLEAN {
-        description "What we never want, from anybody";
+    policy-statement SANITIZE {
+        description "Routes that no neighbor may send";
         term default {
-            from prefix-list BOGONS;
+            from prefix-list DEFAULT;
             then reject;
         }
-        term ours {
-            from prefix-list OURS;
+        term own {
+            from prefix-list OWN;
             then reject;
         }
         term private {
@@ -114,14 +186,10 @@ policy-options {
             }
             then reject;
         }
-        term invalid {
-            from rpki invalid;
-            then reject;
-        }
-        term marks {
+        term communities {
             then {
                 community {
-                    delete OUR-MARKS;
+                    delete INTERNAL;
                 }
             }
         }
@@ -130,12 +198,12 @@ policy-options {
         parameter pref {
             default 100;
         }
-        term clean {
+        term sanitize {
             then {
-                apply CLEAN;
+                apply SANITIZE;
             }
         }
-        term sizes {
+        term length {
             from {
                 route-filter 0.0.0.0/0 {
                     upto 24;
@@ -151,12 +219,12 @@ policy-options {
         }
     }
     policy-statement CUSTOMER-IN {
-        term clean {
+        term sanitize {
             then {
-                apply CLEAN;
+                apply SANITIZE;
             }
         }
-        term known {
+        term assigned {
             from {
                 prefix-list CUSTOMER-$peer-as;
                 origin-as $peer-as;
@@ -164,28 +232,28 @@ policy-options {
             then {
                 local-preference 300;
                 community {
-                    add FROM-CUSTOMER;
+                    add CUSTOMER;
                 }
                 accept;
             }
         }
     }
-    policy-statement ANNOUNCE {
-        description "Our prefixes and those of customers, to everybody";
-        term ours {
+    policy-statement TRANSIT-OUT {
+        description "Own prefixes and those of customers";
+        term own {
             from {
                 protocol static;
-                prefix-list OURS;
+                prefix-list OWN;
             }
             then accept;
         }
         term customers {
-            from community FROM-CUSTOMER;
+            from community CUSTOMER;
             then accept;
         }
     }
-    policy-statement EVERYTHING {
-        term bgp {
+    policy-statement FULL-TABLE {
+        term all {
             from protocol [ bgp static ];
             then accept;
         }
@@ -196,8 +264,7 @@ protocols {
         group transit {
             type external;
             role customer;
-            export ANNOUNCE;
-            hold-time 90;
+            export TRANSIT-OUT;
             family inet {
                 prefix-limit 1300000;
                 advertise-limit 20;
@@ -207,16 +274,23 @@ protocols {
                 advertise-limit 20;
             }
             neighbor 192.0.2.1 {
-                description "Provider A";
+                description "Provider A, IPv4";
                 peer-as 64500;
                 import TRANSIT-IN(pref=120);
-                authentication-key s3cret;
             }
-            neighbor 2001:db8:2::1 {
-                description "Provider B, tunnel far away";
+            neighbor 2001:db8:a::1 {
+                description "Provider A, IPv6";
+                peer-as 64500;
+                import TRANSIT-IN(pref=120);
+            }
+            neighbor 192.0.2.5 {
+                description "Provider B, IPv4";
                 peer-as 64501;
-                multihop 5;
-                local-interface dum0;
+                import TRANSIT-IN;
+            }
+            neighbor 2001:db8:b::1 {
+                description "Provider B, IPv6";
+                peer-as 64501;
                 import TRANSIT-IN;
             }
         }
@@ -224,11 +298,19 @@ protocols {
             type external;
             role provider;
             import CUSTOMER-IN;
-            export EVERYTHING;
+            export FULL-TABLE;
             family inet {
                 prefix-limit 10;
             }
-            neighbor 192.0.2.77 {
+            family inet6 {
+                prefix-limit 10;
+            }
+            neighbor 192.0.2.10 {
+                description "Customer, IPv4";
+                peer-as 64511;
+            }
+            neighbor 2001:db8:c::2 {
+                description "Customer, IPv6";
                 peer-as 64511;
             }
         }
@@ -236,44 +318,201 @@ protocols {
 }
 ```
 
-Points worth knowing:
+How it works:
 
-* `role` makes routers refuse leaks even if a policy is wrong (RFC 9234).
-* `advertise-limit` is a safety net: if a mistake would announce the full table
-  to a transit, the session closes instead.
-* `CUSTOMER-$peer-as` picks the prefix list of each customer; see
-  [Route policy](policy.md).
-* The static `discard` routes keep the announcement stable whatever happens to
-  the networks behind it.
-* To send a neighbor a default route, configure a static default with `discard`
-  or a next hop, and accept it in the export policy.
+* **Traffic out** prefers provider A, because its routes get the local preference 120. Provider B
+  has 100 and takes over if provider A or its route fails. Routes of the customer have 300.
+* **`SANITIZE`** rejects default routes, private addresses, and the own prefixes. It also removes
+  communities of the own AS, so that no neighbor can mark its routes as customer routes. The import
+  policies run it with `apply`.
+* **`CUSTOMER-IN`** only accepts the prefixes that are registered for the customer.
+  `CUSTOMER-$peer-as` selects the prefix list by the AS number of the neighbor, so the policy works
+  for any number of customers, see [Parameters and variables](policy.md#parameters-and-variables).
+* **`TRANSIT-OUT`** only advertises the own prefixes and customer routes. Routes from one provider
+  are never advertised to the other.
+* **`role`** lets both routers reject route leaks even if a policy is wrong (RFC 9234).
+* **`advertise-limit`** closes the session if a mistake would advertise many more prefixes, such as
+  the full table, to a provider.
+* **`source-address`** selects the addresses that the router itself uses for connections to the
+  internet.
 
-## Common options
+To add origin validation, see [RPKI](rpki.md). To send a neighbor a default route, configure a
+static default route with `discard` or a next hop, and accept it in the export policy.
 
-| To | Use |
-|---|---|
-| Peer over several hops (eBGP) | `multihop 5`, and `local-address` or `local-interface` |
-| Set the source address | `local-address 192.0.2.10`, or `local-interface dum0` for the static address of the right family on that interface |
-| Use a TCP MD5 password | `authentication-key` |
-| Peer over link-local addresses | `neighbor fe80::1%eth1;`, so each link can have the same address (with the same `authentication-key`, if any). `neighbor fe80::1 { interface eth1; }` is the same. With `family inet { extended-next-hop; }` the session carries IPv4 as well |
-| Protect against distant attackers | `ttl-security`, on both sides |
-| Exchange IPv4 over an IPv6 session | `family inet { extended-next-hop; }` |
-| Detect failures in less than a second | `bfd` |
-| Survive restarts of a side | `graceful-restart enable`, `long-lived-graceful-restart-time 86400` |
-| Use another own AS | `local-as 64999` |
-| Accept the own AS in the path | `allow-own-as 1` |
-| Hide private AS numbers | `remove-private-as` |
-| Receive several paths | `family inet { add-path receive; }` |
-| Keep the next hop | `next-hop-unchanged` |
-| Wait for the other side | `passive` |
+Verify the sessions, and what is advertised to a provider:
 
-TCP-AO is not available: the kernel of Alpine is built without it.
+```
+admin@edge1> show bgp
+Neighbor          AS  State        For  IPv4  IPv6  Description
+192.0.2.1      64500  Established  17s     2     0  Provider A, IPv4
+192.0.2.5      64501  Established  17s     2     0  Provider B, IPv4
+192.0.2.10     64511  Established  17s     1     0  Customer, IPv4
+2001:db8:a::1  64500  Established  16s     0     1  Provider A, IPv6
+2001:db8:b::1  64501  Established  16s     0     1  Provider B, IPv6
+2001:db8:c::2  64511  Established  16s     0     1  Customer, IPv6
+admin@edge1> show bgp neighbor 192.0.2.1 advertised-routes
+  Prefix           Protocol  Next hop    Interface  Age  AS path
+* 198.51.100.0/24  BGP       192.0.2.10  eth2       17s  64511
+* 203.0.113.0/24   static    blackhole   -          21s  -
+```
 
-## Many neighbors from a range
+## Internal BGP and route reflection
+
+Internal neighbors do not pass on routes that they learned from each other. Either configure a
+session between every pair of routers, or use a route reflector. This is the reflector, with two
+edge routers as clients:
+
+```axion
+system {
+    host-name rr1;
+}
+interfaces {
+    eth0 {
+        description "Core network";
+        family inet {
+            address 192.0.2.1/24;
+        }
+        family inet6 {
+            address 2001:db8:1::1/64;
+        }
+    }
+    dum0 {
+        description "Loopback";
+        family inet {
+            address 10.255.0.1/32;
+        }
+        family inet6 {
+            address 2001:db8:255::1/128;
+        }
+    }
+}
+routing-options {
+    router-id 10.255.0.1;
+    autonomous-system 64496;
+    static {
+        10.255.0.2/32 {
+            next-hop 192.0.2.2;
+        }
+        10.255.0.3/32 {
+            next-hop 192.0.2.3;
+        }
+        2001:db8:255::2/128 {
+            next-hop 2001:db8:1::2;
+        }
+        2001:db8:255::3/128 {
+            next-hop 2001:db8:1::3;
+        }
+    }
+}
+protocols {
+    bgp {
+        group clients {
+            type internal;
+            local-interface dum0;
+            route-reflector-client;
+            cluster-id 10.255.0.1;
+            family inet;
+            family inet6;
+            neighbor 10.255.0.2 {
+                description "edge1";
+            }
+            neighbor 10.255.0.3 {
+                description "edge2";
+            }
+        }
+    }
+}
+```
+
+Each client has a session to the reflector. `next-hop-self` replaces the next hop of external
+routes with the loopback address of the client:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.2/24;
+        }
+        family inet6 {
+            address 2001:db8:1::2/64;
+        }
+    }
+    dum0 {
+        family inet {
+            address 10.255.0.2/32;
+        }
+        family inet6 {
+            address 2001:db8:255::2/128;
+        }
+    }
+}
+routing-options {
+    router-id 10.255.0.2;
+    autonomous-system 64496;
+    static {
+        10.255.0.1/32 {
+            next-hop 192.0.2.1;
+        }
+        10.255.0.3/32 {
+            next-hop 192.0.2.3;
+        }
+        2001:db8:255::1/128 {
+            next-hop 2001:db8:1::1;
+        }
+        2001:db8:255::3/128 {
+            next-hop 2001:db8:1::3;
+        }
+    }
+}
+protocols {
+    bgp {
+        group reflector {
+            type internal;
+            local-interface dum0;
+            next-hop-self;
+            family inet;
+            family inet6;
+            neighbor 10.255.0.1 {
+                description "rr1";
+            }
+        }
+    }
+}
+```
+
+**OSPF and IS-IS are not supported.** The loopback addresses of all routers must be reachable
+through static routes, or through external BGP between directly connected routers. A route whose
+next hop is not reachable has the type `unreachable` in `show route detail`.
+
+To advertise static routes to internal neighbors, add an `export` policy that accepts them, and
+routes from BGP. On another client, the reflected route shows the originator and the cluster:
+
+```
+admin@edge2> show bgp neighbor 10.255.0.1 routes detail
+203.0.113.0/24, BGP
+  State:             active
+  Age:               21s
+  Type:              unicast
+  Next hop:          192.0.2.2 on eth0
+  Preference:        100
+  Received from:     10.255.0.1
+  BGP next hop:      10.255.0.2
+  Resolved via:      10.255.0.2
+  Metric to it:      unknown
+  AS path:           empty, from this AS
+  Origin:            IGP
+  Local preference:  100
+  Originator ID:     10.255.0.2
+  Cluster list:      10.255.0.1
+```
+
+## Dynamic neighbors
+
+`listen-range` accepts sessions from any address in a prefix, for example from servers:
 
 ```axion
 routing-options {
-    router-id 10.0.0.1;
+    router-id 192.0.2.1;
     autonomous-system 64496;
 }
 policy-options {
@@ -289,8 +528,8 @@ protocols {
             type external;
             import ALL;
             export ALL;
-            listen-range 10.1.0.0/16 {
-                peer-as 65010;
+            listen-range 198.51.100.0/24 {
+                peer-as 64510;
             }
             listen-range 2001:db8:10::/64;
         }
@@ -298,66 +537,125 @@ protocols {
 }
 ```
 
-Without a `peer-as`, any external AS is accepted. The firewall opens for the
-range as it does for a configured neighbor.
+* Without `peer-as`, the range accepts any external AS.
+* The control plane protection allows BGP from the range as it does for a configured neighbor.
+* A range is listed with the state `Passive` in `show bgp`.
 
-## Internal BGP and route reflection
+## Session options
 
-```axion
-interfaces {
-    dum0 {
-        family inet {
-            address 10.255.0.1/32;
-        }
-    }
-}
-routing-options {
-    router-id 10.255.0.1;
-    autonomous-system 64496;
-    static {
-        10.255.0.0/24 {
-            next-hop 10.0.0.2;
-        }
-    }
-}
-protocols {
-    bgp {
-        group clients {
-            type internal;
-            local-interface dum0;
-            route-reflector-client;
-            cluster-id 10.255.0.1;
-            next-hop-self;
-            family inet;
-            family inet6;
-            neighbor 10.255.0.2;
-            neighbor 10.255.0.3;
-        }
-    }
-}
+| Requirement | Statement |
+|---|---|
+| External session over several hops | `multihop 5`, with `local-address` or `local-interface` |
+| Source address | `local-address 192.0.2.10`, or `local-interface dum0` for the static address of the matching family on that interface |
+| TCP MD5 authentication | `authentication-key`. TCP-AO is not available, because the kernel is built without it |
+| Link-local neighbor | `neighbor fe80::1%eth1;`, or `neighbor fe80::1 { interface eth1; }`. Several links can use the same address. If they use `authentication-key`, it must be the same on all of them |
+| IPv4 routes over an IPv6 session | `family inet { extended-next-hop; }` (RFC 8950), also with link-local neighbors |
+| Protection from distant attackers | `ttl-security`, at both ends (GTSM) |
+| Hold time | `hold-time 90` |
+| Failure detection in less than a second | `bfd`, every 300 ms and with a multiplier of 3 by default. `bfd-interval` and `bfd-multiplier` change this |
+| Keep forwarding during a restart of BGP | `graceful-restart enable`. The default `aware` only supports the neighbor |
+| Keep routes of a failed neighbor as a last resort | `long-lived-graceful-restart-time 86400` (RFC 9494) |
+| Different local AS | `local-as 64499` |
+| Own AS in received paths | `allow-own-as 1` |
+| Remove private AS numbers | `remove-private-as` |
+| Several paths per prefix | `family inet { add-path receive; }`, or `send`, `both` |
+| Share traffic between equal paths | `routing-options forwarding-table multipath 4` |
+| Keep the received next hop | `next-hop-unchanged` |
+| Wait for the neighbor to connect | `passive` |
+| Route leak prevention | `role`, and `role-strict` to refuse neighbors without a matching role (RFC 9234) |
+| Exchange route server | `route-server-client` |
+
+## Prefix limits
+
+Limits are configured per address family:
+
+| Statement | Limits |
+|---|---|
+| `prefix-limit` | Prefixes that the import policy accepts |
+| `receive-limit` | All received prefixes, including rejected ones. Use it with `keep-filtered`, because rejected routes then use memory |
+| `advertise-limit` | Prefixes that this router advertises. The session closes before more are sent |
+| `prefix-limit-action` | `disable` (default), `restart`, `block`, or `warn` |
+
+Set a `prefix-limit` for every external neighbor, somewhat above the expected number. It prevents a
+single neighbor from [exhausting the memory](memory.md#memory-protection). A session that exceeded
+its limit has the state `Down`. `show bgp neighbor` contains the error `Route limit exceeded`. If
+the larger number of routes is expected, increase the limit: the session starts again with the
+commit. Otherwise, contact the neighbor. `clear bgp neighbor` does not start a session that was
+stopped by a limit.
+
+## Verification
+
+| Command | Output |
+|---|---|
+| `show bgp` | All sessions, with the number of accepted routes |
+| `show bgp summary` | The same, with totals |
+| `show bgp neighbor 192.0.2.1` | Timers, capabilities, and route counters of one session |
+| `show bgp neighbor 192.0.2.1 detail` | In addition: capabilities of both ends, limits, and the processing of updates |
+| `monitor bgp` | Live view of sessions and update rates |
+
+```
+admin@edge1> show bgp neighbor 192.0.2.1
+192.0.2.1, AS 64500
+  State:            Established for 17s
+  Description:      Provider A, IPv4
+  Instance:         default
+  Local address:    192.0.2.2
+  Local AS:         64496
+  Router ID:        192.0.2.1
+  Session:          external AS4
+  Hold timer:       213.261/240
+  Keepalive timer:  43.148/80
+  Capabilities:     Multiprotocol, Route refresh, Graceful restart, 4-octet AS numbers, Enhanced refresh, Long-lived graceful restart, Role
+  Family  Accepted  Rejected  Active  Advertised      Limit  Updates in  Withdraws in  Updates out  Withdraws out
+  inet           2         0       2           2  1,300,000           5             0            2              0
+  inet6          0         0       0           0    400,000           0             0            0              0
 ```
 
-There is no OSPF or IS-IS. Loopbacks must be reachable by static routes, or by
-external BGP between directly connected routers.
+The columns `IPv4` and `IPv6` of `show bgp` count the routes that the import policy accepted. The
+number of rejected and advertised routes is in `show bgp neighbor`.
 
-## The routes of a neighbor
+| State | Meaning |
+|---|---|
+| `Established` | The session is up |
+| `Passive` | Waits for the neighbor to connect, such as a `listen-range` |
+| `Disabled` | Disabled by `disable`, by [maintenance mode](maintenance-mode.md), or by [memory protection](memory.md#memory-protection) |
+| `Down` | Stopped by the router because of an error, such as an exceeded `prefix-limit`. `show bgp neighbor` contains the error |
+| `Idle`, `Connect`, `Active`, `OpenSent`, `OpenConfirm` | Standard BGP states while the session is being established |
+
+In JSON and the API, `state` is `Down` for disabled sessions as well, and `disabled` distinguishes
+them.
+
+## Routes of a neighbor
 
 ```
-show bgp neighbor 192.0.2.1 routes                in the routing table, after the import policy
-show bgp neighbor 192.0.2.1 routes active         only those that are used
-show bgp neighbor 192.0.2.1 received-routes       as it sent them, needs keep-filtered
-show bgp neighbor 192.0.2.1 advertised-routes     sent to it
-show route filtered neighbor 192.0.2.1            rejected, needs keep-filtered
+show bgp neighbor 192.0.2.1 routes                accepted routes, after the import policy
+show bgp neighbor 192.0.2.1 routes active         only those that are the best path
+show bgp neighbor 192.0.2.1 received-routes       as received, requires keep-filtered
+show bgp neighbor 192.0.2.1 advertised-routes     routes that are sent to the neighbor
+show route filtered neighbor 192.0.2.1            rejected routes, requires keep-filtered
 clear bgp neighbor 192.0.2.1 soft                 exchange the routes again
 ```
 
-All but the last take an address or prefix, and `detail`. In the first one, `*` marks
-the routes that are used; the others lost against another neighbor.
-`show route neighbor 192.0.2.1` is the same.
+All of these except `clear` accept an address or prefix, `detail`, and the [route
+filters](routes.md#filter-routes). `show route neighbor 192.0.2.1` is the same as the first
+command.
 
-`received-routes` has everything that the neighbor sent, with the attributes before your
-policy changed them. Compare it with `routes` to see what the policy does.
+`received-routes` contains all routes of the neighbor with their original attributes. Compare it
+with `routes` to see the effect of your import policy.
 
-`keep-filtered` on a group or neighbor remembers these routes. It is off by
-default, as they need memory like accepted ones. `prefix-limit` does not count them, so
-set a `receive-limit` in the `family` as well.
+`keep-filtered`, on a group or neighbor, stores the routes as received. It is disabled by default,
+because these routes use as much memory as accepted ones. `prefix-limit` does not count them, so
+also set a [`receive-limit`](#prefix-limits).
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| The session does not establish | `ping` the neighbor. `show bgp neighbor` contains the last error, and `show log source bird match 192.0.2.1` the history |
+| No connection attempts arrive | `monitor traffic eth0 filter "tcp port 179"`. An `input` filter must accept BGP from the neighbor |
+| The session is established with 0 routes | `import` and `export` policies. External sessions require both |
+| The session resets repeatedly | The last error, and the prefix limits |
+| A route is missing | `show route filtered neighbor 192.0.2.1`, with `keep-filtered` configured |
+| A route is present but not active | [Best path selection](routes.md#best-path-selection) |
+| A route is not advertised | `show bgp neighbor 192.0.2.1 advertised-routes`, and the export policy. Static routes need `from protocol static` |
+| The state is `Disabled` without a statement | `show maintenance`, and `show system memory` |
