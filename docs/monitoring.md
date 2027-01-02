@@ -15,6 +15,9 @@ show log since 1h match "192.0.2.1"
 monitor log source firewall
 ```
 
+Times are in UTC. Any of them can follow `since`, as it is shown:
+`show log since 2027-01-15T09:30:00.000Z`.
+
 It is lost with a reboot. Send it somewhere to keep it:
 
 ```axion
@@ -144,15 +147,16 @@ tunnel protects. Use a network for management or a tunnel, if the collector is e
 
 ```
 admin@edge1> show sflow
-Agent address: 192.0.2.2
-Lost samples:  0
+Agent address:  192.0.2.2
+Lost samples:   0
 
 Interface  Index    Rate  Samples
 eth0           2  1/1000   81,234
 
 Collector flows
-  Address:   198.51.100.20:6343
-  Datagrams: 13,539 sent, 0 failed
+  Instance:   default
+  Address:    198.51.100.20:6343
+  Datagrams:  13,539 sent, 0 failed
 ```
 
 * Nothing is stored for each connection, so an attack does not use up the memory. At most

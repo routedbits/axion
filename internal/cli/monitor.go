@@ -212,10 +212,7 @@ func some(title string, names []string, columns int) string {
 		return title + strings.Join(names, ", ")
 	}
 	for n := min(len(names), columns); n > 0; n-- {
-		text := title + strings.Join(names[:n], ", ")
-		if n < len(names) {
-			text += fmt.Sprintf(", %d more", len(names)-n)
-		}
+		text := title + strings.Join(names[:n], ", ") + andMore(len(names)-n)
 		if width(text) <= columns {
 			return text
 		}
@@ -345,7 +342,7 @@ func (d dashboard) problems() (out []string) {
 		out = append(out, "no answer about "+strings.Join(d.unknown, ", "))
 	}
 	if t := d.memory.HeldUntil; !t.IsZero() {
-		out = append(out, "BGP and RPKI are stopped until "+t.Local().Format(time.TimeOnly)+" for want of memory")
+		out = append(out, "BGP and RPKI are stopped until "+utc(t)+" for want of memory")
 	}
 	for _, x := range d.services {
 		if !x.Healthy {
@@ -373,7 +370,7 @@ func (d dashboard) problems() (out []string) {
 		out = append(out, fmt.Sprintf("only %d MiB of memory are available", i.MemoryFree>>20))
 	}
 	if t := d.info.CommitDeadline; !t.IsZero() {
-		out = append(out, "the last commit needs confirmation until "+t.Local().Format(time.TimeOnly))
+		out = append(out, "the last commit needs confirmation until "+utc(t))
 	}
 	return out
 }
@@ -385,11 +382,7 @@ func (d dashboard) maintenance() string {
 		return ""
 	}
 	w := d.work[0]
-	out := strings.TrimSuffix("Maintenance: "+maintained(w.Work)+" for "+duration(time.Since(w.Since))+", "+w.Text, ", ")
-	if n := len(d.work) - 1; n > 0 {
-		out += fmt.Sprintf("; and %d more", n)
-	}
-	return out
+	return strings.TrimSuffix("Maintenance: "+maintained(w.Work)+" for "+duration(time.Since(w.Since))+", "+w.Text, ", ") + andMore(len(d.work)-1)
 }
 
 func (d dashboard) routes() string {

@@ -18,7 +18,7 @@ func runConfigure(s *Shell, ctx context.Context) error {
 	}
 	if x.Lock != nil {
 		s.printf("Warning: %s (%s) has locked the configuration since %s. You can look at it, but not change it.\n",
-			x.Lock.User, x.Lock.From, x.Lock.Since.Local().Format(time.DateTime))
+			x.Lock.User, x.Lock.From, utc(x.Lock.Since))
 	}
 	s.configuring, s.path = true, nil
 	return nil

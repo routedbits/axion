@@ -23,7 +23,7 @@ func showOffload(s *Shell, ctx context.Context, name string) error {
 			if n > 0 {
 				s.printf("\n")
 			}
-			s.printf("%s:\n", s.paint(bold, o.Interface))
+			s.title(o.Interface, "")
 			state := func(names ...string) string { return featureState(o.Features, names) }
 			facts := [][2]string{
 				{"Checksums", "received " + state("rx-checksum") + ", sent " + state("tx-checksum-ip-generic", "tx-checksum-ipv4", "tx-checksum-ipv6")},

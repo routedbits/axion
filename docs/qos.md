@@ -498,12 +498,12 @@ firewall {
 ```
 admin@edge1> show interfaces eth0
 ...
-  Class      Rate          Packets    Bytes      Dropped  Queued
-    control  4.75m-23.75m  8,112      812.4 KiB  0        0 B
-    voice    5m-20m        51,210     10.1 MiB   0        0 B
-    server   30m-95m       1,234,567  1.5 GiB    312      2.9 KiB
-    backup   950k-20m      812,345    1.1 GiB    9,120    41.2 KiB
-    other    950k-95m      456,789    312.5 MiB  0        0 B
+  Class    Rate            Packets      Bytes  Dropped    Queued
+  control  4.75m-23.75m      8,112  812.4 KiB        0       0 B
+  voice    5m-20m           51,210   10.1 MiB        0       0 B
+  server   30m-95m       1,234,567    1.5 GiB      312   2.9 KiB
+  backup   950k-20m        812,345    1.1 GiB    9,120  41.2 KiB
+  other    950k-95m        456,789  312.5 MiB        0       0 B
 ```
 
 `Rate` is from the guaranteed to the maximum rate. `Packets` and `Bytes` are what was sent,
@@ -515,11 +515,11 @@ without those that were dropped.
 admin@edge1> show interfaces eth0
 ...
   Shaping:      95.00 Mbps, 3000 bytes queued, 312 packets dropped
-  Class         Packets    Bytes      Dropped  Queued   Delay
-    voice       8,112      1.5 MiB    0        0 B      90µs
-    video       0          0 B        0        0 B      0s
-    normal      1,234,567  941.9 MiB  312      2.9 KiB  4.2ms
-    background  0          0 B        0        0 B      0s
+  Class         Packets      Bytes  Dropped   Queued  Delay
+  voice           8,112    1.5 MiB        0      0 B   90µs
+  video               0        0 B        0      0 B     0s
+  normal      1,234,567  941.9 MiB      312  2.9 KiB  4.2ms
+  background          0        0 B        0      0 B     0s
 ```
 
 `Delay` is the average of the last packets that were sent. `Packets` and `Bytes` are all that came to the queue, also those that were dropped there.

@@ -175,7 +175,7 @@ func entries[T any](c command, path string, name func(T) string, list func(*Shel
 				if i > 0 {
 					s.printf("\n")
 				}
-				s.printf("%s\n", s.paint(bold, name(x)))
+				s.title(name(x), "")
 				details(s, x)
 			}
 		})
@@ -301,16 +301,24 @@ func (s *Shell) columns() int {
 	return columns
 }
 
+// copied are the facts that somebody copies. They stay on one line on any terminal.
+var copied = []string{"Public key:", "DS:"}
+
 // pairs prints names, each with a text that may be longer than a line: the rest goes below it.
+// So do further lines of a text, which could look like other facts otherwise.
 func (s *Shell) pairs(l [][2]string) {
 	first := gap
 	for _, x := range l {
 		first = max(first, width(x[0])+gap)
 	}
 	for _, x := range l {
-		lines := []string{x[1]}
-		if limit := s.columns(); limit > 0 {
-			lines = wrap(x[1], max(minText, limit-first))
+		lines := strings.Split(x[1], "\n")
+		if limit := s.columns(); limit > 0 && !slices.Contains(copied, strings.TrimSpace(x[0])) {
+			var wrapped []string
+			for _, l := range lines {
+				wrapped = append(wrapped, wrap(l, max(minText, limit-first))...)
+			}
+			lines = wrapped
 		}
 		for i, text := range lines {
 			if i > 0 {
@@ -321,15 +329,44 @@ func (s *Shell) pairs(l [][2]string) {
 	}
 }
 
-// facts prints those that have a value.
-func (s *Shell) facts(l [][2]string) {
-	var known [][2]string
+// The details of anything look the same: its name as the title, then what is known about it,
+// in the order state, settings, counters, last error. Lists follow.
+
+// title starts the details of something that has a name. What else identifies it stands behind.
+func (s *Shell) title(name, rest string) {
+	s.printf("%s%s\n", s.paint(bold, name), rest)
+}
+
+// facts prints those that have a value, below a title.
+func (s *Shell) facts(l [][2]string) { s.known("  ", l) }
+
+// summary prints facts about something that exists only once and has no title.
+func (s *Shell) summary(l [][2]string) { s.known("", l) }
+
+func (s *Shell) known(indent string, l [][2]string) {
+	var out [][2]string
 	for _, x := range l {
 		if x[1] != "" {
-			known = append(known, [2]string{"  " + x[0] + ":", x[1]})
+			out = append(out, [2]string{indent + x[0] + ":", x[1]})
 		}
 	}
-	s.pairs(known)
+	s.pairs(out)
+}
+
+// lasts is a state and how long it lasts, if that is known.
+func lasts(state, span string) string {
+	if span == "" || span == none {
+		return state
+	}
+	return state + " for " + span
+}
+
+// andMore ends a list that is cut, by how many are missing.
+func andMore(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(", %d more", n)
 }
 
 // paragraph prints a text that may be longer than a line. Further lines start like the

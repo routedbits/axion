@@ -45,20 +45,24 @@ func showRPKI(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		s.sorted([]field{{name: "Name"}, instance, {name: "State"}, lasting, {name: "IPv4 prefixes", right: true, rank: 4}, {name: "IPv6 prefixes", right: true, rank: 4}, {name: "Address"}}, each(l, func(x rpkiServer) []string {
-			c, state := cmp.Or(x.RPKI, &bird.Cache{}), s.paint(red, connecting(x.State))
-			switch {
-			case x.Up:
-				state = s.paint(green, "up")
-			case !x.StoppedUntil.IsZero():
-				state = s.paint(red, "stopped")
-			}
+			c := cmp.Or(x.RPKI, &bird.Cache{})
 			v4, v6 := count(c.IPv4), count(c.IPv6)
 			if !x.Up && c.Session == "" && c.IPv4+c.IPv6 == 0 { // it has never sent any
 				v4, v6 = none, none
 			}
-			return []string{x.Name, cmp.Or(c.Instance, vrf.Default), state, cmp.Or(age(x.Since), none), v4, v6, cmp.Or(c.Address, none)}
+			return []string{x.Name, cmp.Or(c.Instance, vrf.Default), s.cacheState(x), cmp.Or(age(x.Since), none), v4, v6, cmp.Or(c.Address, none)}
 		}))
 	})
+}
+
+func (s *Shell) cacheState(x rpkiServer) string {
+	switch {
+	case x.Up:
+		return s.paint(green, "up")
+	case !x.StoppedUntil.IsZero():
+		return s.paint(red, "stopped")
+	}
+	return s.paint(red, connecting(x.State))
 }
 
 // connecting says in words what a connection does that is down: "up Cache-Error-Fatal" is
@@ -102,13 +106,11 @@ func showCache(s *Shell, ctx context.Context, args []string) error {
 }
 
 func (s *Shell) cache(x rpkiServer) {
-	c, state := cmp.Or(x.RPKI, &bird.Cache{}), s.paint(map[bool]string{true: green, false: red}[x.Up], x.State)
-	if x.Since != "" {
-		state += " for " + age(x.Since)
-	}
-	s.printf("%s, %s\n", s.paint(bold, x.Name), state)
+	c := cmp.Or(x.RPKI, &bird.Cache{})
+	s.title(x.Name, "")
 	var facts [][2]string
 	fact := func(name, text string) { facts = append(facts, [2]string{name, text}) }
+	fact("State", lasts(s.cacheState(x), age(x.Since)))
 	if !x.StoppedUntil.IsZero() {
 		fact("Stopped until", utc(x.StoppedUntil)+", for want of memory")
 	}
@@ -117,7 +119,8 @@ func (s *Shell) cache(x rpkiServer) {
 		return
 	}
 	seconds := func(n int) string { return duration(time.Duration(n) * time.Second) }
-	fact("Server", fmt.Sprintf("%s, port %d, instance %s", c.Address, c.Port, cmp.Or(c.Instance, "default")))
+	fact("Instance", cmp.Or(c.Instance, vrf.Default))
+	fact("Server", fmt.Sprintf("%s, port %d", c.Address, c.Port))
 	fact("Protocol", "RTR version "+cmp.Or(c.Version, "-")+", not encrypted")
 	if c.Session != "" {
 		fact("Data", fmt.Sprintf("session %s, serial %s", c.Session, cmp.Or(c.Serial, "-")))

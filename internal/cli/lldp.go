@@ -38,17 +38,13 @@ func showLLDP(detail bool) func(*Shell, context.Context) error {
 				if i > 0 {
 					s.printf("\n")
 				}
-				s.printf("%s\n", n.Interface)
+				s.title(n.Interface, "")
 				var addresses []string
 				for _, a := range n.Addresses {
 					addresses = append(addresses, a.String())
 				}
-				for _, x := range [][2]string{{"System", n.System}, {"Chassis", n.Chassis}, {"Port", n.Port}, {"Port description", n.PortDescription},
-					{"Description", n.Description}, {"Addresses", strings.Join(addresses, ", ")}, {"Seen since", utc(n.Since)}, {"Valid for", valid(n)}} {
-					if x[1] != "" {
-						s.paragraph("  " + x[0] + ": " + x[1])
-					}
-				}
+				s.facts([][2]string{{"System", n.System}, {"Chassis", n.Chassis}, {"Port", n.Port}, {"Port description", n.PortDescription},
+					{"Description", n.Description}, {"Addresses", strings.Join(addresses, ", ")}, {"Seen since", utc(n.Since)}, {"Valid for", valid(n)}})
 			}
 		})
 	}

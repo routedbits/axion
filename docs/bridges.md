@@ -61,12 +61,15 @@ interfaces {
 
 ```
 axion> show interfaces bond0
-bond0: enabled, link is up (last change 2h ago, 1 changes)
-  Type:         bond, MTU 1500
-  Bundle:       LACP, fast, at least 1 working
-  Partner:      02:00:5e:00:53:01
-    eth1:       active, 0 failures
-    eth2:       no link, 1 failures
+bond0
+  State:     up for 2h
+  Changes:   1, the last 2h ago
+  Instance:  default
+  Type:      bond, MTU 1500
+  Bundle:    LACP, fast, at least 1 working
+  Partner:   02:00:5e:00:53:01
+    eth1:    active, 0 failures
+    eth2:    no link, 1 failures
 ```
 
 The metric `axion_bundle_member_active` is 1 for members that carry traffic.
@@ -168,8 +171,11 @@ MAC filter of its firewall. Most clouds do not allow it.
 
 ```
 axion> show interfaces bridge1
-bridge1: enabled, link is up (last change 2h ago, 1 changes)
+bridge1
+  State:        up for 2h
+  Changes:      1, the last 2h ago
   Description:  Office, both sites
+  Instance:     default
   Type:         bridge, MTU 1500
     eth2.100:   forwarding
     vxlan10:    forwarding, isolated from other tunnels

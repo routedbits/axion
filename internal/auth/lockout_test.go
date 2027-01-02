@@ -33,6 +33,13 @@ func guarded(t *testing.T, settings string) (*Authenticator, *time.Time) {
 	return a, &now
 }
 
+func TestLockedOutUntil(t *testing.T) {
+	e := LockedOutError{time.Date(2027, 1, 2, 5, 4, 5, 0, time.FixedZone("", 7200))}
+	if !strings.HasSuffix(e.Error(), "after 2027-01-02 03:04:05 UTC") {
+		t.Error(e)
+	}
+}
+
 func TestLockout(t *testing.T) {
 	a, now := guarded(t, "lockout { attempts 3; minutes 5; exempt 192.0.2.0/24; }")
 	try := func(from, password string) error {

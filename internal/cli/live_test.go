@@ -42,7 +42,7 @@ func TestLogin(t *testing.T) {
 	c, leave := session(t)
 	defer leave()
 	for _, want := range []string{"up 1m1s", "cpu ", " 42%", "of 128 MiB", "BGP sessions", "1,000,000 IPv4, 1 IPv6 routes",
-		"! service axion: no answer", "Maintenance: Router, draining for 1h, new power supply; and 1 more", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
+		"! service axion: no answer", "Maintenance: Router, draining for 1h, new power supply, 1 more", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
 		if !strings.Contains(c.text(), want) {
 			t.Errorf("missing %q in %s", want, c.text())
 		}
@@ -214,10 +214,10 @@ func TestShowState(t *testing.T) {
 		"show route filtered 192.0.2.1":            {"None.\n"},
 		"show instances":                           {"default   1/2    1,000,000            0  eth0 eth0.200 l2tp1 bridge1 eth5 vxlan10 dum0", "red       0/0            0            1  -"},
 		"show system packages":                     {"bird", "3.4.1-r0", "GPL-2.0-or-later", "stdlib"},
-		"show system hardware":                     {"Manufacturer   ACME", "Serial number  S1", "Secure Boot    off", "1 socket, 2 cores, 4 threads", "eth0       0000:01:00.0  8086:15f3  igc"},
+		"show system hardware":                     {"Manufacturer:   ACME", "Serial number:  S1", "Secure Boot:    off", "1 socket, 2 cores, 4 threads", "eth0       0000:01:00.0  8086:15f3  igc"},
 		"show system cpu":                          {"2 processors", "load 1.50", "all", "94%"},
 		"show system processes":                    {"bird", "73.5%", "ksoftirqd/1", "kernel", "1m1s"},
-		"show system clock":                        {"synchronized, 1.5ms off", "ntp.example.net", "192.0.2.123", "failed", "no answer"},
+		"show system clock":                        {"State:     synchronized\nOffset:    1.5ms\n", "ntp.example.net", "192.0.2.123", "failed", "no answer"},
 		"show system guest-agent":                  {"QEMU Standard PC, virtual", "ready", "turn off and restart                     no", "run commands, read files, set passwords  no", "guest-exec  refused       1  2h ago"},
 		"show system memory":                       {"64 of 128 MiB", "BGP and RPKI are stopped until", "nothing could run", " UTC, ", "64 MiB         25%      1"},
 		"request system resume-bgp":                {},
@@ -240,28 +240,28 @@ func TestShowState(t *testing.T) {
 		"show system certificate-authorities internal":            {"CN=Example Root CA 1", "1111"},
 		"request system certificate renew web":                    {"Started"},
 		"show rpki":                                               {"cache  mgmt      up ", "192.0.2.9", "400,000", "lost   default   stopped "},
-		"show rpki server cache":                                  {"cache, up Established", "192.0.2.9, port 3323, instance mgmt", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h", "in 1h58m, of 2h"},
-		"show rpki server":                                        {"lost, down\n", "Stopped until", "for want of memory"},
+		"show rpki server cache":                                  {"cache\n  State:          up\n", "Instance:       mgmt\n", "192.0.2.9, port 3323\n", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h", "in 1h58m, of 2h"},
+		"show rpki server":                                        {"lost\n  State:          stopped\n", "Stopped until", "for want of memory"},
 		"show rpki prefixes 192.0.2.0/24 as AS65001 server cache": {"192.0.2.0/24    /25  65001  cache"},
 		"show rpki prefixes as 0":                                 {"None."},
 		"show bmp":                                                {"collector  mgmt      connected ", "lost       default   waiting ", "unknown    default   unresolved"},
-		"show bmp station collector":                              {"collector, connected for 1h", "bmp.example.net (192.0.2.60), port 11019, instance mgmt", "pre-policy, post-policy", "192.0.2.10:40112 to 192.0.2.60:11019", "1,234,567 bytes, the last 2h ago", "2,000 bytes, limit 64 MiB", "closed by the station, 1m"},
-		"show bmp station":                                        {"lost, waiting for 1m", "Failed attempts:  4", "in 2h", "connection refused, 1m", "unknown, unresolved", "nowhere.example.net, port 11019, instance default"},
+		"show bmp station collector":                              {"collector\n  State:        connected for 1h\n  Instance:     mgmt\n", "bmp.example.net (192.0.2.60), port 11019\n", "pre-policy, post-policy", "192.0.2.10:40112 to 192.0.2.60:11019", "1,234,567 bytes, the last 2h ago", "2,000 bytes, limit 64 MiB", "closed by the station, 1m"},
+		"show bmp station":                                        {"lost\n  State:            waiting for 1m", "Failed attempts:  4", "in 2h", "connection refused, 1m", "unknown\n  State:         unresolved", "nowhere.example.net, port 11019\n"},
 		"show interfaces router-advertisement":                    {"eth1                      30m ", "3m25s", "eth1.30                     -           - "},
 		"show dhcp relay":                                         {"eth1       default   inet          12 ", "192.0.2.67 192.0.2.68\n", "red"},
 		"show dhcp":                                               {"eth0       192.0.2.1/24  1h          192.0.2.254  192.0.2.53    192.0.2.254\n"},
 		"show route summary":                                      {"default   inet       1,000,000  2,000,000              5\n", "red       inet6", "100.0 MiB"},
 		"show system services":                                    {"bird     healthy    1h1m ", "bird    7\n", "axion    failed ", "ntp      healthy"},
 		"show system services axion":                              {"no answer"},
-		"show system services ntp":                                {"Sets the clock", "panic: broken", "A restart interrupts  nothing"},
-		"show system services bird":                               {"all BGP sessions", "5.0 MiB", "64.0 MiB, 25% used", "Ended by the kernel   1"},
+		"show system services ntp":                                {"Sets the clock", "panic: broken", "A restart interrupts:  nothing"},
+		"show system services bird":                               {"all BGP sessions", "5.0 MiB", "64.0 MiB, 25% used", "Ended by the kernel:   1"},
 		"request system service restart ntp":                      {""},
 		"show interfaces eth0.200":                                {"outer 200 (802.1ad), inner 100 (802.1q) on eth0"},
-		"show interfaces bond0":                                   {"LACP, fast, at least 1 working", "02:00:5e:00:53:01", "eth2:   active, 0 failures", "eth3:   disabled, 2 failures", "eth4:   standby, no LACP from the other side, 0 failures"},
+		"show interfaces bond0":                                   {"LACP, fast, at least 1 working", "02:00:5e:00:53:01", "eth2:    active, 0 failures", "eth3:    disabled, 2 failures", "eth4:    standby, no LACP from the other side, 0 failures"},
 		"show interfaces eth3":                                    {"Member of:  bond0"},
-		"show interfaces eth0 plug":                               {"eth0: SFP ACME LR, serial number S1, 1310 nm\n  Read ", "Received power     warning  -19 dBm ", "Laser bias"},
+		"show interfaces eth0 plug":                               {"eth0\n  State:          warning\n  Type:           SFP\n  Vendor:         ACME\n", "Serial number:  S1\n  Wavelength:     1310 nm\n  Read: ", "Received power     warning  -19 dBm ", "Laser bias"},
 		"show interfaces eth0 offload":                            {"received on, sent off", "TCP on, other not possible", "GRO on, LRO not possible", "2 of 4", "256 of 4,096", "0      1,234,567        8     -        -\n", "0                   9\n"},
-		"show interfaces offload":                                 {"eth0:"},
+		"show interfaces offload":                                 {"eth0\n"},
 		"show interfaces dum0 offload":                            {"None."},
 		"show interfaces pluggables":                              {"eth0       warning  SFP   ACME    LR     -19 dBm       -2 dBm "},
 		"show interfaces dum0 pluggables":                         {"None."},
@@ -271,16 +271,20 @@ func TestShowState(t *testing.T) {
 		"show nat translations 10.0.0.0/8":                        {"established  192.0.2.10:51000       4d23h"},
 		"show firewall rules":                                     {"table inet axion"},
 		"show system":                                             {"2, 42% busy, load 0.50", "100 MiB, 25 MiB used"},
-		"show bgp neighbor 192.0.2.2":                             {"192.0.2.2, AS 65001, Established", "Accepted"},
+		"show bgp neighbor 192.0.2.2":                             {"192.0.2.2, AS 65001\n  State:         Established", "Accepted"},
 		"show bgp neighbor 192.0.2.2 detail":                      {"Extended message  yes          -", "Hostname          -            r2", "import 1,000, then restart (reached)", "import updates         9"},
 		"show system version":                                     {"Axion:    1.0", "BIRD:     3.4.1-r0", "Slot:     a", "SHA-256:  c0ffee"},
 		"show bgp summary":                                        {"Neighbors: 2, 1 established", "destinations", "192.0.2.2  65001  Established  -       3     -  -\n", "192.0.2.3  65002  Active"},
 		"show bgp neighbor":                                       {"192.0.2.2, AS 65001", "192.0.2.3, AS 65002"},
-		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "RPKI:                  valid", "10.0.0.0/8, not active, static", "Inactive reason:  lower preference"},
+		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, BGP\n  State:                 active\n", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "RPKI:                  valid", "10.0.0.0/8, static\n  State:            not active\n", "Inactive reason:  lower preference"},
 		"clear bgp neighbor 192.0.2.2 soft":                       {""},
 		"request system service restart bird":                     {""},
 	} {
 		r.contains(r.run(line), want...)
+	}
+	// A time in the log is in UTC, and "since" takes it as it is.
+	if at, _, _ := strings.Cut(r.run("show log match TWO"), " "); !strings.HasSuffix(at, "Z") || !strings.HasPrefix(r.run("show log since "+at), at) {
+		t.Errorf("since does not accept %q:\n%s", at, r.run("show log since "+at))
 	}
 	if out := r.run("show log level error"); strings.Contains(out, "one") {
 		t.Errorf("not filtered: %s", out)

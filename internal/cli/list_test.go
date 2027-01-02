@@ -298,7 +298,33 @@ func TestDamagedZone(t *testing.T) {
 func TestKeysCanBeCopied(t *testing.T) {
 	key := "ssh-ed25519 " + strings.Repeat("A", 68) + " axion"
 	got := atWidths(t, map[string]any{"/v1/system/backup": []backup.Status{{Name: "repo", Error: longText, PublicKey: key}}})(60, "show system backup repo")
-	if !strings.HasSuffix(got, "  Public key:       "+key+"\n") || !strings.Contains(got, "  Files waiting:    0\n") {
+	if !strings.Contains(got, "  Public key:       "+key+"\n") || !strings.Contains(got, "  Files waiting:    0\n") {
+		t.Errorf("got:\n%s", got)
+	}
+	ds := "example.net. IN DS 55648 13 2 " + strings.Repeat("AB", 32)
+	zone := dns.ZoneStatus{Name: "example.net", Signed: true, Keys: []dns.KeyStatus{{Name: "k", DS: ds}}}
+	got = atWidths(t, map[string]any{"/v1/dns": dns.Status{Servers: []dns.ServerStatus{{Name: "ns1", Zones: []dns.ZoneStatus{zone}}}}})(60, "show dns keys")
+	if !strings.Contains(got, " "+ds+"\n") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// TestLinesOfText: a text with several lines cannot look like other facts.
+func TestLinesOfText(t *testing.T) {
+	show := atWidths(t, map[string]any{"/v1/config/history": []api.Commit{{ID: 0, User: "jo", Comment: "first\n  User:     root"}}})
+	for _, columns := range []int{0, 80} {
+		if got := show(columns, "show system commit 0"); !regexp.MustCompile(`\n  Comment:  first\n {12,}User:     root\n`).MatchString(got) {
+			t.Errorf("%d columns:\n%s", columns, got)
+		}
+	}
+}
+
+// TestProblemTimes: what needs attention until some time says it in UTC.
+func TestProblemTimes(t *testing.T) {
+	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC).Local()
+	d := dashboard{memory: memguard.Status{HeldUntil: at}, info: api.Info{CommitDeadline: at}}
+	want := "BGP and RPKI are stopped until 2027-01-02 03:04:05 UTC for want of memory\nthe last commit needs confirmation until 2027-01-02 03:04:05 UTC"
+	if got := strings.Join(d.problems(), "\n"); got != want {
 		t.Errorf("got:\n%s", got)
 	}
 }

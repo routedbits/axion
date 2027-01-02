@@ -1,15 +1,16 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/speedtest"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 var speedOptions = options{
@@ -85,18 +86,11 @@ func showSpeedTest(s *Shell, ctx context.Context) error {
 		case st.Testing:
 			state = "in a test"
 		}
-		s.printf("State:            %s\n", state)
-		if st.Error != "" {
-			s.paragraph("Error:            " + st.Error)
-		}
-		s.printf("Port:             %d\n", st.Port)
-		if st.Instance != "" {
-			s.printf("Routing instance: %s\n", st.Instance)
-		}
-		s.printf("Maximum duration: %d seconds\n", st.MaxDuration)
+		limit := ""
 		if st.Bitrate > 0 {
-			s.printf("Bitrate limit:    %s\n", si(float64(st.Bitrate), "b/s"))
+			limit = si(float64(st.Bitrate), "bps")
 		}
+		s.summary([][2]string{{"State", state}, {"Instance", cmp.Or(st.Instance, vrf.Default)}, {"Port", fmt.Sprint(st.Port)}, {"Maximum duration", fmt.Sprintf("%d seconds", st.MaxDuration)}, {"Bitrate limit", limit}, {"Last error", st.Error}})
 		for _, t := range st.Tests {
 			s.servedTest(t)
 		}
@@ -111,13 +105,13 @@ func (s *Shell) servedTest(t speedtest.Served) {
 	if t.From.IsValid() {
 		from = t.From.String()
 	}
-	s.printf("\n%s from %s\n", t.At.Local().Format(time.DateTime), from)
+	s.printf("\n")
+	s.title(utc(t.At), " from "+from)
+	result := ""
 	if t.Duration > 0 {
-		s.printf("  %s, %.0f seconds, received %s, sent %s\n", protocol, t.Duration, si(t.Received, "b/s"), si(t.Sent, "b/s"))
+		result = fmt.Sprintf("%s, %.0f seconds, received %s, sent %s", protocol, t.Duration, si(t.Received, "bps"), si(t.Sent, "bps"))
 	}
-	if t.Error != "" {
-		s.paragraph("  Error: " + t.Error)
-	}
+	s.facts([][2]string{{"Result", result}, {"Error", t.Error}})
 }
 
 const speedColumns = "%-7s %12s %12s  %s\n"
@@ -141,7 +135,7 @@ func (s *Shell) speedLine(r speedtest.Result, q api.SpeedTestRequest) {
 		if t == nil {
 			return "-"
 		}
-		return si(t.BitsPerSecond, "b/s")
+		return si(t.BitsPerSecond, "bps")
 	}
 	s.printf(speedColumns, when, rate(r.Sent), rate(r.Received), losses(r, q.UDP))
 }

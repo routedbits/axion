@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
 
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/sflow"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 func showSFlow(s *Shell, ctx context.Context) error {
@@ -19,13 +21,7 @@ func showSFlow(s *Shell, ctx context.Context) error {
 			s.printf("sFlow is not configured.\n")
 			return
 		}
-		if st.Agent != "" {
-			s.printf("Agent address: %s\n", st.Agent)
-		}
-		s.printf("Lost samples:  %s\n", count(st.Lost))
-		if st.Error != "" {
-			s.paragraph("Error: " + st.Error)
-		}
+		s.summary([][2]string{{"Agent address", st.Agent}, {"Lost samples", count(st.Lost)}, {"Last error", st.Error}})
 		s.printf("\n")
 		s.sorted([]field{{name: "Interface"}, {name: "Index", right: true}, {name: "Rate", right: true}, {name: "Samples", right: true}}, each(st.Interfaces, func(i sflow.InterfaceStatus) []string {
 			index := none
@@ -35,15 +31,9 @@ func showSFlow(s *Shell, ctx context.Context) error {
 			return []string{i.Name, index, fmt.Sprintf("1/%d", i.Rate), count(i.Samples)}
 		}))
 		for _, c := range st.Collectors {
-			s.printf("\nCollector %s\n", c.Name)
-			s.printf("  Address:   %s\n", c.Address)
-			if c.Instance != "" {
-				s.printf("  Instance:  %s\n", c.Instance)
-			}
-			s.printf("  Datagrams: %s sent, %s failed\n", count(c.Datagrams), count(c.Failed))
-			if c.Error != "" {
-				s.paragraph("  Error: " + c.Error)
-			}
+			s.printf("\n")
+			s.title("Collector "+c.Name, "")
+			s.facts([][2]string{{"Instance", cmp.Or(c.Instance, vrf.Default)}, {"Address", c.Address.String()}, {"Datagrams", fmt.Sprintf("%s sent, %s failed", count(c.Datagrams), count(c.Failed))}, {"Last error", c.Error}})
 		}
 	})
 }

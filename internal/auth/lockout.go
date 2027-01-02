@@ -35,7 +35,7 @@ func LockoutSchema() *schema.Node {
 type LockedOutError struct{ Until time.Time }
 
 func (e LockedOutError) Error() string {
-	return "too many failed logins from this address, try again after " + e.Until.Format(time.DateTime)
+	return "too many failed logins from this address, try again after " + e.Until.UTC().Format("2006-01-02 15:04:05 UTC")
 }
 
 type failures struct {

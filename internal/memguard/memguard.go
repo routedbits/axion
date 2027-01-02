@@ -204,7 +204,7 @@ func (g *Guard) step(ctx context.Context) {
 		g.Log.Error("out of memory even without BGP and RPKI, rebooting", "reason", why)
 		err = g.Reboot()
 	case stop:
-		g.Log.Error("out of memory: stopping BGP and RPKI to keep the router usable", "reason", why, "until", g.Status().HeldUntil.Format(time.DateTime))
+		g.Log.Error("out of memory: stopping BGP and RPKI to keep the router usable", "reason", why, "until", g.Status().HeldUntil.UTC().Format("2006-01-02 15:04:05 UTC"))
 		// Not asked nicely, because it has no time to answer. init starts it
 		// again; until Apply has run it may begin to open sessions.
 		if pid != 0 {
