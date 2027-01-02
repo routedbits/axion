@@ -269,9 +269,9 @@ Releases are made on GitHub, without a commit for them:
 The workflow *Release* then takes the release back into a draft, so that nobody sees it without
 its files. It runs all tests, builds everything as that version, and tests the images and the
 upgrade from the last release. Then it adds the files and the source of everything in them,
-pushes the container image to `ghcr.io/routedbits/axion` and publishes the release. If something
-fails, it stays a draft: run the failed job again, or delete the draft and its tag, fix the
-problem, and start over.
+pushes the container image to `ghcr.io/routedbits/axion`, attests where all of this was built, and
+publishes the release. If something fails, it stays a draft: run the failed job again, or delete
+the draft and its tag, fix the problem, and start over with the next number.
 
 The notes become part of the images: `help releases` shows them.
 
@@ -279,6 +279,14 @@ The container image gets the version as its tag, and `latest` unless it is a pre
 give up a release whose image was pushed already, delete that version under *Packages*. The
 visibility of the image is a setting of its own there, and must be public, so that nobody needs a
 login to pull it.
+
+The attestations are signed by [Sigstore](https://www.sigstore.dev) with a key that exists for this
+one run, so there is nothing to keep or to renew. The job that asks for them gets only the
+checksums, no source and no signing key. They show up under *Actions*, *Attestations*. A public log
+that nobody can delete from also keeps the repository, the tag and the commit, even if you give up
+the release. Its files still pass the check then, so **use a new version number** once something
+was attested. Check one file and the container image
+[as users do](operations.md#check-where-a-file-was-built) after a release.
 
 To try the whole process, use a version such as `v1.2.3-rc.1` and select *Set as a pre-release*.
 

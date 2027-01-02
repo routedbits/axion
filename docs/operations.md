@@ -770,6 +770,8 @@ b     next boot         1.5      2026-12-30 03:32:10 UTC  91ae0417c6b8…
 * MD5 and SHA-1 are not offered: files with the same checksum can be made on
   purpose, so they prove nothing.
 * An ISO has a checksum of its own in the same file. Check it before you boot it.
+* A checksum from the same place as the file only shows that the download is complete. See
+  [Check where a file was built](#check-where-a-file-was-built) for more.
 
 After the reboot the new version must apply the configuration and reach BIRD;
 then it becomes the default. If it does not, or crashes, or the power fails,
@@ -781,6 +783,43 @@ show system software                    versions and checksums in both slots
 show system software b                  one of them, and what is wrong with it
 request system software rollback        boot the other one next time
 ```
+
+### Check where a file was built
+
+GitHub attests for each file of a release, and for the container image, which workflow has built
+it. To check that, you need [gh](https://cli.github.com), the command line of GitHub, version 2.102
+or newer, as older ones check less strictly, and any account there (`gh auth login`). On your
+computer, not on the router:
+
+```sh
+VERSION=1.5.0
+gh attestation verify "axion-$VERSION.img" --repo routedbits/axion \
+  --signer-workflow routedbits/axion/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$VERSION"
+```
+
+The command fails if anything of this is not true. It works the same for all other files of the
+release, except for the list of checksums and the *Source code* archives, which GitHub adds
+itself. For the image in the registry, give its name instead of a file:
+
+```sh
+gh attestation verify "oci://ghcr.io/routedbits/axion:$VERSION" --repo routedbits/axion \
+  --signer-workflow routedbits/axion/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$VERSION"
+```
+
+A tag such as `1.5.0` can be moved to another image later. To run exactly what you have checked,
+name the image by the digest that the command prints:
+`ghcr.io/routedbits/axion@sha256:...`.
+
+| | |
+|---|---|
+| It proves | The file is, bit by bit, one that the release workflow of this repository has made on GitHub, from the source with this tag. If somebody replaces a file of the release afterwards, the check fails |
+| It does not prove | That the source is good or without bugs, or that the tools of the build are honest. Whoever may push to the repository can also change the workflow, and get an attestation for anything. You also have to trust GitHub, which runs the build and vouches for it |
+
+* Releases from before this was introduced, and images that you build yourself, have no attestation.
+* The router does not look at it. It checks the signature of the image, which is made with
+  a key of its own and needs no internet.
 
 ### Install now, boot later
 

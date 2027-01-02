@@ -1,5 +1,6 @@
 # Runs when a release is published on GitHub: tests and builds it, and adds the
-# files. Until that is done, the release is a draft again.
+# files. Then it attests where they were built. Until that is done, the release is a
+# draft again.
 # The images are signed with the secret RELEASE_KEY, the content of
 # keys/release.key. Whoever may push to this repository can get at it.
 name: Release
@@ -16,6 +17,9 @@ jobs:
     permissions:
       contents: write
       packages: write
+    outputs:
+      checksums: ${{ steps.files.outputs.checksums }}
+      digest: ${{ steps.push.outputs.digest }}
     # The token is only given to the steps that need it, not to tests and builds.
     env:
       GH_REPO: ${{ github.repository }}
@@ -75,15 +79,18 @@ jobs:
           fi
           make release "VERSION=${TAG#v}" "OLD=$old" NOTES=cache/notes.md
       - name: Add the files
+        id: files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd out
           mapfile -t files < <(awk '{print $2}' "axion-${TAG#v}.sha256")
           gh release upload "$TAG" --clobber "${files[@]}" "axion-${TAG#v}.sha256"
+          { echo 'checksums<<END_OF_CHECKSUMS'; cat "axion-${TAG#v}.sha256"; echo END_OF_CHECKSUMS; } >>"$GITHUB_OUTPUT"
       # The image that was tested, not another build of it. Pre-releases do not
       # become "latest".
       - name: Push the container image
+        id: push
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -96,7 +103,48 @@ jobs:
             docker tag "axion:${TAG#v}" "ghcr.io/$GH_REPO:$t"
             docker push "ghcr.io/$GH_REPO:$t"
           done
+          # All tags must be the same image, as only one is attested.
+          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "axion:${TAG#v}" | sed -n "s|^ghcr.io/$GH_REPO@||p")
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "not one digest: $digest" >&2; exit 1; }
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+
+  # Lets everybody check where the files and the container image were built. Separate, so
+  # that no test or build can get a token that speaks for this workflow. This job gets
+  # nothing but checksums, runs no code of ours and has no signing key.
+  attest:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write # proves to Sigstore which workflow this is
+      attestations: write
+    steps:
+      - name: Write the checksums into a file
+        env:
+          CHECKSUMS: ${{ needs.release.outputs.checksums }}
+        run: |
+          [ -n "$CHECKSUMS" ] || { echo "there are no checksums" >&2; exit 1; }
+          printf '%s\n' "$CHECKSUMS" >"$RUNNER_TEMP/checksums"
+      - name: Attest the files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/checksums
+      - name: Attest the container image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ needs.release.outputs.digest }}
+
+  publish:
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
       - name: Publish the release
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false --silent
+          TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.api_url }}/repos/${{ github.repository }}/releases/${{ github.event.release.id }}
+        run: |
+          curl -fsS -X PATCH --json '{"draft":false}' -H "Authorization: Bearer $TOKEN" "$RELEASE" >/dev/null
