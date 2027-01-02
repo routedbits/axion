@@ -111,7 +111,11 @@ func (s *Shell) endless() {
 	if s.screen != nil {
 		s.screen.keys.mu.Lock()
 		defer s.screen.keys.mu.Unlock()
-		s.screen.keys.endless = true
+		k := s.screen.keys
+		k.endless = true
+		if k.err != nil && k.interrupt != nil { // the user has gone before it began
+			k.interrupt()
+		}
 	}
 }
 
@@ -163,6 +167,14 @@ func (k *keys) idled() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return errors.Is(k.err, errIdle)
+}
+
+// gone tells that there will be no more keys, in contrast to Ctrl-D, after which the user may
+// still answer a question.
+func (k *keys) gone() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.err != nil && len(k.queue) == 0
 }
 
 // expire ends the input for good, and what waits for it. It does not if a key was
