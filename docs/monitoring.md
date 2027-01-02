@@ -40,6 +40,9 @@ telemetry {
 }
 ```
 
+If the server has a certificate of an authority of your own,
+[install that](certificates.md#private-certificate-authorities).
+
 ## Metrics
 
 Prometheus **remote write** sends metrics, so that nothing has to reach the
@@ -96,6 +99,7 @@ telemetry {
 | `axion_dynamic_dns_success == 0` | A name in DNS may not have the addresses of its interface |
 | `axion_backup_success == 0` | The configuration, or contents of zones, cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
+| `axion_certificate_authority_expiry_seconds - time() < 86400 * 30` | A private authority expires |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service or a part of the daemon failed |
 
 ## Who uses the bandwidth

@@ -29,6 +29,7 @@ import (
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/schema"
 )
@@ -83,6 +84,8 @@ type Server struct {
 	Certificates Certificates
 	Backups      Backups
 	DynamicDNS   DynamicDNS
+	// Authorities lists the certificates of private authorities.
+	Authorities func() []outbound.AuthorityStatus
 	// Fingerprint identifies the TLS certificate.
 	Fingerprint string
 	// SSHFingerprint identifies the SSH host key.

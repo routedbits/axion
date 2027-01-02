@@ -23,7 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/testutil"
 )
 
-func init() { firstPause = 10 * time.Millisecond }
+func init() { firstPause, batchDelay = 10*time.Millisecond, 10*time.Millisecond }
 
 func exporter(t *testing.T) *Exporter {
 	t.Helper()

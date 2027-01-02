@@ -42,10 +42,10 @@ func (n *Node) Equal(o *Node) bool { return Text(n, Options{}) == Text(o, Option
 
 // Set adds or replaces the statement named by path. Errors do not contain
 // values that are secret, or may be: they are logged, and shown to users who
-// may not see them.
+// may not see them. The same is true for Delete and Lookup.
 func (n *Node) Set(path []string) error {
 	if err := n.set(path, false); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err)
+		return shorten(fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err), path...)
 	}
 	return nil
 }
@@ -216,7 +216,7 @@ func (n *Node) Delete(path []string) error {
 		return nil
 	}
 	if err := n.del(path); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(path, " "), err)
+		return shorten(fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err), path...)
 	}
 	return nil
 }
@@ -311,11 +311,11 @@ func (n *Node) Lookup(path []string) (*Node, error) {
 	for len(path) > 0 {
 		s, key, rest, err := cur.match(path)
 		if err != nil {
-			return nil, err
+			return nil, shorten(err, path...)
 		}
 		next := cur.find(s.Name, key)
 		if next == nil {
-			return nil, fmt.Errorf("%s: %w", strings.Join(path, " "), ErrNotFound)
+			return nil, shorten(fmt.Errorf("%s: %w", strings.Join(shown(cur.Schema, path), " "), ErrNotFound), path...)
 		}
 		cur, path = next, rest
 	}

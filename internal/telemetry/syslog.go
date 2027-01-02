@@ -3,7 +3,6 @@ package telemetry
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net"
 	"time"
@@ -27,13 +26,16 @@ type Syslog struct {
 	Name, Hostname string
 	Address        string // host:port
 	Transport      string
-	Instance       string // routing instance, "" for the default one
+	Instance       string       // routing instance, "" for the default one
+	Secure         outbound.TLS // with Transport TLS
 	Selection
 }
 
 type syslogConn struct {
 	Syslog
 	conn net.Conn
+	// current tells whether the router would still trust the other end.
+	current func() bool
 }
 
 func (s *syslogConn) close() {
@@ -46,15 +48,16 @@ func (s *syslogConn) close() {
 func (s *syslogConn) dial(ctx context.Context) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	dialer := outbound.DialerIn(vrf.Device(s.Instance))
 	if s.Transport == TLS {
-		return (&tls.Dialer{NetDialer: dialer, Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", s.Address)
+		conn, current, err := outbound.DialTLS(ctx, vrf.Device(s.Instance), s.Address, s.Secure)
+		s.current = current
+		return conn, err
 	}
-	return dialer.DialContext(ctx, s.Transport, s.Address)
+	return outbound.DialerIn(vrf.Device(s.Instance)).DialContext(ctx, s.Transport, s.Address)
 }
 
 func (s *syslogConn) send(ctx context.Context, entries []logs.Entry) (err error) {
-	if s.conn != nil && s.Transport != UDP && s.dead() {
+	if s.conn != nil && (s.Transport != UDP && s.dead() || s.Transport == TLS && !s.current()) {
 		s.close()
 	}
 	if s.conn == nil {

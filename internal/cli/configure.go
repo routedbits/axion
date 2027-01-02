@@ -18,6 +18,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/outbound"
 )
 
 var configCommands []*command
@@ -40,8 +41,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 			return n >= 4 && (args[n-2] == "before" || args[n-2] == "after")
 		}, complete: here},
 		{name: "load", help: "Read a configuration from the terminal, or from a URL", sub: []*command{
-			{name: "backup-key", help: "SSH key for a backup to git, as ssh-keygen writes it", run: runLoadBackupKey, ready: atLeast(1), complete: completeNewBackup},
+			{name: "backup-key", help: "SSH key for a backup to git, as ssh-keygen writes it", run: runLoadBackupKey, ready: atLeast(1), complete: completeNew("backup")},
 			{name: "certificate", help: "A certificate and its private key, PEM in any order", run: runLoadCertificate, ready: atLeast(1), complete: completeCertificate},
+			{name: "certificate-authority", help: "Certificates of a private authority to trust, PEM", run: runLoadAuthority, ready: atLeast(1), complete: completeNew("certificate-authority")},
 			{name: "merge", help: "Add to the candidate, from the terminal or a URL", run: runLoad("text", "merge"), options: loadOptions, complete: completeLoad},
 			{name: "replace", help: "Replace the candidate, from the terminal or a URL", run: runLoad("text", "replace"), options: loadOptions, complete: completeLoad},
 			{name: "set", help: "Run set and delete commands, from the terminal or a URL", run: runLoad("set", "merge"), options: loadOptions, complete: completeLoad},
@@ -335,12 +337,40 @@ func runLoadCertificate(s *Shell, ctx context.Context, args []string) error {
 	return nil
 }
 
-// completeNewBackup also knows backups that are not committed yet.
-func completeNewBackup(s *Shell, ctx context.Context, args []string) []config.Candidate {
-	if len(args) > 0 {
-		return nil
+func runLoadAuthority(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: load certificate-authority <name>")
 	}
-	return s.completePath(ctx, []string{"system", "backup"}, nil)
+	s.printf("[Paste one or more certificates of the authority. Type ^D at a new line to end input]\n")
+	in, err := s.ReadBlock()
+	if err != nil {
+		return err
+	}
+	l, err := outbound.ParseAuthority(in)
+	if err != nil {
+		return err
+	}
+	if err := s.changed(s.Client.Edit(ctx, api.Operation{Op: "set", Path: []string{"system", "certificate-authority", args[0], "chain", in}})); err != nil {
+		return err
+	}
+	for _, c := range l {
+		s.printf("Authority %s, valid until %s\nSHA-256 %s\n", outbound.Subject(c), c.NotAfter.Format(time.DateOnly), outbound.Fingerprint(c))
+		if time.Now().After(c.NotAfter) {
+			s.printf("Warning: this certificate has expired\n")
+		}
+	}
+	s.printf("load complete\n")
+	return nil
+}
+
+// completeNew also knows entries of a list that are not committed yet.
+func completeNew(list string) func(*Shell, context.Context, []string) []config.Candidate {
+	return func(s *Shell, ctx context.Context, args []string) []config.Candidate {
+		if len(args) > 0 {
+			return nil
+		}
+		return s.completePath(ctx, []string{"system", list}, nil)
+	}
 }
 
 func runLoadBackupKey(s *Shell, ctx context.Context, args []string) error {

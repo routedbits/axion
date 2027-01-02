@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -520,5 +521,52 @@ func TestErrorsDoNotContainSecrets(t *testing.T) {
 	// Others help to find the mistake.
 	if err := New(testSchema(t)).ParseText("neighbor 192.0.2.1 { peer-as x7; }"); err == nil || !strings.Contains(err.Error(), "neighbor 192.0.2.1 peer-as x7") {
 		t.Error(err)
+	}
+}
+
+// TestErrorsAreShort: what was pasted at the wrong place is not repeated. It may be a key.
+func TestErrorsAreShort(t *testing.T) {
+	key := "-----BEGIN PRIVATE KEY-----\nhunter2\n-----END PRIVATE KEY-----\n"
+	long := "hunter2" + strings.Repeat("x", 80)
+	for _, v := range []string{key, long} {
+		quoted := strconv.Quote(v)
+		for name, f := range map[string]func(*Node) error{
+			"value":        func(n *Node) error { return n.Set([]string{"system", "host-name", v}) },
+			"second value": func(n *Node) error { return n.Set([]string{"system", "host-name", "a", v}) },
+			"list":         func(n *Node) error { return n.Set([]string{"system", "dns", v}) },
+			"key":          func(n *Node) error { return n.Set([]string{"neighbor", v, "peer-as", "1"}) },
+			"flag":         func(n *Node) error { return n.Set([]string{"interfaces", "eth0", "disable", v}) },
+			"statement":    func(n *Node) error { return n.Set([]string{"system", v}) },
+			"block":        func(n *Node) error { return n.ParseText("neighbor " + quoted + " { peer-as 1; }") },
+			"text":         func(n *Node) error { return n.ParseText("system { host-name " + quoted + "; }") },
+			"set":          func(n *Node) error { return n.ParseSet(quoted + " x") },
+			"json":         func(n *Node) error { return n.ParseJSON([]byte(`{"neighbor":{` + quoted + `:{"peer-as":1}}}`)) },
+			"delete":       func(n *Node) error { return n.Delete([]string{"system", "host-name", v}) },
+			"delete key":   func(n *Node) error { return n.Delete([]string{"neighbor", v}) },
+			"lookup":       func(n *Node) error { _, err := n.Lookup([]string{"system", v}); return err },
+			"lookup below": func(n *Node) error { _, err := n.Lookup([]string{"system", "host-name", v}); return err },
+			"rename":       func(n *Node) error { _, err := n.Rename([]string{"policy", v}, []string{"policy", "B"}); return err },
+			"copy":         func(n *Node) error { return n.Copy([]string{"policy", "A"}, []string{"policy", v}) },
+		} {
+			n := New(testSchema(t))
+			if err := n.ParseText("policy A;"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f(n); err == nil || strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+	for _, path := range [][]string{{"system", "secret", "hunter2"}, {"system", "secrte", "hunter2"}} {
+		n := New(testSchema(t))
+		if err := n.Delete(path); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("delete: %v", err)
+		}
+		if _, err := n.Lookup(path); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("lookup: %v", err)
+		}
+	}
+	if err := New(testSchema(t)).Delete([]string{"system", "host-name", "a"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v", err)
 	}
 }

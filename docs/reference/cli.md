@@ -57,6 +57,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show sflow` | Samples of the traffic for collectors | yes |
 | `show system` | System information | yes |
 | `show system certificates` | Certificates and how long they are valid | yes |
+| `show system certificate-authorities` | Private certificate authorities that this router trusts | yes |
 | `show system backup` | Copies of the configuration in git repositories | yes |
 | `show system dynamic-dns` | Names in DNS that follow the addresses of this router | yes |
 | `show system commit` | Commit history, or what one commit changed | yes |
@@ -145,6 +146,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `insert` | Reorder: insert \<path> before\|after \<name> |  |
 | `load backup-key` | SSH key for a backup to git, as ssh-keygen writes it |  |
 | `load certificate` | A certificate and its private key, PEM in any order |  |
+| `load certificate-authority` | Certificates of a private authority to trust, PEM |  |
 | `load merge` | Add to the candidate, from the terminal or a URL |  |
 | `load replace` | Replace the candidate, from the terminal or a URL |  |
 | `load set` | Run set and delete commands, from the terminal or a URL |  |

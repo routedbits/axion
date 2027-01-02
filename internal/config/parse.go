@@ -176,7 +176,7 @@ func (p *parser) statement(path []string, depth int) error {
 			// Creates list entries that have an empty block and rejects
 			// unknown names where they are written.
 			if err := p.root.set(full, true); err != nil {
-				return fail(fmt.Errorf("%s: %w", strings.Join(shown(p.root.Schema, full), " "), err))
+				return fail(shorten(fmt.Errorf("%s: %w", strings.Join(shown(p.root.Schema, full), " "), err), full...))
 			}
 			if err := p.block(full, depth+1); err != nil {
 				return err
@@ -203,7 +203,7 @@ func (n *Node) ParseSet(in string) error {
 			case "delete":
 				err = n.Delete(w[1:])
 			default:
-				err = fmt.Errorf("expected \"set\" or \"delete\", got %q", w[0])
+				err = shorten(fmt.Errorf("expected \"set\" or \"delete\", got %q", w[0]), w[0])
 			}
 		}
 		if err != nil {
@@ -241,7 +241,9 @@ func (n *Node) fromJSON(path []string, v map[string]any) error {
 }
 
 func (n *Node) jsonValue(path []string, v any) error {
-	bad := func() error { return fmt.Errorf("%s: unexpected JSON value", strings.Join(path, " ")) }
+	bad := func() error {
+		return shorten(fmt.Errorf("%s: unexpected JSON value", strings.Join(path, " ")), path...)
+	}
 	switch v := v.(type) {
 	case bool:
 		if !v {
@@ -254,7 +256,7 @@ func (n *Node) jsonValue(path []string, v any) error {
 		return n.Set(append(path, fmt.Sprintf("%.0f", v)))
 	case map[string]any:
 		if err := n.set(path, true); err != nil {
-			return fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err)
+			return shorten(fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err), path...)
 		}
 		return n.fromJSON(path, v)
 	case []any:

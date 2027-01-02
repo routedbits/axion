@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func TestReadFile(t *testing.T) {
@@ -41,9 +43,8 @@ func TestReadFile(t *testing.T) {
 	if _, err := readFile(context.Background(), secure.URL+"/file", "", 1000, dial); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Errorf("an unknown certificate was accepted: %v", err)
 	}
-	old := http.DefaultTransport
-	http.DefaultTransport = secure.Client().Transport
-	defer func() { http.DefaultTransport = old }()
+	SetAuthorities([]Authority{{Name: "test", PEM: testutil.PEM(secure.Certificate())}})
+	defer SetAuthorities(nil)
 	login := strings.Replace(secure.URL, "https://", "https://router:secret@", 1)
 	for name, x := range map[string]struct {
 		url, sum string

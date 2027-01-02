@@ -166,6 +166,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories. `waiting` counts configurations, `waiting_files` contents of zones |
 | `POST /v1/system/backup/{name}/push` | super-user | Push now; `?adopt=true` replaces what somebody else has put into the directory of this router |
 | `GET /v1/system/certificates` | read-only | Names, issuer, validity |
+| `GET /v1/system/certificate-authorities` | read-only | Certificates of private authorities, and how long they are valid |
 | `POST /v1/system/certificates/{name}/renew` | operator | Obtain it again now, only with ACME |
 | `GET /v1/system/disks` | operator | Installation targets |
 | `POST /v1/system/install` | super-user | `{"disk": "vda"}` |

@@ -35,6 +35,7 @@ import (
 
 	"github.com/routedbits/axion/internal/dnsprovider"
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/supervise"
 )
 
@@ -309,7 +310,7 @@ const (
 // The ACME library reads everything.
 func limited(c *http.Client) *http.Client {
 	l := *c
-	l.Transport = limitedTransport{cmp.Or(c.Transport, http.DefaultTransport)}
+	l.Transport = limitedTransport{cmp.Or(c.Transport, outbound.Management)}
 	return &l
 }
 

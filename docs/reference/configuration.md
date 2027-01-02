@@ -728,6 +728,9 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 | `certificate <name> acme directory <url>` | ACME server (default: Let's Encrypt) |
 | `certificate <name> chain <pem>` | Certificate of your own with its intermediate ones, PEM (see: load certificate) |
 | `certificate <name> private-key <pem>` | Key of that certificate, PEM without passphrase (see: load certificate) |
+| `certificate-authority <name>` | Private authority whose certificates this router accepts from all servers, besides those of public ones |
+| `certificate-authority <name> chain <pem>` **!** | One or more certificates of the authority, PEM (see: load certificate-authority) |
+| `certificate-authority <name> only-where-named` | Trust it only for connections that name it |
 | `services` | Management services |
 | `services ssh` | Command line over SSH, for users with an ssh-key |
 | `services ssh enable` | Accept connections |
@@ -783,6 +786,7 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 | `logging syslog <name> address <text>` **!** | Name or address of the server |
 | `logging syslog <name> port <1..65535>` | Port (default: 514, with tls: 6514) |
 | `logging syslog <name> transport udp \| tcp \| tls` | Transport (default: udp) |
+| `logging syslog <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
 | `logging syslog <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `logging syslog <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Least severe level to send (default: info) |
 | `logging syslog <name> source [ <name> ]` | Only these sources, such as kernel, bird, firewall, axion |
@@ -792,6 +796,7 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 | `logging loki <name> username <text>` | User for basic authentication |
 | `logging loki <name> password <text>` | Password for basic authentication |
 | `logging loki <name> bearer-token <text>` | Token, instead of user and password |
+| `logging loki <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
 | `logging loki <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `logging loki <name> label <label>` | Additional label |
 | `logging loki <name> label <label> value <text>` **!** | Value of the label |
@@ -804,6 +809,7 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 | `metrics remote-write <name> username <text>` | User for basic authentication |
 | `metrics remote-write <name> password <text>` | Password for basic authentication |
 | `metrics remote-write <name> bearer-token <text>` | Token, instead of user and password |
+| `metrics remote-write <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
 | `metrics remote-write <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `metrics remote-write <name> label <label>` | Additional label |
 | `metrics remote-write <name> label <label> value <text>` **!** | Value of the label |

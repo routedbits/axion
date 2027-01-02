@@ -29,6 +29,7 @@ import (
 	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/outbound"
 )
 
 var operationalCommands []*command
@@ -93,6 +94,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "sflow", help: "Samples of the traffic for collectors", run: noArgs(showSFlow), data: true},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
 				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},
+				{name: "certificate-authorities", help: "Private certificate authorities that this router trusts", run: noArgs(showAuthorities), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
 				{name: "dynamic-dns", help: "Names in DNS that follow the addresses of this router", run: noArgs(showDynamicDNS), data: true},
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
@@ -683,6 +685,32 @@ func showCertificates(s *Shell, ctx context.Context) error {
 				s.paragraph(fmt.Sprintf("%s: %s, next attempt at %s", c.Name, c.Error, c.NextAttempt.Format(time.DateTime)))
 			}
 		}
+	})
+}
+
+func showAuthorities(s *Shell, ctx context.Context) error {
+	l, err := client.Get[[]outbound.AuthorityStatus](ctx, s.Client, "/v1/system/certificate-authorities", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(l, func() {
+		s.table(func(row func(...any)) {
+			row("Authority", "State", "Until", "Trusted", "Subject")
+			for _, a := range l {
+				state, where := s.paint(green, "valid"), "everywhere"
+				switch {
+				case a.Valid:
+				case time.Now().Before(a.NotBefore):
+					state = s.paint(red, "not yet valid")
+				default:
+					state = s.paint(red, "expired")
+				}
+				if a.OnlyNamed {
+					where = "where named"
+				}
+				row(a.Name, state, a.NotAfter.Format(time.DateOnly), where, a.Subject)
+			}
+		})
 	})
 }
 

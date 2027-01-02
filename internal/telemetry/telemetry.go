@@ -116,12 +116,14 @@ type Selection struct {
 func (s Selection) filter() logs.Filter { return logs.Filter{Level: s.Level, Sources: s.Sources} }
 
 const (
-	batchSize  = 500
-	batchDelay = time.Second // gives messages time to gather
-	maxPause   = time.Minute
+	batchSize = 500
+	maxPause  = time.Minute
 	// refusedAgain is how often to say that a destination refuses data.
 	refusedAgain = 10 * time.Minute
 )
+
+// batchDelay gives messages time to gather. Changed in tests.
+var batchDelay = time.Second
 
 // firstPause is how long to wait after the first failure. Changed in tests.
 var firstPause = time.Second

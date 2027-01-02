@@ -18,6 +18,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 type slot struct{ bytes.Buffer }
@@ -61,9 +62,8 @@ func TestFetch(t *testing.T) {
 		t.Errorf("an unknown certificate was accepted: %v", err)
 	}
 
-	old := http.DefaultTransport
-	http.DefaultTransport = secure.Client().Transport
-	defer func() { http.DefaultTransport = old }()
+	outbound.SetAuthorities([]outbound.Authority{{Name: "test", PEM: testutil.PEM(secure.Certificate())}})
+	defer outbound.SetAuthorities(nil)
 	// The fake image is written and then refused for its missing signature.
 	for _, x := range []struct{ url, sum string }{{secure.URL + "/img", ""}, {plain.URL + "/img", good}, {secure.URL + "/insecure", good}} {
 		if got, err := fetch(x.url, x.sum); got != content[4096:] || err == nil || strings.Contains(err.Error(), "checksum") {

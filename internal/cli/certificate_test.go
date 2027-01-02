@@ -34,6 +34,33 @@ func TestLoadCertificate(t *testing.T) {
 	r.fails("load certificate", "usage")
 }
 
+func TestLoadAuthority(t *testing.T) {
+	r := newRig(t)
+	leaf, intermediate, root, key := testutil.Certificate(t, time.Now().Add(48*time.Hour), "r1.example.net")
+	_, _, next, _ := testutil.Certificate(t, time.Now().Add(96*time.Hour))
+	paste := func(text string) { r.ReadBlock = func() (string, error) { return text, nil } }
+	r.run("configure")
+	paste(root + next)
+	r.contains(r.run("load certificate-authority internal"), "Authority CN=Test Root, valid until ", "SHA-256 ", "load complete")
+	r.contains(r.run("commit"), "commit complete")
+	if out := r.run("show system certificate-authority internal"); strings.Count(out, "BEGIN CERTIFICATE") != 2 {
+		t.Errorf("candidate:\n%s", out)
+	}
+	if l, _ := r.Complete(t.Context(), "load certificate-authority "); !slices.ContainsFunc(l, func(c config.Candidate) bool { return c.Word == "internal" }) {
+		t.Errorf("the authority is not completed: %+v", l)
+	}
+	paste(leaf)
+	r.fails("load certificate-authority internal", "certificate 1 (CN=router) is not that of a certificate authority")
+	paste(root + intermediate)
+	r.fails("load certificate-authority internal", "certificate 2 (CN=Test Issuing CA) was issued by certificate 1 (CN=Test Root)")
+	paste(root + key)
+	r.fails("load certificate-authority internal", "private key")
+	r.fails("load certificate-authority", "usage")
+	_, _, expired, _ := testutil.Certificate(t, time.Now().Add(-time.Hour))
+	paste(expired)
+	r.contains(r.run("load certificate-authority internal"), "Warning: this certificate has expired")
+}
+
 func TestLoadBackupKey(t *testing.T) {
 	r := newRig(t)
 	private, public := testutil.SSHKey(t, "")
