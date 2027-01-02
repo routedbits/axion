@@ -99,7 +99,9 @@ routing-options {
 * A backup has the same statements as the route itself.
 * "No other route" includes those from BGP, DHCP and router advertisements. So a prefix with
   only a `backup` is a static route for the time when BGP does not deliver one:
-  `0.0.0.0/0 { backup 1 { next-hop 198.51.100.1; } }`.
+  `0.0.0.0/0 { backup 1 { next-hop 198.51.100.1; } }`. During
+  [maintenance](operations.md#take-a-router-out-of-service), it takes over once the sessions are
+  closed, and not before.
 * For a policy, a backup in use is a static route too: `from protocol static` accepts it.
 * `show route` lists backups that wait, with a low preference and without the mark of a route
   in use.

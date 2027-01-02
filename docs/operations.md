@@ -484,7 +484,7 @@ container instead.
 
 ## Take a router out of service
 
-Before work on a router or a neighbor, move the traffic away while everything still
+Before work on a router, a neighbor or an interface, move the traffic away while everything still
 works. Then nothing is lost.
 
 ```
@@ -510,6 +510,10 @@ request maintenance stop neighbor 192.0.2.1
 * Routes that it receives get the local preference 0, also for the other routers of the AS.
   If the whole router is in maintenance, those from internal neighbors keep theirs, as they
   are the other way.
+* A static [`backup`](static.md#backup-routes), or a default route from DHCP or router
+  advertisements, only takes over from BGP once the sessions are closed: with `shutdown`, or with
+  the restart of `drain`, which closes them by itself. Until then, traffic without another way in
+  BGP stays where it is.
 
 That happens after the normal policies, to routes that these accept. Policies of this
 router that match on the local preference go on with the one from before, so that no other
@@ -534,18 +538,77 @@ software can show it (RFC 9003), so it must not have more than 128 characters.
 Maintenance is no part of the configuration. Commits do not end it, and it survives
 a reboot: the sessions stay closed until `stop`, or until the minutes are over. `start`
 again sets another text and end. The login message shows that a router is in
-maintenance, and so does the metric `axion_maintenance`.
+maintenance, and so does the metric `axion_maintenance`. It has the neighbors, also those of an
+interface; `axion_maintenance_interface` has the interfaces with their units and tunnels, and
+`axion_maintenance_gateway` the gateways of static routes over them.
 
 Good to know:
 
-* Static routes, and what others send here because of their own static routes, are
-  not moved.
+* Static routes are only moved for an interface. What others send here because of their own
+  static routes is never moved.
 * A neighbor that cannot send its routes again (RFC 2918) would need a new session for another
   local preference. Its routes keep theirs, and `show maintenance` says so. If it only connects
   during the maintenance, its session starts again at the end.
 * If you are logged in over the router's own BGP routes, `shutdown` may cut you off. With
   `minutes`, the router comes back by itself. After a reboot with a wrong clock, that takes at
   most as long again. A clock that is ahead ends it early.
+
+### An interface
+
+Before work on a cable, a card or the switch behind it, take the interface out of service with
+everything that runs over it:
+
+```
+request maintenance start interface eth0 text "new cable"
+show maintenance
+request maintenance shutdown interface eth0
+request maintenance stop interface eth0
+```
+
+* **Units and tunnels** of the interface belong to it. A tunnel does if its `local-address` is an
+  address of the interface, or its `local-interface` is the interface. Without them, or with an
+  address on `dum0`, its packets can take any way, and it does not belong to one interface.
+* **BGP sessions** are drained and closed like those of a single neighbor if the neighbor is
+  directly connected: its address is in a network of the interface, or it is link-local there.
+  Neighbors behind another router do not belong to the interface, and neither do those of
+  which only a static route or `allowed-ips` says where they are.
+* A **`listen-range`** belongs to it if all of the range is in a network of the interface. A
+  link-local range is for all interfaces, so it never does, and neither does one of which a part is
+  in a smaller network of another interface.
+* If several interfaces have the same network, its neighbors and gateways belong to each of them.
+  Those with `disable` do not count.
+* **Shared addresses** on it go to [another router](vrrp.md#maintenance) that is ready.
+* **Static routes** over it come behind all others to the same prefix, as if the gateway did
+  not answer. So a `backup` or a route from BGP takes over. Without one that works, the route
+  stays in use, also if there is a backup with `discard` or `reject`. Of several next hops, the
+  others take all of the traffic while they work. Other routers of the AS get these routes with the
+  local preference 0.
+* A route from BGP whose next hop is only reachable through such a static route takes its place if
+  it is to the same prefix, and then leads nowhere.
+* **Default routes from DHCP and router advertisements** over it come behind a static `backup` over
+  another interface. Without one that works, they stay in use.
+
+The interface itself stays up with its addresses, also after `shutdown`, so logins over it go on
+working. `show maintenance` has its traffic in both directions, with that of its units:
+
+```
+Interface eth0, draining
+  Since:   2027-01-02 09:14:31 UTC, 2m10s
+  Text:    new cable
+  Input:   12.1 kbps
+  Output:  8.40 kbps
+  Neighbor   State        Active  Advertised      Input     Output  Interface
+  192.0.2.1  Established       0          12  12.1 kbps  8.40 kbps  eth0
+```
+
+Not moved is the traffic of hosts on the interface that have this router as their only gateway.
+
+A bridge belongs to an interface if all of its members do, such as units and VXLAN tunnels. If it
+also has others, `start` refuses, as the bridge goes on without the interface.
+
+Members of bundles and bridges cannot be in maintenance, only the whole `bond0` or `bridge0`. Linux
+turns a card off when it leaves a bundle, before the other side knows. What is on its way is lost,
+as if the cable was pulled.
 
 ### Restart without loss
 

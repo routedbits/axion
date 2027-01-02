@@ -265,6 +265,9 @@ func (p *parts) buildMachine(exit func()) {
 		Find: func(t maintenance.Target) (maintenance.Target, error) {
 			return routing.MaintenanceTarget(p.engine.Running(), t)
 		},
+		Scope: func(w maintenance.Work) maintenance.Scope {
+			return routing.MaintenanceScope(p.engine.Running(), w)
+		},
 		Apply: func(ctx context.Context) error {
 			// In this order, the routes are there before the hosts return.
 			for _, f := range []engine.Feature{routing.Feature{}, vrrpfeature.Feature{}} {
@@ -430,6 +433,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Names:       p.names,
 		Gateways:    p.gateways,
 		Maintenance: p.maintenance.Work,
+		Drained:     p.maintenance.SetDrained,
 		BMP:         p.bmp,
 		DHCP:        p.leases,
 		System:      sys,

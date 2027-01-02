@@ -38,6 +38,11 @@ func completeInterface(s *Shell, ctx context.Context, args []string) []config.Ca
 	return out
 }
 
+// completeInterfaceName is for options.
+func completeInterfaceName(s *Shell, ctx context.Context, _ []string) []config.Candidate {
+	return completeInterface(s, ctx, nil)[1:] // without "detail"
+}
+
 func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 	module := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(pluggables, args[1])
 	offloading := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(offload, args[1])

@@ -24,6 +24,9 @@ func TestShutdown(t *testing.T) {
 	other := start(t, `router id 2.2.2.2; protocol device {}
 protocol bgp b { local 127.0.0.2 port 17904 as 65002; neighbor 127.0.0.1 port 17903 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 1, 1; ipv4 { import all; export all; }; }`)
 	ctx := t.Context()
+	of := func(neighbor string) func(*Session) bool {
+		return func(s *Session) bool { return s.Of("", neighbor) }
+	}
 	wait := func(up bool) *Session {
 		t.Helper()
 		var l []*Session
@@ -40,10 +43,10 @@ protocol bgp b { local 127.0.0.2 port 17904 as 65002; neighbor 127.0.0.1 port 17
 	if s := wait(true); !s.Resends() || !s.Of("", "127.0.0.1") || !s.Of("", "") || s.Of("", "127.0.0.2") || s.Of("red", "127.0.0.1") || s.Of("", "127.0.0.0/8") {
 		t.Errorf("session %+v", s)
 	}
-	if err := d.Shutdown(ctx, "", "127.0.0.9", "not you"); err != nil {
+	if err := d.Shutdown(ctx, of("127.0.0.9"), "not you"); err != nil {
 		t.Error(err)
 	}
-	if err := d.Shutdown(ctx, "", "127.0.0.0/8", `new fans, 50% \ done`); err != nil {
+	if err := d.Shutdown(ctx, of("127.0.0.0/8"), `new fans, 50% \ done`); err != nil {
 		t.Error(err)
 	}
 	if err := d.Configure(ctx, fmt.Sprintf(conf, "disabled;")); err != nil {
@@ -59,7 +62,7 @@ protocol bgp b { local 127.0.0.2 port 17904 as 65002; neighbor 127.0.0.1 port 17
 	}
 	wait(true)
 	// A restart of the machine has failed: the configuration never kept the session down.
-	if err := d.Shutdown(ctx, "", "", "restart"); err != nil {
+	if err := d.Shutdown(ctx, of(""), "restart"); err != nil {
 		t.Error(err)
 	}
 	wait(false)
@@ -68,7 +71,7 @@ protocol bgp b { local 127.0.0.2 port 17904 as 65002; neighbor 127.0.0.1 port 17
 	}
 	wait(true)
 	for _, text := range []string{`"; down`, "a\nb", strings.Repeat("a", 129), "ü"} {
-		if err := d.Shutdown(ctx, "", "", text); !errors.Is(err, ErrQuery) {
+		if err := d.Shutdown(ctx, of(""), text); !errors.Is(err, ErrQuery) {
 			t.Errorf("%q: %v", text, err)
 		}
 	}

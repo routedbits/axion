@@ -131,8 +131,8 @@ type ClearRequest struct {
 	Soft bool `json:"soft,omitempty"`
 }
 
-// MaintenanceRequest says what to take out of service: a BGP neighbor or, without one, the whole
-// router.
+// MaintenanceRequest says what to take out of service: a BGP neighbor, an interface or, without
+// them, the whole router.
 type MaintenanceRequest struct {
 	maintenance.Target
 	// Text is for the log and, when the sessions are closed, the neighbors.
@@ -354,9 +354,10 @@ type Memory interface {
 	Resume(ctx context.Context) error
 }
 
-// Maintenance takes the router or a neighbor out of service.
+// Maintenance takes the router, a neighbor or an interface out of service.
 type Maintenance interface {
 	Work() []maintenance.Work
+	Drained() maintenance.Scope
 	Status(ctx context.Context) ([]maintenance.Status, error)
 	Start(ctx context.Context, t maintenance.Target, text string, duration time.Duration) error
 	Shutdown(ctx context.Context, t maintenance.Target) error

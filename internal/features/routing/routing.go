@@ -39,6 +39,8 @@ type Feature struct {
 	Gateways Gateways
 	// Maintenance, if set, tells what is being taken out of service.
 	Maintenance func() []maintenance.Work
+	// Drained, if set, is told what runs over the interfaces in maintenance.
+	Drained func(maintenance.Scope)
 	// LinkLocals, if set, returns the addresses that the kernel gives the interfaces.
 	LinkLocals func() map[string]netip.Addr
 }
@@ -83,7 +85,14 @@ func (f Feature) Apply(ctx context.Context, c *config.Node) error {
 		all := f.LinkLocals()
 		linkLocal = func(ifname string) netip.Addr { return all[ifname] }
 	}
-	return f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down, f.work(), linkLocal))
+	work := f.work()
+	if err := f.Daemon.Configure(ctx, render(c, f.Held != nil && f.Held(), address, down, work, linkLocal)); err != nil {
+		return err
+	}
+	if f.Drained != nil {
+		f.Drained(drainedBy(c, work))
+	}
+	return nil
 }
 
 func (f Feature) work() []maintenance.Work {

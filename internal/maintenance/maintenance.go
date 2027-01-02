@@ -1,11 +1,12 @@
-// Package maintenance takes the router or a neighbor out of service and back. Traffic is moved
-// away first, while all sessions stay up, and only a second step ends them.
+// Package maintenance takes the router, a neighbor or an interface out of service and back.
+// Traffic is moved away first, while all sessions stay up, and only a second step ends them.
 //
 // It is a state and not part of the configuration, which stays as it is. The features ask for it
 // when they are applied.
 package maintenance
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/supervise"
 	"github.com/routedbits/axion/internal/vrrp"
@@ -41,10 +43,17 @@ type Target struct {
 	// Neighbor is the address of a BGP neighbor, with the interface if it is link-local, or the
 	// prefix of a listen-range.
 	Neighbor string `json:"neighbor,omitempty"`
+	// Interface stands for everything that runs over it. It has no Instance here, as it may be moved
+	// to another one.
+	Interface string `json:"interface,omitempty"`
 }
+
+func neighbor(s *bird.Session) Target { return Target{Instance: s.Instance, Neighbor: s.Neighbor} }
 
 func (t Target) String() string {
 	switch {
+	case t.Interface != "":
+		return "interface " + t.Interface
 	case t.Neighbor == "":
 		return "the router"
 	case t.Instance != "":
@@ -66,8 +75,24 @@ type Work struct {
 	// Kept are the neighbors that cannot send their routes again. Another preference would need
 	// a new session, so they keep the one that they have.
 	Kept []Target `json:"import_unchanged,omitempty"`
+	// Learned are networks of all interfaces that are not in the configuration, such as from DHCP.
+	// After a restart, sessions may start before the addresses are there again.
+	Learned []Network `json:"learned_networks,omitempty"`
 	// Restart is set if the machine restarts once the traffic is gone, and until it is back.
 	Restart *Restart `json:"restart,omitempty"`
+}
+
+// Network is one that an interface is in.
+type Network struct {
+	Interface string       `json:"interface"`
+	Prefix    netip.Prefix `json:"prefix"`
+}
+
+// Scope is what runs over an interface.
+type Scope struct {
+	Interfaces []string // itself, and those above it
+	Neighbors  []Target // and listen-ranges
+	Gateways   []gateway.Check
 }
 
 // Session is the state of one that is in maintenance.
@@ -88,14 +113,16 @@ type Status struct {
 	Work
 	Sessions []Session `json:"sessions"`
 	Progress *Progress `json:"progress,omitempty"` // of a restart
-	// Groups share addresses with other routers. They only give way if it is the whole router.
+	// Groups share addresses with other routers. They do not belong to a neighbor.
 	Groups []vrrp.Status `json:"vrrp,omitempty"`
+	// Rates are those of an interface in maintenance. They are missing until they are known.
+	Rates *netif.Rates `json:"interface_rates,omitempty"`
 }
 
 // Routing is the part of BIRD that is needed.
 type Routing interface {
 	Sessions(ctx context.Context) ([]*bird.Session, error)
-	Shutdown(ctx context.Context, instance, neighbor, text string) error
+	Shutdown(ctx context.Context, which func(*bird.Session) bool, text string) error
 }
 
 // Manager remembers what is in maintenance.
@@ -108,6 +135,8 @@ type Manager struct {
 	Groups  func() []vrrp.Status // optional
 	// Find returns the target that somebody means, or an error if there is none.
 	Find func(Target) (Target, error)
+	// Scope returns what runs over the interface of some work, as it is configured now.
+	Scope func(Work) Scope
 	// Apply makes the features ask for Work.
 	Apply func(ctx context.Context) error
 	// OnTrial, if set, tells whether the software is new, and the machine may soon restart with
@@ -123,23 +152,37 @@ type Manager struct {
 	work   []Work
 	since  time.Time // when what a restart waits for became true
 	stale  bool      // File does not have work, as it could not be written
+	over   Scope     // all of the interfaces, as it was applied
 }
 
 // Load reads what was in maintenance before. It must run before the configuration is applied.
 //
 // If the file is damaged, the router is in service: one that nobody can reach would be worse.
+// The same for work that another version has stored and this one does not understand. Without the
+// part that is unknown, it might be about the whole router.
 func (m *Manager) Load() {
 	b, err := os.ReadFile(m.File)
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	var work []Work
+	var stored []json.RawMessage
 	if err == nil {
-		err = json.Unmarshal(b, &work)
+		err = json.Unmarshal(b, &stored)
 	}
 	if err != nil {
 		m.Log.Error("cannot read what was in maintenance", "error", err)
 		return
+	}
+	var work []Work
+	for _, x := range stored {
+		var w Work
+		d := json.NewDecoder(bytes.NewReader(x))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&w); err != nil {
+			m.Log.Error("cannot read one of those in maintenance, which is in service now", "error", err)
+			continue
+		}
+		work = append(work, w)
 	}
 	now, changed := m.time(), false
 	for i := range work {
@@ -197,12 +240,25 @@ func (m *Manager) Start(ctx context.Context, t Target, text string, duration tim
 	now := m.time()
 	work := m.Work()
 	n := index(work, t)
-	if n < 0 {
+	if n < 0 || t.Interface != "" {
 		l, err := m.Routing.Sessions(ctx)
 		if err != nil {
 			return err
 		}
-		n, work = len(work), append(work, m.begin(work, t, l))
+		w, err := m.begin(work, t, l)
+		if err != nil {
+			return err
+		}
+		if n < 0 {
+			n, work = len(work), append(work, w)
+		} else { // more may run over it by now
+			for _, k := range work[n].Kept {
+				if !slices.Contains(w.Kept, k) {
+					w.Kept = append(w.Kept, k)
+				}
+			}
+			work[n].Learned, work[n].Kept = w.Learned, w.Kept
+		}
 	}
 	w := &work[n]
 	if w.Restart != nil {
@@ -220,23 +276,91 @@ func (m *Manager) Start(ctx context.Context, t Target, text string, duration tim
 }
 
 // begin returns new work, next to what is in maintenance already.
-func (m *Manager) begin(work []Work, t Target, sessions []*bird.Session) Work {
+func (m *Manager) begin(work []Work, t Target, sessions []*bird.Session) (Work, error) {
 	w := Work{Target: t, Since: m.time()}
-	for _, s := range sessions {
-		if s.Up() && !s.Resends() && s.Of(t.Instance, t.Neighbor) && !drained(work, s) {
-			w.Kept = append(w.Kept, Target{s.Instance, s.Neighbor})
+	if t.Interface != "" {
+		links, err := m.Links()
+		if err != nil {
+			return w, err
+		}
+		if n := index(work, t); n >= 0 {
+			w.Learned = slices.Clone(work[n].Learned)
+		}
+		// Those of other interfaces count too: a smaller network may be there.
+		for _, l := range links {
+			if len(l.Dynamic) == 0 {
+				continue // the lease may only be gone for a moment
+			}
+			w.Learned = slices.DeleteFunc(w.Learned, func(n Network) bool { return n.Interface == l.Name })
+			for _, p := range l.Dynamic {
+				w.Learned = append(w.Learned, Network{l.Name, p})
+			}
 		}
 	}
-	return w
+	mine, others := m.neighbors(w), make([][]Target, len(work))
+	for i, o := range work {
+		others[i] = m.neighbors(o)
+	}
+	for _, s := range sessions {
+		if s.Up() && !s.Resends() && among(mine, s) && !drained(work, others, s) {
+			w.Kept = append(w.Kept, neighbor(s))
+		}
+	}
+	return w, nil
+}
+
+// neighbors returns whose sessions some work is about.
+func (m *Manager) neighbors(w Work) []Target {
+	if w.Interface == "" {
+		return []Target{w.Target}
+	}
+	return m.Scope(w).Neighbors
+}
+
+func among(neighbors []Target, s *bird.Session) bool {
+	return slices.ContainsFunc(neighbors, func(t Target) bool { return s.Of(t.Instance, t.Neighbor) })
+}
+
+// SetDrained remembers what runs over all of the interfaces in maintenance.
+func (m *Manager) SetDrained(s Scope) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.over = s
+}
+
+// Drained returns everything but the router that is in maintenance, by itself or with an
+// interface. Unlike Scope, it does not wait for a commit that takes long.
+func (m *Manager) Drained() Scope {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := Scope{Interfaces: unique(m.over.Interfaces), Gateways: unique(m.over.Gateways)}
+	neighbors := slices.Clone(m.over.Neighbors)
+	for _, w := range m.work {
+		if w.Neighbor != "" {
+			neighbors = append(neighbors, w.Target)
+		}
+	}
+	out.Neighbors = unique(neighbors)
+	return out
+}
+
+// unique returns a new list without repetitions.
+func unique[T comparable](all []T) (out []T) {
+	for _, x := range all {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // drained tells whether a session came up during maintenance, so that its routes are drained
-// already.
-func drained(work []Work, s *bird.Session) bool {
+// already. neighbors are those of each work.
+func drained(work []Work, neighbors [][]Target, s *bird.Session) bool {
 	found := false
-	for _, w := range work {
-		if s.Of(w.Instance, w.Neighbor) {
-			if slices.Contains(w.Kept, Target{s.Instance, s.Neighbor}) {
+	for i, w := range work {
+		if among(neighbors[i], s) {
+			if slices.Contains(w.Kept, neighbor(s)) {
 				return false
 			}
 			found = true
@@ -262,7 +386,8 @@ func (m *Manager) Shutdown(ctx context.Context, t Target) error {
 	}
 	work[n].Shutdown = true
 	// Only this way the neighbors get the text. The configuration then keeps the sessions down.
-	if err := m.Routing.Shutdown(ctx, t.Instance, t.Neighbor, work[n].Text); err != nil {
+	neighbors := m.neighbors(work[n])
+	if err := m.Routing.Shutdown(ctx, func(s *bird.Session) bool { return among(neighbors, s) }, work[n].Text); err != nil {
 		m.Log.Warn("cannot tell all neighbors about the maintenance", "error", err)
 	}
 	if err := m.set(ctx, work); err != nil {
@@ -462,11 +587,22 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 		if w.Target == (Target{}) && m.Groups != nil {
 			st.Groups = m.Groups()
 		}
+		neighbors := []Target{w.Target}
+		if w.Interface != "" {
+			scope := m.Scope(w)
+			neighbors = scope.Neighbors
+			if m.Groups != nil {
+				st.Groups = slices.DeleteFunc(m.Groups(), func(g vrrp.Status) bool { return !slices.Contains(scope.Interfaces, g.Interface) })
+			}
+			if n := slices.IndexFunc(links, func(l netif.Link) bool { return l.Name == w.Interface }); n >= 0 {
+				st.Rates = links[n].Rates
+			}
+		}
 		for _, s := range l {
-			if !s.Of(w.Instance, w.Neighbor) || strings.Contains(s.Neighbor, "/") { // a range is no session
+			if !among(neighbors, s) || strings.Contains(s.Neighbor, "/") { // a range is no session
 				continue
 			}
-			x := Session{Target: Target{s.Instance, s.Neighbor}, State: s.State}
+			x := Session{Target: neighbor(s), State: s.State}
 			for _, f := range s.Families {
 				x.Active, x.Advertised = x.Active+f.Active, x.Advertised+f.Exported
 			}

@@ -39,6 +39,27 @@ tests:
         eval_time: 20m
         exp_samples: [{labels: '{alertname="AxionBgpSessionDown",instance="r2",routing_instance="default"}', value: 1}]
 
+  - name: maintenance of an interface
+    interval: 1m
+    input_series:
+      - {series: 'axion_maintenance{instance="r1"}', values: '0x30'}
+      - {series: 'axion_maintenance_interface{instance="r1",interface="eth0"}', values: '1x30'}
+      - {series: 'axion_interface_up{instance="r1",routing_instance="default",interface="eth0"}', values: '1x5 0x25'}
+      - {series: 'axion_interface_up{instance="r1",routing_instance="default",interface="eth0.5"}', values: '1x5 0x25'}
+      - {series: 'axion_maintenance_interface{instance="r1",interface="eth0.5"}', values: '1x30'}
+      - {series: 'axion_interface_up{instance="r1",routing_instance="default",interface="eth01"}', values: '1x5 0x25'}
+      - {series: 'axion_interface_up{instance="r2",routing_instance="default",interface="eth0"}', values: '1x5 0x25'}
+      - {series: 'axion_gateway_up{instance="r1",routing_instance="default",address="192.0.2.1"}', values: '0x30'}
+      - {series: 'axion_maintenance_gateway{instance="r1",routing_instance="default",address="192.0.2.1"}', values: '1x30'}
+      - {series: 'axion_gateway_up{instance="r1",routing_instance="default",address="198.51.100.1",interface="eth1"}', values: '0x30'}
+    promql_expr_test:
+      - expr: count by (alertname, instance, interface) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - {labels: '{alertname="AxionLinkDown",instance="r1",interface="eth01"}', value: 1}
+          - {labels: '{alertname="AxionLinkDown",instance="r2",interface="eth0"}', value: 1}
+          - {labels: '{alertname="AxionGatewayDown",instance="r1",interface="eth1"}', value: 1}
+
   - name: a router that is collected twice, with a link that is full
     interval: 1m
     input_series:

@@ -721,9 +721,7 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	})
 }
 
-var hostOptions = options{{name: "interface", value: "<interface>", help: "Only on this interface, or all of it without an address", dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
-	return slices.DeleteFunc(completeInterface(s, ctx, nil), func(c config.Candidate) bool { return c.Word == "detail" })
-}}, instanceOption}
+var hostOptions = options{{name: "interface", value: "<interface>", help: "Only on this interface, or all of it without an address", dynamic: completeInterfaceName}, instanceOption}
 
 func clearNeighbors(s *Shell, ctx context.Context, args []string) error {
 	o, l, err := hostOptions.parse(args, 1)

@@ -19,7 +19,8 @@ import (
 
 var (
 	maintenanceOptions = options{{name: "neighbor", value: "<address|prefix>", help: "Only this BGP neighbor or listen-range, instead of the whole router",
-		dynamic: completeNeighbor}, instanceOption}
+		dynamic: completeNeighbor},
+		{name: "interface", value: "<interface>", help: "Only this interface with everything that runs over it", dynamic: completeInterfaceName}, instanceOption}
 	startOptions = append(options{
 		{name: "minutes", value: "<number>", help: "End by itself after this time"},
 		{name: "text", value: "<text>", help: "Reason for the log, and for the neighbors when their sessions are closed"},
@@ -59,7 +60,7 @@ func maintain(action string, o options) func(*Shell, context.Context, []string) 
 		if err != nil {
 			return err
 		}
-		req := api.MaintenanceRequest{Target: maintenance.Target{Instance: values["instance"], Neighbor: values["neighbor"]}, Text: values["text"]}
+		req := api.MaintenanceRequest{Target: maintenance.Target{Instance: values["instance"], Neighbor: values["neighbor"], Interface: values["interface"]}, Text: values["text"]}
 		if _, given := values["minutes"]; given {
 			if req.Minutes, err = number(values, "minutes", 0, 1, api.MaxMaintenance); err != nil {
 				return err
@@ -82,6 +83,9 @@ func (s *Shell) confirmShutdown(ctx context.Context, t maintenance.Target) (bool
 		return false, err
 	}
 	for _, m := range l {
+		if t.Interface != "" {
+			t.Instance = "" // it has only one
+		}
 		a, err := netip.ParseAddr(t.Neighbor)
 		if m.Target != t && (err != nil || m.Instance != t.Instance || !bird.SameNeighbor(m.Neighbor, a)) {
 			continue
@@ -121,6 +125,9 @@ func maintained(w maintenance.Work) string {
 	if w.Neighbor != "" {
 		name = "Neighbor " + w.Neighbor
 	}
+	if w.Interface != "" {
+		name = "Interface " + w.Interface
+	}
 	if w.Instance != "" {
 		name += " in " + w.Instance
 	}
@@ -144,6 +151,13 @@ var maintenanceFields = []field{
 func (s *Shell) maintenance(m maintenance.Status) {
 	s.printf("%s\n", maintained(m.Work))
 	facts := [][2]string{{"Since", utc(m.Since) + ", " + since(m.Since)}, {"Until", utc(m.Until)}, {"Text", m.Text}}
+	if m.Interface != "" {
+		in, out := "unknown", "unknown"
+		if r := m.Rates; r != nil {
+			in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
+		}
+		facts = append(facts, [2]string{"Input", in}, [2]string{"Output", out})
+	}
 	s.facts(append(facts, restartFacts(m)...))
 	if len(m.Sessions) > 0 {
 		s.sorted(maintenanceFields, each(m.Sessions, func(x maintenance.Session) []string {

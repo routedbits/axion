@@ -649,7 +649,7 @@ func (Memory) Status() memguard.Status {
 // Resume implements api.Memory.
 func (f Memory) Resume(context.Context) error { return f.M.call("resume") }
 
-// Maintenance implements api.Maintenance, with a router and a neighbor in it.
+// Maintenance implements api.Maintenance, with a router, a neighbor and an interface in it.
 type Maintenance struct{ M *Machine }
 
 // Work implements api.Maintenance.
@@ -658,7 +658,14 @@ func (Maintenance) Work() []maintenance.Work {
 	return []maintenance.Work{
 		{Since: now.Add(-time.Hour), Until: now.Add(time.Hour), Text: "new power supply"},
 		{Target: maintenance.Target{Instance: "red", Neighbor: "192.0.2.3"}, Since: now.Add(-time.Minute), Shutdown: true},
+		{Target: maintenance.Target{Interface: "eth1"}, Since: now.Add(-time.Minute)},
 	}
+}
+
+// Drained implements api.Maintenance.
+func (m Maintenance) Drained() maintenance.Scope {
+	return maintenance.Scope{Interfaces: []string{"eth1", "gre1"}, Neighbors: []maintenance.Target{m.Work()[1].Target, {Neighbor: "fe80::1%eth1"}},
+		Gateways: []gateway.Check{{Address: netip.MustParseAddr("192.0.2.1"), Interval: 1}, {Address: netip.MustParseAddr("192.0.2.1"), Interval: 2}}}
 }
 
 // Status implements api.Maintenance.
@@ -669,17 +676,18 @@ func (m Maintenance) Status(context.Context) ([]maintenance.Status, error) {
 		{Work: w[0], Sessions: []maintenance.Session{{Target: maintenance.Target{Neighbor: "192.0.2.2"}, State: "Established", Active: 12, Advertised: 3, Interface: "eth0", Rates: &netif.Rates{RxBits: 1500, TxBits: 20}}},
 			Groups: []vrrp.Status{{Interface: "eth1", Group: 10, Family: "inet", Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1")}, State: vrrp.Standby, Priority: 2, Configured: 200, Router: "192.0.2.3", Since: time.Now().Add(-time.Minute), Reason: "192.0.2.3 has a higher priority", Draining: true}}},
 		{Work: w[1], Sessions: []maintenance.Session{{Target: w[1].Target, State: "Down"}}},
+		{Work: w[2], Rates: &netif.Rates{RxBits: 2500, TxBits: 30}, Sessions: []maintenance.Session{{Target: maintenance.Target{Neighbor: "fe80::1%eth1"}, State: "Established", Active: 5, Interface: "eth1"}}},
 	}, nil
 }
 
 // Start implements api.Maintenance.
 func (m Maintenance) Start(_ context.Context, t maintenance.Target, text string, d time.Duration) error {
-	return m.M.call(fmt.Sprintf("start %q %q %q %v", t.Instance, t.Neighbor, text, d))
+	return m.M.call(fmt.Sprintf("start %q %q %q %v", t.Instance, t.Neighbor+t.Interface, text, d))
 }
 
 // Shutdown implements api.Maintenance.
 func (m Maintenance) Shutdown(_ context.Context, t maintenance.Target) error {
-	return m.M.call(fmt.Sprintf("shutdown %q %q", t.Instance, t.Neighbor))
+	return m.M.call(fmt.Sprintf("shutdown %q %q", t.Instance, t.Neighbor+t.Interface))
 }
 
 // Restart implements api.Maintenance.
@@ -692,7 +700,7 @@ func (m Maintenance) Stop(_ context.Context, t maintenance.Target) error {
 	if t.Neighbor == "192.0.2.9" {
 		return maintenance.ErrRequest
 	}
-	return m.M.call(fmt.Sprintf("stop %q %q", t.Instance, t.Neighbor))
+	return m.M.call(fmt.Sprintf("stop %q %q", t.Instance, t.Neighbor+t.Interface))
 }
 
 // Packages implements api.Platform.

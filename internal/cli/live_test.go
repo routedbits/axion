@@ -43,7 +43,7 @@ func TestLogin(t *testing.T) {
 	c, leave := session(t)
 	defer leave()
 	for _, want := range []string{"up 1m1s", "cpu ", " 42%", "of 128 MiB", "BGP sessions", "1,000,000 IPv4, 1 IPv6 routes",
-		"! service axion: no answer", "Maintenance: Router, draining for 1h, new power supply, 1 more", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
+		"! service axion: no answer", "Maintenance: Router, draining for 1h, new power supply, 2 more", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
 		if !strings.Contains(c.text(), want) {
 			t.Errorf("missing %q in %s", want, c.text())
 		}
@@ -222,7 +222,7 @@ func TestShowState(t *testing.T) {
 		"show system guest-agent":                  {"QEMU Standard PC, virtual", "ready", "turn off and restart                     no", "run commands, read files, set passwords  no", "guest-exec  refused       1  2h ago"},
 		"show system memory":                       {"64 of 128 MiB", "BGP and RPKI are stopped until", "nothing could run", " UTC, ", "64 MiB         25%      1"},
 		"request system resume-bgp":                {},
-		"show maintenance":                         {"Router, draining", "new power supply", "192.0.2.2  Established      12           3  1.50 kbps  20 bps  eth0", "eth1          10  standby, draining  1m ", "192.0.2.2 cannot send its routes again", "Neighbor 192.0.2.3 in red, shut down"},
+		"show maintenance":                         {"Router, draining", "new power supply", "192.0.2.2  Established      12           3  1.50 kbps  20 bps  eth0", "eth1          10  standby, draining  1m ", "192.0.2.2 cannot send its routes again", "Neighbor 192.0.2.3 in red, shut down", "Interface eth1, draining", "Input:", "2.50 kbps"},
 		"show system lockout":                      {"None."},
 		"clear system lockout":                     {"Cleared"},
 		"show system backup":                       {"repo    failed"},
@@ -314,15 +314,18 @@ func TestShowState(t *testing.T) {
 func TestMaintenance(t *testing.T) {
 	r := newRig(t)
 	r.Calls = nil
-	r.run(`request maintenance start text "new fans" minutes 90`, "request maintenance start neighbor 192.0.2.3 vrf red", "request maintenance shutdown", "request maintenance stop neighbor 192.0.2.3 instance red")
+	r.run(`request maintenance start text "new fans" minutes 90`, "request maintenance start neighbor 192.0.2.3 vrf red", "request maintenance shutdown", "request maintenance stop neighbor 192.0.2.3 instance red",
+		"request maintenance start interface eth1", "request maintenance stop interface eth1 vrf red")
 	if got, want := strings.Join(r.Calls, "\n"), `start "" "" "new fans" 1h30m0s
 start "red" "192.0.2.3" "" 0s
 shutdown "" ""
-stop "red" "192.0.2.3"`; got != want {
+stop "red" "192.0.2.3"
+start "" "eth1" "" 0s
+stop "red" "eth1"`; got != want {
 		t.Errorf("calls\n%s", got)
 	}
 	r.answer, r.Calls = false, nil
-	r.run("request maintenance shutdown")
+	r.run("request maintenance shutdown", "request maintenance shutdown interface eth1", "request maintenance shutdown interface eth1 vrf red")
 	if len(r.Calls) > 0 {
 		t.Errorf("not confirmed, but did %v", r.Calls)
 	}

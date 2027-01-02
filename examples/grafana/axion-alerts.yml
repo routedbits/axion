@@ -50,13 +50,13 @@ groups:
           summary: "{{ $labels.instance }}: No connection to an RPKI cache or BMP collector: {{ $labels.kind }} {{ $labels.name }}"
           description: "On the router: show rpki, or show bmp"
       - alert: AxionLinkDown
-        expr: axion_interface_up == 0 and max_over_time(axion_interface_up[1d]) == 1
+        expr: axion_interface_up == 0 and max_over_time(axion_interface_up[1d]) == 1 unless on (site, instance, interface) axion_maintenance_interface == 1
         for: 1m
         labels:
           severity: critical
         annotations:
           summary: "{{ $labels.instance }}: Link went down: {{ $labels.interface }}"
-          description: "The interface has passed traffic in the last day. Those that never do, such as free ports, do not count."
+          description: "The interface has passed traffic in the last day. Those that never do, such as free ports, do not count, and neither do those in maintenance."
       - alert: AxionLinkFlaps
         expr: increase(axion_interface_carrier_changes_total[30m]) > 4
         labels:
@@ -121,7 +121,7 @@ groups:
           summary: "{{ $labels.instance }}: Signatures of a zone expire: {{ $labels.server }} {{ $labels.zone }}"
           description: "Less than 5 days are left. They should have been renewed after 7 of 14 days."
       - alert: AxionGatewayDown
-        expr: axion_gateway_up == 0
+        expr: axion_gateway_up == 0 unless on (site, instance, routing_instance, address, interface) axion_maintenance_gateway == 1
         for: 1m
         labels:
           severity: critical

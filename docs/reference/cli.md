@@ -237,8 +237,10 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request maintenance start` | `minutes <number>` | End by itself after this time |
 | `request maintenance start` | `text <text>` | Reason for the log, and for the neighbors when their sessions are closed |
 | `request maintenance start` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
+| `request maintenance start` | `interface <interface>` | Only this interface with everything that runs over it |
 | `request maintenance start` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `request maintenance shutdown, request maintenance stop` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
+| `request maintenance shutdown, request maintenance stop` | `interface <interface>` | Only this interface with everything that runs over it |
 | `request maintenance shutdown, request maintenance stop` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `request speed-test` | `reverse` | The other side sends |
 | `request speed-test` | `bidirectional` | Both sides send at the same time |

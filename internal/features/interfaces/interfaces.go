@@ -97,7 +97,8 @@ func (i Interface) label() string {
 	return i.Name
 }
 
-func (i Interface) disabled() bool { return i.Has("disable") || i.card.Has("disable") }
+// Disabled tells whether it is switched off, by itself or with its card.
+func (i Interface) Disabled() bool { return i.Has("disable") || i.card.Has("disable") }
 
 // List returns all configured interfaces, and behind each card its units,
 // which are named such as eth0.100.
@@ -670,7 +671,7 @@ func depth(l netif.Link) int {
 func Clients(c *config.Node) (out []dhcp.Client) {
 	for _, i := range List(c) {
 		for _, fam := range i.Entries("family") {
-			if fam.Has("dhcp") && !i.disabled() {
+			if fam.Has("dhcp") && !i.Disabled() {
 				out = append(out, dhcp.Client{Interface: i.Name, Instance: vrf.Of(c, i.Name), V6: fam.Key == "inet6"})
 			}
 		}
@@ -894,7 +895,7 @@ func (f Feature) configure(c *config.Node, i Interface) (err error) {
 		l.MTU = mtu
 	}
 	// Classes have a queue of their own, see package qos.
-	if i.disabled() || !classes {
+	if i.Disabled() || !classes {
 		if err := f.shape(*l, i.Str("shaping-rate")); err != nil {
 			return err
 		}
@@ -906,7 +907,7 @@ func (f Feature) configure(c *config.Node, i Interface) (err error) {
 		}
 	}
 	// Up comes first: the kernel drops IPv6 addresses when a link goes down.
-	if up := !i.disabled(); up != l.Up {
+	if up := !i.Disabled(); up != l.Up {
 		if err := f.Net.SetUp(i.Name, up); err != nil {
 			return err
 		}
@@ -927,7 +928,7 @@ func (f Feature) configure(c *config.Node, i Interface) (err error) {
 	}
 	// Dynamic addresses belong to those who got them.
 	for _, a := range l.Dynamic {
-		if i.disabled() {
+		if i.Disabled() {
 			break
 		}
 		if slices.Contains(shared, a.Addr()) || a.Addr().Is4() && i.Entry("family", "inet").Has("dhcp") || a.Addr().Is6() && (v6.Has("dhcp") || v6.Has("autoconf")) {

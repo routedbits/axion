@@ -106,12 +106,15 @@ func (m *Manager) Restart(ctx context.Context, text string, longest time.Duratio
 	if err != nil {
 		return err
 	}
-	w := m.begin(work, Target{}, l)
+	w, err := m.begin(work, Target{}, l)
+	if err != nil {
+		return err
+	}
 	w.Text, w.Until, w.Minutes = text, w.Since.Add(longest), int(longest.Minutes())
 	w.Restart = &Restart{Boot: m.boot(), Before: []Before{}}
 	for _, s := range l {
 		if s.Up() {
-			w.Restart.Before = append(w.Restart.Before, Before{Target{s.Instance, s.Neighbor}, routes(s)})
+			w.Restart.Before = append(w.Restart.Before, Before{neighbor(s), routes(s)})
 		}
 	}
 	m.steady(false)
@@ -303,7 +306,7 @@ func (m *Manager) leave(ctx context.Context, this Work, drained bool, p Progress
 	}
 	ctx, cancel := context.WithTimeout(ctx, goodbye)
 	defer cancel()
-	if err := m.Routing.Shutdown(ctx, "", "", w.Text); err != nil {
+	if err := m.Routing.Shutdown(ctx, func(*bird.Session) bool { return true }, w.Text); err != nil {
 		m.Log.Warn("cannot tell all neighbors about the maintenance", "error", err)
 	}
 	return true, nil

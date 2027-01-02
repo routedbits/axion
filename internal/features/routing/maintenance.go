@@ -4,10 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/schema"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 func maintenanceNode() *schema.Node {
@@ -48,6 +52,9 @@ func MaintenanceTarget(c *config.Node, t maintenance.Target) (maintenance.Target
 	if t == (maintenance.Target{}) {
 		return t, nil
 	}
+	if t.Interface != "" {
+		return interfaceTarget(c, t)
+	}
 	if t.Neighbor == "" {
 		return t, errors.New("give a neighbor of the routing instance")
 	}
@@ -75,19 +82,160 @@ func MaintenanceTarget(c *config.Node, t maintenance.Target) (maintenance.Target
 	return t, fmt.Errorf("there are several neighbors with the address %s, give the interface, such as %s", t.Neighbor, found[0].Neighbor)
 }
 
+func interfaceTarget(c *config.Node, t maintenance.Target) (maintenance.Target, error) {
+	owner := interfaces.Owner(c, t.Interface)
+	switch {
+	case t.Neighbor != "":
+		return t, errors.New("give a neighbor or an interface, not both")
+	case owner != "":
+		// To take a card out of a bundle turns it off, without a warning for the other side.
+		return t, fmt.Errorf("%s is a member of %s, which has to be used instead", t.Interface, owner)
+	case interfaces.Find(c, t.Interface) == nil:
+		return t, fmt.Errorf("the interface %q is not configured", t.Interface)
+	case t.Instance != "" && t.Instance != vrf.Of(c, t.Interface):
+		return t, fmt.Errorf("%s is not in the routing instance %q", t.Interface, t.Instance)
+	}
+	if b := interfaces.Shared(c, t.Interface); b != "" {
+		return t, fmt.Errorf("%s has members that are not on %s", b, t.Interface)
+	}
+	return maintenance.Target{Interface: t.Interface}, nil
+}
+
+// scope is what runs over an interface in maintenance.
+type scope struct {
+	interfaces []string
+	networks   []network
+}
+
+type network struct {
+	maintenance.Network
+	instance string
+}
+
+func scopeOf(c *config.Node, w maintenance.Work) scope {
+	x, off := scope{interfaces: interfaces.Above(c, w.Interface)}, []string{}
+	for _, i := range interfaces.List(c) {
+		if i.Disabled() {
+			off = append(off, i.Name)
+			continue
+		}
+		for _, f := range i.Entries("family") {
+			for _, a := range f.Entries("address") {
+				x.networks = append(x.networks, network{maintenance.Network{Interface: i.Name, Prefix: netip.MustParsePrefix(a.Key)}, vrf.Of(c, i.Name)})
+			}
+		}
+	}
+	for _, n := range w.Learned {
+		if slices.Contains(off, n.Interface) {
+			continue
+		}
+		x.networks = append(x.networks, network{n, vrf.Of(c, n.Interface)})
+	}
+	return x
+}
+
+// reaches tells whether the traffic to an address, or to all of a range, may directly leave
+// through one of the interfaces. The smallest network that has it counts. If several interfaces
+// are in that one, any of them may be used.
+func (x scope) reaches(instance string, p netip.Prefix) bool {
+	best, over := -1, false
+	for _, n := range x.networks {
+		if n.instance != instance {
+			continue
+		}
+		mine := slices.Contains(x.interfaces, n.Interface)
+		switch bits := n.Prefix.Bits(); {
+		case bits > p.Bits() && p.Contains(n.Prefix.Addr()) && !mine:
+			return false // a part of the range is elsewhere
+		case bits > p.Bits() || !n.Prefix.Contains(p.Addr()) || bits < best:
+		case bits > best:
+			best, over = bits, mine
+		default:
+			over = over || mine
+		}
+	}
+	return over
+}
+
+// has tells whether a session runs over the interface.
+func (x scope) has(s session) bool {
+	switch {
+	case s.ranged():
+		// Link-local ones may be on any interface.
+		return !s.addr().IsLinkLocalUnicast() && x.reaches(s.Name, netip.MustParsePrefix(s.neighbor.Key))
+	case s.link() != "":
+		return slices.Contains(x.interfaces, s.link())
+	}
+	return x.reaches(s.Name, netip.PrefixFrom(s.addr(), s.addr().BitLen()))
+}
+
+// carries tells whether a static route uses the interface for a next hop, which may be missing.
+func (x scope) carries(instance string, r *config.Node, hop string) bool {
+	if name := r.Str("interface"); name != "" {
+		return slices.Contains(x.interfaces, name)
+	}
+	a, err := netip.ParseAddr(hop)
+	return err == nil && x.reaches(instance, netip.PrefixFrom(a, a.BitLen()))
+}
+
+// MaintenanceScope returns what runs over the interface of some work.
+func MaintenanceScope(c *config.Node, w maintenance.Work) maintenance.Scope {
+	return scopeOf(c, w).list(c)
+}
+
+func (x scope) list(c *config.Node) maintenance.Scope {
+	out := maintenance.Scope{Interfaces: x.interfaces}
+	eachCheck(c, func(i instance, r *config.Node, hop string, check gateway.Check) {
+		if x.carries(i.Name, r, hop) && !slices.Contains(out.Gateways, check) {
+			out.Gateways = append(out.Gateways, check)
+		}
+	})
+	for _, i := range instances(c) {
+		for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
+			for _, n := range members(g) {
+				if s := (session{i, g, n}); x.has(s) {
+					out.Neighbors = append(out.Neighbors, s.target())
+				}
+			}
+		}
+	}
+	return out
+}
+
+// scopes returns those of the work on interfaces, by its place.
+func scopes(c *config.Node, work []maintenance.Work) map[int]scope {
+	out := map[int]scope{}
+	for n, w := range work {
+		if w.Interface != "" {
+			out[n] = scopeOf(c, w)
+		}
+	}
+	return out
+}
+
+// drainedBy returns what runs over any of the interfaces.
+func drainedBy(c *config.Node, work []maintenance.Work) (all maintenance.Scope) {
+	for _, x := range scopes(c, work) {
+		s := x.list(c)
+		all.Interfaces, all.Neighbors, all.Gateways = append(all.Interfaces, s.Interfaces...), append(all.Neighbors, s.Neighbors...), append(all.Gateways, s.Gateways...)
+	}
+	return all
+}
+
 // maintained is what maintenance means for a session.
 type maintained struct {
-	router, neighbor bool // is taken out of service
+	router, neighbor bool // is taken out of service, the latter also with its interface
 	shutdown         bool
 	keep             bool // what is received
 }
 
 func (c *compiler) maintained(s session) (m maintained) {
-	for _, w := range c.work {
-		switch w.Target {
-		case maintenance.Target{}:
+	for n, w := range c.work {
+		x, over := c.scopes[n]
+		switch {
+		case w.Target == maintenance.Target{}:
 			m.router = true
-		case s.target():
+		case w.Target == s.target(), over && x.has(s):
 			m.neighbor = true
 		default:
 			continue
