@@ -152,6 +152,7 @@ type Client struct{ http http.Client }
 
 // Dial returns a client. It connects when it is used.
 func Dial(socket string) *Client {
+	// not outbound: a socket on this machine
 	return &Client{http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "unix", socket)

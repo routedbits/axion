@@ -13,6 +13,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dnsprovider"
+	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/testutil"
 )
@@ -238,4 +239,15 @@ func TestSerialConsole(t *testing.T) {
 	if !slices.Equal(got, []int{0, 9600, 19200}) {
 		t.Errorf("%v", got)
 	}
+}
+
+func TestAuthorities(t *testing.T) {
+	_, _, root, _ := testutil.Certificate(t, time.Now().Add(-time.Hour)) // expired ones do not keep the router from starting
+	text := strings.ReplaceAll(root, "\n", `\n`)
+	c := testutil.Config(t, Feature{}.Schema(), `system { certificate-authority internal { chain "`+text+`"; } certificate-authority lab { chain "`+text+`"; only-where-named; } }`)
+	testutil.WantErrors(t, append(config.Validate(c), Feature{}.Validate(c)...))
+	if got, want := authorities(c), []outbound.Authority{{Name: "internal", PEM: root}, {Name: "lab", PEM: root, OnlyNamed: true}}; !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
+	}
+	testutil.WantErrors(t, config.Validate(testutil.Config(t, Feature{}.Schema(), `system { certificate-authority internal { only-where-named; } }`)), "chain")
 }

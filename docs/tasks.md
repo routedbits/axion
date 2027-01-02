@@ -19,6 +19,7 @@ Tasks, and where they are explained.
 | Keep management apart from the traffic | [A network for management](vrf.md#management) |
 | Set the clock | [Time](management.md#time) |
 | Have a certificate that browsers trust | [Certificates](certificates.md) |
+| Connect to servers with certificates of my own authority | [Private certificate authorities](certificates.md#private-certificate-authorities) |
 | Use the serial console | [Serial console](management.md#serial-console) |
 | Save and restore the configuration | [Backup](operations.md#backup) |
 | Keep each configuration in git | [Backup to git](backup.md) |

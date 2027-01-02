@@ -5,6 +5,13 @@ certificate` defines better ones, from an ACME server or from a certificate
 authority of your choice, and each service selects one by name.
 All statements are in the [reference](reference/configuration.md#system).
 
+* [Let's Encrypt and other ACME servers](#lets-encrypt-and-other-acme-servers): obtained and
+  renewed by the router
+* [A certificate of your own](#a-certificate-of-your-own): loaded from files
+* [Private certificate authorities](#private-certificate-authorities): which servers the
+  router trusts
+* [Which one clients get](#which-one-clients-get), and when it is the self-signed one
+
 ## Let's Encrypt and other ACME servers
 
 A certificate from [Let's Encrypt](https://letsencrypt.org) that browsers and
@@ -129,6 +136,81 @@ Or from files:
   super-users see it, and [backups to git](backup.md) leave it out.
 * The router cannot renew it. Watch `show system certificates` or the metric
   `axion_certificate_expiry_seconds`, and load the new one with the same name.
+
+## Private certificate authorities
+
+The router connects to other systems, such as a server for logs or a git server. It accepts
+their certificates if they are from a public authority. If yours are from an authority of
+your own, install that one:
+
+```
+admin@edge1# load certificate-authority internal
+[Paste one or more certificates of the authority. Type ^D at a new line to end input]
+...
+Authority CN=Example Root CA, valid until 2036-11-30
+SHA-256 5f0c1e6bb2c84f5d6c8ef0a49d4e1f7a3a90c2d17b6fe85243c19ab07de46812
+load complete
+admin@edge1# commit
+```
+
+Or from a file:
+
+```sh
+(echo configure; echo load certificate-authority internal; cat root.pem
+ echo .; echo commit) | ssh admin@edge1
+```
+
+Compare the SHA-256 with that of the authority. From now on, **everything on the router**
+that connects with TLS trusts it, besides the public ones: Loki, remote write, syslog,
+backups to git, ACME servers, DNS providers, and downloads of images and configurations.
+No other statement is needed, and nothing has to be restarted.
+
+* `chain` can have several certificates, for example the old and the new root while an
+  authority is replaced. Loading replaces all of them.
+* Leave out intermediate certificates: servers send theirs. One that another certificate in
+  `chain` has issued is refused, as it would be trusted without the limits of its root. To
+  trust only an intermediate authority, install that one alone.
+* Only certificates of authorities are accepted, no private keys.
+* The name in the certificate of a server must be right, and the certificate must not have
+  expired. This cannot be switched off.
+* `show system certificate-authorities` shows how long they are valid, as does the metric
+  `axion_certificate_authority_expiry_seconds`. Nothing trusts an expired one.
+
+**Whoever has the private key of an installed authority can pretend to be any server to this
+router**, also those of others on the internet:
+
+* As the server for backups or logs, they get what the router sends there, with the password.
+* As the API of a DNS provider, they get the token, and with it your domains.
+* As the source of a configuration, they can change what you load.
+* Images are signed, so they cannot send a forged one, but they can send an old one with
+  known weaknesses. `sha256` with the download prevents it.
+
+So install only an authority that is as well protected as the router. There are two ways to
+limit it:
+
+```
+admin@edge1# set system certificate-authority lab only-where-named
+admin@edge1# set telemetry logging loki main certificate-authority lab
+```
+
+* **`only-where-named`**: only connections that name the authority trust it.
+* **`certificate-authority`** under `logging loki`, `logging syslog` with `transport tls`, or
+  `metrics remote-write`: this connection trusts only this authority, and no public one.
+  This also works with an authority that the whole system trusts.
+
+An authority can also be limited by itself: if its certificate has name constraints, such as
+`example.net`, the router accepts it only for these names. Constraints for names do not limit
+addresses: an authority that must not sign for any address, such as `192.0.2.1`, needs
+constraints for addresses too.
+
+If a connection fails, the message has the reason:
+
+| Message | Meaning |
+|---|---|
+| `certificate signed by unknown authority` | The authority is not installed, or not named, or the server does not send its intermediate certificates |
+| `certificate is valid for a.example.net, not b.example.net` | The server has no certificate for the name or address that is configured |
+| `doesn't contain any IP SANs` | The configuration has the address of the server, and its certificate has only names. Configure the name |
+| `certificate has expired or is not yet valid` | Renew it, or set the clock of the router |
 
 ## Which one clients get
 

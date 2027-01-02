@@ -78,7 +78,7 @@ func TestConnectionsStayInTheirInstance(t *testing.T) {
 	go func() { _ = srv.Serve(l) }()
 	defer func() { _ = srv.Close() }()
 	get := func(device string) error {
-		resp, err := (&http.Client{Transport: Transport(device)}).Get("http://" + l.Addr().String())
+		resp, err := (&http.Client{Transport: Transport(device, TLS{})}).Get("http://" + l.Addr().String())
 		if err == nil {
 			_ = resp.Body.Close()
 		}

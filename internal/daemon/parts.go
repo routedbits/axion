@@ -334,6 +334,7 @@ func (p *parts) sources() collector.Sources {
 		SFlow:        p.sflow,
 		Logs:         p.logs,
 		Certificates: p.certificates,
+		Authorities:  outbound.Authorities,
 		Backups:      p.backups,
 		DynamicDNS:   p.dynamicDNS,
 		Sources:      func() ([]auth.Source, uint64) { return p.logins.Sources() },
@@ -371,6 +372,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Download:       outbound.ReadFile,
 		Collect:        sources.Collect,
 		Certificates:   p.certificates,
+		Authorities:    outbound.Authorities,
 		Backups:        p.backups,
 		DynamicDNS:     p.dynamicDNS,
 		Fingerprint:    fingerprint,
@@ -392,6 +394,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		SetDomain:           p.machine.SetDomain,
 		SetDevice:           outbound.SetDevice,
 		SetCertificates:     p.certificates.Configure,
+		SetAuthorities:      outbound.SetAuthorities,
 		SetMemoryProtection: p.guard.Configure,
 		SetNTP:              p.clock.Configure,
 	}

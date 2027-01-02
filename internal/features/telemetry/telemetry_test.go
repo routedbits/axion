@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
+	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/telemetry"
 	"github.com/routedbits/axion/internal/testutil"
@@ -31,7 +33,7 @@ var instances = &schema.Node{Name: "routing-instances", Help: "h", Kind: schema.
 
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
-	return testutil.Config(t, append(Feature{}.Schema(), instances), text)
+	return testutil.Config(t, append(slices.Concat(Feature{}.Schema(), system.Feature{}.Schema()), instances), text)
 }
 
 func TestApply(t *testing.T) {
@@ -70,6 +72,15 @@ func TestApply(t *testing.T) {
 	}
 }
 
+func TestSecureDestinations(t *testing.T) {
+	c := Translate(parse(t, `telemetry { logging { loki a { url https://x; certificate-authority lab; } syslog b { address x; transport tls; certificate-authority lab; } }
+  metrics { remote-write c { url https://x; certificate-authority lab; } } }`))
+	want := outbound.TLS{Authority: "lab"}
+	if c.Loki[0].TLS != want || c.Syslog[0].Secure != want || c.Prometheus[0].TLS != want {
+		t.Errorf("%+v", c)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	testutil.WantErrors(t, config.Validate(parse(t, `telemetry { logging { syslog a { address x; routing-instance typo; } } }`)), `"typo" is not defined`)
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, `telemetry { logging {
@@ -77,6 +88,10 @@ func TestValidate(t *testing.T) {
   loki b { url https://x; username u; password p; bearer-token t; }
   loki c { url http://x; bearer-token t; } } metrics { remote-write d { url http://x; username u; password p; } } }`)),
 		"loki a: username and password", "loki b: bearer-token and username", "loki c: credentials need https", "remote-write d: credentials need https")
+	testutil.WantErrors(t, Feature{}.Validate(parse(t, `telemetry { logging {
+  loki a { url http://x; certificate-authority lab; } syslog b { address x; transport tcp; certificate-authority lab; } } metrics { remote-write c { url http://x; certificate-authority lab; } } }`)),
+		"syslog b: certificate-authority needs transport tls", "loki a: certificate-authority needs https", "remote-write c: certificate-authority needs https")
+	testutil.WantErrors(t, config.Validate(parse(t, `telemetry { logging { loki a { url https://x; certificate-authority lab; } } }`)), `"lab" is not defined`)
 	for _, u := range []string{"ftp://x", "nonsense", "https://u:p@x"} {
 		if _, err := checkURL(u); err == nil {
 			t.Errorf("%s accepted", u)

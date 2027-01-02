@@ -41,11 +41,17 @@ func Download(ctx context.Context, address string, verified bool, dial func(ctx 
 		return nil, err
 	}
 	// Redirects are checked as well, as they open connections, too.
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DisableKeepAlives, t.DialContext = true, dial
 	if dial == nil {
-		t.DialContext = Elsewhere().DialContext
+		dial = Elsewhere().DialContext
 	}
+	trustMu.Lock()
+	secure, err := TLS{}.config()
+	trustMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	t := newTransport(dial, secure)
+	t.DisableKeepAlives = true
 	c := http.Client{Transport: t, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		r.Header.Del("Referer") // there may be a token in it
 		if !verified && r.URL.Scheme != "https" {

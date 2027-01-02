@@ -194,6 +194,7 @@ func TestShowState(t *testing.T) {
 		"show dns history ns1 example.net": {"Edited", "89abcdef89ab"},
 		"request dns record set ns1 example.net www A 192.0.2.9":  {"load complete"},
 		"show system certificates":                                {"web          acme    valid", "CN=Fake CA", "new          acme    missing", "new: no address for r2.example.net, next attempt"},
+		"show system certificate-authorities":                     {"internal   expired        20", "everywhere   CN=Example Root CA 1,O=Example", "internal   valid", "lab        not yet valid  20", "where named  CN=Lab"},
 		"request system certificate renew web":                    {"Started"},
 		"show rpki":                                               {"cache  up Established", "192.0.2.9", "400,000", "lost", "Stopped until", "for want of memory"},
 		"show rpki server cache":                                  {"cache, up Established", "192.0.2.9, port 3323, instance mgmt", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h0m", "in 1h58m, of 2h0m"},

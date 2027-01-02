@@ -85,7 +85,7 @@ func (m *Manager) open(ctx context.Context, d *Destination) (session, error) {
 	}
 	transport := m.transport
 	if transport == nil {
-		transport = outbound.Transport(vrf.Device(d.Instance))
+		transport = outbound.Transport(vrf.Device(d.Instance), outbound.TLS{})
 	}
 	return &httpSession{ctx: ctx, d: d, base: strings.TrimSuffix(u.String(), "/"), client: http.Client{Transport: transport, CheckRedirect: sameServer}}, nil
 }

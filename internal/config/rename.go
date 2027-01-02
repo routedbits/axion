@@ -24,7 +24,8 @@ func (n *Node) Copy(path, to []string) error {
 	return err
 }
 
-func (n *Node) transfer(path, to []string, rename bool) ([]string, error) {
+func (n *Node) transfer(path, to []string, rename bool) (changed []string, err error) {
+	defer func() { err = shorten(err, slices.Concat(path, to)...) }()
 	from, s, key, err := n.entry(path, false)
 	if err != nil {
 		return nil, err

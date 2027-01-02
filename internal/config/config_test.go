@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -156,7 +157,7 @@ func TestParseErrorsNameTheLine(t *testing.T) {
 		"open list":        {"system dns [ 192.0.2.1;", `line 1: missing "]"`},
 		"nested list":      {"system dns [ [", `line 1: unexpected "["`},
 		"stray bracket":    {"system dns ];", `line 1: unexpected "]"`},
-		"extra word":       {"system host-name a b;", `unexpected "b"`},
+		"extra word":       {"system host-name a b;", "line 1: system host-name ...: unexpected text after the value"},
 		"no value":         {"system host-name;", "missing <name>"},
 		"no key":           {"policy;", "missing <name>"},
 		"flag with value":  {"interfaces eth0 disable yes;", `unexpected "yes"`},
@@ -520,5 +521,74 @@ func TestErrorsDoNotContainSecrets(t *testing.T) {
 	// Others help to find the mistake.
 	if err := New(testSchema(t)).ParseText("neighbor 192.0.2.1 { peer-as x7; }"); err == nil || !strings.Contains(err.Error(), "neighbor 192.0.2.1 peer-as x7") {
 		t.Error(err)
+	}
+}
+
+// TestErrorsAreShort: what was pasted at the wrong place is not repeated. It may be a key.
+func TestErrorsAreShort(t *testing.T) {
+	key := "-----BEGIN PRIVATE KEY-----\nhunter2\n-----END PRIVATE KEY-----\n"
+	long := "hunter2" + strings.Repeat("x", 80)
+	for _, v := range []string{key, long} {
+		quoted := strconv.Quote(v)
+		for name, f := range map[string]func(*Node) error{
+			"value":        func(n *Node) error { return n.Set([]string{"system", "host-name", v}) },
+			"second value": func(n *Node) error { return n.Set([]string{"system", "host-name", "a", v}) },
+			"list":         func(n *Node) error { return n.Set([]string{"system", "dns", v}) },
+			"key":          func(n *Node) error { return n.Set([]string{"neighbor", v, "peer-as", "1"}) },
+			"flag":         func(n *Node) error { return n.Set([]string{"interfaces", "eth0", "disable", v}) },
+			"statement":    func(n *Node) error { return n.Set([]string{"system", v}) },
+			"block":        func(n *Node) error { return n.ParseText("neighbor " + quoted + " { peer-as 1; }") },
+			"text":         func(n *Node) error { return n.ParseText("system { host-name " + quoted + "; }") },
+			"set":          func(n *Node) error { return n.ParseSet(quoted + " x") },
+			"json":         func(n *Node) error { return n.ParseJSON([]byte(`{"neighbor":{` + quoted + `:{"peer-as":1}}}`)) },
+			"delete":       func(n *Node) error { return n.Delete([]string{"system", "host-name", v}) },
+			"delete key":   func(n *Node) error { return n.Delete([]string{"neighbor", v}) },
+			"lookup":       func(n *Node) error { _, err := n.Lookup([]string{"system", v}); return err },
+			"lookup below": func(n *Node) error { _, err := n.Lookup([]string{"system", "host-name", v}); return err },
+			"rename":       func(n *Node) error { _, err := n.Rename([]string{"policy", v}, []string{"policy", "B"}); return err },
+			"move":         func(n *Node) error { return n.Move([]string{"neighbor", v}, "192.0.2.1", false) },
+			"copy":         func(n *Node) error { return n.Copy([]string{"policy", "A"}, []string{"policy", v}) },
+		} {
+			n := New(testSchema(t))
+			if err := n.ParseText("policy A;"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f(n); err == nil || strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+	// Without quotes, each line of a key is a value of its own.
+	words := "-----BEGIN EC PRIVATE KEY----- hunter2a hunter2b -----END EC PRIVATE KEY-----"
+	for _, at := range []string{"system host-name", "system dns", "interfaces eth0 disable", "interfaces eth0 mtu", "system", "neighbor", "neighbor 192.0.2.1", "neighbor 192.0.2.1 peer-as"} {
+		path := append(strings.Fields(at), strings.Fields(words)...)
+		for name, f := range map[string]func(*Node) error{
+			"set":      func(n *Node) error { return n.Set(path) },
+			"delete":   func(n *Node) error { return n.Delete(path) },
+			"lookup":   func(n *Node) error { _, err := n.Lookup(path); return err },
+			"text":     func(n *Node) error { return n.ParseText(at + " " + words + ";") },
+			"block":    func(n *Node) error { return n.ParseText(at + " " + words + " { }") },
+			"commands": func(n *Node) error { return n.ParseSet("set " + at + " " + words) },
+		} {
+			n := New(testSchema(t))
+			if err := n.ParseText("system { host-name a; dns 192.0.2.1; } interfaces { eth0 { mtu 1500; disable; } }"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f(n); err == nil || strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("%s %s: %v", name, at, err)
+			}
+		}
+	}
+	for _, path := range [][]string{{"system", "secret", "hunter2"}, {"system", "secrte", "hunter2"}} {
+		n := New(testSchema(t))
+		if err := n.Delete(path); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("delete: %v", err)
+		}
+		if _, err := n.Lookup(path); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("lookup: %v", err)
+		}
+	}
+	if err := New(testSchema(t)).Delete([]string{"system", "host-name", "a"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v", err)
 	}
 }

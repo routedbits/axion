@@ -20,6 +20,7 @@ import (
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/memguard"
+	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
 )
@@ -46,6 +47,8 @@ type Feature struct {
 	API        SecureListener
 	// SetCertificates selects the certificates to obtain.
 	SetCertificates func([]certs.Request)
+	// SetAuthorities, if set, selects the private certificate authorities to trust.
+	SetAuthorities func([]outbound.Authority)
 	// SetMemoryProtection, if set, tells whether BGP is stopped before the
 	// memory runs out, and how long at first.
 	SetMemoryProtection func(enabled bool, retry time.Duration)
@@ -74,6 +77,18 @@ var certificateDomain = schema.Match("<domain>", `(\*\.)?([a-z0-9]([a-z0-9-]{0,6
 // CertificateRef is the statement that selects a certificate for a service.
 func CertificateRef(help string) *schema.Node {
 	return &schema.Node{Name: "certificate", Help: help, Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate"}}
+}
+
+// AuthorityRef is the statement that limits a connection to one private authority.
+func AuthorityRef() *schema.Node {
+	return &schema.Node{Name: "certificate-authority", Help: "Accept only certificates of this authority, not those of public ones", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate-authority"}}
+}
+
+func authorities(c *config.Node) (out []outbound.Authority) {
+	for _, n := range c.Get("system").Entries("certificate-authority") {
+		out = append(out, outbound.Authority{Name: n.Key, PEM: n.Str("chain"), OnlyNamed: n.Has("only-where-named")})
+	}
+	return out
 }
 
 func checkDirectory(s string) (string, error) {
@@ -242,6 +257,10 @@ func (Feature) Schema() []*schema.Node {
 			{Name: "chain", Help: "Certificate of your own with its intermediate ones, PEM (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseChain)},
 			{Name: "private-key", Help: "Key of that certificate, PEM without passphrase (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseKey), Secret: true},
 		}},
+		{Name: "certificate-authority", Help: "Private authority whose certificates this router accepts from all servers, besides those of public ones", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "chain", Help: "One or more certificates of the authority, PEM (see: load certificate-authority)", Kind: schema.Leaf, Type: schema.Func("<pem>", outbound.CheckAuthority), Required: true},
+			{Name: "only-where-named", Help: "Trust it only for connections that name it", Kind: schema.Flag},
+		}},
 		{Name: "services", Help: "Management services", Children: []*schema.Node{
 			{Name: "ssh", Help: "Command line over SSH, for users with an ssh-key", Children: []*schema.Node{
 				{Name: "enable", Help: "Accept connections", Kind: schema.Flag},
@@ -318,6 +337,9 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	// All listeners and connections below depend on it.
 	f.SetDevice(vrf.Device(sys.Str("management-instance")))
 	f.SSH.Configure(SSHOptions{Banner: Message(c, "banner"), Passwords: ssh.Has("allow-passwords"), ClassicalKEX: ssh.Has("allow-classical-key-exchange")})
+	if f.SetAuthorities != nil {
+		f.SetAuthorities(authorities(c))
+	}
 	f.SetCertificates(certificates(c))
 	if f.SetNTP != nil {
 		n := c.Get("system", "ntp")

@@ -144,6 +144,11 @@ func Certificate(t testing.TB, until time.Time, names ...string) (leaf, intermed
 	return enc("CERTIFICATE", end.cert.Raw), enc("CERTIFICATE", sub.cert.Raw), enc("CERTIFICATE", ca.cert.Raw), enc("EC PRIVATE KEY", der)
 }
 
+// PEM encodes a certificate, such as that of a test server.
+func PEM(c *x509.Certificate) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
+}
+
 // Terminal returns both ends of a terminal.
 func Terminal(t *testing.T) (master, tty *os.File) {
 	t.Helper()

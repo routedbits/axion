@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/vrf"
 	"github.com/routedbits/axion/internal/vrrp"
 )
@@ -42,6 +43,8 @@ type Sources struct {
 	Certificates api.Certificates
 	Backups      api.Backups
 	DynamicDNS   api.DynamicDNS
+	// Authorities lists the certificates of private authorities.
+	Authorities func() []outbound.AuthorityStatus
 	// Sources lists failed logins, see auth.Authenticator.
 	Sources func() ([]auth.Source, uint64)
 	Log     *slog.Logger
@@ -190,6 +193,19 @@ func (s Sources) certificates(_ context.Context, m *metrics.Set) error {
 		if !c.NotAfter.IsZero() {
 			m.Add("axion_certificate_expiry_seconds", metrics.Gauge, "Unix time at which the certificate expires", float64(c.NotAfter.Unix()), "certificate", c.Name)
 		}
+	}
+	first := map[string]time.Time{}
+	var names []string
+	for _, a := range s.Authorities() {
+		if t, ok := first[a.Name]; !ok || a.NotAfter.Before(t) {
+			first[a.Name] = a.NotAfter
+			if !ok {
+				names = append(names, a.Name)
+			}
+		}
+	}
+	for _, name := range names {
+		m.Add("axion_certificate_authority_expiry_seconds", metrics.Gauge, "Unix time at which a private authority, or the first of its certificates, expires", float64(first[name].Unix()), "authority", name)
 	}
 	return nil
 }

@@ -51,6 +51,9 @@ system {
   their lines with `SECRET-DATA` from the file before. `include-secrets` stores them too: only use it
   with a private repository, as git never forgets.
 
+* A git server with a certificate of an authority of your own works with https as soon as
+  that authority is [installed](certificates.md#private-certificate-authorities).
+
 ## Contents of zones
 
 With `include-zones`, the directory of a [DNS server](dns.md) also has the contents of its

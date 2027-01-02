@@ -42,10 +42,10 @@ func (n *Node) Equal(o *Node) bool { return Text(n, Options{}) == Text(o, Option
 
 // Set adds or replaces the statement named by path. Errors do not contain
 // values that are secret, or may be: they are logged, and shown to users who
-// may not see them.
+// may not see them. The same is true for Delete and Lookup.
 func (n *Node) Set(path []string) error {
 	if err := n.set(path, false); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err)
+		return shorten(fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err), path...)
 	}
 	return nil
 }
@@ -54,15 +54,17 @@ func (n *Node) Set(path []string) error {
 // another form, such as a password, is a secret before that.
 func confidential(s *schema.Node) bool { return s.Secret || s.Transform != nil }
 
-// shown returns the part of a path that may be in an error.
+// shown returns the part of a path that may be in an error. Several values are left out: they
+// may be the lines of a key without quotes.
 func shown(s *schema.Node, path []string) []string {
 	for i := 0; i < len(path); i++ {
 		c := s.Child(path[i])
-		hide := c == nil || confidential(c)
+		last := c == nil || c.Kind != schema.Container && c.Kind != schema.List
+		hide := c == nil || confidential(c) || last && i+2 < len(path)
 		switch {
 		case hide && i+1 < len(path):
 			return append(slices.Clone(path[:i+1]), "...")
-		case hide || c.Kind != schema.Container && c.Kind != schema.List:
+		case hide || last:
 			return path
 		case c.Kind == schema.List:
 			i++
@@ -130,11 +132,8 @@ func (n *Node) setValues(s *schema.Node, args []string) error {
 	if len(args) == 0 {
 		return errors.New("incomplete statement: missing " + s.Type.Hint())
 	}
-	if s.Kind == schema.Leaf && len(args) > 1 && confidential(s) {
-		return errors.New("unexpected text after the value")
-	}
 	if s.Kind == schema.Leaf && len(args) > 1 {
-		return fmt.Errorf("unexpected %q", args[1])
+		return errors.New("unexpected text after the value")
 	}
 	vals := make([]string, 0, len(args))
 	for _, a := range args {
@@ -216,7 +215,7 @@ func (n *Node) Delete(path []string) error {
 		return nil
 	}
 	if err := n.del(path); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(path, " "), err)
+		return shorten(fmt.Errorf("%s: %w", strings.Join(shown(n.Schema, path), " "), err), path...)
 	}
 	return nil
 }
@@ -274,7 +273,8 @@ func (n *Node) delValues(vals []string) error {
 }
 
 // Move places the list entry named by path before or after a sibling.
-func (n *Node) Move(path []string, sibling string, after bool) error {
+func (n *Node) Move(path []string, sibling string, after bool) (err error) {
+	defer func() { err = shorten(err, path...) }()
 	if len(path) < 2 {
 		return errors.New("only list entries can be moved")
 	}
@@ -311,11 +311,11 @@ func (n *Node) Lookup(path []string) (*Node, error) {
 	for len(path) > 0 {
 		s, key, rest, err := cur.match(path)
 		if err != nil {
-			return nil, err
+			return nil, shorten(err, path...)
 		}
 		next := cur.find(s.Name, key)
 		if next == nil {
-			return nil, fmt.Errorf("%s: %w", strings.Join(path, " "), ErrNotFound)
+			return nil, shorten(fmt.Errorf("%s: %w", strings.Join(shown(cur.Schema, path), " "), ErrNotFound), path...)
 		}
 		cur, path = next, rest
 	}

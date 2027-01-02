@@ -32,6 +32,7 @@ type Endpoint struct {
 	BearerToken        string
 	Tenant             string // X-Scope-OrgID of Loki and Mimir
 	Instance           string // routing instance, "" for the default one
+	TLS                outbound.TLS
 }
 
 // withPath completes a URL that names only a server.
@@ -62,7 +63,7 @@ func (e *Endpoint) post(ctx context.Context, path string, body []byte, headers .
 	case e.Username != "":
 		req.SetBasicAuth(e.Username, e.Password)
 	}
-	c := http.Client{Timeout: 30 * time.Second, Transport: outbound.Transport(vrf.Device(e.Instance)),
+	c := http.Client{Timeout: 30 * time.Second, Transport: outbound.Transport(vrf.Device(e.Instance), e.TLS),
 		// Credentials go only where they were configured for.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)

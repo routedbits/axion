@@ -45,6 +45,7 @@ import (
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sflow"
@@ -300,6 +301,20 @@ func (*Machine) Status() []certs.Status {
 	}
 }
 
+// Authorities lists two certificates of the same private authority, and another one.
+func Authorities() []outbound.AuthorityStatus {
+	now := time.Now().Truncate(time.Second)
+	l := []outbound.AuthorityStatus{
+		{Name: "internal", Subject: "CN=Example Root CA 1,O=Example", NotAfter: now.Add(-time.Hour)},
+		{Name: "internal", Subject: "CN=Example Root CA 2,O=Example", NotAfter: now.Add(1000 * 24 * time.Hour), Valid: true},
+		{Name: "lab", Subject: "CN=Lab", NotBefore: now.Add(time.Hour), NotAfter: now.Add(24 * time.Hour), OnlyNamed: true},
+	}
+	for i := range l {
+		l[i].Fingerprint = strings.Repeat(fmt.Sprint(i), 64)
+	}
+	return l
+}
+
 // Renew implements api.Certificates.
 func (m *Machine) Renew(name string) error {
 	if name != "web" {
@@ -547,9 +562,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 

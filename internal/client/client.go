@@ -74,6 +74,7 @@ func IsLocked(err error) bool {
 
 // Unix returns a client for the local socket.
 func Unix(socket string) *Client {
+	// not outbound: a socket on this machine
 	return &Client{base: "http://axion", http: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
@@ -83,20 +84,26 @@ func Unix(socket string) *Client {
 }
 
 // At returns a client for a base URL.
-func At(base string) *Client { return &Client{base: base, http: &http.Client{}} }
+func At(base string) *Client {
+	// not outbound: the command line, which asks a router that its user names
+	return &Client{base: base, http: &http.Client{}}
+}
 
 // Remote returns a client for a router at host:port. Its own certificate must
 // have the given SHA-256 fingerprint. Without one, the router needs a
 // certificate from an authority that this machine trusts.
 func Remote(address, fingerprint string) *Client {
 	if fingerprint == "" {
+		// not outbound: the command line on the machine of a user
 		return &Client{base: "https://" + address, http: &http.Client{Transport: &http.Transport{
 			ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13},
 		}}}
 	}
 	want := strings.ToLower(strings.ReplaceAll(fingerprint, ":", ""))
+	// not outbound: as above
 	return &Client{base: "https://" + address, http: &http.Client{Transport: &http.Transport{
 		ForceAttemptHTTP2: true,
+		// not outbound: as above
 		TLSClientConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13,
 			// A name that asks for the own certificate, even if there is a

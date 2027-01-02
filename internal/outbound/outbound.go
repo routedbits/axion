@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -25,11 +24,13 @@ var device atomic.Pointer[string]
 
 // SetDevice selects a device for new connections; "" for none.
 func SetDevice(name string) {
-	if Device() == name {
+	old := Device()
+	if old == name {
 		return
 	}
 	device.Store(&name)
 	// Connections that wait for reuse are bound to the previous one.
+	forget(old)
 	http.DefaultTransport.(*http.Transport).CloseIdleConnections()
 }
 
@@ -57,20 +58,6 @@ func Dialer() *net.Dialer { return dialer(Device) }
 // DialerIn returns a dialer that uses a given device, "" for none. Names are
 // still looked up like everywhere else.
 func DialerIn(device string) *net.Dialer { return dialer(func() string { return device }) }
-
-// transports has an HTTP transport per device, so that connections are reused.
-var transports sync.Map
-
-// Transport returns the HTTP transport that uses a given device, "" for none.
-func Transport(device string) http.RoundTripper {
-	if t, ok := transports.Load(device); ok {
-		return t.(*http.Transport)
-	}
-	n := http.DefaultTransport.(*http.Transport).Clone()
-	n.DialContext = DialerIn(device).DialContext
-	t, _ := transports.LoadOrStore(device, n)
-	return t.(*http.Transport)
-}
 
 func dialer(device func() string) *net.Dialer {
 	return &net.Dialer{Timeout: 15 * time.Second, Resolver: Resolver, Control: func(network, address string, c syscall.RawConn) error {
@@ -143,6 +130,7 @@ func Install() {
 		return Dialer().DialContext(ctx, network, server(address))
 	}
 	net.DefaultResolver = Resolver
+	http.DefaultClient.Transport = Management
 	http.DefaultTransport.(*http.Transport).DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		return Dialer().DialContext(ctx, network, address)
 	}
