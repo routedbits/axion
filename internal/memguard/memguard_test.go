@@ -99,6 +99,19 @@ func TestStopsBGPAndTriesAgainLater(t *testing.T) {
 	}
 }
 
+// TestLogsUntil: the log says in UTC until when BGP is stopped, whatever the time zone.
+func TestLogsUntil(t *testing.T) {
+	m := newMachine(t)
+	m.clock = m.clock.In(time.FixedZone("", 7200))
+	var log strings.Builder
+	m.Log = slog.New(slog.NewTextHandler(&log, nil))
+	m.set(60, 0, 100000)
+	m.pass(patience + 2*interval)
+	if want := m.Status().HeldUntil.UTC().Format("until=\"2006-01-02 15:04:05 UTC\""); !strings.Contains(log.String(), want) {
+		t.Errorf("no %s in:\n%s", want, log.String())
+	}
+}
+
 // TestFastMachine gets into trouble within seconds.
 func TestFastMachine(t *testing.T) {
 	m := newMachine(t)

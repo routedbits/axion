@@ -3,6 +3,7 @@ package cli
 import (
 	"net/netip"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -64,7 +65,8 @@ func harsh() map[string]any {
 	other := *best
 	other.Prefix, other.NextHops, other.Active = "10.0.0.0/8", []string{"192.0.2.1 on eth0"}, false
 	version := dns.Version{Time: old, User: "automation-of-the-network-operations", SHA256: sum, Size: 12345678, Edited: []string{"www.example.net. AAAA", "mail.example.net. MX"}}
-	zone := dns.ZoneStatus{Name: longZone, Contents: &version, Problem: longText, Signed: true, SignaturesUntil: now}
+	zone := dns.ZoneStatus{Name: longZone, Contents: &version, Problem: longText, Signed: true, SignaturesUntil: now,
+		Keys: []dns.KeyStatus{{Name: longZone, Role: "KSK", Algorithm: "ECDSAP256SHA256", Tag: 65535, Signs: true, DS: longZone + ". DS 65535 13 2 " + sum}}}
 	manifest := &image.Manifest{Version: "1.12.3-rc.4", Built: old, FileSHA256: sum}
 	return map[string]any{
 		"/v1/interfaces":       []api.Interface{link("eth0"), link("eth10.4094")},
@@ -173,6 +175,7 @@ func TestWidth(t *testing.T) {
 		"show system commit 0":                                 {longText},
 		"show dns zone ns1 " + longZone:                        {longText, "www.example.net. AAAA, mail.example.net. MX"},
 		"show wireguard wg0":                                   {"no interface has this address", longAddress + "/128 " + longAddress + "/127"},
+		"show route detail":                                    {"State: active Age: 41d16h"},
 		"show lldp neighbors detail":                           {longText, strings.Repeat("s", 250)},
 	} {
 		got := strings.Join(strings.Fields(runs[80](line)), " ")
@@ -259,5 +262,49 @@ func TestUnreachedTarget(t *testing.T) {
 	}
 	if p, out = trace(target); !p.path.Reached() || !strings.Contains(out, "100%") || strings.Contains(out, "has not answered") {
 		t.Errorf("the target itself refuses, got:\n%s", out)
+	}
+}
+
+// TestDetailLayout: whatever has details shows them in the same way. Its name is the title, the
+// state comes first and the last error last, and all texts of a block start in the same column.
+func TestDetailLayout(t *testing.T) {
+	run := answers(t, 0, harsh())
+	fact := regexp.MustCompile(`^ *([A-Za-z0-9][^:]*:)( +)\S`)
+	stateless := []string{"show interfaces offload", "show lldp neighbors detail", "show maintenance", "show system commit 0", "show system hardware", "show system version"}
+	// What exists only once has no title. Its first fact is the state, if it has one.
+	summaries := map[string]string{"show sflow": "Agent address:", "show speed-test": "State:", "show system clock": "Time:", "show system guest-agent": "Machine:", "show system memory": "Available:", "show system version": "Axion:"}
+	// Collectors and tests that are over have no state.
+	parts := regexp.MustCompile(`^Collector | UTC from `)
+	lines := append([]string{"show bgp neighbor " + longAddress, "show bgp neighbor " + longAddress + " detail", "show bmp station", "show dns", "show dns keys", "show dns zone ns1 " + longZone, "show interfaces eth0",
+		"show interfaces eth0 pluggables", "show route detail", "show rpki server", "show sflow", "show speed-test", "show system backup " + longName, "show system certificate-authorities " + longName, "show system certificates " + longName,
+		"show system clock", "show system dynamic-dns " + longName + ".example.net", "show system guest-agent", "show system memory", "show system services dhcp:eth10.4094", "show system software b", "show vrrp detail", "show wireguard wg0"}, stateless...)
+	for _, line := range lines {
+		out := run(line)
+		facts, start, title, last := 0, 0, "", ""
+		for l := range strings.Lines(out) {
+			m := fact.FindStringSubmatch(l)
+			if m == nil {
+				title, start, last = strings.TrimRight(l, "\n"), 0, ""
+				continue
+			}
+			facts++
+			switch {
+			case start > 0:
+			case title == "" && (facts > 1 || m[1] != summaries[line]):
+				t.Errorf("%s: no title above %q:\n%s", line, l, out)
+			case title != "" && title[0] != ' ' && m[1] != "State:" && !slices.Contains(stateless, line) && !parts.MatchString(title):
+				t.Errorf("%s: no state below %q:\n%s", line, title, out)
+			}
+			if at := len(m[0]); len(m[2]) < gap || start > 0 && at != start {
+				t.Errorf("%s: %q is not aligned:\n%s", line, l, out)
+			}
+			if last == "Last error:" {
+				t.Errorf("%s: %s behind the last error:\n%s", line, m[1], out)
+			}
+			title, start, last = "", len(m[0]), m[1]
+		}
+		if facts == 0 {
+			t.Errorf("%s: no facts:\n%s", line, out)
+		}
 	}
 }

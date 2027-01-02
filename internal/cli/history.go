@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/backup"
@@ -58,10 +57,8 @@ func showCommits(s *Shell, ctx context.Context, args []string) error {
 		d.From = ""
 	}
 	return s.show(d, func() {
-		s.printf("Commit %d, %s by %s\n", id, utc(d.Commit.Time), d.Commit.User)
-		if d.Commit.Comment != "" {
-			s.printf("%s\n", d.Commit.Comment)
-		}
+		s.title(fmt.Sprintf("Commit %d", id), "")
+		s.facts([][2]string{{"Time", utc(d.Commit.Time)}, {"User", d.Commit.User}, {"Comment", d.Commit.Comment}})
 		s.printf("\n")
 		if oldest {
 			s.printf("This is the oldest commit that is kept, there is nothing to compare it with.\n")
@@ -122,7 +119,7 @@ func completeCommits(s *Shell, ctx context.Context, args []string) (out []config
 	}
 	l, _ := s.history(ctx) // only a convenience
 	for _, c := range l {
-		out = append(out, config.Candidate{Word: strconv.Itoa(c.ID), Help: strings.TrimSpace(c.Time.Format(time.DateTime) + "  " + c.User + "  " + c.Comment)})
+		out = append(out, config.Candidate{Word: strconv.Itoa(c.ID), Help: strings.TrimSpace(utc(c.Time) + "  " + c.User + "  " + c.Comment)})
 	}
 	return out
 }
@@ -153,11 +150,8 @@ func showBackup() *command {
 				return []string{b.Name, state(s, b), cmp.Or(utc(b.Pushed), none), b.URL, cmp.Or(b.Branch, none), cmp.Or(b.Directory, none), cmp.Or(b.Commit, none)}
 			}))
 		}, func(s *Shell, b backup.Status) {
-			s.facts([][2]string{{"State", state(s, b)}, {"Repository", b.URL}, {"Branch", b.Branch}, {"Directory", b.Directory}, {"Pushed", utc(b.Pushed)}, {"Commit", b.Commit},
-				{"Commits waiting", strconv.Itoa(b.Waiting)}, {"Files waiting", strconv.Itoa(b.WaitingFiles)}, {"Last error", b.Error}, {"Next attempt", utc(b.NextAttempt)}})
-			if b.PublicKey != "" { // on one line on any terminal, as people copy it
-				s.printf("  Public key:%s%s\n", strings.Repeat(" ", width("Commits waiting")-width("Public key")+gap), b.PublicKey)
-			}
+			s.facts([][2]string{{"State", state(s, b)}, {"Repository", b.URL}, {"Branch", b.Branch}, {"Directory", b.Directory}, {"Public key", b.PublicKey}, {"Pushed", utc(b.Pushed)}, {"Commit", b.Commit},
+				{"Commits waiting", strconv.Itoa(b.Waiting)}, {"Files waiting", strconv.Itoa(b.WaitingFiles)}, {"Next attempt", utc(b.NextAttempt)}, {"Last error", b.Error}})
 		})
 }
 

@@ -30,7 +30,7 @@ func showHardware(s *Shell, ctx context.Context) error {
 					row(name, "")
 					name = ""
 				}
-				row("  "+pairs[i], pairs[i+1])
+				row("  "+pairs[i]+":", pairs[i+1])
 			}
 		}
 		for _, p := range []struct {
@@ -47,8 +47,8 @@ func showHardware(s *Shell, ctx context.Context) error {
 		p := h.Processor
 		group("Processor", "Model", p.Model, "Count", fmt.Sprintf("%s, %s, %s", plural(p.Sockets, "socket"), plural(p.Cores, "core"), plural(p.Threads, "thread")),
 			"Microcode", p.Microcode, "AES", yes[p.AES])
-		row("Memory", fmt.Sprintf("%d MiB", h.Memory>>20))
-		row("Virtual", yes[h.Virtual])
+		row("Memory:", fmt.Sprintf("%d MiB", h.Memory>>20))
+		row("Virtual:", yes[h.Virtual])
 		s.pairs(facts)
 		if len(h.Cards) == 0 {
 			return

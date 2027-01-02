@@ -81,7 +81,9 @@ Every router is independent and gets the contents from you. There are no zone tr
 
 ```
 axion> show dns
-ns1, answering for 3d4h
+ns1
+  State:      answering for 3d4h
+  Instance:   default
   Addresses:  198.51.100.1 2001:db8:1::1
 
   Zone                     State   Changed    Signed until  SHA-256
@@ -264,9 +266,12 @@ routers, a resolver can get the keys from one and the answer from another.
 ```
 axion> show dns keys
 example.net on ns1
-  k2027: tag 55648, csk, ecdsap256sha256, signs
-    example.net. IN DS 55648 13 2
-    B4C8C1FE2E7477127B27115656AD6256F424625BF5C1E2770CE6D6E37DF61D17
+  Key k2027
+    State:      signs
+    Tag:        55648
+    Role:       csk
+    Algorithm:  ecdsap256sha256
+    DS:         example.net. IN DS 55648 13 2 B4C8C1FE2E7477127B27115656AD6256F424625BF5C1E2770CE6D6E37DF61D17
 ```
 
 To make a key on another machine:

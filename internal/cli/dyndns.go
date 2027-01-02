@@ -36,7 +36,7 @@ func showDynamicDNS() *command {
 				return []string{n.Name, state(s, n), cmp.Or(n.Interface, none), cmp.Or(utc(n.Updated), none), cmp.Or(addresses(n), none)}
 			}))
 		}, func(s *Shell, n dyndns.Status) {
-			s.facts([][2]string{{"State", state(s, n)}, {"Provider", n.Provider}, {"Interface", n.Interface}, {"Addresses", addresses(n)}, {"Updated", utc(n.Updated)}, {"Last error", n.Error}, {"Next attempt", utc(n.NextAttempt)}})
+			s.facts([][2]string{{"State", state(s, n)}, {"Provider", n.Provider}, {"Interface", n.Interface}, {"Addresses", addresses(n)}, {"Updated", utc(n.Updated)}, {"Next attempt", utc(n.NextAttempt)}, {"Last error", n.Error}})
 		})
 }
 

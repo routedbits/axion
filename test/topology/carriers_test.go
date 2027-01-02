@@ -38,7 +38,7 @@ routing-instances { red { interface [ eth1 dum1 ]; } green { interface eth2; } }
 	n.reachesNetwork("a", 1, 2)
 	n.reachesNetwork("a", 1, 3)
 	n.reachesNetwork("b", 2, 3) // from one tunnel into the other
-	n.shows("a", "show interfaces gre1", "gre, MTU 1472", "10.99.1.1 to 10.91.12.2", "routing instance red")
+	n.shows("a", "show interfaces gre1", "gre, MTU 1472", "10.99.1.1 to 10.91.12.2", "instance red")
 	n.shows("a", "ping 10.91.50.2 size 1444 count 1", "1 received")
 	n.shows("a", "ping 10.91.55.2 count 2", "2 received") // without a source address
 

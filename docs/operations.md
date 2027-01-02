@@ -329,9 +329,9 @@ side needs iperf3 as a server: `iperf3 -s`.
 admin@edge1> request speed-test 192.0.2.10 bidirectional duration 2
 Testing 192.0.2.10 port 5201 with TCP for 2 seconds
 Seconds         Sent     Received  Retransmits
-0-1      941.20 Mb/s  938.70 Mb/s  0
-1-2      940.90 Mb/s  939.10 Mb/s  2
-Total    941.00 Mb/s  938.90 Mb/s  2
+0-1      941.20 Mbps  938.70 Mbps  0
+1-2      940.90 Mbps  939.10 Mbps  2
+Total    941.00 Mbps  938.90 Mbps  2
 ```
 
 | Option | |

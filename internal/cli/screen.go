@@ -217,7 +217,7 @@ func (s *Shell) live(ctx context.Context, interval time.Duration, draw func(ctx 
 		if paused {
 			state = "PAUSED"
 		}
-		_, _ = io.WriteString(s.screen, s.frame(last, fmt.Sprintf(" %s  |  %s  |  q quit  space pause  +/- speed ", time.Now().Format(time.TimeOnly), state)))
+		_, _ = io.WriteString(s.screen, s.frame(last, fmt.Sprintf(" %s  |  %s  |  q quit  space pause  +/- speed ", time.Now().UTC().Format("15:04:05 UTC"), state)))
 		return nil
 	}
 	if err := frame(true); err != nil {

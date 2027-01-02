@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -62,17 +63,13 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 				if i > 0 {
 					s.printf("\n")
 				}
-				s.printf("%s group %d, %s\n", g.Interface, g.Group, map[string]string{"inet": "IPv4", "inet6": "IPv6"}[g.Family])
+				s.title(g.Interface, fmt.Sprintf(" group %d, %s", g.Group, map[string]string{"inet": "IPv4", "inet6": "IPv6"}[g.Family]))
 				priority := strconv.Itoa(g.Priority)
 				if g.Priority != g.Configured {
 					priority += " instead of " + strconv.Itoa(g.Configured)
 				}
-				for _, x := range [][2]string{{"State", state(g) + " for " + since(g.Since)}, {"Reason", g.Reason}, {"Changes", strconv.FormatUint(g.Changes, 10)}, {"Addresses", join(g.Addresses)}, {"Active router", g.Router},
-					{"Priority", priority}, {"Missing", strings.Join(g.Missing, ", ")}, {"Instance", g.Instance}} {
-					if x[1] != "" {
-						s.paragraph("  " + x[0] + ": " + x[1])
-					}
-				}
+				s.facts([][2]string{{"State", lasts(state(g), since(g.Since))}, {"Reason", g.Reason}, {"Changes", strconv.FormatUint(g.Changes, 10)}, {"Instance", cmp.Or(g.Instance, vrf.Default)}, {"Addresses", join(g.Addresses)}, {"Active router", g.Router},
+					{"Priority", priority}, {"Missing", strings.Join(g.Missing, ", ")}})
 			}
 		})
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 func zonePath(server, zone string) string {
@@ -52,7 +53,7 @@ func (s *Shell) dnsServer(x dns.ServerStatus) {
 	if color == "" {
 		color = yellow
 	}
-	s.printf("%s, %s for %s\n", s.paint(bold, x.Name), s.paint(color, x.State), duration(time.Since(x.Since)))
+	s.title(x.Name, "")
 	join := func(l []netip.Addr) string {
 		var out []string
 		for _, a := range l {
@@ -68,7 +69,7 @@ func (s *Shell) dnsServer(x dns.ServerStatus) {
 	if x.Failures > 0 {
 		failures = strconv.Itoa(x.Failures)
 	}
-	s.facts([][2]string{{"Instance", x.Instance}, {"Addresses", join(x.Addresses)}, {"Service addresses", join(x.ServiceAddresses)}, {"Announced", announced}, {"Failures", failures}, {"Problem", x.Problem}})
+	s.facts([][2]string{{"State", lasts(s.paint(color, x.State), since(x.Since))}, {"Instance", cmp.Or(x.Instance, vrf.Default)}, {"Addresses", join(x.Addresses)}, {"Service addresses", join(x.ServiceAddresses)}, {"Announced", announced}, {"Failures", failures}, {"Problem", x.Problem}})
 	if len(x.Zones) == 0 {
 		return
 	}
@@ -125,12 +126,12 @@ func showZoneDetails(s *Shell, ctx context.Context, args []string) error {
 				continue
 			}
 			return s.show(z, func() {
-				facts := [][2]string{{"State", zoneState(z)}, {"Problem", z.Problem}, {"Signed until", signedUntil(z)}}
+				facts := [][2]string{{"State", zoneState(z)}, {"Signed until", signedUntil(z)}}
 				if c := z.Contents; c != nil {
 					facts = append(facts, [][2]string{{"Changed", utc(c.Time)}, {"User", c.User}, {"SHA-256", c.SHA256}, {"Changed here", strings.Join(c.Edited, ", ")}}...)
 				}
-				s.printf("%s on %s\n", s.paint(bold, z.Name), x.Name)
-				s.facts(facts)
+				s.title(z.Name, " on "+x.Name)
+				s.facts(append(facts, [2]string{"Problem", z.Problem}))
 			})
 		}
 	}
@@ -162,12 +163,10 @@ func showDNSKeys(s *Shell, ctx context.Context) error {
 			if i > 0 {
 				s.printf("\n")
 			}
-			s.paragraph(fmt.Sprintf("%s on %s", s.paint(bold, z.Zone), z.Server))
+			s.title(z.Zone, " on "+z.Server)
 			for _, k := range z.Keys {
-				s.paragraph(fmt.Sprintf("  %s: tag %d, %s, %s, %s", k.Name, k.Tag, k.Role, k.Algorithm, map[bool]string{false: "only published", true: "signs"}[k.Signs]))
-				if k.DS != "" {
-					s.paragraph("    " + k.DS)
-				}
+				s.printf("  Key %s\n", k.Name)
+				s.facts([][2]string{{"  State", map[bool]string{false: "only published", true: "signs"}[k.Signs]}, {"  Tag", fmt.Sprint(k.Tag)}, {"  Role", k.Role}, {"  Algorithm", k.Algorithm}, {"  DS", k.DS}})
 			}
 		}
 	})

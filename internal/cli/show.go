@@ -301,9 +301,9 @@ var familyFields = []field{
 }
 
 func (s *Shell) bgpDetail(b *bird.Session, all bool) {
-	s.printf("%s, AS %d, %s for %s\n", s.paint(bold, b.Neighbor), b.PeerAS, s.state(b), cmp.Or(age(b.Since), none))
+	s.title(b.Neighbor, fmt.Sprintf(", AS %d", b.PeerAS))
 	facts := [][2]string{
-		{"Description", b.Description}, {"Instance", b.Instance}, {"Local address", b.LocalAddress}, {"Local AS", fmt.Sprint(b.LocalAS)},
+		{"State", lasts(s.state(b), age(b.Since))}, {"Description", b.Description}, {"Instance", cmp.Or(b.Instance, vrf.Default)}, {"Local address", b.LocalAddress}, {"Local AS", fmt.Sprint(b.LocalAS)},
 		{"Router ID", b.PeerID}, {"Session", b.Kind}, {"Hold timer", b.HoldTimer}, {"Keepalive timer", b.KeepaliveTimer},
 	}
 	if all {
@@ -375,14 +375,14 @@ func (s *Shell) familyDetail(f *bird.Family) {
 	if f.Preference > 0 {
 		preference = strconv.FormatUint(f.Preference, 10)
 	}
-	s.facts([][2]string{{"State", f.State}, {"Import", f.ImportState}, {"Export", f.ExportState}, {"Announced next hop", f.NextHop},
-		{"Preference", preference}, {"Limits", strings.Join(limits, "; ")}, {"Prefixes to be sent", count(f.Pending)}})
+	s.facts([][2]string{{"  State", f.State}, {"  Import", f.ImportState}, {"  Export", f.ExportState}, {"  Announced next hop", f.NextHop},
+		{"  Preference", preference}, {"  Limits", strings.Join(limits, "; ")}, {"  Prefixes to be sent", count(f.Pending)}})
 	if len(f.Changes) == 0 {
 		return
 	}
-	s.list([]field{{name: "  Changes"}, {name: "Received", right: true}, {name: "Rejected", right: true}, {name: "Filtered", right: true}, {name: "Ignored", right: true, rank: 5},
+	s.list([]field{{name: "    Changes"}, {name: "Received", right: true}, {name: "Rejected", right: true}, {name: "Filtered", right: true}, {name: "Ignored", right: true, rank: 5},
 		{name: "Over limit", right: true, rank: 4}, {name: "Accepted", right: true}}, each(f.Changes, func(c *bird.Changes) []string {
-		return []string{"  " + c.Name, count(c.Received), count(c.Rejected), count(c.Filtered), count(c.Ignored), count(c.Limited), count(c.Accepted)}
+		return []string{"    " + c.Name, count(c.Received), count(c.Rejected), count(c.Filtered), count(c.Ignored), count(c.Limited), count(c.Accepted)}
 	}))
 }
 
@@ -516,11 +516,7 @@ func (s *Shell) lookup(l api.Lookup, found bool) {
 		}
 		return strings.Join(out, ", ")
 	}
-	more := ""
-	if l.More > 0 {
-		more = fmt.Sprintf(" and %d more", l.More)
-	}
-	s.paragraph(l.Name + " is " + list(l.Addresses) + more)
+	s.paragraph(l.Name + " is " + list(l.Addresses) + andMore(l.More))
 	for _, f := range l.Failed {
 		s.printf("The lookup for %s failed\n", f)
 	}
@@ -555,11 +551,7 @@ func (s *Shell) routeDetail(r *bird.Route) {
 	if r.Active {
 		state = s.paint(green, "active")
 	}
-	since := ""
-	if r.Age != "" {
-		since = " for " + age(r.Age)
-	}
-	s.printf("%s, %s, %s%s\n", s.paint(bold, r.Prefix), state, r.Protocol, since)
+	s.title(r.Prefix, ", "+r.Protocol)
 	var communities []string
 	for _, c := range strings.Fields(r.Communities) {
 		if name := wellKnown[c]; name != "" {
@@ -577,7 +569,7 @@ func (s *Shell) routeDetail(r *bird.Route) {
 		atomic = "yes"
 	}
 	s.facts([][2]string{
-		{"Inactive reason", inactive[r.InactiveReason]}, {"Type", r.Type}, {"Next hop", strings.Join(r.NextHops, ", ")}, {"Preference", strconv.Itoa(r.Preference)}, {"Received from", r.From},
+		{"State", state}, {"Inactive reason", inactive[r.InactiveReason]}, {"Age", age(r.Age)}, {"Type", r.Type}, {"Next hop", strings.Join(r.NextHops, ", ")}, {"Preference", strconv.Itoa(r.Preference)}, {"Received from", r.From},
 		{"BGP next hop", r.BGPNextHop}, {"Resolved via", r.ResolvedVia}, {"Metric to it", r.IGPMetric},
 		{"AS path", path}, {"RPKI", s.validity(r.RPKI)}, {"Origin", r.Origin}, {"Local preference", r.LocalPref}, {"MED", r.MED},
 		{"Communities", strings.Join(communities, ", ")}, {"Extended communities", strings.Join(strings.Fields(r.ExtendedCommunities), ", ")},
@@ -918,11 +910,8 @@ func showService(s *Shell, ctx context.Context, x health.Service) error {
 		health.Service
 		Log []logs.Entry `json:"log"`
 	}{x, l}, func() {
-		s.printf("%s: %s\n\n", s.paint(bold, x.Name), x.Help)
-		facts := [][2]string{{"State", s.serviceState(x)}, {"Uptime", serviceUptime(x)}, {"Restarts", strconv.Itoa(x.Restarts)}}
-		if x.LastError != "" {
-			facts = append(facts, [2]string{"Last error", x.LastError})
-		}
+		s.title(x.Name, "")
+		facts := [][2]string{{"State", s.serviceState(x)}, {"Description", x.Help}, {"Uptime", serviceUptime(x)}, {"A restart interrupts", cmp.Or(x.Interrupts, "nothing")}}
 		if !x.Part {
 			facts = append(facts, [][2]string{{"PID", strconv.Itoa(x.PID)}, {"User", cmp.Or(x.User, none)}, {"Memory", mebibytes(x.Memory)}, {"Swapped", mebibytes(x.Swapped)}}...)
 			if l := x.Limit; l != nil {
@@ -930,7 +919,7 @@ func showService(s *Shell, ctx context.Context, x health.Service) error {
 			}
 			facts = append(facts, [2]string{"CPU time", fmt.Sprintf("%.1fs", x.CPU)})
 		}
-		s.pairs(append(facts, [2]string{"A restart interrupts", cmp.Or(x.Interrupts, "nothing")}))
+		s.facts(append(facts, [2]string{"Restarts", strconv.Itoa(x.Restarts)}, [2]string{"Last error", x.LastError}))
 		s.printf("\n")
 		for _, e := range l {
 			s.logLine(e)
@@ -1051,20 +1040,15 @@ var moduleFields = []field{
 // modules has the worst state of all readings, and the power of each lane.
 func (s *Shell) modules(l []netif.Pluggable) {
 	s.sorted(moduleFields, each(l, func(o netif.Pluggable) []string {
-		var all []netif.Reading
 		temperature, wavelength := none, none
 		if o.Temperature != nil {
-			all, temperature = append(all, *o.Temperature), fmt.Sprintf("%.4g °C", o.Temperature.Value)
-		}
-		if o.Voltage != nil {
-			all = append(all, *o.Voltage)
+			temperature = fmt.Sprintf("%.4g °C", o.Temperature.Value)
 		}
 		if o.Wavelength > 0 {
 			wavelength = fmt.Sprintf("%g nm", o.Wavelength)
 		}
 		received, transmitted := "", ""
 		for _, x := range o.Lanes {
-			all = append(all, x.RxPower, x.TxPower, x.Bias)
 			received, transmitted = received+fmt.Sprintf("%.4g ", x.RxPower.Value), transmitted+fmt.Sprintf("%.4g ", x.TxPower.Value)
 		}
 		if received == "" {
@@ -1072,17 +1056,30 @@ func (s *Shell) modules(l []netif.Pluggable) {
 		} else {
 			received, transmitted = received+"dBm", transmitted+"dBm"
 		}
-		states := []string{"ok", "warning", "alarm"}
-		worst := -1
-		for _, r := range all {
-			worst = max(worst, slices.Index(states, r.State()))
-		}
-		state := none
-		if worst >= 0 {
-			state = s.reading(states[worst])
-		}
-		return []string{o.Interface, state, cmp.Or(o.Type, none), cmp.Or(o.Vendor, none), cmp.Or(o.Part, none), received, transmitted, temperature, wavelength, cmp.Or(o.Serial, none)}
+		return []string{o.Interface, s.moduleState(o), cmp.Or(o.Type, none), cmp.Or(o.Vendor, none), cmp.Or(o.Part, none), received, transmitted, temperature, wavelength, cmp.Or(o.Serial, none)}
 	}))
+}
+
+// moduleState is the worst state of all readings of a module.
+func (s *Shell) moduleState(o netif.Pluggable) string {
+	var all []netif.Reading
+	for _, r := range []*netif.Reading{o.Temperature, o.Voltage} {
+		if r != nil {
+			all = append(all, *r)
+		}
+	}
+	for _, x := range o.Lanes {
+		all = append(all, x.RxPower, x.TxPower, x.Bias)
+	}
+	states := []string{"ok", "warning", "alarm"}
+	worst := -1
+	for _, r := range all {
+		worst = max(worst, slices.Index(states, r.State()))
+	}
+	if worst < 0 {
+		return none
+	}
+	return s.reading(states[worst])
 }
 
 // reading paints the state of a reading.
@@ -1103,11 +1100,12 @@ func showPluggables(s *Shell, ctx context.Context, name string) error {
 			return
 		}
 		for _, o := range l {
-			s.printf("%s: %s %s %s, serial number %s", s.paint(bold, o.Interface), o.Type, o.Vendor, o.Part, o.Serial)
+			s.title(o.Interface, "")
+			wavelength := ""
 			if o.Wavelength > 0 {
-				s.printf(", %g nm", o.Wavelength)
+				wavelength = fmt.Sprintf("%g nm", o.Wavelength)
 			}
-			s.printf("\n  Read %s\n", ago(o.ReadAt))
+			s.facts([][2]string{{"State", s.moduleState(o)}, {"Type", o.Type}, {"Vendor", o.Vendor}, {"Part", o.Part}, {"Serial number", o.Serial}, {"Wavelength", wavelength}, {"Read", ago(o.ReadAt)}})
 			var rows [][]string
 			reading := func(name, unit string, r netif.Reading) {
 				warning, alarm := none, none
@@ -1169,6 +1167,9 @@ func logQuery(args []string, def string) (url.Values, error) {
 	return q, nil
 }
 
+// logTime is in UTC and looks like what "since" accepts, so that it can be copied.
+const logTime = "2006-01-02T15:04:05.000Z"
+
 func (s *Shell) logLine(e logs.Entry) {
 	color := map[bool]string{true: red, false: ""}[e.Level <= logs.Error]
 	switch e.Level {
@@ -1181,7 +1182,7 @@ func (s *Shell) logLine(e logs.Entry) {
 	if color != "" {
 		level = s.paint(color, level)
 	}
-	s.printf("%s %s %s %s\n", s.paint(dim, e.Time.Local().Format("Jan _2 15:04:05.000")), level, s.paint(cyan, fmt.Sprintf("%-8s", e.Source)), e.Message)
+	s.printf("%s %s %s %s\n", s.paint(dim, e.Time.UTC().Format(logTime)), level, s.paint(cyan, fmt.Sprintf("%-8s", e.Source)), e.Message)
 }
 
 func showLog(s *Shell, ctx context.Context, args []string) error {

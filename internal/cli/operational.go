@@ -324,15 +324,11 @@ func showClock(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(c, func() {
-		s.printf("Time    %s\n", c.Now.UTC().Format("2006-01-02 15:04:05 MST"))
+		state, offset, measured := s.paint(yellow, "not synchronized"), "", ""
 		if c.Synchronized {
-			s.printf("State   %s, %v off at %s\n", s.paint(green, "synchronized"), c.Offset.Round(time.Microsecond), c.LastSync.UTC().Format(time.TimeOnly))
-		} else {
-			s.printf("State   %s\n", s.paint(yellow, "not synchronized"))
+			state, offset, measured = s.paint(green, "synchronized"), c.Offset.Round(time.Microsecond).String(), utc(c.LastSync)
 		}
-		if c.Problem != "" {
-			s.printf("Problem %s\n", c.Problem)
-		}
+		s.summary([][2]string{{"Time", utc(c.Now)}, {"State", state}, {"Offset", offset}, {"Measured", measured}, {"Problem", c.Problem}})
 		if len(c.Sources) == 0 {
 			return
 		}
@@ -356,8 +352,9 @@ func showGuest(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(g, func() {
-		if g.Machine != "" {
-			s.printf("Machine  %s%s\n", g.Machine, map[bool]string{true: ", virtual"}[g.Virtual])
+		machine := g.Machine
+		if machine != "" && g.Virtual {
+			machine += ", virtual"
 		}
 		state := s.paint(green, "ready")
 		switch {
@@ -368,12 +365,12 @@ func showGuest(s *Shell, ctx context.Context) error {
 		case !g.Offered:
 			state = "not in use, the host does not offer it"
 		}
-		s.printf("Agent    %s\n", state)
+		s.summary([][2]string{{"Machine", machine}, {"State", state}})
 		if !g.Enabled {
 			return
 		}
 		s.printf("\n")
-		allowed := [][2]string{{"The host may"}}
+		var allowed [][]string
 		for _, p := range []struct {
 			what    string
 			allowed bool
@@ -382,9 +379,9 @@ func showGuest(s *Shell, ctx context.Context) error {
 			{"turn off and restart", g.Allowed.Shutdown}, {"stop writing to the disk for backups", g.Allowed.Freeze},
 			{"run commands, read files, set passwords", false},
 		} {
-			allowed = append(allowed, [2]string{p.what, map[bool]string{true: "yes", false: "no"}[p.allowed]})
+			allowed = append(allowed, []string{p.what, map[bool]string{true: "yes", false: "no"}[p.allowed]})
 		}
-		s.pairs(allowed)
+		s.list([]field{{name: "The host may"}, {name: "Allowed"}}, allowed)
 		if len(g.Requests) == 0 {
 			return
 		}
@@ -470,7 +467,7 @@ func showVersion(s *Shell, ctx context.Context) error {
 			built = utc(*v.Built)
 		}
 		s.drawLogo()
-		s.facts([][2]string{{"Axion", v.Axion}, {"BIRD", v.BIRD}, {"Kernel", v.Kernel}, {"Slot", v.Slot}, {"Built", built}, {"SHA-256", v.SHA256}})
+		s.summary([][2]string{{"Axion", v.Axion}, {"BIRD", v.BIRD}, {"Kernel", v.Kernel}, {"Slot", v.Slot}, {"Built", built}, {"SHA-256", v.SHA256}})
 	})
 }
 
@@ -497,7 +494,19 @@ func showMemory(s *Shell, ctx context.Context) error {
 	}
 	return s.show(r, func() {
 		p := r.Protection
-		s.printf("Available   %d of %d MiB\nCompressed  %d MiB\nStalled     %.0f %% of the time for want of memory\n\n", r.Available>>20, r.Total>>20, r.Swapped>>20, p.Stalled)
+		protection, stop := "active", ""
+		switch {
+		case !p.HeldUntil.IsZero():
+			protection = s.paint(red, "BGP and RPKI are stopped") + " until " + utc(p.HeldUntil)
+		case p.Inactive != "":
+			protection = "not active, " + p.Inactive
+		}
+		if p.Stops > 0 {
+			stop = fmt.Sprintf("%s, %d lately: %s", utc(p.LastStop), p.Stops, p.Reason)
+		}
+		s.summary([][2]string{{"Available", fmt.Sprintf("%d of %d MiB", r.Available>>20, r.Total>>20)}, {"Compressed", fmt.Sprintf("%d MiB", r.Swapped>>20)},
+			{"Stalled", fmt.Sprintf("%.0f%% of the time for want of memory", p.Stalled)}, {"Protection", protection}, {"Last stop", stop}})
+		s.printf("\n")
 		var rows [][]string
 		for _, x := range r.Services {
 			if x.Part {
@@ -510,18 +519,6 @@ func showMemory(s *Shell, ctx context.Context) error {
 			rows = append(rows, []string{x.Name, fmt.Sprintf("%d MiB", x.Memory>>20), fmt.Sprintf("%d MiB", x.Swapped>>20), limit, used, ends})
 		}
 		s.sorted([]field{{name: "Process"}, {name: "Resident", right: true}, {name: "Compressed", right: true}, {name: "Limit", right: true}, {name: "Used of it", right: true}, {name: "Ended", right: true}}, rows)
-		s.printf("\n")
-		switch {
-		case !p.HeldUntil.IsZero():
-			s.printf("%s until %s, then they are tried again.\n", s.paint(red, "BGP and RPKI are stopped"), utc(p.HeldUntil))
-		case p.Inactive != "":
-			s.printf("Protection is not active: %s\n", p.Inactive)
-		default:
-			s.printf("Protection is active.\n")
-		}
-		if p.Stops > 0 {
-			s.printf("Last stop at %s, %d lately: %s\n", utc(p.LastStop), p.Stops, p.Reason)
-		}
 	})
 }
 
@@ -658,7 +655,7 @@ func showCertificates() *command {
 			}))
 		}, func(s *Shell, c certs.Status) {
 			s.facts([][2]string{{"State", state(s, c)}, {"Until", utc(c.NotAfter)}, {"Source", c.Source}, {"Issuer", c.Issuer}, {"Names", strings.Join(c.Domains, " ")}, {"SHA-256", c.Fingerprint},
-				{"Last error", c.Error}, {"Next attempt", utc(c.NextAttempt)}})
+				{"Next attempt", utc(c.NextAttempt)}, {"Last error", c.Error}})
 		})
 }
 
@@ -784,7 +781,7 @@ func showWireGuard() *command {
 			}
 			s.sorted(peerFields, rows)
 		}, func(s *Shell, t netif.TunnelStatus) {
-			facts := [][2]string{{"State", state(s, t)}, {"Port", strconv.Itoa(t.ListenPort)}, {"Public key", t.PublicKey}, {"Instance", t.Instance}}
+			facts := [][2]string{{"State", state(s, t)}, {"Instance", cmp.Or(t.Instance, vrf.Default)}, {"Port", strconv.Itoa(t.ListenPort)}, {"Public key", t.PublicKey}}
 			for _, a := range t.Sources {
 				facts = append(facts, [2]string{"Source", a.Address.String() + map[bool]string{true: ", no interface has this address"}[a.Missing]})
 			}

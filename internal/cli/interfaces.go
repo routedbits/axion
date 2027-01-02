@@ -171,24 +171,14 @@ func showAddresses(s *Shell, ctx context.Context) error {
 }
 
 func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
-	state := "disabled"
-	if i.Up {
-		state = "enabled"
-	}
-	changes := fmt.Sprintf("%d changes", i.CarrierChanges)
+	s.title(i.Name, "")
+	changes := fmt.Sprint(i.CarrierChanges)
 	if known(i.LastChange) {
-		changes = fmt.Sprintf("last change %s, %s", ago(i.LastChange), changes)
+		changes += ", the last " + ago(i.LastChange)
 	}
-	s.printf("%s: %s, link is %s (%s)\n", i.Name, state, upDown(i.Carrier), changes)
-	var facts [][2]string
+	facts := [][2]string{{"State", lasts(linkState(i.Link), linkFor(i.Link))}, {"Changes", changes}, {"Description", i.Description}, {"Instance", cmp.Or(i.Instance, vrf.Default)}}
 	row := func(name, text string) { facts = append(facts, [2]string{name, text}) }
-	if i.Description != "" {
-		row("  Description:", i.Description)
-	}
-	if i.Instance != "" {
-		row("  Instance:", i.Instance)
-	}
-	row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
+	row("Type", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
 	if b := i.Bundled; b != nil {
 		how := "without LACP"
 		if b.LACP {
@@ -197,43 +187,43 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 				how += ", passive"
 			}
 		}
-		row("  Bundle:", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
+		row("Bundle", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
 		if b.LACP {
-			row("  Partner:", cmp.Or(b.Partner, "none"))
+			row("Partner", cmp.Or(b.Partner, "none"))
 		}
 		for _, m := range members {
-			row("    "+m.Name+":", memberState(m, b.LACP))
+			row("  "+m.Name, memberState(m, b.LACP))
 		}
 	}
 	if m := i.Member; m != nil {
-		row("  Member of:", m.Bundle)
+		row("Member of", m.Bundle)
 	}
 	if i.Kind == netif.Bridge {
 		for _, m := range members {
-			row("    "+m.Name+":", portState(m))
+			row("  "+m.Name, portState(m))
 		}
 	}
 	if p := i.Port; p != nil {
-		row("  Member of:", p.Bridge)
+		row("Member of", p.Bridge)
 	}
 	if v := i.VLAN; v != nil {
 		tag := fmt.Sprintf("%d on %s, %s", v.ID, v.Parent, v.Protocol)
 		if o := v.Outer; o != nil {
 			tag = fmt.Sprintf("outer %d (%s), inner %d (%s) on %s", o.ID, o.Protocol, v.ID, v.Protocol, v.Parent)
 		}
-		row("  VLAN:", tag)
+		row("VLAN", tag)
 	}
 	if t := i.Tunnel; t != nil {
 		local := "any address"
 		if t.Local.IsValid() {
 			local = t.Local.String()
 		}
-		row("  Tunnel:", fmt.Sprintf("%s to %s", local, t.Remote))
+		row("Tunnel", fmt.Sprintf("%s to %s", local, t.Remote))
 		if t.Key != 0 {
-			row("  Key:", fmt.Sprint(t.Key))
+			row("Key", fmt.Sprint(t.Key))
 		}
 		if t.Instance != "" {
-			row("  Carried in:", "routing instance "+t.Instance)
+			row("Carried in", "instance "+t.Instance)
 		}
 	}
 	if t := i.L2TP; t != nil {
@@ -243,21 +233,21 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 			}
 			return fmt.Sprintf("%s port %d", a, port)
 		}
-		row("  Tunnel:", fmt.Sprintf("%s to %s over %s", end(t.Local, t.LocalPort), end(t.Remote, t.RemotePort), strings.ToUpper(t.Encapsulation)))
-		row("  Tunnel ID:", fmt.Sprintf("%d, remote %d", t.ID, t.RemoteID))
-		row("  Session ID:", fmt.Sprintf("%d, remote %d", t.SessionID, t.RemoteSessionID))
+		row("Tunnel", fmt.Sprintf("%s to %s over %s", end(t.Local, t.LocalPort), end(t.Remote, t.RemotePort), strings.ToUpper(t.Encapsulation)))
+		row("Tunnel ID", fmt.Sprintf("%d, remote %d", t.ID, t.RemoteID))
+		row("Session ID", fmt.Sprintf("%d, remote %d", t.SessionID, t.RemoteSessionID))
 		if t.Instance != "" {
-			row("  Carried in:", "routing instance "+t.Instance)
+			row("Carried in", "instance "+t.Instance)
 		}
 	}
 	if t := i.VXLAN; t != nil {
-		row("  VNI:", fmt.Sprint(t.VNI))
-		row("  Tunnel:", fmt.Sprintf("%s port %d", t.Local, t.Port))
+		row("VNI", fmt.Sprint(t.VNI))
+		row("Tunnel", fmt.Sprintf("%s port %d", t.Local, t.Port))
 		for _, r := range i.Remotes {
-			row("  Remote:", r.String())
+			row("Remote", r.String())
 		}
 		if t.Instance != "" {
-			row("  Carried in:", "routing instance "+t.Instance)
+			row("Carried in", "instance "+t.Instance)
 		}
 	}
 	mac := i.MAC
@@ -273,19 +263,15 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 			}
 			mode = fmt.Sprintf("%s, %s duplex, %s", speedName(h.Speed), h.Duplex, how)
 		}
-		row("  Speed:", mode)
-		row("  Slot:", h.Slot+", driver "+h.Driver)
+		row("Speed", mode)
+		row("Slot", h.Slot+", driver "+h.Driver)
 	}
-	if mac != "" {
-		row("  MAC address:", mac)
-	}
+	row("MAC address", mac)
 	if q := i.Shaping; q != nil {
-		row("  Shaping:", fmt.Sprintf("%s, %d bytes queued, %d packets dropped", si(float64(q.Rate), "bps"), q.Queued, q.Dropped))
+		row("Shaping", fmt.Sprintf("%s, %d bytes queued, %d packets dropped", si(float64(q.Rate), "bps"), q.Queued, q.Dropped))
 	}
-	if len(i.Addresses) > 0 {
-		row("  Addresses:", addresses(i.Link))
-	}
-	s.pairs(facts)
+	row("Addresses", addresses(i.Link))
+	s.facts(facts)
 	if q := i.Shaping; q != nil && len(q.Classes) > 0 {
 		fields := []field{{name: "  Class"}, {name: "Rate", usual: none}, {name: "Packets", right: true}, {name: "Bytes", right: true}, {name: "Dropped", right: true}, {name: "Queued", right: true, rank: 4}, {name: "Delay", right: true, usual: none}}
 		rows := each(q.Classes, func(c netif.ShapingClass) []string {
@@ -308,8 +294,10 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 	}
 	both("Total", []string{"    Bytes", count(i.RxBytes), count(i.TxBytes)}, []string{"    Packets", count(i.RxPackets), count(i.TxPackets)},
 		[]string{"    Errors", count(i.RxErrors), count(i.TxErrors)}, []string{"    Drops", count(i.RxDropped), count(i.TxDropped)})
-	s.paragraph(fmt.Sprintf("  Input errors: crc %s, frame %s, length %s, overrun %s; multicast %s", count(i.RxCRC), count(i.RxFrame), count(i.RxLength), count(i.RxOverrun), count(i.Multicast)))
-	s.paragraph(fmt.Sprintf("  Output errors: carrier %s, aborted %s, overrun %s; collisions %s", count(i.TxCarrier), count(i.TxAborted), count(i.TxOverrun), count(i.Collisions)))
+	s.facts([][2]string{
+		{"Input errors", fmt.Sprintf("crc %s, frame %s, length %s, overrun %s; multicast %s", count(i.RxCRC), count(i.RxFrame), count(i.RxLength), count(i.RxOverrun), count(i.Multicast))},
+		{"Output errors", fmt.Sprintf("carrier %s, aborted %s, overrun %s; collisions %s", count(i.TxCarrier), count(i.TxAborted), count(i.TxOverrun), count(i.Collisions))},
+	})
 }
 
 // bandwidth writes bits per second as in the configuration.

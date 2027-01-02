@@ -138,7 +138,7 @@ func (k *keys) idle() time.Duration {
 func (k *keys) warn(at time.Time) (text string, full bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.leaving = "No key was pressed: you will be logged out at " + at.Format(time.TimeOnly) + "."
+	k.leaving = "No key was pressed: you will be logged out at " + at.UTC().Format("15:04:05 UTC") + "."
 	if k.locked {
 		k.leaving += " Changes that are not committed are discarded."
 	}

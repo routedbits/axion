@@ -319,7 +319,7 @@ func TestRights(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := start(t, "rights", network(t, "rights", "10.98.9.0/24"), "10.98.9.10", "-v", conf+":/config/startup.conf:ro", image)
-	eventually(t, r, "show system services axion", "User                  axion")
+	eventually(t, r, "show system services axion", "User:                  axion")
 	eventually(t, r, "show configuration", "host-name r1")
 	eventually(t, r, "show system", "Host name:        r1") // Docker does not let us set it
 	status := func(name string) (pid, uid, caps string) {

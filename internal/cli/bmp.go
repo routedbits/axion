@@ -72,13 +72,15 @@ func showStation(s *Shell, ctx context.Context, args []string) error {
 }
 
 func (s *Shell) station(x relay.Status) {
-	s.printf("%s, %s for %s\n", s.paint(bold, x.Name), s.stationState(x), since(x.Since))
+	s.title(x.Name, "")
 	address := x.Host
 	if x.Address != "" && x.Address != x.Host {
 		address += " (" + x.Address + ")"
 	}
 	facts := [][2]string{
-		{"Station", fmt.Sprintf("%s, port %d, instance %s", address, x.Port, cmp.Or(x.Instance, "default"))},
+		{"State", lasts(s.stationState(x), since(x.Since))},
+		{"Instance", cmp.Or(x.Instance, vrf.Default)},
+		{"Station", fmt.Sprintf("%s, port %d", address, x.Port)},
 		{"Local address", x.LocalAddress},
 		{"Routes", strings.Join(x.Monitor, ", ")},
 	}

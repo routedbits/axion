@@ -195,7 +195,7 @@ func TestOperations(t *testing.T) {
 		"show system hardware":                 "S-1234", // only root can read it
 		"request system logout session 99999":  "there is no such login",
 		"show system services":                 "kernel-log",
-		"show system services axion":           "User                  axion",
+		"show system services axion":           "User:                  axion",
 		"show route summary":                   "red",
 		"show metrics":                         `routing_instance="red"`,
 		"show firewall":                        "control-plane",
