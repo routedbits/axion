@@ -19,7 +19,7 @@ metrics](monitoring.md). All statements are in the [reference](reference/configu
 | Class | Permissions |
 |---|---|
 | `read-only` | View everything except secrets |
-| `operator` | In addition: ping, capture packets, restart services and sessions, reboot. No access to the configuration or system images |
+| `operator` | In addition: ping, capture packets, restart services and sessions, reboot. Cannot change the configuration or the system images |
 | `super-user` | All permissions |
 
 The console requires a login as soon as a user is configured. At least one user must be a
@@ -127,7 +127,7 @@ request system logout user jo       end all sessions of a user
 
 * Interactive sessions end immediately, with a message that names who ended them. SSH connections
   close within 10 seconds, with all sessions on them. A request that is in progress, such as a
-  commit, is completed.
+  commit, is completed, but the user can do nothing further.
 * `configure exclusive` ends as in a normal logout, and its changes are discarded. Other
   uncommitted changes stay in the candidate.
 * `logout user` does not end your own session if you are the same user.

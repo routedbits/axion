@@ -45,7 +45,7 @@ Vertical lines in all graphs mark events. Point to the foot of a line to see det
 
 ![Traffic and state of the interfaces of a router, with a link that was down for a while](images/grafana-interfaces.webp)
 
-![Traffic classes of a line that is full, and the services of a router](images/grafana-services.webp)
+![Traffic classes of a saturated connection, and the services of a router](images/grafana-services.webp)
 
 The pictures are from a lab with containers, which have no optical modules and no link speed. The
 speeds and the module in the pictures are simulated.

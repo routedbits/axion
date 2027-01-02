@@ -1,8 +1,15 @@
 # Configuration examples
 
-Complete configurations for common roles of a router. Each one can be loaded with `load replace`
-after you replace addresses, AS numbers, keys, and passwords. More examples are on the page of each
-feature.
+Configurations for common roles of a router. Replace addresses, AS numbers, keys, and passwords
+before you use them. More examples are on the page of each feature.
+
+* **Examples with `system login`** are complete, and can be loaded with `load replace`. This deletes
+  everything that is not in the example.
+* **Other examples** have no users and no SSH. Load them with `load merge`: after `load replace`,
+  you could no longer log in over the network.
+
+Activate each of them with `commit confirmed`, so that the router returns to the previous
+configuration if you lose access.
 
 * [Office router with two providers](#office-router-with-two-providers): NAT, firewall, failover, IPv6
 * [Dual-homed edge router](#dual-homed-edge-router): BGP with two providers
@@ -21,8 +28,8 @@ An office with a private IPv4 network and a public IPv6 prefix:
   backup takes over.
 * Source NAT translates outgoing IPv4 connections to the address of the interface in use. Ports 80
   and 443 are forwarded to a server at 10.0.0.80.
-* A stateful firewall allows outgoing connections, and incoming ones only to this server. SSH to
-  the router is allowed from the office only.
+* A stateful firewall allows outgoing connections. From outside, it only allows connections to
+  this server, and ICMPv6. SSH to the router is allowed from the office only.
 * Hosts configure IPv6 addresses from router advertisements. The router has no DHCP server for
   IPv4. Use a server in the office network, or [DHCP relay](dhcp-relay.md).
 
@@ -206,23 +213,32 @@ has matched.
 
 To adapt the example:
 
-* **Providers with DHCP:** replace the address with `dhcp`, and add `autoconf` for IPv6, see
-  [Dynamic addresses](addresses.md#dynamic-addresses). The learned default routes need no static
-  route. With DHCPv6, also accept UDP from port 547 to port 546 in `TO-ROUTER`.
+* **A single provider with DHCP:** replace the address with `dhcp`, and add `autoconf` for IPv6, see
+  [Dynamic addresses](addresses.md#dynamic-addresses). The default route is learned, so remove the
+  static ones. With DHCPv6, also accept UDP from port 547 to port 546 in `TO-ROUTER`.
+* **Two providers:** use static default routes as in the example. Learned default routes have no
+  order of preference and no gateway check, so there is no reliable failover between them.
 * **Priorities on a slow line:** add [QoS](qos.md#internet-connection-with-voice-and-backups).
-* **Other sites:** add a [WireGuard tunnel](tunnels.md#wireguard). Accept its `listen-port` over
-  UDP in `TO-ROUTER`.
+* **Other sites:** add a [WireGuard tunnel](tunnels.md#wireguard), and a static route to the
+  network of the other site through its tunnel address. Accept the `listen-port` over UDP in
+  `TO-ROUTER`, and connections from the tunnel in `INTERNET`, with a term before `rest` such as
+  `term vpn { from interface wg0; then accept; }`.
 
-Connections through a changed provider do not survive, because their source address changes. IPv6
-has no backup in this example: the prefix belongs to the primary provider.
+Limitations of the example:
+
+* Existing connections are interrupted when the provider changes, because their source address
+  changes.
+* Ports are forwarded through the backup provider only while the backup is active. Before, replies
+  follow the default route to the primary provider, and the connection fails.
+* IPv6 has no backup, because the prefix belongs to the primary provider.
 
 ## Dual-homed edge router
 
 An AS with its own prefixes, two providers with full tables, and a customer with BGP. The
 configuration is on the page [BGP](bgp.md#dual-homed-edge-router), with an explanation of the
-policies. Add:
+policies. It includes RPKI origin validation. Add:
 
-* [RPKI origin validation](rpki.md)
+* Users and SSH, see [System management](management.md)
 * [Filters for management access](firewall.md#firewall-filters) and [source address
   validation](firewall.md#source-address-validation) toward customers
 * [Logs and metrics](monitoring.md), with [alerts](grafana.md#alerts) for sessions that go down
@@ -237,8 +253,9 @@ between them, is in [Internal BGP and route reflection](bgp.md#internal-bgp-and-
 ## Provider edge with customer VRFs
 
 Two customers are connected through VLANs of one trunk, and use the same private network. Customer
-A announces its routes with BGP, customer B has a static route. Both have access to a shared
-service network in the default instance. The router is managed through an instance of its own:
+A announces its routes with BGP, customer B has static routes. Each customer also has a unique
+prefix. From this prefix, it can reach a shared service network in the instance `services`. The
+router is managed through the instance `mgmt`:
 
 ```axion
 system {
@@ -286,12 +303,18 @@ interfaces {
             family inet {
                 address 10.0.0.1/30;
             }
+            family inet6 {
+                address 2001:db8:b::1/64;
+            }
         }
     }
     eth2 {
         description "Shared services";
         family inet {
             address 198.51.100.1/24;
+        }
+        family inet6 {
+            address 2001:db8:5::1/64;
         }
     }
 }
@@ -300,33 +323,57 @@ routing-options {
     autonomous-system 64496;
 }
 policy-options {
+    prefix-list UNIQUE-A {
+        prefix [ 203.0.113.0/26 2001:db8:a100::/48 ];
+    }
+    prefix-list UNIQUE-B {
+        prefix [ 203.0.113.64/26 2001:db8:b100::/48 ];
+    }
+    prefix-list SERVICES {
+        prefix [ 198.51.100.0/24 2001:db8:5::/64 ];
+    }
     policy-statement CUSTOMER-A-IN {
+        term unique {
+            from prefix-list UNIQUE-A;
+            then accept;
+        }
         term private {
             from {
                 route-filter 10.1.0.0/16 {
                     upto 24;
                 }
-                route-filter 2001:db8:a100::/40 {
-                    upto 48;
-                }
             }
             then accept;
         }
     }
-    policy-statement CUSTOMER-OUT {
-        term services {
-            from {
-                route-filter 198.51.100.0/24;
-            }
+    policy-statement UNIQUE-A {
+        term unique {
+            from prefix-list UNIQUE-A;
+            then accept;
+        }
+    }
+    policy-statement UNIQUE-B {
+        term unique {
+            from prefix-list UNIQUE-B;
             then accept;
         }
     }
     policy-statement SERVICES {
         term services {
-            from {
-                route-filter 198.51.100.0/24;
-            }
+            from prefix-list SERVICES;
             then accept;
+        }
+    }
+}
+firewall {
+    source-check {
+        interface eth1.100 {
+            inet strict;
+            inet6 strict;
+        }
+        interface eth1.200 {
+            inet strict;
+            inet6 strict;
         }
     }
 }
@@ -341,6 +388,15 @@ routing-instances {
             }
         }
     }
+    services {
+        interface eth2;
+        import-from customer-a {
+            policy UNIQUE-A;
+        }
+        import-from customer-b {
+            policy UNIQUE-B;
+        }
+    }
     customer-a {
         interface eth1.100;
         protocols {
@@ -349,7 +405,7 @@ routing-instances {
                     type external;
                     peer-as 64510;
                     import CUSTOMER-A-IN;
-                    export CUSTOMER-OUT;
+                    export SERVICES;
                     family inet {
                         prefix-limit 100;
                     }
@@ -361,7 +417,7 @@ routing-instances {
                 }
             }
         }
-        import-from default {
+        import-from services {
             policy SERVICES;
         }
     }
@@ -372,9 +428,15 @@ routing-instances {
                 10.1.0.0/16 {
                     next-hop 10.0.0.2;
                 }
+                203.0.113.64/26 {
+                    next-hop 10.0.0.2;
+                }
+                2001:db8:b100::/48 {
+                    next-hop 2001:db8:b::2;
+                }
             }
         }
-        import-from default {
+        import-from services {
             policy SERVICES;
         }
     }
@@ -383,9 +445,12 @@ routing-instances {
 
 * Both customers use 10.0.0.0/30 and 10.1.0.0/16 without a conflict, because each instance has its
   own routing table.
-* `import-from` only covers the direction from the customers to the services. The default instance
-  needs a route back. It can import the routes of only one of these customers, because their
-  prefixes overlap. In practice, assign unique addresses to hosts that use shared services.
+* `import-from` is needed in both directions: each customer imports the route to the services, and
+  `services` imports the unique prefix of each customer for the replies. The private prefixes are
+  not imported, because they overlap.
+* Hosts must use an address from the unique prefix to reach the services. The customers cannot
+  reach each other.
+* `source-check` drops packets from a customer with source addresses that are not routed to it.
 * `show instances` lists the instances with their sessions and number of routes. Diagnostic
   commands take `instance customer-a`, such as `ping 10.0.0.2 instance customer-a`.
 * If you move the interface that carries your own session into `mgmt`, use `commit confirmed`.

@@ -30,9 +30,10 @@ Static addresses require a [static default route](static.md), or BGP. Verify the
 ```
 admin@edge1> show interfaces addresses
 Interface  Address                       Origin      Description
-eth0       192.0.2.2/30                  static      Provider A
-eth0       2001:db8:a::2/64              static      Provider A
-eth0       fe80::1cff:79ff:fe89:577d/64  link-local  Provider A
+eth0       192.0.2.10/24                 static      -
+eth0       192.0.2.11/32                 static      -
+eth0       2001:db8:1::10/64             static      -
+eth0       fe80::f488:44ff:fe08:98d4/64  link-local  -
 ```
 
 ## Dynamic addresses

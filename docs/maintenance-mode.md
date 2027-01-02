@@ -71,18 +71,29 @@ request maintenance shutdown interface eth0
 request maintenance stop interface eth0
 ```
 
-The interface itself stays up with its addresses, also after `shutdown`, so sessions over it are
-not interrupted. Maintenance mode covers everything that depends on the interface:
+The interface itself stays up with its addresses, also after `shutdown`, so logins over it continue
+to work. Maintenance mode covers everything that depends on the interface:
 
-| Element | Covered if | Effect |
-|---|---|---|
-| Units | Always | Included |
-| Tunnels | `local-address` is an address of the interface, or `local-interface` is the interface. A tunnel without a source address, or with an address on `dum0`, can use any path and is not covered | Included |
-| BGP neighbors | Directly connected: the address is in a network of the interface, or is link-local on it. Neighbors behind another router are not covered, including those that are only reachable through a static route or `allowed-ips` | Drained and closed like a single neighbor |
-| `listen-range` | The whole range is in a network of the interface. Link-local ranges are never covered, because they apply to all interfaces. A range that overlaps a smaller network of another interface is not covered either | Drained and closed |
-| VRRP addresses | On the interface | Move to [another router](vrrp.md#maintenance-mode) that is ready |
-| Static routes | The route uses the interface | Least preferred, as if the gateway failed its check. A `backup` or a BGP route takes over. Of several next hops, the others carry all traffic while they work |
-| Default routes from DHCP and router advertisements | Learned on the interface | Less preferred than a static `backup` through another interface |
+* **Units** of the interface.
+* **Tunnels** whose `local-address` is an address of the interface, or whose `local-interface` is
+  the interface. A tunnel without a source address, or with an address on `dum0`, can use any path
+  and is not covered.
+* **BGP neighbors** that are directly connected: their address is in a network of the interface, or
+  is link-local on it. They are drained and closed like a single neighbor. Neighbors behind another
+  router are not covered, including those that are only reachable through a static route or
+  `allowed-ips`.
+* **`listen-range`**, if the whole range is in a network of the interface. Link-local ranges are
+  never covered, because they apply to all interfaces. A range that overlaps a smaller network of
+  another interface is not covered either.
+* **VRRP addresses** on the interface. They move to [another router](vrrp.md#maintenance-mode) that
+  is ready.
+* **Static routes** that use the interface. They become the least preferred, as if the gateway
+  failed its check. A `backup` or a BGP route takes over. Of several next hops, the others carry
+  all traffic while they work.
+* **Default routes from DHCP and router advertisements** that were learned on the interface. They
+  become less preferred than a static `backup` through another interface.
+
+Note the following:
 
 * If no alternative works, a route remains in use, even if there is a backup with `discard` or
   `reject`.

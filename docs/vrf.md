@@ -16,8 +16,8 @@ management. A router without VRFs needs no configuration on this page.
 
 ## Customer VRF
 
-This instance has one interface, a static route, BGP with the customer, and access to a service
-network in the default instance:
+The instance `customer-a` has one interface, a static route, BGP with the customer, and access to
+the service network in the instance `services`:
 
 ```axion
 interfaces {
@@ -27,6 +27,12 @@ interfaces {
         }
         family inet6 {
             address 2001:db8:a::1/64;
+        }
+    }
+    eth2 {
+        description "Shared services";
+        family inet {
+            address 198.51.100.1/24;
         }
     }
 }
@@ -48,8 +54,23 @@ policy-options {
             then accept;
         }
     }
+    policy-statement CUSTOMER-A {
+        term networks {
+            from {
+                route-filter 10.1.0.0/24;
+                route-filter 10.2.0.0/16;
+            }
+            then accept;
+        }
+    }
 }
 routing-instances {
+    services {
+        interface eth2;
+        import-from customer-a {
+            policy CUSTOMER-A;
+        }
+    }
     customer-a {
         description "Private network of customer A";
         interface eth1;
@@ -67,12 +88,18 @@ routing-instances {
                     peer-as 64510;
                     import ALL;
                     export ALL;
+                    family inet {
+                        prefix-limit 100;
+                    }
+                    family inet6 {
+                        prefix-limit 100;
+                    }
                     neighbor 10.1.0.2;
                     neighbor 2001:db8:a::2;
                 }
             }
         }
-        import-from default {
+        import-from services {
             policy SHARED;
         }
     }
@@ -81,8 +108,10 @@ routing-instances {
 
 * `router-id` and `autonomous-system` are inherited from the global `routing-options`, unless the
   instance has its own.
-* `import-from` copies the routes that a policy accepts from another instance, or from `default`.
-  Import the routes for the return direction in the other instance.
+* `import-from` copies the routes that a policy accepts from another instance. Both instances need
+  it: one for the packets, and the other for the replies.
+* `import-from default` copies routes from the default instance. The default instance itself cannot
+  import routes. Use an instance such as `services` for networks that several customers reach.
 * DHCP and `autoconf` add their routes to the instance of the interface.
 * For BMP, assign a [`route-distinguisher`](bmp.md#routing-instances).
 
@@ -178,7 +207,8 @@ of servers are resolved by the `name-server` of the router, through the manageme
 
 ## Commands
 
-`show instances` lists all instances with their established and configured BGP sessions:
+`show instances` lists all instances with their established and configured BGP sessions. On a
+router without instances, it only lists `default`:
 
 ```
 admin@edge1> show instances

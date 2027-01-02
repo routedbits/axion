@@ -47,6 +47,9 @@ protocols {
         group transit {
             type external;
             import TRANSIT-IN;
+            family inet {
+                prefix-limit 1300000;
+            }
             neighbor 192.0.2.1 {
                 peer-as 64500;
             }
@@ -54,6 +57,10 @@ protocols {
     }
 }
 ```
+
+The policy is reduced to the validation. In a policy that you already use, keep the other filters,
+and add `term invalid` before the terms that accept routes. The [dual-homed edge
+router](bgp.md#dual-homed-edge-router) shows both together.
 
 **Reject `invalid`, and not "everything except `valid`".** While no cache responds, all routes are
 `unknown`. Routes to prefixes without a ROA are also `unknown`.

@@ -10,7 +10,7 @@ and stateful filters that you configure, and source address validation. All stat
 * [Source address validation](#source-address-validation): drop spoofed packets
 * [Verification](#verification): counters and logs
 * [Address scans](#address-scans): ARP and neighbor table limits
-* [DDoS mitigation](#ddos-mitigation): blackhole routes, rate limits
+* [DDoS mitigation](#ddos-mitigation): blackhole an address at your providers
 
 ## Control plane protection
 
@@ -59,7 +59,8 @@ A filter is a list of terms. It is applied to one or more directions:
 | `output` | Sent by the router |
 
 Without a filter, a direction accepts all traffic. This example limits management access to an
-administrative network, and drops spoofed packets and SMTP from a customer:
+administrative network, and protects others from a customer: packets with
+spoofed source addresses are dropped, and SMTP is rejected:
 
 ```axion
 interfaces {
@@ -123,20 +124,6 @@ firewall {
     }
     filter CUSTOMERS {
         default-action accept;
-        term spoofed {
-            from {
-                interface eth1;
-                source-address 203.0.113.0/24;
-            }
-            then accept;
-        }
-        term not-ours {
-            from interface eth1;
-            then {
-                log;
-                discard;
-            }
-        }
         term smtp {
             from {
                 interface eth1;
@@ -145,12 +132,27 @@ firewall {
             }
             then reject;
         }
+        term assigned-addresses {
+            from {
+                interface eth1;
+                source-address 203.0.113.0/24;
+            }
+            then accept;
+        }
+        term spoofed {
+            from interface eth1;
+            then {
+                log;
+                discard;
+            }
+        }
     }
 }
 ```
 
-* Terms are evaluated in order. The first `accept`, `discard`, or `reject` decides. A term that
-  only contains `log`, or `next-term`, does not decide.
+* Terms are evaluated in order. The first `accept`, `discard`, or `reject` decides. `smtp` is
+  therefore before the term that accepts all traffic of the customer. A term that only contains
+  `log`, or `next-term`, does not decide.
 * All conditions in `from` must match. Several values of one condition are alternatives.
 * **Packets that no term decides are discarded**, unless `default-action accept` is set.
 * `limit 100` matches at most 100 packets per second. Accept with a limit, and discard the rest in
@@ -355,9 +357,8 @@ saturated. In this case, ask your provider to drop the traffic:
 2. Announce the target address with the blackhole community of your provider, often `65535:666`
    (`blackhole`). Configure a static route with `discard`, and an export term that adds the
    community.
-3. Drop the remaining traffic with a `discard` term in the `forward` filter.
 
-This configuration announces 203.0.113.66 with the blackhole community:
+This configuration announces 203.0.113.66 with the blackhole community. For IPv6, use a `/128`:
 
 ```axion
 routing-options {
@@ -376,8 +377,11 @@ policy-options {
     community BLACKHOLE {
         members blackhole;
     }
-    policy-statement ACCEPT-ALL {
-        term all {
+    policy-statement DEFAULT-ROUTE {
+        term default {
+            from {
+                route-filter 0.0.0.0/0;
+            }
             then accept;
         }
     }
@@ -407,8 +411,11 @@ protocols {
     bgp {
         group transit {
             type external;
-            import ACCEPT-ALL;
+            import DEFAULT-ROUTE;
             export TRANSIT-OUT;
+            family inet {
+                prefix-limit 10;
+            }
             neighbor 192.0.2.1 {
                 peer-as 64500;
             }
@@ -417,5 +424,10 @@ protocols {
 }
 ```
 
-The address is unreachable from networks that honor the announcement, and the other addresses of
-the prefix stay available.
+**The address is then unreachable for everyone.** This router discards all traffic to it, and
+networks that honor the announcement discard the traffic earlier. The other addresses of the prefix
+stay available. Remove the static route when the attack is over.
+
+Only send the announcement to providers that offer this service. Other neighbors usually reject a
+`/32`, and if they accept it, they attract the traffic without discarding it. If the router has
+several providers, use the term in the export policy of those that support it.

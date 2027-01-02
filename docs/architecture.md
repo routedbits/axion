@@ -24,7 +24,7 @@ recoverable, small (disk and memory), and easy to extend.
 | Process supervision | BusyBox init (`respawn`) | systemd or OpenRC: size. BIRD does not depend on the management daemon, so a restart of the daemon never interrupts BGP |
 | Firewall | nftables. The whole ruleset is replaced in one atomic transaction | |
 | Interfaces | netlink | The `ip` and `wg` programs would have to be in the image |
-| Authoritative DNS | Knot DNS from Alpine. One process for each server, only if one is configured | NSD: does not sign zones. BIND: several times the memory. CoreDNS, or an own implementation: all untrusted packets would be processed in Go, and the signing code would have to be maintained |
+| Authoritative DNS | Knot DNS from Alpine. One process for each server, only if one is configured | NSD: does not sign zones. BIND: several times the memory. CoreDNS, or a custom implementation: all untrusted packets would be processed in Go, and the signing code would have to be maintained |
 | Boot loader | GRUB for BIOS and UEFI | syslinux: no suitable support for GPT and two slots with UEFI |
 
 ## Image and disk

@@ -38,6 +38,8 @@ Total    941.00 Mbps  938.90 Mbps  2
 
 ## Provide a test server
 
+The server only runs while it is configured, and only accepts tests from the networks in `allow`:
+
 ```axion
 system {
     services {

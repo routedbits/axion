@@ -6,7 +6,7 @@ returns to the previous one automatically.
 
 * [Upgrade a router](#upgrade-a-router): install, restart, verify
 * [Roll back](#roll-back): return to the previous version
-* [Upgrade with drain](#upgrade-with-drain): without packet loss
+* [Upgrade with drain](#upgrade-with-drain): with minimal packet loss
 * [Install now, activate later](#install-now-activate-later): staged images
 * [Image verification](#image-verification): signatures and checksums
 * [Verify the build provenance](#verify-the-build-provenance): attestations of GitHub
@@ -67,7 +67,7 @@ Without access, select the other slot in the boot menu.
 
 ## Upgrade with drain
 
-With a redundant path, an upgrade causes no packet loss. The first command returns after the image
+With a redundant path, an upgrade causes minimal packet loss. The first command returns after the image
 is installed and verified. If the image is refused, `&&` prevents the restart:
 
 ```sh
@@ -84,7 +84,7 @@ service](maintenance-mode.md#reboot-with-drain). If you upgrade several routers,
 * The router only returns to service after the new version is confirmed. If it fails, the router
   restarts with the previous version, still without traffic, and then returns to service. The time
   limit for the routes starts again.
-* To roll back without packet loss, use `request system software rollback` and then
+* To roll back in the same way, use `request system software rollback` and then
   `request system reboot drain`.
 * If the other version is too old to support `drain`, it returns to service at the end of the time
   limit.
@@ -172,7 +172,7 @@ verified, use the digest that the command prints: `ghcr.io/routedbits/axion@sha2
 
 | | |
 |---|---|
-| Proves | The file is identical to one that the release workflow of this repository built on GitHub from the source with this tag. If someone replaces a file of the release afterwards, the verification fails |
+| Proves | The file is identical to one that the release workflow of this repository built on GitHub from the source with this tag. If someone replaces a file of the release afterward, the verification fails |
 | Does not prove | That the source code is trustworthy or free of errors, or that the build tools are. Anyone who can push to the repository can also change the workflow, and obtain an attestation for any file. You also have to trust GitHub, which runs the build and issues the attestation |
 
 * Releases from before attestations were introduced, and images that you build yourself, have no

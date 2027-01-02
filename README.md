@@ -30,7 +30,7 @@ containers, configured and operated through an API.
   Prometheus by remote write. [Dashboards and alerts for Grafana](docs/grafana.md) are
   included.
 * **Self-healing:** crashed or hanging services are restarted.
-* **Also a container** for [containerlab](docs/containerlab.md).
+* **Available as a container**, for example for [containerlab](docs/containerlab.md).
 
 ```
 admin@edge1> show bgp
@@ -107,7 +107,7 @@ make image      # out/axion-<version>.iso, .qcow2 and .img
 make container  # axion:latest, and as a file next to them
 ```
 
-The same image runs in virtual machines and on real hardware.
+The same image runs in virtual machines and on physical servers.
 
 This needs only Docker and make. Continue with
 [Getting started](docs/getting-started.md).

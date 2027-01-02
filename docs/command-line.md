@@ -45,10 +45,10 @@ Add a filter after a command:
 
 ```
 admin@edge1> show bgp | match Provider
-192.0.2.1      64500  Established  1m42s     2     0  Provider A, IPv4
-192.0.2.5      64501  Established  1s        2     0  Provider B, IPv4
-2001:db8:a::1  64500  Established  1m41s     0     1  Provider A, IPv6
-2001:db8:b::1  64501  Established  1m41s     0     1  Provider B, IPv6
+192.0.2.1      64500  Established  1m42s     2     -  Provider A, IPv4
+192.0.2.5      64501  Established  1m42s     1     -  Provider B, IPv4
+2001:db8:a::1  64500  Established  1m41s     -     1  Provider A, IPv6
+2001:db8:b::1  64501  Established  1m41s     -     1  Provider B, IPv6
 ```
 
 ## Paging

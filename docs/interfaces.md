@@ -251,7 +251,7 @@ dum0       up     Loopback            -        0 bps    0 bps       0      0    
 
 The diagnostic values of SFP and similar modules require physical hardware with driver support. The
 router reads modules once a minute and when the link changes, because reading is slow on some
-cards. All displays show the last reading and its age. Empty cages are checked every ten minutes,
+cards. All displays show the last reading and its age. Empty module slots are checked every ten minutes,
 when the link changes, and once a minute while a user displays them.
 
 The metrics `axion_pluggable_rx_power_dbm`, `axion_pluggable_tx_power_dbm`, and

@@ -153,7 +153,7 @@ firewall {
 }
 ```
 
-Adapt the ports to your telephones and applications. These are common ports for SIP, RTP, and
+Adapt the ports to your phones and applications. These are common ports for SIP, RTP, and
 conferences. `conferences` comes first, because some of its ports are also in the range of `calls`.
 
 ### Different rates in each direction
@@ -219,7 +219,7 @@ This limits the traffic to the customers. To limit the traffic from them, see
 ### Trust boundaries
 
 Customers and peers can mark all their packets as important. This filter removes the DSCP values of
-external traffic, and keeps those of the own network on `eth1`:
+external traffic, and keeps those of your own network on `eth1`:
 
 ```axion
 interfaces {

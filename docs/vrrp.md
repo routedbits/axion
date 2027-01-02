@@ -32,6 +32,13 @@ interfaces {
         }
     }
 }
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 198.51.100.1;
+        }
+    }
+}
 protocols {
     vrrp {
         interface eth1 {
@@ -67,6 +74,13 @@ interfaces {
         }
     }
 }
+routing-options {
+    static {
+        0.0.0.0/0 {
+            next-hop 198.51.100.5;
+        }
+    }
+}
 protocols {
     vrrp {
         interface eth1 {
@@ -81,6 +95,9 @@ protocols {
     }
 }
 ```
+
+A static route is missing when its interface has no link. With BGP, the tracked route also
+disappears when the provider withdraws it.
 
 Hosts use 192.0.2.1 or fe80::1 as their default gateway. **Each router needs its own address** in
 the same network, in addition to the virtual address.
@@ -116,23 +133,25 @@ the other address to the rest.
 
 ```
 admin@edge1> show vrrp
-Interface  Group  State   For  Priority  Active router              Addresses
-eth1          10  active  22s       200  198.51.100.2               198.51.100.1
-eth1          10  active  22s       200  fe80::4c4d:b5ff:fe96:b0be  2001:db8:10::1
+Interface  Group  State   For    Priority  Active router              Addresses
+eth1          10  active  1m11s       200  192.0.2.2                  192.0.2.1
+eth1          10  active  1m11s       200  fe80::7cea:d9ff:fe1f:ac01  2001:db8:10::1
 ```
 
-`show vrrp detail` shows the reason for the last change, and failed tracking:
+`show vrrp detail` shows the reason for the last change, and failed tracking. Here, `eth0` has no
+link, so the other router has taken over:
 
 ```
 admin@edge1> show vrrp detail
 eth1 group 10, IPv4
-  State:          active for 22s
-  Reason:         no active router was heard
-  Changes:        2
+  State:          standby for 2s
+  Reason:         192.0.2.3 has a higher priority
+  Changes:        5
   Instance:       default
-  Addresses:      198.51.100.1
-  Active router:  198.51.100.2
-  Priority:       200
+  Addresses:      192.0.2.1
+  Active router:  192.0.2.3
+  Priority:       1 instead of 200
+  Missing:        interface eth0, route 0.0.0.0/0
 ```
 
 The log contains each change, up to 10 per minute. The metrics are `axion_vrrp_state`,
@@ -146,9 +165,9 @@ takes three to four intervals:
 
 ```
 admin@edge1> show vrrp
-Interface  Group  State              For  Priority  Active router              Addresses
-eth1          10  standby, draining  2s          2  198.51.100.3               198.51.100.1
-eth1          10  standby, draining  2s          2  fe80::e4cd:61ff:fe94:fd29  2001:db8:10::1
+Interface  Group  State              For  Priority  Active router            Addresses
+eth1          10  standby, draining  1s          2  192.0.2.3                192.0.2.1
+eth1          10  standby, draining  1s          2  fe80::4804:ff:fe97:1023  2001:db8:10::1
 ```
 
 | Other router | Behavior |
@@ -180,8 +199,8 @@ router in maintenance, and with priority 2, routers with `no-preempt` take over 
 * A commit that changes other settings does not move the address. A restart of the management
   daemon takes a few seconds: with an `advertise-interval` below 1000, another router takes over
   temporarily. Before a reboot, the router hands over the address.
-* SSH and other services of the router are reachable through the virtual address. Use the own
-  address of each router for management, because the virtual address can move.
-* [Router advertisements](addresses.md#router-advertisements) contain the own address of each
-  router. Configure fe80::1 as the gateway of the hosts, or do not use VRRP for IPv6.
+* SSH and other services of the router are reachable through the virtual address. For management,
+  use the address that belongs to one router, because the virtual address can move.
+* [Router advertisements](addresses.md#router-advertisements) contain the link-local address of each
+  router and not the virtual one. Configure fe80::1 as the gateway of the hosts, or do not use VRRP for IPv6.
 * In a [policy](policy.md), `protocol direct` includes the virtual address, such as 192.0.2.1/32.

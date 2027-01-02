@@ -41,11 +41,15 @@ bird            healthy   1m42s         0   5.5 MiB  0.0 MiB      0.0s  bird    
 
 Failures are corrected automatically at three levels:
 
-| Level | Detection | Reaction |
-|---|---|---|
-| Part of the management daemon, such as `ntp`, `backup`, `certificates`, or `dhcp:eth0` | It fails or stops responding | Only this part is restarted, after one second at first, and after up to 5 minutes if it continues to fail. Other parts, logins, and routing are not affected |
-| Process: the management daemon or BIRD | It exits, or does not respond and does no work for a minute | It is restarted within seconds. A busy process is not restarted, because loading a full table can take BIRD minutes on a small machine |
-| System | It does not respond for a minute | A watchdog restarts the machine. This is a hardware watchdog, one from the hypervisor (`i6300esb` or iTCO), or a kernel timer if neither is available. The kernel timer requires that the kernel still runs |
+* **Parts of the management daemon**, such as `ntp`, `backup`, `certificates`, or `dhcp:eth0`. If a
+  part fails or stops responding, only this part is restarted, after one second at first, and after
+  up to 5 minutes if it continues to fail. Other parts, logins, and routing are not affected.
+* **Processes:** the management daemon and BIRD. If one exits, or does not respond and does no work
+  for a minute, it is restarted within seconds. A busy process is not restarted, because loading a
+  full table can take BIRD minutes on a small machine.
+* **The system:** if it does not respond for a minute, a watchdog restarts the machine. This is a
+  hardware watchdog, one from the hypervisor (`i6300esb` or iTCO), or a kernel timer if neither is
+  available. The kernel timer requires that the kernel still runs.
 
 After a restart, BIRD receives its configuration again, and interfaces, routes, and filters are
 compared with the configuration and corrected.

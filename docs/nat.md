@@ -7,7 +7,7 @@ that matches a rule. All statements are in the [reference](reference/configurati
 * [Source NAT and port forwarding](#source-nat-and-port-forwarding): a private network behind one public address
 * [Rules and actions](#rules-and-actions): conditions, order, restrictions
 * [One-to-one NAT](#one-to-one-nat): a public address for a host
-* [IPv6 prefix translation](#ipv6-prefix-translation): NPTv6
+* [IPv6 prefix translation](#ipv6-prefix-translation): replace one prefix by another
 * [NAT and firewall filters](#nat-and-firewall-filters): which addresses a filter sees
 * [Routing instances](#routing-instances): where rules apply
 * [Connection tracking](#connection-tracking): memory, asymmetric paths
@@ -95,7 +95,8 @@ Rules are evaluated in order. The first matching rule decides for the connection
 
 ## One-to-one NAT
 
-A mail server at 10.0.0.25 uses 192.0.2.11 in both directions:
+A mail server at 10.0.0.25 uses 192.0.2.11 in both directions. The translation alone would expose
+all ports of the server, so a `forward` filter only allows mail from outside:
 
 ```axion
 interfaces {
@@ -125,6 +126,30 @@ nat {
         rule MAIL {
             from destination-address 192.0.2.11/32;
             then address 10.0.0.25;
+        }
+    }
+}
+firewall {
+    forward SERVERS;
+    filter SERVERS {
+        term established {
+            from state [ established related ];
+            then accept;
+        }
+        term outbound {
+            from interface eth1;
+            then accept;
+        }
+        term mail {
+            from {
+                destination-address 10.0.0.25/32;
+                protocol tcp;
+                destination-port [ 25 465 587 993 ];
+            }
+            then accept;
+        }
+        term rest {
+            then discard;
         }
     }
 }

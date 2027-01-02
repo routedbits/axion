@@ -20,8 +20,8 @@ Point-to-point and multipoint connections through other networks. All statements
 | VXLAN | Ethernet | No | One Ethernet network between several routers |
 
 **Only WireGuard encrypts and authenticates.** With the other types, anyone who can send packets
-with the source address of the remote end can send packets into the tunnel. Use them in trusted
-networks, or through WireGuard.
+with the source address of the remote end can send packets into the tunnel. For L2TPv3, they also
+need the session ID and the `cookie`. Use these types in trusted networks, or through WireGuard.
 
 ## WireGuard
 
@@ -199,7 +199,8 @@ over IPv4: IPIP (protocol 4) for IPv4 inside, and SIT or 6in4 (protocol 41) for 
 An L2TPv3 session carries Ethernet frames between two routers. The interface behaves like an
 Ethernet port with a cable to the remote end: it supports [units](interfaces.md#vlans), DHCP, and
 router advertisements. Both ends are configured statically, without a control protocol. L2TPv3 does
-not encrypt or authenticate. A `cookie` only blocks senders who do not know it.
+not encrypt or authenticate. A `cookie` only stops those who send packets
+blindly. It is not encryption or authentication.
 
 ```axion
 interfaces {

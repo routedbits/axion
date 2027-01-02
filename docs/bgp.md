@@ -26,7 +26,9 @@ routes from BGP without a policy.
 
 ## Minimal configuration
 
-This router announces one prefix to a provider and accepts all routes from it:
+This router announces one prefix to a provider and accepts all routes from it. The policy
+`ACCEPT-ALL` is only suitable for a first test. For production, use the filters of the [next
+example](#dual-homed-edge-router):
 
 ```axion
 interfaces {
@@ -67,6 +69,9 @@ protocols {
             type external;
             import ACCEPT-ALL;
             export OWN-PREFIX;
+            family inet {
+                prefix-limit 1300000;
+            }
             neighbor 192.0.2.1 {
                 peer-as 64500;
             }
@@ -139,13 +144,20 @@ routing-options {
     forwarding-table {
         source-address [ 203.0.113.1 2001:db8:ffff::1 ];
     }
+    rpki {
+        server cache1 {
+            address 192.0.2.53;
+            port 3323;
+        }
+        server cache2 {
+            address 192.0.2.54;
+            port 3323;
+        }
+    }
 }
 policy-options {
     prefix-list OWN {
         prefix [ 203.0.113.0/24 2001:db8:ffff::/48 ];
-    }
-    prefix-list DEFAULT {
-        prefix [ 0.0.0.0/0 ::/0 ];
     }
     prefix-list CUSTOMER-64511 {
         prefix [ 198.51.100.0/24 2001:db8:511::/48 ];
@@ -158,17 +170,43 @@ policy-options {
     }
     policy-statement SANITIZE {
         description "Routes that no neighbor may send";
-        term default {
-            from prefix-list DEFAULT;
-            then reject;
-        }
         term own {
-            from prefix-list OWN;
+            from {
+                route-filter 203.0.113.0/24 {
+                    match orlonger;
+                }
+                route-filter 2001:db8:ffff::/48 {
+                    match orlonger;
+                }
+            }
             then reject;
         }
-        term private {
+        term default-and-short {
             from {
+                route-filter 0.0.0.0/0 {
+                    upto 7;
+                }
+                route-filter ::/0 {
+                    upto 2;
+                }
+            }
+            then reject;
+        }
+        term special-ipv4 {
+            from {
+                route-filter 0.0.0.0/8 {
+                    match orlonger;
+                }
                 route-filter 10.0.0.0/8 {
+                    match orlonger;
+                }
+                route-filter 100.64.0.0/10 {
+                    match orlonger;
+                }
+                route-filter 127.0.0.0/8 {
+                    match orlonger;
+                }
+                route-filter 169.254.0.0/16 {
                     match orlonger;
                 }
                 route-filter 172.16.0.0/12 {
@@ -177,13 +215,28 @@ policy-options {
                 route-filter 192.168.0.0/16 {
                     match orlonger;
                 }
-                route-filter 100.64.0.0/10 {
-                    match orlonger;
-                }
-                route-filter fc00::/7 {
+                route-filter 224.0.0.0/3 {
                     match orlonger;
                 }
             }
+            then reject;
+        }
+        term outside-global-ipv6 {
+            from {
+                route-filter ::/3 {
+                    match orlonger;
+                }
+                route-filter 4000::/2 {
+                    match orlonger;
+                }
+                route-filter 8000::/1 {
+                    match orlonger;
+                }
+            }
+            then reject;
+        }
+        term invalid {
+            from rpki invalid;
             then reject;
         }
         term communities {
@@ -261,7 +314,7 @@ policy-options {
 }
 protocols {
     bgp {
-        group transit {
+        group transit-ipv4 {
             type external;
             role customer;
             export TRANSIT-OUT;
@@ -269,17 +322,8 @@ protocols {
                 prefix-limit 1300000;
                 advertise-limit 20;
             }
-            family inet6 {
-                prefix-limit 400000;
-                advertise-limit 20;
-            }
             neighbor 192.0.2.1 {
                 description "Provider A, IPv4";
-                peer-as 64500;
-                import TRANSIT-IN(pref=120);
-            }
-            neighbor 2001:db8:a::1 {
-                description "Provider A, IPv6";
                 peer-as 64500;
                 import TRANSIT-IN(pref=120);
             }
@@ -288,13 +332,27 @@ protocols {
                 peer-as 64501;
                 import TRANSIT-IN;
             }
+        }
+        group transit-ipv6 {
+            type external;
+            role customer;
+            export TRANSIT-OUT;
+            family inet6 {
+                prefix-limit 400000;
+                advertise-limit 20;
+            }
+            neighbor 2001:db8:a::1 {
+                description "Provider A, IPv6";
+                peer-as 64500;
+                import TRANSIT-IN(pref=120);
+            }
             neighbor 2001:db8:b::1 {
                 description "Provider B, IPv6";
                 peer-as 64501;
                 import TRANSIT-IN;
             }
         }
-        group customers {
+        group customers-ipv4 {
             type external;
             role provider;
             import CUSTOMER-IN;
@@ -302,12 +360,18 @@ protocols {
             family inet {
                 prefix-limit 10;
             }
-            family inet6 {
-                prefix-limit 10;
-            }
             neighbor 192.0.2.10 {
                 description "Customer, IPv4";
                 peer-as 64511;
+            }
+        }
+        group customers-ipv6 {
+            type external;
+            role provider;
+            import CUSTOMER-IN;
+            export FULL-TABLE;
+            family inet6 {
+                prefix-limit 10;
             }
             neighbor 2001:db8:c::2 {
                 description "Customer, IPv6";
@@ -322,13 +386,16 @@ How it works:
 
 * **Traffic out** prefers provider A, because its routes get the local preference 120. Provider B
   has 100 and takes over if provider A or its route fails. Routes of the customer have 300.
-* **`SANITIZE`** rejects default routes, private addresses, and the own prefixes. It also removes
-  communities of the own AS, so that no neighbor can mark its routes as customer routes. The import
-  policies run it with `apply`.
+* **`SANITIZE`** rejects your own prefixes and their more specific routes, default and very short
+  routes, addresses that are not used on the internet, and routes with an [invalid
+  origin](rpki.md). It also removes communities of your own AS, so that no neighbor can mark its
+  routes as customer routes. The import policies run it with `apply`. The list is a minimum: in
+  production, also reject the documentation prefixes that this example uses, and the prefixes of
+  exchanges that you are connected to.
 * **`CUSTOMER-IN`** only accepts the prefixes that are registered for the customer.
   `CUSTOMER-$peer-as` selects the prefix list by the AS number of the neighbor, so the policy works
   for any number of customers, see [Parameters and variables](policy.md#parameters-and-variables).
-* **`TRANSIT-OUT`** only advertises the own prefixes and customer routes. Routes from one provider
+* **`TRANSIT-OUT`** only advertises your own prefixes and customer routes. Routes from one provider
   are never advertised to the other.
 * **`role`** lets both routers reject route leaks even if a policy is wrong (RFC 9234).
 * **`advertise-limit`** closes the session if a mistake would advertise many more prefixes, such as
@@ -336,24 +403,28 @@ How it works:
 * **`source-address`** selects the addresses that the router itself uses for connections to the
   internet.
 
-To add origin validation, see [RPKI](rpki.md). To send a neighbor a default route, configure a
-static default route with `discard` or a next hop, and accept it in the export policy.
+`rpki` needs two caches that the router can reach, and additional memory, see
+[RPKI](rpki.md#operational-notes). While no cache responds, no route is rejected as invalid.
+
+To send a neighbor a default route, configure a static default route with `discard` or a next hop,
+and accept it in the export policy. To discard the traffic to an address under attack at your
+providers, see [DDoS mitigation](firewall.md#ddos-mitigation).
 
 Verify the sessions, and what is advertised to a provider:
 
 ```
 admin@edge1> show bgp
 Neighbor          AS  State        For  IPv4  IPv6  Description
-192.0.2.1      64500  Established  17s     2     0  Provider A, IPv4
-192.0.2.5      64501  Established  17s     2     0  Provider B, IPv4
-192.0.2.10     64511  Established  17s     1     0  Customer, IPv4
-2001:db8:a::1  64500  Established  16s     0     1  Provider A, IPv6
-2001:db8:b::1  64501  Established  16s     0     1  Provider B, IPv6
-2001:db8:c::2  64511  Established  16s     0     1  Customer, IPv6
+192.0.2.1      64500  Established  36s     2     -  Provider A, IPv4
+192.0.2.5      64501  Established  37s     1     -  Provider B, IPv4
+192.0.2.10     64511  Established  37s     1     -  Customer, IPv4
+2001:db8:a::1  64500  Established  36s     -     1  Provider A, IPv6
+2001:db8:b::1  64501  Established  36s     -     1  Provider B, IPv6
+2001:db8:c::2  64511  Established  36s     -     1  Customer, IPv6
 admin@edge1> show bgp neighbor 192.0.2.1 advertised-routes
-  Prefix           Protocol  Next hop    Interface  Age  AS path
-* 198.51.100.0/24  BGP       192.0.2.10  eth2       17s  64511
-* 203.0.113.0/24   static    blackhole   -          21s  -
+  Prefix           Protocol  Next hop    Interface  Age  RPKI     AS path
+* 198.51.100.0/24  BGP       192.0.2.10  eth2       37s  unknown  64511
+* 203.0.113.0/24   static    blackhole   -          41s  -        -
 ```
 
 ## Internal BGP and route reflection
@@ -596,19 +667,18 @@ stopped by a limit.
 ```
 admin@edge1> show bgp neighbor 192.0.2.1
 192.0.2.1, AS 64500
-  State:            Established for 17s
+  State:            Established for 36s
   Description:      Provider A, IPv4
   Instance:         default
   Local address:    192.0.2.2
   Local AS:         64496
   Router ID:        192.0.2.1
   Session:          external AS4
-  Hold timer:       213.261/240
-  Keepalive timer:  43.148/80
+  Hold timer:       185.110/240
+  Keepalive timer:  41.148/80
   Capabilities:     Multiprotocol, Route refresh, Graceful restart, 4-octet AS numbers, Enhanced refresh, Long-lived graceful restart, Role
   Family  Accepted  Rejected  Active  Advertised      Limit  Updates in  Withdraws in  Updates out  Withdraws out
-  inet           2         0       2           2  1,300,000           5             0            2              0
-  inet6          0         0       0           0    400,000           0             0            0              0
+  inet           2         3       2           2  1,300,000           9             0            2              0
 ```
 
 The columns `IPv4` and `IPv6` of `show bgp` count the routes that the import policy accepted. The

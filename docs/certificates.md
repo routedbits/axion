@@ -191,7 +191,7 @@ including public servers:
 * Images are signed and cannot be forged, but an older image with known vulnerabilities can be
   delivered. Specify `sha256` for the download to prevent this.
 
-Only install a CA that is protected as well as the router itself. To limit its use:
+Only install a CA that is at least as well protected as the router itself. To limit its use:
 
 ```
 admin@edge1# set system certificate-authority lab only-where-named

@@ -18,7 +18,13 @@ uses HTTPS on port 8443.
 
 1. Obtain the certificate once, and compare its SHA-256 fingerprint with the output of
    `show system`. It is self-signed unless you [configure a certificate](certificates.md). Then
-   trust only this certificate with `--cacert`.
+   trust only this certificate with `--cacert`:
+
+```sh
+openssl s_client -connect 192.0.2.10:8443 </dev/null | openssl x509 > edge1.pem
+openssl x509 -in edge1.pem -noout -fingerprint -sha256
+```
+
 2. Create a token with `request api-token`. It remains valid until it is removed from the
    configuration. Alternatively, `POST /v1/login` with `{"user", "password"}` returns a token for a
    session.

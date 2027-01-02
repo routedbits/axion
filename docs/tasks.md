@@ -63,7 +63,7 @@ Common tasks, and the section that explains each of them. For complete configura
 | Forward a port to an internal server | [NAT](nat.md#source-nat-and-port-forwarding) |
 | Lock out addresses after failed logins | [Failed logins](management.md#failed-logins) |
 | Protect a network from address scans | [Address scans](firewall.md#address-scans) |
-| Respond to a flood | [DDoS mitigation](firewall.md#ddos-mitigation) |
+| Blackhole an address during a DDoS attack | [DDoS mitigation](firewall.md#ddos-mitigation) |
 
 ## Services for hosts
 
@@ -99,6 +99,6 @@ Common tasks, and the section that explains each of them. For complete configura
 |---|---|
 | Drain a router, a neighbor, or an interface | [Maintenance mode](maintenance-mode.md) |
 | Install a new version, or return to the previous one | [Upgrade and recovery](upgrade.md) |
-| Upgrade without packet loss | [Upgrade with drain](upgrade.md#upgrade-with-drain) |
+| Upgrade with minimal packet loss | [Upgrade with drain](upgrade.md#upgrade-with-drain) |
 | Recover from a lost password | [Recovery](upgrade.md#recovery) |
 | Reduce memory usage | [Reduce memory usage](memory.md#reduce-memory-usage) |

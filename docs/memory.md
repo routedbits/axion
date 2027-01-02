@@ -23,7 +23,7 @@ memory. With less than 256 MB, the router may not respond during an upgrade, or 
 
 Measurements with one full table:
 
-| Memory of the VM | Loaded after | Available afterwards | Compressed |
+| Memory of the VM | Loaded after | Available afterward | Compressed |
 |---|---|---|---|
 | 1024 MB | 2 min | 37 to 43 MB | 0 |
 | 768 MB or less | does not fit | | |

@@ -2,7 +2,7 @@
 
 This page is for developers who build the images. It describes how versions are locked, updated,
 audited, tested, and released. To install an image on a router, see [Upgrade and
-recovery](upgrade.md).
+recovery](upgrade.md). To take a router out of service, see [Maintenance mode](maintenance-mode.md).
 
 * [Locked versions](#locked-versions): packages, libraries, build images
 * [BIRD](#bird): patches and version changes
@@ -323,7 +323,7 @@ checksums, and neither the source nor the signing key. They are listed under *Ac
 *Attestations*.
 
 A public log, from which nobody can delete, also records the repository, the tag, and the commit,
-even if you abandon the release. Its files still pass the verification afterwards. Therefore, **use
+even if you abandon the release. Its files still pass the verification afterward. Therefore, **use
 a new version number** once something was attested.
 
 After a release, verify one file and the container image [as users
@@ -331,14 +331,19 @@ do](upgrade.md#verify-the-build-provenance).
 
 ### Signing key on GitHub
 
-The workflow requires the signing key as a secret:
+The workflow requires the signing key as a secret of the environment `release`:
 
 ```sh
-gh secret set RELEASE_KEY <keys/release.key
+gh secret set RELEASE_KEY --env release <keys/release.key
 ```
 
-Anyone who can push to the repository can obtain this secret with their own workflow. Only use it
-if you trust all of them.
+Only runs for tags `v*` can use this environment, and only administrators of the repository can
+create, move, or delete such tags. In a fork, set up both first, under *Environments* and *Rules*.
+Otherwise, anyone who can push to the repository can obtain the key with their own workflow.
+**Never store the key as a secret of the whole repository**, which every branch can read.
+
+Everything that is on `main` when you create a release runs with access to the key. Review what
+others have merged.
 
 ### Local release builds
 
@@ -363,11 +368,12 @@ To replace the signing key:
 1. Create the next standby key with `make key NAME=standby-2027`. In `build/image/trusted-keys`,
    replace the line of the current standby key with the new one, and commit the change.
 2. Sign with the current standby key from now on. On GitHub, use
-   `gh secret set RELEASE_KEY <standby.key`. For local builds, copy it to `keys/release.key`.
+   `gh secret set RELEASE_KEY --env release <standby.key`. For local builds, copy it to
+   `keys/release.key`.
 3. Create a release, and upgrade all routers to it.
 
 A router stops trusting the old key when it runs this release. Until then, it accepts images that
-are signed with either key, so upgrade quickly if the old key was stolen. Afterwards, it refuses
+are signed with either key, so upgrade quickly if the old key was stolen. Afterward, it refuses
 the earlier images, including the one in its other slot. If the old key was not stolen, you can
 keep its public key in `trusted-keys` for one more release, so that routers can still roll back.
 

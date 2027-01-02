@@ -31,10 +31,11 @@ point to the newest files:
 | `axion.qcow2` | Virtual disk with axion already installed |
 | `axion.img` | Signed image for [upgrades](upgrade.md) |
 
-The first build creates a signing key in `keys/`. Store a copy in a safe place: routers only accept
-upgrades that are signed with this key, or with the [standby
-key](maintenance.md#replace-the-signing-key) in the image. To run axion as a container instead, see
-[Containers](containers.md).
+To run axion as a container instead, see [Containers](containers.md).
+
+**If you build your own images:** the first build creates a signing key in `keys/`. Store a copy in
+a safe place. Routers with your images only accept upgrades that are signed with this key, or with
+the [standby key](maintenance.md#replace-the-signing-key) in the image.
 
 ## Install
 

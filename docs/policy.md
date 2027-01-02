@@ -11,6 +11,7 @@ table](#forwarding-table-policy). All statements are in the
 * [Match conditions](#match-conditions): prefix, AS path, community, RPKI state
 * [Communities](#communities): standard, large, extended
 * [Actions](#actions): preference, MED, communities, next hop
+* [Blackhole routes](#blackhole-routes): discard traffic at the providers
 * [Forwarding table policy](#forwarding-table-policy): which routes the kernel gets
 
 ## Structure
@@ -222,10 +223,15 @@ policy-options {
 | `local-preference 200`, `+10`, `-10` | Set or adjust the local preference |
 | `metric 5`, `+5`, `-5` | Set or adjust the MED |
 | `community { set A; add B; delete C; }` | Modify communities. `delete` also accepts sets with `*` |
-| `as-path-prepend 2` | Prepend the own AS number |
+| `as-path-prepend 2` | Prepend your own AS number |
 | `next-hop 192.0.2.9` | Change the BGP next hop |
 | `apply [ CLEAN OTHER(x=1) ]` | Evaluate other policies. If they do not decide, the term continues |
 | `accept`, `reject` | End the evaluation |
+
+## Blackhole routes
+
+An export policy can add the community `blackhole`, so that providers discard the traffic to an
+address under attack. [DDoS mitigation](firewall.md#ddos-mitigation) has a complete example.
 
 ## Forwarding table policy
 

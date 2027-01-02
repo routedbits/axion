@@ -207,16 +207,18 @@ show route checks               state of the gateway checks
 show route instance customers   routing table of an instance
 ```
 
-With the primary gateway unreachable, the backup is active (`*`):
+The output below is from the example in [Gateway checks](#gateway-checks). The primary gateway is
+unreachable, and the backup is active (`*`):
 
 ```
 admin@edge1> show route checks
-Address    Interface  State      For  Last answer  Lost  Sent
-192.0.2.1  -          no answer  2s       0.08 ms     5    24
+Address       Interface  State      For  Last answer  Lost  Sent
+192.0.2.1     -          no answer  4s       0.12 ms     7    32
+198.51.100.1  -          answers    32s      0.09 ms     0    33
 admin@edge1> show route
   Prefix           Protocol  Next hop      Interface  Age  AS path
-* 0.0.0.0/0        static    198.51.100.1  eth1       25s  -
-  0.0.0.0/0        static    192.0.2.1     eth0       3s   -
-* 192.0.2.0/30     device    direct        eth0       25s  -
-* 198.51.100.0/30  device    direct        eth1       25s  -
+* 0.0.0.0/0        static    198.51.100.1  eth1       33s  -
+  0.0.0.0/0        static    192.0.2.1     eth0       5s   -
+* 192.0.2.0/24     device    direct        eth0       33s  -
+* 198.51.100.0/24  device    direct        eth1       33s  -
 ```
