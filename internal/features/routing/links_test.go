@@ -1,13 +1,21 @@
 package routing
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
+
+	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/test/feed"
 )
 
@@ -71,5 +79,87 @@ protocols { bgp { group g { type external; import ALL; neighbor 10.78.0.2 { peer
 				}
 			})
 		}
+	}
+}
+
+// TestInterfaceReplaced: an interface is removed and comes back at once, such as a tunnel, while
+// a neighbor behind it sends routes. The old connection is of no use then, and nobody would notice
+// before the hold time ends.
+func TestInterfaceReplaced(t *testing.T) {
+	cables(t)
+	const near, far = "fe80::1", "fe80::2"
+	replaced := func() net.Listener {
+		t.Helper()
+		if err := (netif.Kernel{}).Delete("eth91"); err != nil {
+			t.Fatal(err)
+		}
+		if err := netlink.LinkAdd(&netlink.Veth{LinkAttrs: netlink.LinkAttrs{Name: "eth91"}, PeerName: "eth91far"}); err != nil {
+			t.Fatal(err)
+		}
+		for name, address := range map[string]string{"eth91far": far, "eth91": near} {
+			link, err := netlink.LinkByName(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, _ := netlink.ParseAddr(address + "/64")
+			a.Flags = unix.IFA_F_NODAD // ready at once
+			if err := errors.Join(netlink.LinkSetUp(link), netlink.AddrReplace(link, a)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link, err := netlink.LinkByName("eth91far")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Go remembers names of interfaces for a while, so this takes the number.
+		l, err := net.Listen("tcp", fmt.Sprintf("[%s%%%d]:17935", far, link.Attrs().Index))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		return l
+	}
+	serve := func(l net.Listener) {
+		go feed.Table{AS: 65010, IPv4: 3000000, Paths: 3000000, Seed: 1, Router: [4]byte{10, 77, 2, 2}}.Serve(l)
+	}
+	l := replaced()
+	serve(l)
+	d := run(t, strings.NewReplacer("neighbor "+far, "connect delay time 1; connect retry time 1; error wait time 1, 1; neighbor "+far, "import filter {", "import filter { reject; ").Replace(Render(parse(t, `policy-options { policy-statement ALL { term all { then accept; } } }
+interfaces { eth91 { family inet6; } }
+routing-options { router-id 192.0.2.1; autonomous-system 65000; }
+protocols { bgp { group g { type external; import ALL; neighbor `+far+`%eth91 { peer-as 65010; port 17935; } } } }`))))
+	established := func(old string) string {
+		t.Helper()
+		var s []*bird.Session
+		for range 400 {
+			s, _ = d.Sessions(t.Context())
+			if len(s) == 1 && s[0].State == "Established" && s[0].Since != old {
+				return s[0].Since
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("no new session: %+v", s[0])
+		return old
+	}
+	signal := func(s unix.Signal) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(d.Socket), "pid"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err := errors.Join(err, unix.Kill(pid, s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := established("")
+	for range 5 {
+		time.Sleep(1100 * time.Millisecond) // the time of a session has no fractions
+		_ = l.Close()
+		signal(unix.SIGSTOP) // as if it was busy, so that it sees the end only
+		l = replaced()
+		signal(unix.SIGCONT)
+		serve(l)
+		since = established(since)
 	}
 }
