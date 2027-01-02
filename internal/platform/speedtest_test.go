@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -34,26 +35,34 @@ func needIperf(t *testing.T) {
 func speedServer(t *testing.T) int {
 	t.Helper()
 	needIperf(t)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	problem := ""
+	for range 5 { // somebody else may take the port before iperf3 does
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		_ = l.Close()
+		var errs strings.Builder
+		cmd := exec.Command("/usr/bin/iperf3", "--server", "--port", strconv.Itoa(port), "--forceflush")
+		cmd.Stderr = &errs
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAtLeast(out, make([]byte, 1000), 50); err != nil { // that it listens
+			problem = fmt.Sprintf("%v, %v: %s", err, cmd.Wait(), errs.String())
+			continue
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+		go func() { _, _ = io.Copy(io.Discard, out) }()
+		return port
 	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	cmd := exec.Command("/usr/bin/iperf3", "--server", "--port", strconv.Itoa(port), "--forceflush")
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	if _, err := io.ReadAtLeast(out, make([]byte, 1000), 50); err != nil { // that it listens
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, out) }()
-	return port
+	t.Fatalf("iperf3 does not listen: %s", problem)
+	return 0
 }
 
 func TestSpeedTest(t *testing.T) {

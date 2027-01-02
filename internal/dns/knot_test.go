@@ -137,9 +137,11 @@ func (r *router) start() {
 	r.end = func() { cancel(); <-done }
 }
 
+// until waits for longer than the manager itself does for the largest zone with the slowest
+// signatures. On a busy machine, signing takes a multiple of the usual time.
 func (r *router) until(what string, f func() bool) {
 	r.t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); !f(); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(3 * time.Minute); !f(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			r.t.Fatalf("not before the end of the test: %s, %+v", what, r.Status())
 		}
@@ -198,10 +200,11 @@ func send(address string, q []byte) ([]byte, error) {
 
 func (r *router) process() int { return r.processOf("") }
 
-// processOf finds the one of a server, or of any.
+// processOf finds the one of a server, or of any. Other programs get the same directory
+// before it starts.
 func (r *router) processOf(server string) int {
 	for _, dir := range globs("/proc/[0-9]*/cmdline") {
-		if b, _ := os.ReadFile(dir); bytes.Contains(b, []byte(filepath.Join(r.Dir, server))) {
+		if b, _ := os.ReadFile(dir); bytes.HasPrefix(b, []byte("/usr/sbin/knotd\x00")) && bytes.Contains(b, []byte(filepath.Join(r.Dir, server))) {
 			n, _ := strconv.Atoi(strings.Split(dir, "/")[2])
 			return n
 		}

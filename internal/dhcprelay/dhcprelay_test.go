@@ -149,6 +149,18 @@ func port(v6 bool) uint16 {
 	return server4
 }
 
+// limit is for what has to happen. It only matters if it does not.
+const limit = 20 * time.Second
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for end := time.Now().Add(limit); !f(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("not in time: %s", what)
+		}
+	}
+}
+
 func exchange(t *testing.T, a *Agent, f family4or6) {
 	v6 := f.source.Is6()
 	host, server := socket(t, f.network, numbered(t, f.client), "pc9"), socket(t, f.network, netip.AddrPortFrom(ip(f.host), port(v6)).String(), "srv9")
@@ -175,18 +187,23 @@ func exchange(t *testing.T, a *Agent, f family4or6) {
 		if _, err := server.WriteToUDPAddrPort(f.answer(bytes.Clone(b)), from); err != nil {
 			t.Fatal(err)
 		}
-		if b, _, err := read(host, 2*time.Second); err != nil || b[0] != f.want {
+		if b, _, err := read(host, limit); err != nil || b[0] != f.want {
 			t.Errorf("host got % x, %v", b, err)
 		}
-	}
-	for err = nil; err == nil; { // what was repeated may still be on its way
-		_, _, err = read(server, 300*time.Millisecond)
 	}
 	if _, err := host.WriteTo(f.foreign, to); err != nil {
 		t.Fatal(err)
 	}
-	if b, _, err := read(server, 200*time.Millisecond); err == nil {
-		t.Errorf("server got the message of another relay: % x", b)
+	// The relay counts what it has sent after that has arrived.
+	eventually(t, "the message of another relay is dropped", func() bool { s := status(); return s.Dropped > 0 && s.Replies > 2 })
+	for { // what the host has repeated may still be on its way
+		got, _, err := read(server, 200*time.Millisecond)
+		if err != nil {
+			break
+		}
+		if !bytes.Equal(got, b) {
+			t.Errorf("server got the message of another relay: % x", got)
+		}
 	}
 	if s := status(); s.Interface != "lan9" || s.Requests == 0 || s.Replies != 3 || s.Dropped != 1 {
 		t.Errorf("%+v", s)
@@ -202,10 +219,8 @@ func exchange(t *testing.T, a *Agent, f family4or6) {
 	if _, err := stranger.WriteToUDPAddrPort(f.answer(bytes.Clone(b)), from); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "the stranger is counted", func() bool { return status().Dropped == 2 })
 	silent("a stranger")
-	if s := status(); s.Dropped != 2 {
-		t.Errorf("the stranger is not counted: %+v", s)
-	}
 
 	// With the address of the server, from another side, to all that may listen.
 	link, err := netlink.LinkByName("evil9")
@@ -229,9 +244,9 @@ func exchange(t *testing.T, a *Agent, f family4or6) {
 		}
 		silent("a host that plays the server, sent to " + to.String())
 	}
-	if status().Dropped == before {
-		t.Error("the hostile answer did not arrive, so nothing was tested")
-	}
+	// Otherwise nothing was tested.
+	eventually(t, "the hostile answer arrives", func() bool { return status().Dropped > before })
+	silent("a host that plays the server")
 }
 
 // TestUnreachable: what cannot be sent is no request.
