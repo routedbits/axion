@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/routedbits/axion/internal/config"
@@ -48,8 +49,8 @@ type Engine struct {
 	Now   func() time.Time
 	After func(d time.Duration, f func()) (stop func())
 
-	mu        sync.Mutex
-	running   *config.Node
+	mu        sync.Mutex                  // also held while a commit takes effect
+	running   atomic.Pointer[config.Node] // is replaced, never changed, so that reading it does not wait
 	candidate *config.Node
 	revision  uint64
 	pending   *pending
@@ -73,15 +74,17 @@ func New(store Store, log *slog.Logger, features ...Feature) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{
+	e := &Engine{
 		features: features, schema: root, store: store, log: log,
 		Now: time.Now,
 		After: func(d time.Duration, f func()) func() {
 			t := time.AfterFunc(d, f)
 			return func() { t.Stop() }
 		},
-		running: config.New(root), candidate: config.New(root),
-	}, nil
+		candidate: config.New(root),
+	}
+	e.running.Store(config.New(root))
+	return e, nil
 }
 
 // Boot loads the newest usable commit and applies it. Unlike a commit it
@@ -92,7 +95,7 @@ func New(store Store, log *slog.Logger, features ...Feature) (*Engine, error) {
 func (e *Engine) Boot(ctx context.Context, recovery bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.running = config.New(e.schema)
+	e.running.Store(config.New(e.schema))
 	commits, err := e.store.List()
 	errs := []error{err}
 	for _, c := range commits {
@@ -111,12 +114,12 @@ func (e *Engine) Boot(ctx context.Context, recovery bool) error {
 			errs = append(errs, fmt.Errorf("commit %d is unusable: %w", c.Seq, err))
 			continue
 		}
-		e.running = tree
+		e.running.Store(tree)
 		break
 	}
-	e.resetCandidate(e.running)
+	e.resetCandidate(e.running.Load())
 	for _, f := range e.features {
-		if err := f.Apply(ctx, e.running); err != nil {
+		if err := f.Apply(ctx, e.running.Load()); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", f.Name(), err))
 		}
 	}
@@ -150,7 +153,7 @@ func (e *Engine) Reapply(ctx context.Context) error {
 	defer e.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, applyTimeout)
 	defer cancel()
-	return e.revert(ctx, e.running, nil)
+	return e.revert(ctx, e.running.Load(), nil)
 }
 
 // ReapplyFeature does so for a single feature.
@@ -161,7 +164,7 @@ func (e *Engine) ReapplyFeature(ctx context.Context, name string) error {
 	defer cancel()
 	for _, f := range e.features {
 		if f.Name() == name {
-			return f.Apply(ctx, e.running)
+			return f.Apply(ctx, e.running.Load())
 		}
 	}
 	return fmt.Errorf("there is no feature %q", name)
@@ -172,12 +175,8 @@ func (e *Engine) resetCandidate(c *config.Node) {
 	e.revision++
 }
 
-// Running returns a copy of the active configuration.
-func (e *Engine) Running() *config.Node {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.running.Clone()
-}
+// Running returns a copy of the active configuration, during a commit the one from before.
+func (e *Engine) Running() *config.Node { return e.running.Load().Clone() }
 
 // Candidate returns a copy of the candidate and its revision.
 func (e *Engine) Candidate() (*config.Node, uint64) {
@@ -302,16 +301,22 @@ func (e *Engine) Commit(ctx context.Context, o CommitOptions) error {
 	if err := e.check(ctx, next); err != nil {
 		return err
 	}
-	previous := e.running
+	previous := e.running.Load()
+	undo := func(cause error) error {
+		// With its own time: that of the commit may be over, which may be the cause.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyTimeout)
+		defer cancel()
+		return e.revert(ctx, previous, cause)
+	}
 	if err := e.apply(ctx, next); err != nil {
-		return e.revert(ctx, previous, err)
+		return undo(err)
 	}
 	if o.Confirm == 0 {
 		if err := e.persist(next, o); err != nil {
-			return e.revert(ctx, previous, fmt.Errorf("cannot save: %w", err))
+			return undo(fmt.Errorf("cannot save: %w", err))
 		}
 	}
-	e.running = next
+	e.running.Store(next)
 	if e.pending != nil {
 		e.pending.stop()
 		previous = e.pending.previous
@@ -375,7 +380,7 @@ func (e *Engine) expire(p *pending) {
 	ctx, cancel := context.WithTimeout(context.Background(), applyTimeout)
 	defer cancel()
 	err := e.revert(ctx, p.previous, nil)
-	e.running = p.previous
+	e.running.Store(p.previous)
 	e.resetCandidate(p.previous)
 	e.log.Warn("commit was not confirmed, rolled back", "error", err)
 }

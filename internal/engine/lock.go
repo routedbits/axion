@@ -81,12 +81,12 @@ func (e *Engine) ClearLock(user string) error {
 
 // changed tells whether the candidate differs from the active configuration.
 func (e *Engine) changed() bool {
-	return config.Text(e.candidate, config.Options{}) != config.Text(e.running, config.Options{})
+	return config.Text(e.candidate, config.Options{}) != config.Text(e.running.Load(), config.Options{})
 }
 
 func (e *Engine) unlock() {
 	if e.changed() {
-		e.resetCandidate(e.running)
+		e.resetCandidate(e.running.Load())
 	}
 	close(e.lock.Done)
 	e.lock = nil
