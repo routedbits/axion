@@ -466,7 +466,16 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		return s.Status.Offloading(r.URL.Query().Get("interface"))
 	})
 	s.route(mux, "GET /v1/pluggables", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
-		return s.Status.Pluggables(r.URL.Query().Get("interface"), true)
+		name := r.URL.Query().Get("interface")
+		if r.URL.Query().Get("refresh") == "true" {
+			if name == "" {
+				return nil, badRequest(errors.New("refresh needs an interface"))
+			}
+			if err := s.Status.Refresh(r.Context(), name); err != nil {
+				return nil, err
+			}
+		}
+		return s.Status.Pluggables(name, true)
 	})
 	s.route(mux, "GET /v1/dhcp/relay", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCPRelay.Status(), nil })
 	s.route(mux, "GET /v1/dhcp", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DHCP.Leases(), nil })

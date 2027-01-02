@@ -220,6 +220,7 @@ func TestShowState(t *testing.T) {
 		"show interfaces dum0 offload":                            {"No network card"},
 		"show interfaces pluggables":                              {"eth0: SFP ACME LR, serial number S1, 1310 nm\n  Read 12s ago\n", "Received power     -19 dBm  warning", "Laser bias"},
 		"show interfaces dum0 pluggables":                         {"No pluggable module"},
+		"show interfaces eth0 pluggables refresh":                 {"eth0: SFP ACME LR", "Read 0s ago"},
 		"show firewall":                                           {"Tracked connections: 12 of 1000"},
 		"show nat":                                                {"source     LAN            42", "Tracked connections: 12 of 1000"},
 		"show nat translations":                                   {"tcp       established  4d23h    10.0.0.5:51000 -> 198.51.100.7:443 as 192.0.2.10:51000 -> 198.51.100.7:443\n", "tcp       time-wait    1m5s", "-> [fd00::80]:80", "Only 2 translations"},

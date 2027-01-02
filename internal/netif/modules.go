@@ -23,6 +23,9 @@ const (
 	moduleRetries = 3
 	// changeInterval limits how often a link that comes and goes causes a reading.
 	changeInterval = 30 * time.Second
+	// refreshInterval limits how often a module is read because somebody wants to know
+	// now.
+	refreshInterval = time.Second
 	// rereadAll is after how many readings also what does not change is read again.
 	rereadAll = 30
 )
@@ -101,6 +104,44 @@ func (m *Monitor) Pluggables(name string, looks bool) ([]Pluggable, error) {
 	return out, nil
 }
 
+// refresh asks RunModules to read one module now.
+type refresh struct {
+	name string
+	done chan struct{}
+}
+
+// Refresh reads the module of an interface now, unless that was just done, and returns
+// when Pluggables has the result. An empty cage is tried too.
+func (m *Monitor) Refresh(ctx context.Context, name string) error {
+	r := refresh{name, make(chan struct{})}
+	select {
+	case m.fresh <- r:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// refreshModule is for Refresh. It runs where the other readings do, so that there are
+// never two of one module.
+func (m *Monitor) refreshModule(name string) {
+	m.mu.Lock()
+	c, ok := m.cages[name]
+	m.mu.Unlock()
+	if !ok || m.now().Sub(c.tried) < refreshInterval {
+		return
+	}
+	c = m.readCage(name, c)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cages[name] = c
+}
+
 func signal(c chan struct{}) {
 	select {
 	case c <- struct{}{}:
@@ -125,6 +166,11 @@ func (m *Monitor) RunModules(ctx context.Context) {
 		case <-due:
 		case <-m.plugged:
 		case <-m.asked:
+		case r := <-m.fresh:
+			done := supervise.Busy(ctx)
+			m.refreshModule(r.name)
+			done()
+			close(r.done)
 		}
 	}
 }

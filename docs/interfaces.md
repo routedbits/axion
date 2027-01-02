@@ -234,6 +234,8 @@ show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed
 show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
+show interfaces eth0 pluggables refresh
+                                 the same, read now
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
 clear neighbors 192.0.2.10       forget a host, for example after it was replaced
@@ -245,7 +247,8 @@ monitor interfaces [eth0]        live bandwidth
 
 Modules need real hardware whose driver can read them. As that is slow on some cards, they
 are read once a minute, and when the link changes. Everything shows the last reading, and
-how old it is. Empty cages are tried every ten minutes, when the link changes, and once a
+how old it is. While you work on a link, `refresh` reads one module now, at most once a
+second. Empty cages are tried every ten minutes, when the link changes, and once a
 minute while somebody looks.
 
 Metrics have the same:
