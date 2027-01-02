@@ -1,0 +1,26 @@
+BGP: accept neighbors of a range while a commit runs
+
+A commit goes through the protocols in several steps. While it waits for one
+of them to stop, a listen range can still have its previous configuration. A
+neighbor that connects then would get the previous one as well. The range now
+refuses connections until the commit has reached it. The other end tries
+again, as it does when a connection fails.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/proto/bgp/bgp.c
++++ b/proto/bgp/bgp.c
+@@ -2297,7 +2297,10 @@
+   SKIP_BACK_DECLARE(struct bgp_listen_request, req, incoming_connection, cb);
+   struct bgp_proto *p = req->p;
+ 
+-  bool accept = (p->p.proto_state == PS_START) || (p->p.proto_state == PS_UP);
++  /* While a commit waits for other protocols, this one may still have the old configuration,
++   * which a new neighbor would get, too. The other end tries again. */
++  bool accept = ((p->p.proto_state == PS_START) || (p->p.proto_state == PS_UP)) &&
++    (p->p.cf->global == OBSREF_GET(config));
+ 
+   while (true)
+   {
