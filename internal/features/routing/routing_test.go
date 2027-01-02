@@ -68,7 +68,7 @@ protocols { bgp {
 func TestRenderStaticRoutes(t *testing.T) {
 	got := Render(parse(t, full))
 	for _, want := range []string{
-		"route 0.0.0.0/0 via 192.0.2.254 via 192.0.2.253;",
+		"route 0.0.0.0/0 via 192.0.2.253 via 192.0.2.254;",
 		"route 10.0.0.0/8 blackhole;", "route 10.1.0.0/16 unreachable;",
 		`route 10.2.0.0/16 via "wg0";`, `route ::/0 via fe80::1%'eth0';`,
 	} {

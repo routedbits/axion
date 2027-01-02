@@ -204,9 +204,9 @@ routing-options { static {
 // TestSharedMaintenance: of several next hops, those in maintenance are only used if the others fail.
 func TestSharedMaintenance(t *testing.T) {
 	c := parse(t, `interfaces { eth0 { family inet { address 10.1.0.1/24; } } eth1 { family inet { address 10.2.0.1/24; } } }
-routing-options { static { 0.0.0.0/0 { next-hop [ 10.1.0.2 10.2.0.2 ]; } } }`)
+routing-options { static { 0.0.0.0/0 { next-hop [ 10.2.0.3 10.1.0.2 10.2.0.2 ]; } } }`)
 	conf := render(c, false, unknown, answering, []maintenance.Work{{Target: maintenance.Target{Interface: "eth0"}}}, unknown)
-	if !strings.Contains(conf, "route 0.0.0.0/0 via 10.2.0.2;\n\troute 0.0.0.0/0 via 10.1.0.2 { preference = 5; axion_drained = 1; };") {
+	if !strings.Contains(conf, "route 0.0.0.0/0 via 10.2.0.2 via 10.2.0.3;\n\troute 0.0.0.0/0 via 10.1.0.2 { preference = 5; axion_drained = 1; };") {
 		t.Error(conf)
 	}
 }
@@ -346,4 +346,16 @@ routing-options { static { 203.0.113.0/24 { backup 1 { next-hop 10.77.2.2; check
 		}
 		eventually(t, x.name, x.want, now)
 	}
+}
+
+// TestSeveralNextHops: their order in the configuration does not matter.
+func TestSeveralNextHops(t *testing.T) {
+	ip := cables(t)
+	ip("addr add 10.77.10.1/24 dev eth91")
+	d := run(t, Render(parse(t, `routing-options { static {
+  0.0.0.0/0 { next-hop [ 10.77.10.2 10.77.2.2 10.77.1.2 ]; }
+  ::/0 { next-hop [ fe80::a:0 fe80::b ]; interface eth90; }
+} }`)))
+	active(t, d, "unicast 10.77.1.2 on eth90 weight 1 10.77.2.2 on eth91 weight 1 10.77.10.2 on eth91 weight 1",
+		"unicast fe80::b on eth90 weight 1 fe80::a:0 on eth90 weight 1")
 }

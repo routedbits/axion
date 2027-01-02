@@ -487,6 +487,9 @@ func target(r *config.Node, hops []string) string {
 	if len(hops) == 0 {
 		return fmt.Sprintf(" via %q", dev)
 	}
+	// BIRD ignores a route whose next hops are not in ascending order.
+	hops = slices.Clone(hops)
+	slices.SortFunc(hops, func(a, b string) int { return netip.MustParseAddr(a).Compare(netip.MustParseAddr(b)) })
 	out := ""
 	for _, h := range hops {
 		out += " via " + h
