@@ -297,7 +297,7 @@ Routing policy. Explained in [Route policy](../policy.md).
 | `policy-statement <name> term <name> then` | Actions; without accept or reject the next term is tried |
 | `policy-statement <name> term <name> then local-preference <[+\|-]number>` | Set the local preference, or change it by +n or -n |
 | `policy-statement <name> term <name> then metric <[+\|-]number>` | Set the MED, or change it by +n or -n |
-| `policy-statement <name> term <name> then next-hop <address>` | Set the BGP next hop |
+| `policy-statement <name> term <name> then next-hop <address> \| discard` | Set the BGP next hop, or drop the packets to the destination (discard, for import policies) |
 | `policy-statement <name> term <name> then as-path-prepend <1..20>` | Prepend the own AS this many times |
 | `policy-statement <name> term <name> then community` | Change communities |
 | `policy-statement <name> term <name> then community set [ <name> ]` | Replace all standard and large communities; extended ones stay unless deleted |

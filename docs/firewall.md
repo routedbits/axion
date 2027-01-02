@@ -335,3 +335,6 @@ full. What does:
    a static route `203.0.113.66/32 { discard; }` and an export term for it that
    adds the community (`65535:666` for many).
 3. For what still arrives, a term with `discard` in `forward`.
+
+Your customers can ask you for the same, if your policy allows it:
+[Honor blackhole requests from a neighbor](policy.md#honor-blackhole-requests-from-a-neighbor).
