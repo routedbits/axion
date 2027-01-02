@@ -74,7 +74,7 @@ func (s *Shell) filters(ctx context.Context, x scope) ([]firewall.Filter, error)
 
 func place(f firewall.Filter) string {
 	switch {
-	case f.Name == firewall.ControlPlane:
+	case f.Name == firewall.ControlPlane, f.Name == firewall.SpeedTest:
 		return "before input"
 	case f.Name == firewall.SourceCheck:
 		return "before all others"

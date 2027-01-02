@@ -89,6 +89,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
+			{name: "speed-test", help: "Server against which others measure their throughput, and the last tests", run: noArgs(showSpeedTest), data: true},
 			{name: "sflow", help: "Samples of the traffic for collectors", run: noArgs(showSFlow), data: true},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
 				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},

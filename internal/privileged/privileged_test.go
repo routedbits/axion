@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -125,6 +127,63 @@ func TestSpeedTest(t *testing.T) {
 	s.err = speedtest.ErrBusy
 	if err := c.RunSpeedTest(t.Context(), speedtest.Options{}, io.Discard); !errors.Is(err, speedtest.ErrBusy) {
 		t.Errorf("%v", err)
+	}
+}
+
+func (s *system) RunSpeedServer(_ context.Context, o speedtest.ServerOptions, w io.Writer) error {
+	_, err := io.WriteString(w, "ready\n")
+	return errors.Join(err, s.call(fmt.Sprintf("serve %d in %s", o.Port, o.Instance)))
+}
+
+func (s *system) AwaitSpeedServer() error { return s.call("await server") }
+
+// TestSpeedServerIsGone: the firewall changes as soon as Hold returns, so the port must be
+// free by then, also if another process runs the program.
+func TestSpeedServerIsGone(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/iperf3"); err != nil || os.Geteuid() != 0 {
+		t.Skip("needs iperf3 and root")
+	}
+	socket := filepath.Join(t.TempDir(), "s")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		_ = Serve(l, &platform.Root{Tester: &syscall.Credential{Uid: 65534, Gid: 65534}}, slog.New(slog.DiscardHandler))
+	}()
+	m := &platform.Machine{System: Dial(socket)}
+	s := &speedtest.Server{Start: m.ServeSpeedTests, Log: slog.New(slog.DiscardHandler)}
+	go s.Run(t.Context())
+	const address = "127.0.0.1:15204"
+	for range 10 {
+		s.Configure(&speedtest.ServerOptions{Port: 15204})
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if c, err := net.Dial("tcp", address); err == nil {
+				_ = c.Close()
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("does not start: %+v", s.Status())
+			}
+		}
+		s.Hold(nil)
+		if c, err := net.Dial("tcp", address); err == nil {
+			_ = c.Close()
+			t.Fatal("still there")
+		}
+	}
+}
+
+func TestSpeedServer(t *testing.T) {
+	c, s := newClient(t)
+	var b strings.Builder
+	err := c.RunSpeedServer(t.Context(), speedtest.ServerOptions{Port: 5, Instance: "red"}, &b)
+	if err != nil || b.String() != "ready\n" || s.calls[0] != "serve 5 in red" {
+		t.Errorf("%q, %v, %v", b.String(), err, s.calls)
+	}
+	if err := c.AwaitSpeedServer(); err != nil || s.calls[1] != "await server" {
+		t.Errorf("%v, %v", err, s.calls)
 	}
 }
 

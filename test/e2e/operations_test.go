@@ -59,6 +59,7 @@ interfaces {
   ipip2 { family inet6 { address 2001:db8:63::%[1]d/64; } tunnel { remote-address 2001:db8::%[2]d; local-interface eth1; routing-instance red; } }
 }
 routing-options { router-id 10.255.0.%[1]d; autonomous-system 6500%[1]d; }
+system { services { speed-test { routing-instance red; allow [ 192.0.2.0/24 2001:db8::/64 ]; } } }
 policy-options { policy-statement ALL { term all { then accept; } } }
 routing-instances { red {
   interface eth1;
@@ -165,44 +166,49 @@ func TestOperations(t *testing.T) {
 		t.Errorf("the route is not limited to its instance:\n%s", out)
 	}
 	for command, want := range map[string]string{
-		"ping 192.0.2.2 instance red count 2":   "2 received",
-		"ping 2001:db8::2 instance red count 2": "2 received",
-		"traceroute 192.0.2.2 instance red":     "192.0.2.2",
-		"ping 198.18.30.2 count 2":              "2 received", // VLANs are not in the instance of their card
-		"ping 198.18.100.2 count 2 size 1472":   "2 received",
-		"ping 2001:db8:100::2 count 2":          "2 received",
-		"ping 198.18.50.2 count 5":              "received, 0.0% loss", // through the tunnel, whose packets are in the instance
-		"ping 198.18.60.2 count 2":              "2 received",          // each kind of tunnel needs a module of its own
-		"ping 198.18.61.2 count 2":              "2 received",
-		"ping 2001:db8:62::2 count 2":           "2 received",
-		"ping 2001:db8:63::2 count 2":           "2 received",
-		"ping 198.18.64.2 count 3":              "received, 0.0% loss",
-		"ping 198.18.65.2 count 3":              "received, 0.0% loss",
-		"ping 198.18.66.2 count 3":              "received, 0.0% loss",
-		"ping 198.18.67.2 count 3":              "received, 0.0% loss",
-		"ping 198.18.68.2 count 3":              "received, 0.0% loss",
-		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
-		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
-		"show neighbors":                        "192.0.2.2",
-		"request speed-test 10.0.2.2 port 9":    "unable to connect", // as a user without rights
-		"show users":                            "10.0.2.2",
-		"show system":                           "ACME Router 9",
-		"show system hardware":                  "S-1234", // only root can read it
-		"request system logout session 99999":   "there is no such login",
-		"show system services":                  "kernel-log",
-		"show system services axion":            "User                  axion",
-		"show route summary":                    "red",
-		"show metrics":                          `instance="red"`,
-		"show firewall":                         "control-plane",
-		"show firewall rules":                   "table inet axion",
-		"show log source kernel last 5":         "kernel",
-		"show interfaces":                       "eth1",
-		"monitor traffic eth1 count 1 verbose":  "IP",
+		"ping 192.0.2.2 instance red count 2":                         "2 received",
+		"ping 2001:db8::2 instance red count 2":                       "2 received",
+		"traceroute 192.0.2.2 instance red":                           "192.0.2.2",
+		"ping 198.18.30.2 count 2":                                    "2 received", // VLANs are not in the instance of their card
+		"ping 198.18.100.2 count 2 size 1472":                         "2 received",
+		"ping 2001:db8:100::2 count 2":                                "2 received",
+		"ping 198.18.50.2 count 5":                                    "received, 0.0% loss", // through the tunnel, whose packets are in the instance
+		"ping 198.18.60.2 count 2":                                    "2 received",          // each kind of tunnel needs a module of its own
+		"ping 198.18.61.2 count 2":                                    "2 received",
+		"ping 2001:db8:62::2 count 2":                                 "2 received",
+		"ping 2001:db8:63::2 count 2":                                 "2 received",
+		"ping 198.18.64.2 count 3":                                    "received, 0.0% loss",
+		"ping 198.18.65.2 count 3":                                    "received, 0.0% loss",
+		"ping 198.18.66.2 count 3":                                    "received, 0.0% loss",
+		"ping 198.18.67.2 count 3":                                    "received, 0.0% loss",
+		"ping 198.18.68.2 count 3":                                    "received, 0.0% loss",
+		"show interfaces eth1.2":                                      "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
+		"ping 192.0.2.2 count 1":                                      "0 received", // not reachable from the default instance
+		"show neighbors":                                              "192.0.2.2",
+		"request speed-test 10.0.2.2 port 9":                          "unable to connect", // as a user without rights
+		"request speed-test 192.0.2.2 vrf red duration 2 bitrate 20m": "Total",
+		"request speed-test 2001:db8::2 vrf red duration 2 bitrate 20m udp reverse": "Total",
+		"request speed-test 198.18.30.2 duration 1":                                 "unable to connect", // not allowed, and in another instance
+		"show speed-test":                      "waiting for tests",
+		"show users":                           "10.0.2.2",
+		"show system":                          "ACME Router 9",
+		"show system hardware":                 "S-1234", // only root can read it
+		"request system logout session 99999":  "there is no such login",
+		"show system services":                 "kernel-log",
+		"show system services axion":           "User                  axion",
+		"show route summary":                   "red",
+		"show metrics":                         `instance="red"`,
+		"show firewall":                        "control-plane",
+		"show firewall rules":                  "table inet axion",
+		"show log source kernel last 5":        "kernel",
+		"show interfaces":                      "eth1",
+		"monitor traffic eth1 count 1 verbose": "IP",
 	} {
 		if out, _ := ssh.run(nil, command); !strings.Contains(out, want) {
 			t.Errorf("%s: no %q in\n%s", command, want, out)
 		}
-	} // Not among the others, whose order is random: one of them shows the neighbor.
+	}
+	// Not among the others, whose order is random: one of them shows the neighbor.
 	if out, _ := ssh.run(nil, "ping 192.0.2.2 instance red count 1"); !strings.Contains(out, "1 received") {
 		t.Errorf("no answer:\n%s", out)
 	}

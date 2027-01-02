@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/client"
@@ -63,6 +64,60 @@ func speedTest(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	return s.show(all, nil)
+}
+
+func showSpeedTest(s *Shell, ctx context.Context) error {
+	st, err := client.Get[speedtest.ServerStatus](ctx, s.Client, "/v1/speed-test", nil)
+	if err != nil {
+		return err
+	}
+	return s.show(st, func() {
+		if st.ServerOptions == nil {
+			s.printf("The server for speed tests is not configured.\n")
+			return
+		}
+		state := "waiting for tests"
+		switch {
+		case st.Error != "":
+			state = "failed"
+		case !st.Running:
+			state = "starting"
+		case st.Testing:
+			state = "in a test"
+		}
+		s.printf("State:            %s\n", state)
+		if st.Error != "" {
+			s.paragraph("Error:            " + st.Error)
+		}
+		s.printf("Port:             %d\n", st.Port)
+		if st.Instance != "" {
+			s.printf("Routing instance: %s\n", st.Instance)
+		}
+		s.printf("Maximum duration: %d seconds\n", st.MaxDuration)
+		if st.Bitrate > 0 {
+			s.printf("Bitrate limit:    %s\n", si(float64(st.Bitrate), "b/s"))
+		}
+		for _, t := range st.Tests {
+			s.servedTest(t)
+		}
+	})
+}
+
+func (s *Shell) servedTest(t speedtest.Served) {
+	protocol, from := "TCP", "an unknown address"
+	if t.UDP {
+		protocol = "UDP"
+	}
+	if t.From.IsValid() {
+		from = t.From.String()
+	}
+	s.printf("\n%s from %s\n", t.At.Local().Format(time.DateTime), from)
+	if t.Duration > 0 {
+		s.printf("  %s, %.0f seconds, received %s, sent %s\n", protocol, t.Duration, si(t.Received, "b/s"), si(t.Sent, "b/s"))
+	}
+	if t.Error != "" {
+		s.paragraph("  Error: " + t.Error)
+	}
 }
 
 const speedColumns = "%-7s %12s %12s  %s\n"

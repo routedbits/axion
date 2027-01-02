@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -421,13 +422,13 @@ func TestStreamReportsErrors(t *testing.T) {
 // TestJSON checks that every command that shows data can give it to programs.
 func TestJSON(t *testing.T) {
 	r := newRig(t)
-	args := map[string]string{"ping": " 192.0.2.9", "traceroute": " 192.0.2.9", "mtr": " 192.0.2.9", "speed-test": " 192.0.2.9", "advertised": " neighbor 192.0.2.2", "received": " neighbor 192.0.2.2", "filter": " F", "contents": " ns1 example.net", "history": " ns1 example.net"}
+	args := map[string]string{"ping": " 192.0.2.9", "traceroute": " 192.0.2.9", "mtr": " 192.0.2.9", "request speed-test": " 192.0.2.9", "advertised": " neighbor 192.0.2.2", "received": " neighbor 192.0.2.2", "filter": " F", "contents": " ns1 example.net", "history": " ns1 example.net"}
 	tested := 0
 	var visit func(prefix string, cmds []*command)
 	visit = func(prefix string, cmds []*command) {
 		for _, c := range cmds {
 			visit(prefix+c.name+" ", c.sub)
-			line := prefix + c.name + args[c.name]
+			line := prefix + c.name + cmp.Or(args[prefix+c.name], args[c.name])
 			if !c.data {
 				if c.run != nil && strings.HasPrefix(line, "show ") && c.name != "configuration" && c.name != "metrics" && c.name != "rules" {
 					t.Errorf("%s cannot print JSON", line)

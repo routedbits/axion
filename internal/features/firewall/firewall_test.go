@@ -23,6 +23,7 @@ import (
 	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/routing"
+	"github.com/routedbits/axion/internal/features/speedtest"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/testutil"
@@ -31,7 +32,7 @@ import (
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, slices.Concat((&Feature{}).Schema(),
-		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema(), (dhcprelay.Feature{}).Schema()), text)
+		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema(), (dhcprelay.Feature{}).Schema(), (speedtest.Feature{}).Schema()), text)
 }
 
 // one renders a filter with a single term and returns its rules.
@@ -328,6 +329,23 @@ protocols { bgp { group g { type external; peer-as 65001;
 routing-instances { red { interface eth1; protocols { bgp { group g { type internal; neighbor 10.0.0.1; } } } } }
 firewall { clamp-mss [ wg0 eth1 ]; control-plane { icmp-rate 7; }
   input IN; filter IN { term a { from { state established; } then accept; } term b { from { interface [ wg0 eth1 ]; } then accept; } } }`
+
+// TestSpeedServer: only those who may use the server reach it, whatever else is off.
+func TestSpeedServer(t *testing.T) {
+	const conf = "system { services { speed-test { allow [ 10.0.0.0/8 10.1.0.0/16 2001:db8::/32 ]; %s } } } routing-instances { red; } firewall { control-plane { %s } }"
+	got := Render(parse(t, fmt.Sprintf(conf, "", "disable;")))
+	want := "\tchain speed_test {\n\t\ttype filter hook input priority filter - 11; policy accept;\n\t\tiif lo accept\n\t\tfrag nexthdr { 0, 43, 44, 51, 60, 135 } drop\n" +
+		"\t\tiifname != \"vrf-*\" ip saddr { 10.0.0.0/8 } meta l4proto { tcp, udp } th dport 5201 accept\n" +
+		"\t\tiifname != \"vrf-*\" ip6 saddr { 2001:db8::/32 } meta l4proto { tcp, udp } th dport 5201 accept\n" +
+		"\t\tmeta l4proto { tcp, udp } th dport 5201 counter name c_speed-test/not-allowed drop\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("missing\n%s\nin\n%s", want, got)
+	}
+	got = Render(parse(t, fmt.Sprintf(conf, "routing-instance red; port 6000;", "")))
+	if strings.Count(got, "iifname \"vrf-red\" ip saddr { 10.0.0.0/8 } meta l4proto { tcp, udp } th dport 6000 accept") != 2 {
+		t.Errorf("not at full speed in its instance:\n%s", got)
+	}
+}
 
 func TestControlPlane(t *testing.T) {
 	got := Render(parse(t, protected))

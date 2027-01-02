@@ -76,6 +76,7 @@ func Handler(s platform.System) http.Handler {
 	handle("dns-prepare", func(r request) (any, error) { return nil, s.PrepareDNS(r.Name) })
 	handle("dns-start", func(r request) (any, error) { return nil, s.StartDNS(r.Name, r.Instance, r.Memory) })
 	handle("dns-stop", func(r request) (any, error) { return nil, s.StopDNS(r.Name) })
+	handle("speed-server-ended", func(request) (any, error) { return nil, s.AwaitSpeedServer() })
 	handle("serials", func(request) (any, error) { return s.Serials() })
 	handle("dns-running", func(request) (any, error) { return s.RunningDNS() })
 	mux.HandleFunc("POST /upgrade", func(w http.ResponseWriter, r *http.Request) {
@@ -91,23 +92,27 @@ func Handler(s platform.System) http.Handler {
 		_, _ = io.Copy(io.Discard, body)
 		answer(w, m, err)
 	})
-	mux.HandleFunc("POST /speed-test", func(w http.ResponseWriter, r *http.Request) {
-		var o speedtest.Options
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&o); err != nil {
-			answer(w, nil, err)
-			return
-		}
-		out := &live{w: w, c: http.NewResponseController(w)}
-		defer func() { _ = out.c.SetWriteDeadline(time.Time{}) }() // the connection is used again
-		// The context ends when the daemon closes the connection.
-		if err := s.RunSpeedTest(r.Context(), o, out); err != nil {
-			if out.written {
-				panic(http.ErrAbortHandler) // so that the daemon sees that the rest is missing
-			}
-			answer(w, nil, err)
-		}
-	})
+	mux.HandleFunc("POST /speed-test", func(w http.ResponseWriter, r *http.Request) { follow(w, r, s.RunSpeedTest) })
+	mux.HandleFunc("POST /speed-server", func(w http.ResponseWriter, r *http.Request) { follow(w, r, s.RunSpeedServer) })
 	return mux
+}
+
+// follow sends what a program writes while it runs.
+func follow[T any](w http.ResponseWriter, r *http.Request, run func(context.Context, T, io.Writer) error) {
+	var o T
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&o); err != nil {
+		answer(w, nil, err)
+		return
+	}
+	out := &live{w: w, c: http.NewResponseController(w)}
+	defer func() { _ = out.c.SetWriteDeadline(time.Time{}) }() // the connection is used again
+	// The context ends when the daemon closes the connection.
+	if err := run(r.Context(), o, out); err != nil {
+		if out.written {
+			panic(http.ErrAbortHandler) // so that the daemon sees that the rest is missing
+		}
+		answer(w, nil, err)
+	}
 }
 
 // live is an answer that is sent while it is written.
@@ -267,11 +272,23 @@ func (c *Client) RunningDNS() ([]string, error) { return call[[]string](c, "dns-
 
 // RunSpeedTest implements platform.System.
 func (c *Client) RunSpeedTest(ctx context.Context, o speedtest.Options, w io.Writer) error {
-	b, err := json.Marshal(o)
+	return c.follow(ctx, "speed-test", o, w)
+}
+
+// RunSpeedServer implements platform.System.
+func (c *Client) RunSpeedServer(ctx context.Context, o speedtest.ServerOptions, w io.Writer) error {
+	return c.follow(ctx, "speed-server", o, w)
+}
+
+// AwaitSpeedServer implements platform.System.
+func (c *Client) AwaitSpeedServer() error { return c.do("speed-server-ended", request{}) }
+
+func (c *Client) follow(ctx context.Context, path string, options any, w io.Writer) error {
+	b, err := json.Marshal(options)
 	if err != nil {
 		return err
 	}
-	return c.ask(ctx, "speed-test", bytes.NewReader(b), func(r io.Reader) error {
+	return c.ask(ctx, path, bytes.NewReader(b), func(r io.Reader) error {
 		_, err := io.Copy(w, r)
 		return err
 	})

@@ -215,6 +215,7 @@ func (p *parts) start(ctx context.Context) {
 	run("lldp", "Tells the other ends of cables about this router, and hears them", p.lldp.Run)
 	run("vrrp", "Shares addresses with other routers", p.vrrp.Run)
 	run("sflow", "Sends samples of the traffic to collectors", p.sflow.Run)
+	run("speed-test", "Lets others measure their throughput to this router", p.speed.Run)
 	run("certificates", "Obtains and renews certificates", p.certificates.Run)
 	run("backup", "Copies the configuration to git repositories", p.backups.Run)
 	if p.container {

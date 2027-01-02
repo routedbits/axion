@@ -37,6 +37,53 @@ func TestReadRefuses(t *testing.T) {
 	}
 }
 
+// FuzzReadServer: those who measure can be anybody in the allowed networks.
+func FuzzReadServer(f *testing.F) {
+	f.Add(`{"event":"start","data":{"connected":[{"remote_host":"::ffff:192.0.2.1"}],"test_start":{"protocol":"UDP"}}}
+{"event":"interval","data":{"sum":{"end":1,"bytes":1000,"sender":true},"sum_bidir_reverse":{"end":1,"bytes":500,"sender":false}}}
+{"event":"end","data":{}}`)
+	f.Add(`{"event":"error","data":"error - too long"}` + "\n" + `{"event":"end","data":{}}`)
+	f.Fuzz(func(t *testing.T, in string) {
+		if ReadServer(strings.NewReader(in), func() {}, func(Served) {}) == nil {
+			t.Error("the end of a server is not reported")
+		}
+	})
+}
+
+func TestReadServer(t *testing.T) {
+	in := `{"event":"start","data":{"connected":[{"remote_host":"::ffff:192.0.2.1"}],"test_start":{"protocol":"UDP"}}}
+{"event":"interval","data":{"sum":{"end":3,"bytes":9000,"sender":true,"omitted":true}}}
+{"event":"interval","data":{"sum":{"end":1,"bytes":1000,"sender":true},"sum_bidir_reverse":{"end":1,"bytes":500,"sender":false}}}
+{"event":"interval","data":{"sum":{"end":2,"bytes":1000,"sender":true},"sum_bidir_reverse":{"end":2,"bytes":500,"sender":false}}}
+{"event":"interval","data":{"sum":{"end":2,"bytes":1000,"sender":true},"sum_bidir_reverse":{"end":2,"bytes":500,"sender":false}}}
+{"event":"end","data":{}}
+{"event":"error","data":"error - too long"}
+{"event":"end","data":{}}
+`
+	var all []Served
+	begun := 0
+	_ = ReadServer(strings.NewReader(in), func() { begun++ }, func(s Served) { all = append(all, s) })
+	if len(all) != 2 || begun != 1 {
+		t.Fatalf("%d, %+v", begun, all)
+	}
+	if s := all[0]; s.From.String() != "192.0.2.1" || !s.UDP || s.Duration != 2 || s.Sent != 8000 || s.Received != 4000 || s.Error != "" {
+		t.Errorf("%+v", s)
+	}
+	if s := all[1]; s.Error != "too long" || s.From.IsValid() || s.Sent != 0 {
+		t.Errorf("%+v", s)
+	}
+}
+
+// TestServerCannotStart: this is an error of the server and not a test of somebody.
+func TestServerCannotStart(t *testing.T) {
+	err := ReadServer(strings.NewReader(`{"event":"error","data":"error - unable to start listener for connections: Address in use"}
+{"event":"end","data":{}}
+`), func() {}, func(s Served) { t.Errorf("a test: %+v", s) })
+	if err == nil || !strings.Contains(err.Error(), "Address in use") {
+		t.Error(err)
+	}
+}
+
 // TestBitrate: the limit is for all streams together, and that of iperf3 for each.
 func TestBitrate(t *testing.T) {
 	o := Options{Target: netip.MustParseAddr("192.0.2.1"), Streams: 4, Bitrate: 100_000_000, Instance: "red"}

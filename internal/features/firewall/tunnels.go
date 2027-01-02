@@ -87,7 +87,7 @@ func renderTunnels(chains *strings.Builder, root *config.Node) {
 			rule("meta l4proto 115 frag frag-off != 0 accept")
 			rule("meta l4proto 115 drop")
 		}
-		if ports := sessionPorts(root); len(ports) > 0 {
+		if ports := interfaces.SessionPorts(root); len(ports) > 0 {
 			rule("udp dport %s drop", nft.Ports(ports))
 		}
 	}
@@ -207,18 +207,4 @@ func frameMatches(root *config.Node) (out []string) {
 		out = append(out, match)
 	}
 	return out
-}
-
-func sessionPorts(root *config.Node) (ports []string) {
-	for _, s := range interfaces.Segments(root) {
-		if !s.Disabled {
-			ports = append(ports, strconv.Itoa(int(s.Port)))
-		}
-	}
-	for _, s := range interfaces.Sessions(root) {
-		if s.Encapsulation == netif.OverUDP && !s.Disabled {
-			ports = append(ports, strconv.Itoa(int(s.LocalPort)))
-		}
-	}
-	return ports
 }

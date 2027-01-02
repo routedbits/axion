@@ -158,25 +158,40 @@ func (s *sum) transfer() *Transfer {
 	return &Transfer{s.Bytes, s.BitsPerSecond, s.Retransmits, s.Packets, s.Lost, s.JitterMS}
 }
 
+// event is a line of iperf3.
+type event struct {
+	Event string          `json:"event"`
+	Data  json.RawMessage `json:"data"`
+}
+
+func scanner(r io.Reader) *bufio.Scanner {
+	in := bufio.NewScanner(r)
+	in.Buffer(make([]byte, 0, 4<<10), maxLine)
+	return in
+}
+
+// parse reads a line. An empty one is no event.
+func parse(line []byte) (e event, err error) {
+	if len(bytes.TrimSpace(line)) == 0 {
+		return e, nil
+	}
+	if err := json.Unmarshal(line, &e); err != nil {
+		return e, fmt.Errorf("iperf3: %w", err)
+	}
+	return e, nil
+}
+
 // Read reports the results in the output of iperf3 for these options. Much of it comes
 // from the other side, which can be anybody.
 func Read(r io.Reader, o Options, emit func(Result) error) error {
-	in := bufio.NewScanner(r)
-	in.Buffer(make([]byte, 0, 4<<10), maxLine)
+	in := scanner(r)
 	done := false
 	for in.Scan() {
-		if len(bytes.TrimSpace(in.Bytes())) == 0 {
-			continue
-		}
-		var e struct {
-			Event string          `json:"event"`
-			Data  json.RawMessage `json:"data"`
-		}
-		if err := json.Unmarshal(in.Bytes(), &e); err != nil {
-			return fmt.Errorf("iperf3: %w", err)
+		e, err := parse(in.Bytes())
+		if err != nil {
+			return err
 		}
 		var out *Result
-		var err error
 		switch e.Event {
 		case "error":
 			var text string

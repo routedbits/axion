@@ -68,6 +68,7 @@ type Server struct {
 	VRRP        VRRP
 	BMP         BMP
 	SFlow       SFlow
+	SpeedServer SpeedServer
 	Guest       Guest
 	DHCP        DHCP
 	Log         *slog.Logger

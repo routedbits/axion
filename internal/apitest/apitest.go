@@ -527,7 +527,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
 		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
@@ -658,6 +658,22 @@ func (BMP) Clear(station string) error {
 		return relay.ErrUnknown
 	}
 	return nil
+}
+
+// SpeedServer implements api.SpeedServer.
+type SpeedServer struct{}
+
+// Status implements api.SpeedServer.
+func (SpeedServer) Status() speedtest.ServerStatus {
+	at := time.Date(2027, 1, 2, 14, 5, 0, 0, time.UTC)
+	return speedtest.ServerStatus{
+		ServerOptions: &speedtest.ServerOptions{Port: 5201, MaxDuration: 60, Instance: "red", Bitrate: 1e9}, Running: true,
+		Tests: []speedtest.Served{
+			{At: at, From: netip.MustParseAddr("2001:db8::9"), UDP: true, Duration: 10, Sent: 941e6, Received: 938e6},
+			{At: at, From: netip.MustParseAddr("192.0.2.9"), Duration: 2.4, Received: 2e9, Error: "total required bandwidth is larger than server limit"},
+			{At: at, Error: "client's requested duration exceeds the server's maximum permitted limit"},
+		},
+	}
 }
 
 // SFlow implements api.SFlow, with a collector that works and one that does not.
