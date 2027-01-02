@@ -103,7 +103,7 @@ func (s *socket) send(seq uint16, ttl int) error {
 	if err != nil {
 		return err
 	}
-	m := icmp.Message{Type: kind, Body: &icmp.Echo{ID: int(s.id), Seq: int(seq), Data: make([]byte, s.o.Size)}}
+	m := icmp.Message{Type: kind, Body: &icmp.Echo{ID: int(s.id), Seq: int(seq), Data: payload(seq, s.o.Size)}}
 	b, err := m.Marshal(nil) // the kernel adds the checksum for IPv6
 	if err != nil {
 		return err
@@ -114,6 +114,17 @@ func (s *socket) send(seq uint16, ttl int) error {
 		return errno // the rest only repeats the addresses
 	}
 	return err
+}
+
+// payload returns the data of a probe. Its first two bytes make up for the sequence
+// number, so that all probes of a run have the same checksum: some routers that
+// share traffic between several links choose by it, and a trace would mix paths.
+func payload(seq uint16, size int) []byte {
+	b := make([]byte, size)
+	if size >= 2 {
+		binary.BigEndian.PutUint16(b, ^seq)
+	}
+	return b
 }
 
 func (s *socket) receive() {

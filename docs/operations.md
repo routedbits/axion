@@ -201,6 +201,14 @@ show system processes           all processes, the busiest first
 | Does one processor do all the work? | `show interfaces eth0 offload`, `show system cpu` |
 | Is the cable or module bad? | `show interfaces eth0`, `show interfaces eth0 pluggables` |
 
+Routers that share traffic between several links keep the packets of a connection on one of
+them. All probes of one `traceroute` or `mtr` look alike to them, so they take the same path;
+the next one may take another. `+1` after an address in `mtr` means that one more router has
+answered at this distance. Then the path has changed meanwhile, a router shares traffic packet
+by packet, or one router answers from several addresses.
+
+`ping` does the same with a `size` of at least 2.
+
 Look at packets in Wireshark:
 
 ```sh

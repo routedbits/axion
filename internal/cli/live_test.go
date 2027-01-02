@@ -143,7 +143,7 @@ func TestTools(t *testing.T) {
 	for line, want := range map[string]string{
 		"ping": "usage", "ping x count": "needs a value", "ping x count 0": "from 1", "ping x interval 0": "0.1 to 60", "ping x size 5 size 5": "twice",
 		"ping x family inet5": "one of inet, inet6", "ping 224.0.0.1": "cannot be probed", "ping 192.0.2.1 source 2001:db8::1": "families",
-		"ping host.example": "no DNS here", "ping 192.0.2.1 source x": "ParseAddr", "traceroute x hops 65": "to 64",
+		"ping host.example": "no DNS here", "ping 192.0.2.1 source x": "ParseAddr", "traceroute x hops 65": "to 64", "mtr x size 1": "from 2",
 		"monitor traffic": "usage", "monitor traffic x": "no interface", "monitor bgp": "terminal", "mtr": "usage",
 	} {
 		r.fails(line, want)
