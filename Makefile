@@ -1,6 +1,7 @@
 SHELL := /bin/sh
 # Images are pinned by digest, "make update" moves them.
 GO_IMAGE = golang:1.27-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
+PROMETHEUS_IMAGE = prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
 LINT_IMAGE = golangci/golangci-lint:v2.12-alpine@sha256:91b27804074a0bacea298707f016911e60cf0cdbc6c7bf5ccacb5f0606d18d60
 TOOL = docker run --rm -v $(CURDIR):/src -w /src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMAGE)
 ALPINE = v3.25
@@ -21,6 +22,10 @@ test-image: bird
 test: test-image ## unit and integration tests, with the real bird, nft and kernel
 	$(RUN) go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
 	$(RUN) go tool cover -func=coverage.out | tail -1
+
+.PHONY: alerts-test
+alerts-test: ## test the alert rules in examples/grafana, and the queries of the dashboards
+	docker run --rm --network none -v $(CURDIR):/src:ro --entrypoint /src/test/alerts/run.sh $(PROMETHEUS_IMAGE)
 
 .PHONY: docs-test
 docs-test: test-image ## only the tests that read the documentation

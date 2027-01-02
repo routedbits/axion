@@ -33,6 +33,7 @@
 - [Dynamic DNS](dynamic-dns.md)
 - [Backup to git](backup.md)
 - [Logs and metrics](monitoring.md)
+- [Grafana dashboards](grafana.md)
 - [Operations](operations.md)
 - [Memory](memory.md)
 - [Containers](containers.md)

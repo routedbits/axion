@@ -27,7 +27,8 @@ containers, configured and operated through an API.
   that does not start falls back to the one before.
 * **Observable:** live displays of bandwidth and sessions, ping, traceroute,
   mtr, packet capture, searchable logs. Logs go to Loki or syslog, metrics to
-  Prometheus by remote write.
+  Prometheus by remote write. [Dashboards and alerts for Grafana](docs/grafana.md) are
+  included.
 * **Self-healing:** crashed or hanging services are restarted.
 * **Also a container** for [containerlab](docs/containers.md).
 
@@ -136,7 +137,8 @@ router, `help` shows these pages, and `help configuration` the statements.
 | [Certificates](docs/certificates.md) | Let's Encrypt, or your own |
 | [Dynamic DNS](docs/dynamic-dns.md) | Names that follow the addresses of the router |
 | [Backup to git](docs/backup.md) | Each commit in a repository |
-| [Logs and metrics](docs/monitoring.md) | Loki, syslog, Prometheus, sFlow, alerts |
+| [Logs and metrics](docs/monitoring.md) | Loki, syslog, Prometheus, sFlow |
+| [Grafana dashboards](docs/grafana.md) | All routers at a glance, everything about one, alerts |
 | [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
 | [Release notes](docs/releases.md) | Versions, and what they promise |
 | [Maintenance](docs/maintenance.md) | Locked versions, vulnerabilities, updates |

@@ -12,6 +12,7 @@ import (
 	"github.com/routedbits/axion/internal/apitest"
 	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/bird"
+	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/collector"
 )
 
@@ -74,6 +75,18 @@ func TestCollect(t *testing.T) {
 	// These say which router it is, and come from the one who sends or collects.
 	if l := regexp.MustCompile(`.*[{,](instance|job)=.*`).FindString(out); l != "" {
 		t.Errorf("a label of Prometheus is taken: %s", l)
+	}
+}
+
+type alone struct{ apitest.Clock }
+
+func (alone) Status() clock.Status { return clock.Status{Problem: "no NTP server is configured"} }
+
+func TestClockWithoutServers(t *testing.T) {
+	s, _ := sources(t)
+	s.Clock = alone{}
+	if out := text(t, s); strings.Contains(out, "axion_clock") {
+		t.Error("there is a clock that follows nobody")
 	}
 }
 

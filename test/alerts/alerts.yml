@@ -1,0 +1,77 @@
+# Tests of examples/grafana/axion-alerts.yml, run by "make alerts-test".
+# The dashboards have the same expressions. One that fails would empty their whole list.
+rule_files: [/src/examples/grafana/axion-alerts.yml]
+evaluation_interval: 1m
+tests:
+  - name: two routers, and one neighbor in two routing instances
+    interval: 1m
+    input_series:
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="192.0.2.1",description="T"}', values: '0x30'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="red",neighbor="192.0.2.1",description="T"}', values: '0x30'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="default",neighbor="192.0.2.1"}', values: '1x30'}
+      - {series: 'axion_gateway_up{instance="r1",routing_instance="default",address="fe80::1",interface="eth1"}', values: '1x30'}
+      - {series: 'axion_gateway_up{instance="r1",routing_instance="red",address="fe80::1",interface="eth2"}', values: '0x30'}
+    alert_rule_test:
+      - alertname: AxionBgpSessionDown
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: r1, routing_instance: default, neighbor: 192.0.2.1, description: T}
+            exp_annotations: {summary: 'r1: BGP session is down: 192.0.2.1 T', description: 'Sessions that are in maintenance do not count. On the router: show bgp neighbor 192.0.2.1'}
+          - exp_labels: {severity: critical, instance: r1, routing_instance: red, neighbor: 192.0.2.1, description: T}
+            exp_annotations: {summary: 'r1: BGP session is down: 192.0.2.1 T in red', description: 'Sessions that are in maintenance do not count. On the router: show bgp neighbor 192.0.2.1'}
+      - alertname: AxionGatewayDown
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: r1, routing_instance: red, address: 'fe80::1', interface: eth2}
+            exp_annotations: {summary: 'r1: Gateway does not answer: fe80::1 eth2 in red', description: 'On the router: show route checks'}
+
+  - name: maintenance of a router, and of one neighbor
+    interval: 1m
+    input_series:
+      - {series: 'axion_maintenance{instance="r1"}', values: '1x30'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="192.0.2.1"}', values: '0x30'}
+      - {series: 'axion_maintenance{instance="r2"}', values: '0x30'}
+      - {series: 'axion_maintenance{instance="r2",routing_instance="red",neighbor="192.0.2.1"}', values: '1x30'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="red",neighbor="192.0.2.1"}', values: '0x30'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="default",neighbor="192.0.2.1"}', values: '0x30'}
+    promql_expr_test:
+      - expr: count by (alertname, instance, routing_instance) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples: [{labels: '{alertname="AxionBgpSessionDown",instance="r2",routing_instance="default"}', value: 1}]
+
+  - name: a router that is collected twice, with a link that is full
+    interval: 1m
+    input_series:
+      - {series: 'axion_interface_speed_bits_per_second{job="a",instance="r1",routing_instance="default",interface="eth0"}', values: '1000x30'}
+      - {series: 'axion_interface_speed_bits_per_second{job="b",instance="r1",routing_instance="default",interface="eth0"}', values: '1000x30'}
+      - {series: 'axion_interface_bytes_total{job="a",instance="r1",routing_instance="default",interface="eth0",direction="in"}', values: '0+7200x30'}
+      - {series: 'axion_interface_bytes_total{job="b",instance="r1",routing_instance="default",interface="eth0",direction="in"}', values: '0+3600x30'}
+    promql_expr_test:
+      - expr: count by (alertname, job) (ALERTS{alertstate="firing"})
+        eval_time: 25m
+        exp_samples: [{labels: '{alertname="AxionInterfaceFull",job="a"}', value: 1}]
+
+  - name: silent routers, lost and free ports, modules, clock, authorities
+    interval: 1m
+    input_series:
+      - {series: 'axion_info{instance="r1",version="1"}', values: '1x5 _x25'}
+      - {series: 'axion_info{instance="r2",version="1"}', values: '1x5 _x25'}
+      - {series: 'axion_info{instance="r2",version="2"}', values: '_x6 1x25'}
+      - {series: 'axion_interface_up{instance="r2",routing_instance="red",interface="eth0"}', values: '1x5 0x25'}
+      - {series: 'axion_interface_up{instance="r2",routing_instance="red",interface="eth1"}', values: '0x30'}
+      - {series: 'axion_interface_up{instance="r2",routing_instance="red",interface="eth2"}', values: '1x30'}
+      - {series: 'axion_pluggable_state{instance="r2",interface="eth1",reading="rx_power",lane="1"}', values: '2x30'}
+      - {series: 'axion_pluggable_state{instance="r2",interface="eth2",reading="rx_power",lane="1"}', values: '1x30'}
+      - {series: 'axion_clock_synchronized{instance="r2"}', values: '0x30'}
+      - {series: 'axion_certificate_authority_expiry_seconds{instance="r2",authority="lab"}', values: '86400x90'}
+    promql_expr_test:
+      - expr: count by (alertname, instance, interface) (ALERTS{alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - {labels: '{alertname="AxionRouterSilent",instance="r1"}', value: 1}
+          - {labels: '{alertname="AxionLinkDown",instance="r2",interface="eth0"}', value: 1}
+          - {labels: '{alertname="AxionOpticsLimit",instance="r2",interface="eth2"}', value: 1}
+          - {labels: '{alertname="AxionClockNotSynchronized",instance="r2"}', value: 1}
+      - expr: count by (alertname) (ALERTS{alertstate="firing",alertname="AxionAuthorityExpires"})
+        eval_time: 80m
+        exp_samples: [{labels: '{alertname="AxionAuthorityExpires"}', value: 1}]
