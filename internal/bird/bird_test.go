@@ -317,6 +317,72 @@ func TestConfigureReportsRefusalAndGivesUp(t *testing.T) {
 	}
 }
 
+// TestConfigureWaits: the next configuration is sent once the daemon is done with the last one.
+func TestConfigureWaits(t *testing.T) {
+	d := Daemon{Socket: filepath.Join(t.TempDir(), "ctl"), Config: filepath.Join(t.TempDir(), "bird.conf")}
+	l, err := net.Listen("unix", d.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	const done = "0003-Daemon is up and running\n0000 \n"
+	var mu sync.Mutex
+	var states, cmds []string // the last state stays
+	set := func(s ...string) {
+		mu.Lock()
+		defer mu.Unlock()
+		states, cmds = s, nil
+	}
+	sent := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Join(cmds, ", ")
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(hello))
+			for r := bufio.NewReader(c); ; {
+				cmd, err := r.ReadString('\n')
+				if err != nil {
+					break
+				}
+				mu.Lock()
+				cmds = append(cmds, strings.TrimSpace(cmd))
+				reply := "0002-Reading\n0004 Reconfiguration in progress\n"
+				if cmd == "configure status\n" {
+					if reply = states[0]; len(states) > 1 {
+						states = states[1:]
+					}
+				}
+				mu.Unlock()
+				_, _ = c.Write([]byte(reply))
+			}
+			_ = c.Close()
+		}
+	}()
+	const busy, queued = "0004-Reconfiguration in progress\n0000 \n", "0005-Reconfiguration in progress, next one enqueued\n0000 \n"
+	set(queued, busy, done)
+	if err := d.Configure(t.Context(), "x"); err != nil {
+		t.Error(err)
+	}
+	if got, want := sent(), "configure status, configure status, configure status, configure"; got != want {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	set(busy)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err := d.Configure(ctx, "x"); err == nil {
+		t.Error("always busy, no error")
+	}
+	if slices.Contains(strings.Split(sent(), ", "), "configure") {
+		t.Errorf("sent %q to a daemon that is busy", sent())
+	}
+}
+
 // TestRealDaemon drives an actual BIRD.
 func TestRealDaemon(t *testing.T) {
 	if _, err := exec.LookPath("bird"); err != nil {
