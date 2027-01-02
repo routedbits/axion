@@ -199,6 +199,12 @@ certificate test { acme { domain c.example.net; directory https://acme.example.n
 	pem := strings.ReplaceAll(leaf, "\n", `\n`)
 	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain a.example.net; } chain "`+pem+`"; } certificate b { chain "`+pem+`"; } }`)
 	testutil.WantErrors(t, f.Validate(c), "certificate a: either acme", "certificate b: both chain and private-key are needed")
+
+	// One without names is good enough to be a client.
+	nameless, _, _, private := testutil.Certificate(t, time.Now().Add(time.Hour))
+	text := `system { certificate a { chain "` + strings.ReplaceAll(nameless, "\n", `\n`) + `"; private-key "` + strings.ReplaceAll(private, "\n", `\n`) + `"; } `
+	testutil.WantErrors(t, f.Validate(testutil.Config(t, f.Schema(), text+"}")))
+	testutil.WantErrors(t, f.Validate(testutil.Config(t, f.Schema(), text+"services { api { certificate a; } } }")), "services api certificate a: the certificate has no subject alternative names")
 }
 
 func TestNTP(t *testing.T) {

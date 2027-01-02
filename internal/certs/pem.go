@@ -86,14 +86,21 @@ func Pair(chain, key string) (*tls.Certificate, error) {
 		return nil, errors.New("both chain and private-key are needed")
 	case !belongs(certs[0], k):
 		return nil, errors.New("private-key does not belong to the first certificate of the chain")
-	case len(certs[0].DNSNames)+len(certs[0].IPAddresses) == 0:
-		return nil, errors.New("the certificate has no subject alternative names, so no client would accept it")
 	}
 	out := &tls.Certificate{PrivateKey: k, Leaf: certs[0]}
 	for _, c := range certs {
 		out.Certificate = append(out.Certificate, c.Raw)
 	}
 	return out, nil
+}
+
+// ForServer checks that clients could accept a certificate for a service of this router.
+// Those by which the router is a client itself need no names.
+func ForServer(c *tls.Certificate) error {
+	if len(c.Leaf.DNSNames)+len(c.Leaf.IPAddresses) == 0 {
+		return errors.New("the certificate has no subject alternative names, so no client would accept it")
+	}
+	return nil
 }
 
 func belongs(c *x509.Certificate, key crypto.Signer) bool {

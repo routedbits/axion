@@ -61,6 +61,7 @@ func (Feature) Schema() []*schema.Node {
 			secret(leaf("password", "Password for basic authentication", schema.Text)),
 			secret(leaf("bearer-token", "Token, instead of user and password", schema.Text)),
 			system.AuthorityRef(),
+			system.ClientCertificateRef(),
 			vrf.Selector(),
 			labels(),
 		}, more...)
@@ -79,6 +80,7 @@ func (Feature) Schema() []*schema.Node {
 				leaf("port", "Port (default: 514, with tls: 6514)", schema.Uint(1, 65535)),
 				leaf("transport", "Transport (default: udp)", schema.Enum(telemetry.UDP, telemetry.TCP, telemetry.TLS)),
 				system.AuthorityRef(),
+				system.ClientCertificateRef(),
 				vrf.Selector(),
 			}, selection()...)},
 			{Name: "loki", Help: "Grafana Loki", Kind: schema.List, Type: schema.Name, Children: push(selection()...)},
@@ -114,6 +116,13 @@ func checkURL(s string) (string, error) {
 func (Feature) Validate(c *config.Node) []error {
 	var errs []error
 	t := c.Get("telemetry")
+	needs := func(kind string, n *config.Node, what string) {
+		for _, name := range []string{"certificate-authority", "client-certificate"} {
+			if n.Has(name) {
+				errs = append(errs, fmt.Errorf("telemetry %s %s: %s needs %s", kind, n.Key, name, what))
+			}
+		}
+	}
 	check := func(kind string, l []*config.Node) {
 		for _, n := range l {
 			switch {
@@ -125,18 +134,21 @@ func (Feature) Validate(c *config.Node) []error {
 			if u, _ := url.Parse(n.Str("url")); u != nil && u.Scheme == "http" && (n.Has("bearer-token") || n.Has("password")) {
 				errs = append(errs, fmt.Errorf("telemetry %s %s: credentials need https", kind, n.Key))
 			}
-			if u, _ := url.Parse(n.Str("url")); u != nil && u.Scheme == "http" && n.Has("certificate-authority") {
-				errs = append(errs, fmt.Errorf("telemetry %s %s: certificate-authority needs https", kind, n.Key))
+			if u, _ := url.Parse(n.Str("url")); u != nil && u.Scheme == "http" {
+				needs(kind, n, "https")
 			}
 		}
 	}
 	for _, n := range t.Get("logging").Entries("syslog") {
-		if n.Has("certificate-authority") && n.Str("transport") != telemetry.TLS {
-			errs = append(errs, fmt.Errorf("telemetry logging syslog %s: certificate-authority needs transport tls", n.Key))
+		if n.Str("transport") != telemetry.TLS {
+			needs("logging syslog", n, "transport tls")
 		}
 	}
 	check("logging loki", t.Get("logging").Entries("loki"))
 	check("metrics remote-write", t.Get("metrics").Entries("remote-write"))
+	if err := system.CheckServerCertificate(c, t.Get("metrics", "scrape").Str("certificate")); err != nil {
+		errs = append(errs, fmt.Errorf("telemetry metrics scrape %w", err))
+	}
 	return errs
 }
 
@@ -176,7 +188,7 @@ func Translate(c *config.Node) telemetry.Config {
 		BufferSize: log.Int("buffer-size", logs.DefaultSize>>10) << 10,
 	}
 	secure := func(n *config.Node) outbound.TLS {
-		return outbound.TLS{Authority: n.Str("certificate-authority")}
+		return outbound.TLS{Authority: n.Str("certificate-authority"), Certificate: n.Str("client-certificate")}
 	}
 	endpoint := func(n *config.Node) telemetry.Endpoint {
 		return telemetry.Endpoint{URL: n.Str("url"), Tenant: n.Str("tenant"), Username: n.Str("username"), Password: n.Str("password"), BearerToken: n.Str("bearer-token"), Instance: vrf.Selected(n), TLS: secure(n)}

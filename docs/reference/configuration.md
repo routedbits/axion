@@ -787,6 +787,7 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 | `logging syslog <name> port <1..65535>` | Port (default: 514, with tls: 6514) |
 | `logging syslog <name> transport udp \| tcp \| tls` | Transport (default: udp) |
 | `logging syslog <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
+| `logging syslog <name> client-certificate <name>` | Certificate by which this router shows the server who it is (default: none) |
 | `logging syslog <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `logging syslog <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Least severe level to send (default: info) |
 | `logging syslog <name> source [ <name> ]` | Only these sources, such as kernel, bird, firewall, axion |
@@ -797,6 +798,7 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 | `logging loki <name> password <text>` | Password for basic authentication |
 | `logging loki <name> bearer-token <text>` | Token, instead of user and password |
 | `logging loki <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
+| `logging loki <name> client-certificate <name>` | Certificate by which this router shows the server who it is (default: none) |
 | `logging loki <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `logging loki <name> label <label>` | Additional label |
 | `logging loki <name> label <label> value <text>` **!** | Value of the label |
@@ -810,6 +812,7 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 | `metrics remote-write <name> password <text>` | Password for basic authentication |
 | `metrics remote-write <name> bearer-token <text>` | Token, instead of user and password |
 | `metrics remote-write <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
+| `metrics remote-write <name> client-certificate <name>` | Certificate by which this router shows the server who it is (default: none) |
 | `metrics remote-write <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `metrics remote-write <name> label <label>` | Additional label |
 | `metrics remote-write <name> label <label> value <text>` **!** | Value of the label |

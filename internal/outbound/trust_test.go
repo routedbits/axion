@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -294,5 +295,103 @@ func TestParseAuthority(t *testing.T) {
 		if got, err := CheckAuthority(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%.40q: %q, %v, want %q", text, got, err, want)
 		}
+	}
+}
+
+// TestClientCertificate: the router shows who it is only where that is configured, and with
+// the newest certificate.
+func TestClientCertificate(t *testing.T) {
+	inside, root := issued(t, time.Now().Add(time.Hour), "127.0.0.1")
+	mine, mineRoot := issued(t, time.Now().Add(time.Hour), "router1")
+	renewed, renewedRoot := issued(t, time.Now().Add(time.Hour), "router1")
+	stranger, _ := issued(t, time.Now().Add(time.Hour), "router1")
+	SetAuthorities([]Authority{{Name: "internal", PEM: root}})
+	defer SetAuthorities(nil)
+	current := mine
+	var missing error
+	SetCertificates(func(name string) (*tls.Certificate, error) {
+		if name != "router1" {
+			return nil, errors.New("there is no such certificate")
+		}
+		return &current, missing
+	})
+	defer SetCertificates(nil)
+
+	clients := x509.NewCertPool()
+	clients.AppendCertsFromPEM([]byte(mineRoot + renewedRoot))
+	start := func(auth tls.ClientAuthType, version uint16) string {
+		s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, c := range r.TLS.PeerCertificates[:min(1, len(r.TLS.PeerCertificates))] {
+				_, _ = io.WriteString(w, Fingerprint(c))
+			}
+		}))
+		s.Config.ErrorLog = log.New(io.Discard, "", 0)
+		s.TLS = &tls.Config{Certificates: []tls.Certificate{inside}, ClientCAs: clients, ClientAuth: auth, MaxVersion: version}
+		s.StartTLS()
+		t.Cleanup(s.Close)
+		return s.URL
+	}
+	shown := func(url string, o TLS) (string, error) {
+		resp, err := (&http.Client{Transport: Transport("", o)}).Get(url)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		return string(b), err
+	}
+	named := TLS{Certificate: "router1"}
+	curious := start(tls.RequestClientCert, 0)
+	if got, err := shown(curious, TLS{}); got != "" || err != nil {
+		t.Errorf("the router tells a server that only asks who it is: %q, %v", got, err)
+	}
+	if _, err := shown(curious, TLS{Certificate: "typo"}); err == nil || !strings.Contains(err.Error(), "system certificate typo: there is no such certificate") {
+		t.Errorf("err = %v", err)
+	}
+	for _, version := range []uint16{tls.VersionTLS12, tls.VersionTLS13} {
+		strict := start(tls.RequireAndVerifyClientCert, version)
+		if _, err := shown(strict, TLS{}); err == nil {
+			t.Error("the server lets everybody in")
+		}
+		current = mine
+		if version == tls.VersionTLS13 { // which has to wait for the verdict
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			start := time.Now()
+			_, _, err := DialTLS(ctx, "", strings.TrimPrefix(strict, "https://"), named)
+			cancel()
+			if took := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || took > verdict/2 {
+				t.Errorf("cancelled: %v after %s", err, took)
+			}
+		}
+		if got, err := shown(strict, named); got != Fingerprint(mine.Leaf) || err != nil {
+			t.Errorf("shown: %q, %v", got, err)
+		}
+		conn, same, err := DialTLS(t.Context(), "", strings.TrimPrefix(strict, "https://"), named)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !same() {
+			t.Error("the certificate is still the same")
+		}
+		current = renewed
+		if same() {
+			t.Error("nobody notices the renewed certificate")
+		}
+		_ = conn.Close()
+		if got, err := shown(strict, named); got != Fingerprint(renewed.Leaf) || err != nil {
+			t.Errorf("after the renewal: %q, %v", got, err)
+		}
+		current = stranger
+		_, err = shown(strict, named)
+		_, _, err2 := DialTLS(t.Context(), "", strings.TrimPrefix(strict, "https://"), named)
+		for _, err := range []error{err, err2} {
+			if err == nil || !strings.Contains(err.Error(), "the server was shown system certificate router1") {
+				t.Errorf("TLS %x: %v", version, err)
+			}
+		}
+	}
+	missing = errors.New("it has expired on 2027-01-01")
+	if _, err := shown(curious, named); err == nil || !strings.Contains(err.Error(), "system certificate router1: it has expired") {
+		t.Errorf("err = %v", err)
 	}
 }

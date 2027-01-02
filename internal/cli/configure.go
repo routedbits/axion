@@ -330,6 +330,9 @@ func runLoadCertificate(s *Shell, ctx context.Context, args []string) error {
 	for _, ip := range leaf.IPAddresses {
 		names = append(names, ip.String())
 	}
+	if len(names) == 0 {
+		names = []string{leaf.Subject.String()} // for a client, which needs no others
+	}
 	s.printf("Certificate for %s\nIssued by %s, valid until %s\nload complete\n", strings.Join(names, " "), leaf.Issuer, leaf.NotAfter.Format(time.DateOnly))
 	if time.Now().After(leaf.NotAfter) {
 		s.printf("Warning: this certificate has expired\n")

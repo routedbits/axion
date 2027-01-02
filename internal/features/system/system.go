@@ -84,6 +84,27 @@ func AuthorityRef() *schema.Node {
 	return &schema.Node{Name: "certificate-authority", Help: "Accept only certificates of this authority, not those of public ones", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate-authority"}}
 }
 
+// ClientCertificateRef is the statement that selects what a connection tells about this router.
+func ClientCertificateRef() *schema.Node {
+	return &schema.Node{Name: "client-certificate", Help: "Certificate by which this router shows the server who it is (default: none)", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate"}}
+}
+
+// CheckServerCertificate tells why a service cannot use a certificate, "" for none.
+func CheckServerCertificate(c *config.Node, name string) error {
+	n := c.Get("system").Entry("certificate", name)
+	if !n.Has("chain") {
+		return nil
+	}
+	pair, err := certs.Pair(n.Str("chain"), n.Str("private-key"))
+	if err != nil {
+		return nil //nolint:nilerr // reported for the certificate itself
+	}
+	if err := certs.ForServer(pair); err != nil {
+		return fmt.Errorf("certificate %s: %w", name, err)
+	}
+	return nil
+}
+
 func authorities(c *config.Node) (out []outbound.Authority) {
 	for _, n := range c.Get("system").Entries("certificate-authority") {
 		out = append(out, outbound.Authority{Name: n.Key, PEM: n.Str("chain"), OnlyNamed: n.Has("only-where-named")})
@@ -294,6 +315,9 @@ func (Feature) Validate(c *config.Node) []error {
 	}
 	errs = append(errs, checkProviders(c)...)
 	errs = append(errs, checkCertificates(c)...)
+	if err := CheckServerCertificate(c, c.Get("system", "services", "api").Str("certificate")); err != nil {
+		errs = append(errs, fmt.Errorf("system services api %w", err))
+	}
 	ports := Ports(c)
 	if slices.Sort(ports); len(slices.Compact(slices.Clone(ports))) != len(ports) {
 		errs = append(errs, errors.New("system services: two services use the same port"))

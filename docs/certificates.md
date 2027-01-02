@@ -10,6 +10,7 @@ All statements are in the [reference](reference/configuration.md#system).
 * [A certificate of your own](#a-certificate-of-your-own): loaded from files
 * [Private certificate authorities](#private-certificate-authorities): which servers the
   router trusts
+* [Client certificates](#client-certificates): by which servers know the router
 * [Which one clients get](#which-one-clients-get), and when it is the self-signed one
 
 ## Let's Encrypt and other ACME servers
@@ -211,6 +212,34 @@ If a connection fails, the message has the reason:
 | `certificate is valid for a.example.net, not b.example.net` | The server has no certificate for the name or address that is configured |
 | `doesn't contain any IP SANs` | The configuration has the address of the server, and its certificate has only names. Configure the name |
 | `certificate has expired or is not yet valid` | Renew it, or set the clock of the router |
+
+## Client certificates
+
+Some servers want a certificate from their clients too (mTLS). The router can show one to
+Loki, to a server for remote write, and to a syslog server with `transport tls`:
+
+```
+admin@edge1# load certificate router1
+admin@edge1# set telemetry logging loki main client-certificate router1
+```
+
+* `router1` is a `system certificate`, [loaded](#a-certificate-of-your-own) or from an ACME
+  server. For a client, it needs no names of domains or addresses.
+* It can be combined with a password or a token, which needs https as well.
+* **Only this connection shows it.** It tells who the router is, so no other server gets it,
+  even if it asks.
+* After it was renewed or loaded again, new connections use the new one. Nothing has to be
+  restarted. Let the server check the name or the authority, not the key, which changes with
+  each renewal.
+* If it has expired, or an ACME server has not issued it yet, the router does not connect.
+* **Certificates from public authorities are often for servers only.** Let's Encrypt and
+  others do not add the purpose *client authentication* any more, and many servers refuse
+  clients without it. An authority of your own can issue what you need. To see the purposes:
+  `openssl x509 -in router1.pem -noout -ext extendedKeyUsage`.
+
+If the server refuses it, `show log` has an error such as `remote error: tls: unknown
+certificate authority; the server was shown system certificate router1`. The reason is in the
+log of the server.
 
 ## Which one clients get
 
