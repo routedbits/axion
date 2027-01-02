@@ -207,13 +207,13 @@ func (s *Shell) pipe(ctx context.Context, words []string) error {
 // pipes are what may follow a command after "|". Commands that have more know it
 // themselves.
 var pipes = []config.Candidate{
-	{Word: "display", Help: "Another format, or the request behind the command"},
-	{Word: "match", Help: "Only lines that contain a text"},
-	{Word: "no-more", Help: "Do not stop when the screen is full"},
-	{Word: "refresh", Help: "Repeat it on a full screen until q"},
+	{Word: "display", Help: "Show the output in another format, or the API request"},
+	{Word: "match", Help: "Show only lines that contain a text"},
+	{Word: "no-more", Help: "Show the output without pausing"},
+	{Word: "refresh", Help: "Repeat the command until q is pressed"},
 }
 
-var more = config.Candidate{Word: "|", Help: "Filter the output, or show it in another way"}
+var more = config.Candidate{Word: "|", Help: "Filter or format the output"}
 
 // pipeName completes the name of a pipe if it is unique.
 func pipeName(word string) string {
@@ -241,34 +241,34 @@ func (s *Shell) completePipe(command, args []string) []config.Candidate {
 	if len(args) == 0 {
 		out := slices.Clone(pipes)
 		if configuring && c.name == "show" && len(plain) == 0 {
-			out = append([]config.Candidate{{Word: "compare", Help: "Changes of the candidate since the active configuration, or an earlier one"}}, out...)
+			out = append([]config.Candidate{{Word: "compare", Help: "Show changes compared with the active or an earlier configuration"}}, out...)
 		}
 		return out
 	}
 	name := pipeName(args[0])
 	if len(args) > 1 {
 		if len(args) == 2 {
-			return []config.Candidate{enter("Run it"), more}
+			return []config.Candidate{enter("Run the command"), more}
 		}
 		return nil
 	}
 	switch name {
 	case "no-more":
-		return []config.Candidate{enter("Run it")}
+		return []config.Candidate{enter("Run the command")}
 	case "match":
-		return []config.Candidate{{Word: "<text>", Help: "Upper and lower case are the same"}}
+		return []config.Candidate{{Word: "<text>", Help: "Text, not case-sensitive"}}
 	case "refresh":
-		return []config.Candidate{{Word: "<seconds>", Help: "From 1 to 60"}, enter("Every 2 seconds")}
+		return []config.Candidate{{Word: "<seconds>", Help: "Seconds, 1 to 60"}, enter("Repeat every 2 seconds")}
 	case "compare":
-		return []config.Candidate{{Word: "<number>", Help: "Of an earlier configuration, see: run show system commit"}, enter("With the active configuration")}
+		return []config.Candidate{{Word: "<number>", Help: "Number of an earlier configuration, see: run show system commit"}, enter("Compare with the active configuration")}
 	case "display":
 		var out []config.Candidate
 		if c.data || shows {
-			out = append(out, config.Candidate{Word: "json", Help: "For programs"})
+			out = append(out, config.Candidate{Word: "json", Help: "JSON format"})
 		}
-		out = append(out, config.Candidate{Word: "request", Help: "What to send to the API for it; changes nothing"})
+		out = append(out, config.Candidate{Word: "request", Help: "API request of this command; the command is not run"})
 		if shows {
-			out = append(out, config.Candidate{Word: "set", Help: "As set commands"})
+			out = append(out, config.Candidate{Word: "set", Help: "Set commands"})
 		}
 		return out
 	}

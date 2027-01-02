@@ -29,19 +29,19 @@ func l2tpSchema() *schema.Node {
 	id := func(name, help string) *schema.Node {
 		return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: l2tpID, Required: true}
 	}
-	return &schema.Node{Name: "l2tp", Help: "L2TPv3 session that carries ethernet frames (l2tpN only)", Children: append([]*schema.Node{
-		{Name: "encapsulation", Help: "What carries the tunnel: ip (protocol 115) or udp", Kind: schema.Leaf, Type: schema.Enum(netif.OverIP, netif.OverUDP), Required: true},
-		{Name: "remote-address", Help: "Address of the other end", Kind: schema.Leaf, Type: schema.Address, Required: true},
-		{Name: "local-port", Help: "UDP port of this router (default: 1701)", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
-		{Name: "remote-port", Help: "UDP port of the other end (default: 1701)", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
-		id("tunnel-id", "Number of the tunnel at this end; interfaces with the same one share the tunnel"),
-		id("remote-tunnel-id", "Number of the tunnel at the other end"),
-		id("session-id", "Number of the session at this end, in packets that arrive"),
-		id("remote-session-id", "Number of the session at the other end, in packets that are sent"),
-		{Name: "cookie", Help: "Packets that arrive must have this", Kind: schema.Leaf, Type: cookie, Secret: true},
-		{Name: "remote-cookie", Help: "Sent packets have this, it is the cookie of the other end", Kind: schema.Leaf, Type: cookie, Secret: true},
-		{Name: "l2-specific-sublayer", Help: "Put 4 more bytes in front of each frame, which some other ends expect", Kind: schema.Flag},
-	}, outerSchema("packets that carry the tunnel")...)}
+	return &schema.Node{Name: "l2tp", Help: "L2TPv3 Ethernet tunnel (l2tpN only)", Children: append([]*schema.Node{
+		{Name: "encapsulation", Help: "Encapsulation: ip (protocol 115) or udp", Kind: schema.Leaf, Type: schema.Enum(netif.OverIP, netif.OverUDP), Required: true},
+		{Name: "remote-address", Help: "Address of the remote end", Kind: schema.Leaf, Type: schema.Address, Required: true},
+		{Name: "local-port", Help: "Local UDP port (default: 1701)", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+		{Name: "remote-port", Help: "Remote UDP port (default: 1701)", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+		id("tunnel-id", "Local tunnel ID; interfaces with the same ID share the tunnel"),
+		id("remote-tunnel-id", "Tunnel ID of the remote end"),
+		id("session-id", "Local session ID, in received packets"),
+		id("remote-session-id", "Session ID of the remote end, in sent packets"),
+		{Name: "cookie", Help: "Local cookie, required in received packets", Kind: schema.Leaf, Type: cookie, Secret: true},
+		{Name: "remote-cookie", Help: "Cookie of the remote end, in sent packets", Kind: schema.Leaf, Type: cookie, Secret: true},
+		{Name: "l2-specific-sublayer", Help: "Add the 4-byte L2-specific sublayer, if the remote end requires it", Kind: schema.Flag},
+	}, outerSchema("outer packets")...)}
 }
 
 // Session is an L2TP interface.

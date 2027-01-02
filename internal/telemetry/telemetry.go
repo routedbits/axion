@@ -83,7 +83,7 @@ func (x *Exporter) start(name string, settings any, pos uint64) *task {
 	part := strings.Replace(name, " ", ":", 1)
 	interrupts := ""
 	if _, ok := settings.(RemoteWrite); ok {
-		interrupts = "nothing, but metrics that were not sent yet are lost"
+		interrupts = "nothing, but unsent metrics are lost"
 	}
 	log := x.Log.With("part", part)
 	run := func(ctx context.Context) {
@@ -100,7 +100,7 @@ func (x *Exporter) start(name string, settings any, pos uint64) *task {
 	}
 	t.stop = x.Parts.Go(context.Background(), supervise.Part{
 		Name:       part,
-		Help:       "Sends logs or metrics to another system",
+		Help:       "Sends logs or metrics to a server",
 		Interrupts: interrupts,
 		Run:        supervise.Loop(run),
 	}).Stop

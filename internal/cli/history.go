@@ -127,7 +127,7 @@ func completeCommits(s *Shell, ctx context.Context, args []string) (out []config
 func completeRollback(s *Shell, ctx context.Context, args []string) []config.Candidate {
 	switch {
 	case len(args) == 0:
-		return append(completeCommits(s, ctx, nil), config.Candidate{Word: "compare", Help: "Two commits with each other"})
+		return append(completeCommits(s, ctx, nil), config.Candidate{Word: "compare", Help: "Compare two commits"})
 	case args[0] == "compare" && len(args) < 3:
 		return completeCommits(s, ctx, nil)
 	}
@@ -144,7 +144,7 @@ func showBackup() *command {
 		}
 		return s.paint(green, "up to date")
 	}
-	return entries(command{name: "backup", help: "Copies of the configuration in git repositories; one of them with its key and last error"}, "/v1/system/backup", func(b backup.Status) string { return b.Name },
+	return entries(command{name: "backup", help: "Show git backups of the configuration, or the details of one"}, "/v1/system/backup", func(b backup.Status) string { return b.Name },
 		func(s *Shell, l []backup.Status) {
 			s.sorted([]field{{name: "Backup"}, {name: "State"}, {name: "Pushed", rank: 4}, {name: "Repository", rank: 1, shorten: cutEnd}, {name: "Branch", rank: 5}, {name: "Directory", rank: 5}, {name: "Commit", rank: 6}}, each(l, func(b backup.Status) []string {
 				return []string{b.Name, state(s, b), cmp.Or(utc(b.Pushed), none), b.URL, cmp.Or(b.Branch, none), cmp.Or(b.Directory, none), cmp.Or(b.Commit, none)}
@@ -172,7 +172,7 @@ func pushBackup(s *Shell, ctx context.Context, args []string) error {
 
 func completeBackup(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
 	if len(args) == 1 {
-		return []config.Candidate{{Word: "adopt", Help: "Replace what somebody else has put into the directory of this router"}}
+		return []config.Candidate{{Word: "adopt", Help: "Replace files that another system stored in the directory of this router"}}
 	}
 	if len(args) > 1 {
 		return nil

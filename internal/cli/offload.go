@@ -10,7 +10,7 @@ import (
 	"github.com/routedbits/axion/internal/netif"
 )
 
-const offloadHelp = "What the network card does by itself, its queues, and the processors behind them"
+const offloadHelp = "Show hardware offloads, queues, and their processors"
 
 // showOffload describes all network cards, or one if there is a name.
 func showOffload(s *Shell, ctx context.Context, name string) error {

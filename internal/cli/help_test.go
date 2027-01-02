@@ -13,23 +13,23 @@ func TestHelp(t *testing.T) {
 		"help":                                   {"help bgp", "help search blackhole"},
 		"help policy":                            {"ROUTING POLICY", "PARAMETERS AND VARIABLES", "    policy-options {"},
 		"man bgp multihop":                       {"SESSION OPTIONS", "multihop 5"},
-		"help show route":                        {"Routing table.", "| display json", "show route filtered", "neighbor <address>", "help bgp \"show route\""},
-		"help show firewall rules":               {"Rules in the kernel."},
+		"help show route":                        {"Show the routing table.", "| display json", "show route filtered", "neighbor <address>", "help bgp \"show route\""},
+		"help show firewall rules":               {"Show the nftables rules in the kernel."},
 		"help commit":                            {"Activate the changes."},
-		"help configuration bfd":                 {"protocols bgp group bfd", "Detect failures quickly with BFD.", "The same at", "routing-instances protocols bgp group neighbor bfd"},
-		"help prefix-limit-action":               {"<warn|block|restart|disable>", "Possible: warn, block, restart, disable"},
+		"help configuration bfd":                 {"protocols bgp group bfd", "Enable BFD for fast failure detection.", "Also available at", "routing-instances protocols bgp group neighbor bfd"},
+		"help prefix-limit-action":               {"<warn|block|restart|disable>", "Values: warn, block, restart, disable"},
 		"help configuration system services ssh": {"Statements", "allow-passwords", "help management \"ssh\""},
 		"help configuration protocols bgp group G neighbor 192.0.2.1 role": {"protocols bgp group neighbor role"},
-		"help configuration system name-server 192.0.2.1":                  {"Several values can be given"},
-		"help configuration system login user class":                       {"It must be set."},
+		"help configuration system name-server 192.0.2.1":                  {"Accepts several values"},
+		"help configuration system login user class":                       {"This statement is required."},
 		"help search rpki invalid":                                         {"help rpki"},
 		"help grafana":                                                     {"Picture: All routers", "AxionBgpSessionDown"},
-		"help search xyzzy":                                                {"Nothing about"},
+		"help search xyzzy":                                                {"No results for"},
 	} {
 		r.contains(r.run(line), want...)
 	}
-	r.fails("help bogus", "no page, command or statement")
-	r.fails("help bgp xyzzy", "says nothing about")
+	r.fails("help bogus", "no page, command, or statement")
+	r.fails("help bgp xyzzy", "does not mention")
 	r.fails("help search", "usage")
 	r.run("configure")
 	r.contains(r.run("help local-address"), "Source address of the session")

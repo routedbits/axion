@@ -56,7 +56,7 @@ func showStation(s *Shell, ctx context.Context, args []string) error {
 		}
 	}
 	if len(args) > 0 && len(l) == 0 {
-		return fmt.Errorf("there is no BMP station %s", args[0])
+		return fmt.Errorf("there is no BMP collector %s", args[0])
 	}
 	return s.show(l, func() {
 		if len(l) == 0 {

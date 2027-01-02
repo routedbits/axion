@@ -17,8 +17,8 @@ var Ref = []string{"policy-options", "prefix-list"}
 func Schema() []*schema.Node {
 	return []*schema.Node{{
 		Name: "policy-options", Help: "Routing policy", Children: []*schema.Node{{
-			Name: "prefix-list", Help: "Named list of prefixes", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-				{Name: "prefix", Help: "Member prefixes", Kind: schema.LeafList, Type: schema.Prefix},
+			Name: "prefix-list", Help: "Prefix list", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+				{Name: "prefix", Help: "Prefixes of the list", Kind: schema.LeafList, Type: schema.Prefix},
 			},
 		}},
 	}}

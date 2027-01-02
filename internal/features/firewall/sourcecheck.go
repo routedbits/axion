@@ -22,10 +22,10 @@ func sourceCheckSchema() *schema.Node {
 	mode := func(family, help string) *schema.Node {
 		return &schema.Node{Name: family, Help: help, Kind: schema.Leaf, Type: schema.Enum(strict, loose)}
 	}
-	return &schema.Node{Name: SourceCheck, Help: "Drop packets whose source address the routing table says cannot be right", Children: []*schema.Node{
-		{Name: "interface", Help: "Interface on which packets arrive, without its units", Kind: schema.List, Type: interfaces.NameType, Children: []*schema.Node{
-			mode("inet", "IPv4; strict: the route back leaves here, loose: there is a route"),
-			mode("inet6", "IPv6; strict: the route back leaves here, loose: there is a route"),
+	return &schema.Node{Name: SourceCheck, Help: "Source address validation against the routing table (uRPF)", Children: []*schema.Node{
+		{Name: "interface", Help: "Incoming interface, not including its units", Kind: schema.List, Type: interfaces.NameType, Children: []*schema.Node{
+			mode("inet", "IPv4 mode; strict: best route uses this interface, loose: any route exists"),
+			mode("inet6", "IPv6 mode; strict: best route uses this interface, loose: any route exists"),
 		}},
 	}}
 }

@@ -21,12 +21,12 @@ func (Feature) Name() string { return "guest-agent" }
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	flag := schema.NewFlag
-	return []*schema.Node{{Name: "system", Help: "Host settings", Children: []*schema.Node{
-		{Name: "guest-agent", Help: "Answer the host of this virtual machine, if it offers the channel of the QEMU guest agent. It can never run commands, read files or set passwords", Children: []*schema.Node{
-			flag("disable", "Do not answer at all"),
-			flag("no-addresses", "Do not tell interfaces and addresses"),
-			flag("no-shutdown", "Do not turn off or restart for the agent; the virtual power button still works"),
-			flag("no-freeze", "Do not stop writing to the disk for backups and snapshots"),
+	return []*schema.Node{{Name: "system", Help: "System settings: host name, users, and management services", Children: []*schema.Node{
+		{Name: "guest-agent", Help: "QEMU guest agent, active by default; cannot run commands, read files, or set passwords", Children: []*schema.Node{
+			flag("disable", "Disable the guest agent"),
+			flag("no-addresses", "Do not report interfaces and addresses"),
+			flag("no-shutdown", "Refuse shutdown and restart by the agent; the virtual power button still works"),
+			flag("no-freeze", "Refuse to suspend disk writes for backups and snapshots"),
 		}},
 	}}}
 }

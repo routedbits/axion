@@ -28,7 +28,7 @@ func outerSchema(packets string) []*schema.Node {
 	return []*schema.Node{
 		instance,
 		{Name: "local-address", Help: "Source address of the " + packets + ", one per address family", Kind: schema.LeafList, Type: schema.Address},
-		{Name: "local-interface", Help: "Take the source addresses from this interface, such as dum0", Kind: schema.Leaf, Type: NameType},
+		{Name: "local-interface", Help: "Interface whose address is the source address, such as dum0", Kind: schema.Leaf, Type: NameType},
 	}
 }
 

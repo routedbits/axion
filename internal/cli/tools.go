@@ -23,24 +23,24 @@ const maxHops = 30
 
 var (
 	commonOptions = options{
-		{name: "source", value: "<address>", help: "Address of this router to use"},
-		{name: "size", value: "<bytes>", help: "Size of the payload"},
-		{name: "interval", value: "<seconds>", help: "Time between probes"},
-		{name: "family", value: "<family>", help: "Address family for names", choices: []string{"inet", "inet6"}},
-		{name: "do-not-fragment", help: "Find out what fits through the path"},
+		{name: "source", value: "<address>", help: "Source address"},
+		{name: "size", value: "<bytes>", help: "Payload size in bytes"},
+		{name: "interval", value: "<seconds>", help: "Seconds between probes"},
+		{name: "family", value: "<family>", help: "Address family to use for a host name", choices: []string{"inet", "inet6"}},
+		{name: "do-not-fragment", help: "Do not allow fragmentation on the path"},
 		instanceOption,
 	}
 	pingOptions = append(options{
-		{name: "count", value: "<count>", help: "Number of probes (default: until Ctrl-C, without terminal 5)"},
-		{name: "path-mtu", help: "Find the largest packet that gets through"},
+		{name: "count", value: "<count>", help: "Number of probes (default: until Ctrl-C, or 5 without a terminal)"},
+		{name: "path-mtu", help: "Find the path MTU"},
 	}, commonOptions...)
 	traceOptions = append(options{
-		{name: "count", value: "<count>", help: "Probes per hop"},
-		{name: "hops", value: "<count>", help: "Largest distance (default: 30)"},
+		{name: "count", value: "<count>", help: "Number of probes per hop"},
+		{name: "hops", value: "<count>", help: "Maximum number of hops (default: 30)"},
 	}, commonOptions...)
 	mtrOptions = append(options{
-		{name: "paths", value: "<count>", help: "Test so many flows at once, from 2 to 32, which load balancing spreads"},
-		{name: "port", value: "<port>", help: "TCP port to test paths with (default: 443)"},
+		{name: "paths", value: "<count>", help: "Number of parallel flows, 2 to 32, to test load-balanced paths"},
+		{name: "port", value: "<port>", help: "TCP destination port, with paths (default: 443)"},
 	}, traceOptions...)
 )
 
@@ -527,9 +527,9 @@ func mtr(s *Shell, ctx context.Context, args []string) error {
 
 var trafficOptions = options{
 	{name: "count", value: "<count>", help: "Stop after this many packets"},
-	{name: "filter", value: `<"expression">`, help: `Which packets, such as "tcp port 179"`},
-	{name: "verbose", help: "More details"},
-	{name: "pcap", help: "For other programs: ssh <router> monitor traffic eth0 pcap | wireshark -k -i -"},
+	{name: "filter", value: `<"expression">`, help: `Capture filter, such as "tcp port 179"`},
+	{name: "verbose", help: "Show more details of each packet"},
+	{name: "pcap", help: "Output in pcap format, such as for: ssh <router> monitor traffic eth0 pcap | wireshark -k -i -"},
 }
 
 func monitorTraffic(s *Shell, ctx context.Context, args []string) error {

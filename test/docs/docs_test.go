@@ -75,8 +75,15 @@ var guides = map[string][]string{
 	"telemetry": {"monitoring", "sflow"},
 }
 
+// topics has the order of the manual. The one of the schema is that in which features are applied.
+var topics = []string{"system", "interfaces", "routing-options", "protocols", "policy-options", "routing-instances",
+	"firewall", "nat", "dns", "class-of-service", "telemetry"}
+
 func TestConfigurationReference(t *testing.T) {
 	_, n := all(t)
+	slices.SortStableFunc(n.Children, func(a, b *schema.Node) int {
+		return slices.Index(topics, a.Name) - slices.Index(topics, b.Name)
+	})
 	var b strings.Builder
 	b.WriteString("# Configuration reference\n\n`<...>` stands for a value, `[ ... ]` for one or more. **!** marks what must be set.\n")
 	for _, top := range n.Children {
@@ -90,6 +97,9 @@ func TestConfigurationReference(t *testing.T) {
 		}
 		if len(links) == 0 {
 			t.Errorf("no page explains %s", top.Name)
+		}
+		if !slices.Contains(topics, top.Name) {
+			t.Errorf("%s has no place in the reference", top.Name)
 		}
 		fmt.Fprintf(&b, "\n## %s\n\n%s. Explained in %s.\n\n| Statement | Meaning |\n|---|---|\n", top.Name, top.Help, strings.Join(links, ", "))
 		describe(&b, top, "", true)

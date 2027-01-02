@@ -323,7 +323,7 @@ func TestLinesOfText(t *testing.T) {
 func TestProblemTimes(t *testing.T) {
 	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC).Local()
 	d := dashboard{memory: memguard.Status{HeldUntil: at}, info: api.Info{CommitDeadline: at}}
-	want := "BGP and RPKI are stopped until 2027-01-02 03:04:05 UTC for want of memory\nthe last commit needs confirmation until 2027-01-02 03:04:05 UTC"
+	want := "BGP and RPKI are stopped until 2027-01-02 03:04:05 UTC because of insufficient memory\nthe last commit needs confirmation until 2027-01-02 03:04:05 UTC"
 	if got := strings.Join(d.problems(), "\n"); got != want {
 		t.Errorf("got:\n%s", got)
 	}

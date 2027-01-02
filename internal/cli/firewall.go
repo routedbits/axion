@@ -18,23 +18,27 @@ type scope struct{ place, name string }
 
 // scoped are the commands that show a part of the firewall.
 func scoped(data bool, run func(*Shell, context.Context, scope) error) []*command {
+	verb := "Show "
+	if !data {
+		verb = "Monitor "
+	}
 	at := func(place, help string) *command {
-		return &command{name: place, help: help, data: data, run: noArgs(func(s *Shell, ctx context.Context) error { return run(s, ctx, scope{place: place}) })}
+		return &command{name: place, help: verb + help, data: data, run: noArgs(func(s *Shell, ctx context.Context) error { return run(s, ctx, scope{place: place}) })}
 	}
 	return []*command{
-		{name: firewall.ControlPlane, help: "Protection of the router against floods, before any filter", data: data, run: noArgs(func(s *Shell, ctx context.Context) error {
+		{name: firewall.ControlPlane, help: verb + "the packets dropped by control plane protection", data: data, run: noArgs(func(s *Shell, ctx context.Context) error {
 			return run(s, ctx, scope{name: firewall.ControlPlane})
 		})},
-		{name: "filter", help: "One filter", data: data, ready: atLeast(1), complete: completeFilter, run: func(s *Shell, ctx context.Context, args []string) error {
+		{name: "filter", help: verb + "one filter", data: data, ready: atLeast(1), complete: completeFilter, run: func(s *Shell, ctx context.Context, args []string) error {
 			if len(args) != 1 {
 				return errors.New("the name of one filter is needed")
 			}
 			return run(s, ctx, scope{name: args[0]})
 		}},
-		at("forward", "Filter for packets passing through this router"),
-		at("input", "Filter for packets addressed to this router"),
-		at("output", "Filter for packets sent by this router"),
-		{name: firewall.SourceCheck, help: "What the check of source addresses has dropped, for each interface and family", data: data, run: noArgs(func(s *Shell, ctx context.Context) error {
+		at("forward", "the filter for transit packets"),
+		at("input", "the filter for packets to this router"),
+		at("output", "the filter for packets from this router"),
+		{name: firewall.SourceCheck, help: verb + "the packets dropped by source address validation", data: data, run: noArgs(func(s *Shell, ctx context.Context) error {
 			return run(s, ctx, scope{name: firewall.SourceCheck})
 		})},
 	}

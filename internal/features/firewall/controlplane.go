@@ -51,13 +51,13 @@ func controlPlaneSchema() *schema.Node {
 	rate := func(name, help string, def int) *schema.Node {
 		return &schema.Node{Name: name, Help: fmt.Sprintf("%s (default: %d)", help, def), Kind: schema.Leaf, Type: schema.Uint(1, 10000000)}
 	}
-	return &schema.Node{Name: ControlPlane, Help: "Protection of the router itself against floods", Children: []*schema.Node{
-		{Name: "disable", Help: "Turn the protection off", Kind: schema.Flag},
-		rate("arp-query-rate", "ARP requests per second that this router sends into each network for hosts it has not heard of", queryRate),
-		rate("icmp-rate", "ICMP packets per second", icmpRate),
-		rate("management-rate", "New API connections per second and source", managementRate),
+	return &schema.Node{Name: ControlPlane, Help: "Control plane protection, active by default", Children: []*schema.Node{
+		{Name: "disable", Help: "Disable the control plane protection", Kind: schema.Flag},
+		rate("arp-query-rate", "ARP requests per second for unknown hosts, for each network", queryRate),
+		rate("icmp-rate", "ICMP packets per second to this router", icmpRate),
+		rate("management-rate", "New SSH, API, and metrics connections per second and source", managementRate),
 		rate("dns-rate", "Packets per second to the DNS servers of this router", dnsRate),
-		rate("other-rate", "Packets per second that belong to no known service", otherRate),
+		rate("other-rate", "Other packets per second to this router", otherRate),
 	}}
 }
 

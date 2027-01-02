@@ -412,7 +412,7 @@ func TestInteractiveSession(t *testing.T) {
 	const eof = "\x04"
 	term := &typist{Reader: strings.NewReader(
 		"conf\t\rset sys\thost\tr9\rshow ?\rset system login user jo class super-user\r" +
-			"set system login user jo authentication plain-text-password \"why? because\"\r" +
+			"set system login user jo authentication plain-text-password \"why? sesame\"\r" +
 			"garbage\x03load merge\rsystem { name-server 192.0.2.53; }\r" + eof +
 			"commit\r" + eof + "request system reboot\ryes\rbogus\r" + eof)}
 	// Creating the first user ends the open console session.
@@ -422,7 +422,7 @@ func TestInteractiveSession(t *testing.T) {
 		t.Fatalf("err %v\n%s", err, out)
 	}
 
-	term = &typist{Reader: strings.NewReader("\rjo\rwrong password\rjo\rwhy? because\r" +
+	term = &typist{Reader: strings.NewReader("\rjo\rwrong password\rjo\rwhy? sesame\r" +
 		"show configuration system\rrequest system reboot\ryes\rrequest system poweroff\r\rbogus\r" + eof)}
 	if err := Interact(context.Background(), c, term, OpenFile); err != nil {
 		t.Fatal(err)
@@ -433,14 +433,14 @@ func TestInteractiveSession(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "because") {
+	if strings.Contains(out, "sesame") {
 		t.Error("password was echoed")
 	}
 	if len(m.Calls) == 0 || m.Calls[len(m.Calls)-1] != "reboot" {
 		t.Errorf("calls %v", m.Calls)
 	}
 
-	term = &typist{Reader: strings.NewReader("jo\rwhy? because\rexit\r")}
+	term = &typist{Reader: strings.NewReader("jo\rwhy? sesame\rexit\r")}
 	if err := Interact(context.Background(), c, term, OpenFile); err != nil {
 		t.Error(err)
 	}

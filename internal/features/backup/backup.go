@@ -31,25 +31,25 @@ func (Feature) Name() string { return "backup" }
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	leaf := schema.NewLeaf
-	url := leaf("url", "Repository, https:// or git@host:path", schema.Func("<url>", func(s string) (string, error) {
+	url := leaf("url", "Repository URL, https:// or git@host:path", schema.Func("<url>", func(s string) (string, error) {
 		_, err := backup.ParseURL(s)
 		return s, err
 	}))
 	url.Required = true
 	password := leaf("password", "Password or access token for https", schema.Text)
 	password.Secret = true
-	private := leaf("private-key", "SSH key that logs in to the server, in place of that of the router (see: load backup-key)", schema.Func("<openssh>", auth.CheckPrivateKey))
+	private := leaf("private-key", "SSH private key for the login, instead of the generated one (see: load backup-key)", schema.Func("<openssh>", auth.CheckPrivateKey))
 	private.Secret = true
-	return []*schema.Node{{Name: "system", Help: "Host name, users and management services", Children: []*schema.Node{
-		{Name: "backup", Help: "Git repository that gets each saved configuration, in a directory named like the host", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+	return []*schema.Node{{Name: "system", Help: "System settings: host name, users, and management services", Children: []*schema.Node{
+		{Name: "backup", Help: "Git repository for backups of the configuration, in a directory named after the host-name", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			url,
-			leaf("branch", "Branch, which other routers may use too (default: main)", schema.Match("<branch>", `[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9_-]+)*`)),
-			leaf("username", "User for https (default: git)", schema.Text),
+			leaf("branch", "Branch, can be shared with other routers (default: main)", schema.Match("<branch>", `[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9_-]+)*`)),
+			leaf("username", "User name for https (default: git)", schema.Text),
 			password,
 			private,
-			{Name: "host-key", Help: "Public keys by which the router knows the server for ssh, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
-			{Name: "include-secrets", Help: "Also store passwords and keys; whoever can read the repository can use them", Kind: schema.Flag},
-			{Name: "include-zones", Help: "Also store the contents of DNS zones; whoever can read the repository knows all names in them", Kind: schema.Flag},
+			{Name: "host-key", Help: "Public SSH host keys of the server, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
+			{Name: "include-secrets", Help: "Include passwords and keys, readable by anyone with access to the repository", Kind: schema.Flag},
+			{Name: "include-zones", Help: "Include the contents of DNS zones, readable by anyone with access to the repository", Kind: schema.Flag},
 			vrf.Selector(),
 		}},
 	}}}

@@ -36,20 +36,20 @@ func (Feature) Name() string { return name }
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	cost := func() *schema.Node {
-		return schema.NewLeaf("priority-cost", "What the priority loses without it. Default: all but 1", schema.Uint(1, 253))
+		return schema.NewLeaf("priority-cost", "Amount by which the priority is lowered (default: down to 1)", schema.Uint(1, 253))
 	}
 	return []*schema.Node{schema.NewContainer("protocols", "Routing protocols",
-		schema.NewContainer(name, "Share the address of a gateway with other routers, of which one has it (VRRP version 3). The routing instance is that of the interface",
-			schema.NewList("interface", "ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are", interfaces.NameType,
-				schema.NewList("group", "Number that all routers with the same address use", schema.Uint(1, 255),
-					schema.NewLeafList("virtual-address", "Shared address. With IPv6, one of them has to be link-local, such as fe80::1", schema.Address),
-					schema.NewLeaf("priority", "The router with the highest one has the address. Default: 100", schema.Uint(1, 254)),
-					schema.NewLeaf("advertise-interval", "Milliseconds between two messages, in steps of 10. Others take over after about three of them. Default: 1000", schema.Uint(100, 40000)),
-					schema.NewFlag("no-preempt", "Do not take the address from a router with a lower priority that works"),
-					schema.NewLeaf("preempt-delay", "Seconds to wait before that, for example until the routes are there. Default: 0", schema.Uint(1, 3600)),
-					schema.NewContainer("track", "Lower the priority while something is missing",
-						schema.NewList("interface", "An interface without a link", interfaces.NameType, cost()),
-						schema.NewList("route", "A route to exactly this prefix, such as 0.0.0.0/0, in the routing instance of the interface", schema.Prefix, cost()))))))}
+		schema.NewContainer(name, "VRRP version 3, in the routing instance of the interface",
+			schema.NewList("interface", "Interface of the hosts: ethN, bondN, bridgeN, l2tpN, vxlanN, or a unit", interfaces.NameType,
+				schema.NewList("group", "VRRP group number, the same on all routers of the group", schema.Uint(1, 255),
+					schema.NewLeafList("virtual-address", "Virtual address; IPv6 requires a link-local address, such as fe80::1", schema.Address),
+					schema.NewLeaf("priority", "Priority, the highest becomes active (default: 100)", schema.Uint(1, 254)),
+					schema.NewLeaf("advertise-interval", "Advertisement interval in milliseconds, in steps of 10 (default: 1000)", schema.Uint(100, 40000)),
+					schema.NewFlag("no-preempt", "Do not take over from a working router with a lower priority"),
+					schema.NewLeaf("preempt-delay", "Seconds to wait before taking over from a working router (default: 0)", schema.Uint(1, 3600)),
+					schema.NewContainer("track", "Lower the priority while an interface or route is down",
+						schema.NewList("interface", "Interface that must have a link", interfaces.NameType, cost()),
+						schema.NewList("route", "Prefix that must have a route, exact match, such as 0.0.0.0/0", schema.Prefix, cost()))))))}
 }
 
 // Groups lists what is configured, IPv4 and IPv6 apart.

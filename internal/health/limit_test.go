@@ -55,7 +55,7 @@ func TestLimits(t *testing.T) {
 	write("104857600", 90<<20, 0, 0)
 	expect("the same again", "")
 	write("104857600", 10<<20, 0, 2)
-	expect("ended", "for want of memory")
+	expect("ended", "because of insufficient memory")
 	s = &state{} // of the next process
 	expect("known already", "")
 	write("104857600", 90<<20, 0, 2)

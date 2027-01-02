@@ -24,10 +24,10 @@ const (
 
 // LockoutSchema describes the settings for sources that guess.
 func LockoutSchema() *schema.Node {
-	return &schema.Node{Name: "lockout", Help: "Refuse logins from addresses with too many failed ones, for SSH and the API", Children: []*schema.Node{
-		{Name: "attempts", Help: fmt.Sprintf("Failed logins until then (default: %d)", defaultAttempts), Kind: schema.Leaf, Type: schema.Uint(1, 1000)},
-		{Name: "minutes", Help: fmt.Sprintf("How long, after the last failed login (default: %d)", defaultMinutes), Kind: schema.Leaf, Type: schema.Uint(1, 10080)},
-		{Name: "exempt", Help: "Networks that are never locked out", Kind: schema.LeafList, Type: schema.Prefix},
+	return &schema.Node{Name: "lockout", Help: "Block addresses with too many failed logins, for SSH and the API", Children: []*schema.Node{
+		{Name: "attempts", Help: fmt.Sprintf("Number of failed logins until an address is blocked (default: %d)", defaultAttempts), Kind: schema.Leaf, Type: schema.Uint(1, 1000)},
+		{Name: "minutes", Help: fmt.Sprintf("Minutes that an address is blocked after the last failed login (default: %d)", defaultMinutes), Kind: schema.Leaf, Type: schema.Uint(1, 10080)},
+		{Name: "exempt", Help: "Networks that are never blocked", Kind: schema.LeafList, Type: schema.Prefix},
 	}}
 }
 

@@ -301,7 +301,7 @@ func (m *Monitor) Services() ([]Service, error) {
 	out := []Service{}
 	for _, s := range []Service{
 		{Name: Bird, Help: "Routing", Interrupts: "all BGP sessions"},
-		{Name: Axion, Help: "Management", Interrupts: "management; routing goes on"},
+		{Name: Axion, Help: "Management", Interrupts: "management; routing continues"},
 	} {
 		name := s.Name
 		s.PID = m.pid(name)
@@ -455,7 +455,7 @@ func (m *Monitor) limits(name string, l *Limit, s *state, log *slog.Logger) {
 	}
 	if l.Ends > s.ends {
 		s.ends = l.Ends
-		log.Error("the kernel ended a process of a service for want of memory", "service", name, "times", l.Ends, "limit_mib", l.Max>>20)
+		log.Error("the kernel terminated a process of a service because of insufficient memory", "service", name, "times", l.Ends, "limit_mib", l.Max>>20)
 		if err := os.WriteFile(file, strconv.AppendInt(nil, l.Ends, 10), 0o600); err != nil {
 			log.Warn("this will be logged again after a restart", "error", err)
 		}

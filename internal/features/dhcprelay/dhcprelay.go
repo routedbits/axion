@@ -33,13 +33,13 @@ func (Feature) Name() string { return name }
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	instance := vrf.Selector()
-	instance.Help = "Routing instance of the servers. Default: that of the interface"
+	instance.Help = "Routing instance of the servers (default: that of the interface)"
 	return []*schema.Node{schema.NewContainer("protocols", "Routing protocols",
-		schema.NewContainer(name, "Pass DHCP messages between hosts and servers on other networks",
-			schema.NewList("interface", "ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are", interfaces.NameType,
-				schema.NewLeafList("server", "Address of a DHCP server. All of them are asked, those with an IPv6 address for DHCPv6", schema.Address),
+		schema.NewContainer(name, "DHCP relay for servers in other networks",
+			schema.NewList("interface", "Interface of the hosts: ethN, bondN, bridgeN, l2tpN, vxlanN, or a unit", interfaces.NameType,
+				schema.NewLeafList("server", "Address of a DHCP server, IPv6 for DHCPv6; requests are sent to all servers", schema.Address),
 				instance,
-				schema.NewLeafList("local-address", "Address of this router that servers answer to, one per family. Default: that of the interface", schema.Address))))}
+				schema.NewLeafList("local-address", "Relay address, one per address family (default: that of the interface)", schema.Address))))}
 }
 
 func relays(c *config.Node) []*config.Node { return c.Get("protocols", name).Entries("interface") }

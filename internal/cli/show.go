@@ -114,12 +114,12 @@ func completeNeighbor(s *Shell, ctx context.Context, _ []string) (out []config.C
 	for _, b := range l {
 		out = append(out, config.Candidate{Word: b.Neighbor, Help: strings.TrimSpace(fmt.Sprintf("AS%d %s", b.PeerAS, b.Description))})
 	}
-	return append(out, config.Candidate{Word: "<address>", Help: "Address of the neighbor"})
+	return append(out, config.Candidate{Word: "<address>", Help: "Neighbor address"})
 }
 
 var (
 	bgpOptions      = options{instanceOption}
-	neighborOptions = options{{name: "detail", help: "Everything that is known about the session"}, instanceOption}
+	neighborOptions = options{{name: "detail", help: "Show all details of the session"}, instanceOption}
 )
 
 func showBGP(s *Shell, ctx context.Context, args []string) error {
@@ -211,9 +211,9 @@ func showNeighbor(s *Shell, ctx context.Context, args []string) error {
 
 // neighborViews are the routes of a neighbor, by the word after its address.
 var neighborViews = options{
-	{name: "routes", help: "Routes from it in the routing table, after the import policy"},
-	{name: "received-routes", help: "Routes as it sent them, before the import policy (needs keep-filtered)"},
-	{name: "advertised-routes", help: "Routes that are sent to it"},
+	{name: "routes", help: "Show routes from the neighbor, after the import policy"},
+	{name: "received-routes", help: "Show routes as received, before the import policy, requires keep-filtered"},
+	{name: "advertised-routes", help: "Show routes advertised to the neighbor"},
 }
 
 func neighborView(args []string) (view string, ok bool) {
@@ -386,7 +386,7 @@ func (s *Shell) familyDetail(f *bird.Family) {
 	}))
 }
 
-var clearOptions = options{{name: "soft", help: "Keep the session and only exchange the routes again"}, instanceOption}
+var clearOptions = options{{name: "soft", help: "Refresh the routes without restarting the session"}, instanceOption}
 
 func clearBGP(s *Shell, ctx context.Context, args []string) error {
 	o, neighbor, err := clearOptions.parse(args, 1)
@@ -405,34 +405,34 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 
 // anyRoute are options for routes of all protocols, behind those for the family.
 var anyRoute = options{
-	{name: "detail", help: "Everything that is known about each route"},
-	{name: "active", help: "Only routes that are used, the best of each prefix"},
+	{name: "detail", help: "Show all attributes of each route"},
+	{name: "active", help: "Only active routes, the best path of each prefix"},
 	instanceOption,
-	{name: "after", value: "<prefix>", help: "Continue behind this prefix"},
-	{name: "orlonger", help: "Also the routes inside of the prefix"},
-	{name: "count", help: "Only the number of routes"},
+	{name: "after", value: "<prefix>", help: "Continue after this prefix"},
+	{name: "orlonger", help: "Include more specific routes"},
+	{name: "count", help: "Show only the number of routes"},
 }
 
 // bgpFilters are for what only BGP has.
 var bgpFilters = options{
-	{name: "origin-as", value: "<as>", help: "Last AS in the path, which announces the route"},
+	{name: "origin-as", value: "<as>", help: "Last AS in the path, the origin of the route"},
 	{name: "through-as", value: "<as>", help: "Any AS in the path"},
 	{name: "neighbor-as", value: "<as>", help: "First AS in the path"},
-	{name: "as-path", value: "<expression>", help: `Regular expression of whole AS numbers, such as "174 .* 13335$"`},
-	{name: "as-path-length", value: "<number[-number]>", help: "Number of AS in the path"},
-	{name: "community", value: "<community>", help: "Standard, large or extended community, * at the end matches any value"},
-	{name: "rpki", value: "<state>", choices: []string{"valid", "invalid", "unknown"}, help: "Result of origin validation"},
+	{name: "as-path", value: "<expression>", help: `Regular expression of AS numbers, such as "64500 .* 64510$"`},
+	{name: "as-path-length", value: "<number[-number]>", help: "Number of AS numbers in the path, or a range"},
+	{name: "community", value: "<community>", help: "Standard, large, or extended community; * at the end matches any value"},
+	{name: "rpki", value: "<state>", choices: []string{"valid", "invalid", "unknown"}, help: "RPKI origin validation state"},
 }
 
 var (
-	routeOptions = slices.Concat(options{{name: bird.Inet, help: "IPv4, which is the default"}, {name: bird.Inet6, help: "IPv6"},
+	routeOptions = slices.Concat(options{{name: bird.Inet, help: "IPv4 (default)"}, {name: bird.Inet6, help: "IPv6"},
 		{name: "neighbor", value: "<address>", help: "Routes from a BGP neighbor", dynamic: completeNeighbor}}, anyRoute)
 	bgpRouteOptions = slices.Concat(routeOptions, bgpFilters)
 	// neighborRouteOptions are for a command that has the neighbor already.
 	neighborRouteOptions = slices.Concat(options{{name: bird.Inet, help: "Only IPv4"}, {name: bird.Inet6, help: "Only IPv6"}}, anyRoute, bgpFilters)
 )
 
-var completeRoute = hint("<address|prefix|name>", "Best match for an address or for those of a name, or an exact prefix")
+var completeRoute = hint("<address|prefix|name>", "Address or host name for the longest match, or an exact prefix")
 
 func showRoute(view, protocol string, known options) func(*Shell, context.Context, []string) error {
 	return func(s *Shell, ctx context.Context, args []string) error {
@@ -721,7 +721,7 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	})
 }
 
-var hostOptions = options{{name: "interface", value: "<interface>", help: "Only on this interface, or all of it without an address", dynamic: completeInterfaceName}, instanceOption}
+var hostOptions = options{{name: "interface", value: "<interface>", help: "Interface of the entries", dynamic: completeInterfaceName}, instanceOption}
 
 func clearNeighbors(s *Shell, ctx context.Context, args []string) error {
 	o, l, err := hostOptions.parse(args, 1)
@@ -1139,16 +1139,16 @@ func showPluggables(s *Shell, ctx context.Context, name string) error {
 
 var logOptions = options{
 	{name: "last", value: "<count>", help: "Number of messages (default: 200)"},
-	{name: "source", value: "<source>", help: "Only messages from kernel, firewall, bird, axion, ...",
+	{name: "source", value: "<source>", help: "Source of the messages: kernel, firewall, bird, axion, ...",
 		dynamic: func(*Shell, context.Context, []string) (out []config.Candidate) {
-			for _, x := range [][2]string{{logs.Kernel, "Kernel"}, {logs.Firewall, "Packets logged by the firewall"}, {logs.Bird, "Routing daemon"}, {logs.Axion, "Management daemon"}, {"<source>", "Another program"}} {
+			for _, x := range [][2]string{{logs.Kernel, "Kernel"}, {logs.Firewall, "Packets logged by firewall filters"}, {logs.Bird, "Routing daemon"}, {logs.Axion, "Management daemon"}, {"<source>", "Other program"}} {
 				out = append(out, config.Candidate{Word: x[0], Help: x[1]})
 			}
 			return out
 		}},
-	{name: "level", value: "<level>", help: "This level and more severe ones", choices: logs.LevelNames},
-	{name: "since", value: "<duration|time>", help: "Such as 10m or 2026-01-31T12:00:00Z"},
-	{name: "match", value: "<pattern>", help: "Regular expression"},
+	{name: "level", value: "<level>", help: "Minimum severity", choices: logs.LevelNames},
+	{name: "since", value: "<duration|time>", help: "Duration or time, such as 10m or 2026-01-31T12:00:00Z"},
+	{name: "match", value: "<pattern>", help: "Regular expression to match"},
 }
 
 func logQuery(args []string, def string) (url.Values, error) {

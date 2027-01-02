@@ -54,18 +54,18 @@ func (*Feature) Name() string { return "sflow" }
 func (*Feature) Schema() []*schema.Node {
 	address := schema.NewLeaf("address", "IPv4 or IPv6 address of the collector", schema.Address)
 	address.Required = true
-	return []*schema.Node{schema.NewContainer("telemetry", "Logs and metrics",
-		schema.NewContainer("sflow", "Who uses the bandwidth: samples of the traffic for collectors, with sFlow version 5. They are not encrypted",
-			schema.NewList("collector", "Receives the samples", schema.Name,
+	return []*schema.Node{schema.NewContainer("telemetry", "Logging, metrics, and sFlow",
+		schema.NewContainer("sflow", "sFlow version 5 traffic samples, sent unencrypted",
+			schema.NewList("collector", "sFlow collector", schema.Name,
 				address,
 				schema.NewLeaf("port", fmt.Sprintf("UDP port (default: %d)", defaultPort), schema.Uint(1, 65535)),
 				vrf.Selector()),
-			schema.NewList("interface", "Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances", interfaces.NameType,
-				schema.NewLeaf("direction", "Which packets: those that arrive, those that leave, or both (default)", schema.Enum("incoming", "outgoing", "both")),
-				schema.NewLeaf("sample-rate", "One of how many packets. Default: that of sflow", rates)),
-			schema.NewLeaf("sample-rate", fmt.Sprintf("One of how many packets (default: %d)", defaultRate), rates),
-			schema.NewLeaf("counter-interval", fmt.Sprintf("Seconds between the counters of the interfaces (default: %d)", defaultInterval), schema.Uint(5, 3600)),
-			schema.NewLeaf("agent-address", "Address by which collectors know this router (default: that of the first connection to a collector)", schema.Address)))}
+			schema.NewList("interface", "Interface to sample, for IPv4, IPv6, and all routing instances", interfaces.NameType,
+				schema.NewLeaf("direction", "Direction of the sampled packets (default: both)", schema.Enum("incoming", "outgoing", "both")),
+				schema.NewLeaf("sample-rate", "Sample one of this many packets (default: that of sflow)", rates)),
+			schema.NewLeaf("sample-rate", fmt.Sprintf("Sample one of this many packets (default: %d)", defaultRate), rates),
+			schema.NewLeaf("counter-interval", fmt.Sprintf("Seconds between interface counter samples (default: %d)", defaultInterval), schema.Uint(5, 3600)),
+			schema.NewLeaf("agent-address", "Address that identifies this router (default: source address of the first collector connection)", schema.Address)))}
 }
 
 // Validate implements engine.Feature.

@@ -8070,7 +8070,7 @@
         },
         {
           "type": "timeseries",
-          "title": "Nothing could run for want of memory",
+          "title": "Stalled by insufficient memory",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"

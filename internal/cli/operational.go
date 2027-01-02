@@ -37,178 +37,178 @@ var operationalCommands []*command
 
 func init() { // breaks the initialization cycle between commands and Shell
 	operationalCommands = []*command{
-		{name: "show", help: "Show information", sub: []*command{
-			{name: "bgp", help: "BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(nil), sub: []*command{
-				{name: "summary", help: "All sessions, and totals", run: showBGPSummary, data: true, options: bgpOptions, complete: bgpOptions.completer(nil)},
-				{name: "neighbor", help: "Session with one neighbor, or with all of them", run: showNeighbor, data: true, options: neighborOptions, complete: completeShowNeighbor},
+		{name: "show", help: "Show the state of the router", sub: []*command{
+			{name: "bgp", help: "Show BGP sessions", run: showBGP, data: true, options: bgpOptions, complete: bgpOptions.completer(nil), sub: []*command{
+				{name: "summary", help: "Show all sessions and totals", run: showBGPSummary, data: true, options: bgpOptions, complete: bgpOptions.completer(nil)},
+				{name: "neighbor", help: "Show the details of one or all neighbors", run: showNeighbor, data: true, options: neighborOptions, complete: completeShowNeighbor},
 			}},
-			{name: "configuration", help: "Active configuration", run: showConfiguration,
+			{name: "configuration", help: "Show the active configuration", run: showConfiguration,
 				complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 					return s.completePath(ctx, nil, args)
 				}},
-			{name: "bmp", help: "Connections to BMP collectors", run: noArgs(showBMP), data: true, sub: []*command{
-				{name: "station", help: "Connection to one collector, or to all of them: addresses, amount of data, errors", run: showStation, data: true, complete: completeStation},
+			{name: "bmp", help: "Show connections to BMP collectors", run: noArgs(showBMP), data: true, sub: []*command{
+				{name: "station", help: "Show the details of one or all collectors", run: showStation, data: true, complete: completeStation},
 			}},
-			{name: "rpki", help: "Connections to RPKI caches", run: noArgs(showRPKI), data: true, sub: []*command{
-				{name: "prefixes", help: "Which AS may announce which prefixes, or only what counts for one address or prefix", run: showOrigins, data: true, options: originOptions, complete: originOptions.completer(completeOrigin)},
-				{name: "server", help: "Connection to one cache, or to all of them: timers, protocol, amount of data", run: showCache, data: true, complete: completeCache},
+			{name: "rpki", help: "Show connections to RPKI servers", run: noArgs(showRPKI), data: true, sub: []*command{
+				{name: "prefixes", help: "Show RPKI entries, for all prefixes or those that cover an address or prefix", run: showOrigins, data: true, options: originOptions, complete: originOptions.completer(completeOrigin)},
+				{name: "server", help: "Show the details of one or all RPKI servers", run: showCache, data: true, complete: completeCache},
 			}},
-			{name: "dhcp", help: "Addresses from DHCP servers", run: noArgs(showDHCP), data: true, sub: []*command{
-				{name: "relay", help: "Messages passed between hosts and DHCP servers", run: noArgs(showDHCPRelay), data: true},
+			{name: "dhcp", help: "Show DHCP client leases", run: noArgs(showDHCP), data: true, sub: []*command{
+				{name: "relay", help: "Show the DHCP relay and its counters", run: noArgs(showDHCPRelay), data: true},
 			}},
-			{name: "dns", help: "DNS servers and their zones", run: noArgs(showDNS), data: true, sub: []*command{
-				{name: "contents", help: "Contents of a zone, as somebody has sent them", run: showZone, ready: atLeast(2), data: true, options: versionOptions, complete: completeVersion},
-				{name: "history", help: "Versions of the contents of a zone", run: showZoneHistory, ready: atLeast(2), data: true, complete: completeZone(false)},
-				{name: "zone", help: "State of a zone, its last problem, and what was changed here", run: showZoneDetails, ready: atLeast(2), data: true, complete: completeZone(false)},
-				{name: "keys", help: "Keys that sign zones, and the DS records for the zones above", run: noArgs(showDNSKeys), data: true},
+			{name: "dns", help: "Show DNS servers and their zones", run: noArgs(showDNS), data: true, sub: []*command{
+				{name: "contents", help: "Show the contents of a zone as they were loaded", run: showZone, ready: atLeast(2), data: true, options: versionOptions, complete: completeVersion},
+				{name: "history", help: "Show the stored versions of a zone", run: showZoneHistory, ready: atLeast(2), data: true, complete: completeZone(false)},
+				{name: "zone", help: "Show the details of a zone: state, last error, local changes", run: showZoneDetails, ready: atLeast(2), data: true, complete: completeZone(false)},
+				{name: "keys", help: "Show DNSSEC keys, and the DS records for the parent zones", run: noArgs(showDNSKeys), data: true},
 			}},
-			{name: "firewall", help: "Filters: what each term does, and how many packets it has matched", run: noArgs(func(s *Shell, ctx context.Context) error { return showFirewall(s, ctx, scope{}) }), data: true,
-				sub: append(scoped(true, showFirewall), &command{name: "rules", help: "Rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))})},
-			{name: "instances", help: "Routing instances (VRF)", run: noArgs(showInstances), data: true},
-			{name: "interfaces", help: "Interface state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
-				{name: "addresses", help: "Addresses of all interfaces", run: noArgs(showAddresses), data: true},
+			{name: "firewall", help: "Show firewall filters with packets and bytes per term", run: noArgs(func(s *Shell, ctx context.Context) error { return showFirewall(s, ctx, scope{}) }), data: true,
+				sub: append(scoped(true, showFirewall), &command{name: "rules", help: "Show the nftables rules in the kernel", run: noArgs(showText("/v1/firewall/rules"))})},
+			{name: "instances", help: "Show routing instances (VRF)", run: noArgs(showInstances), data: true},
+			{name: "interfaces", help: "Show interfaces and their state", run: showInterfaces, data: true, complete: completeInterface, sub: []*command{
+				{name: "addresses", help: "Show the addresses of all interfaces", run: noArgs(showAddresses), data: true},
 				{name: offload, help: offloadHelp, run: noArgs(func(s *Shell, ctx context.Context) error { return showOffload(s, ctx, "") }), data: true},
-				{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
-				{name: pluggables, help: "Modules in all interfaces, one line each: state, type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
+				{name: "router-advertisement", help: "Show interfaces with router advertisements", run: noArgs(showAdvertisements), data: true},
+				{name: pluggables, help: "Show pluggable modules: state, type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
 			}},
-			{name: "maintenance", help: "What is out of service for maintenance, and how much is still in use", run: noArgs(showMaintenance), data: true},
-			{name: "lldp", help: "What the other ends of cables say about themselves", sub: []*command{
-				{name: "neighbors", help: "Who is connected where", run: noArgs(showLLDP(false)), data: true, sub: []*command{
-					{name: "detail", help: "Also descriptions and addresses", run: noArgs(showLLDP(true)), data: true},
+			{name: "maintenance", help: "Show active maintenance and the remaining traffic", run: noArgs(showMaintenance), data: true},
+			{name: "lldp", help: "Show LLDP information", sub: []*command{
+				{name: "neighbors", help: "Show LLDP neighbors", run: noArgs(showLLDP(false)), data: true, sub: []*command{
+					{name: "detail", help: "Show LLDP neighbors with descriptions and addresses", run: noArgs(showLLDP(true)), data: true},
 				}},
 			}},
-			{name: "log", help: "Messages of the kernel, BIRD and the system", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
-			{name: "mac-addresses", help: "Hosts behind members of bridges and ends of VXLAN, or only an interface or address", run: showMACs, data: true, complete: completeInterface},
-			{name: "metrics", help: "State as Prometheus metrics", run: noArgs(showText("/v1/metrics"))},
-			{name: "nat", help: "Rules that translate addresses", run: noArgs(showNAT), data: true, sub: []*command{
-				{name: "translations", help: "Active translations, or only those with an address or prefix", run: showTranslations, data: true, complete: hint("<address|prefix>", "Address before or after the translation")},
+			{name: "log", help: "Show log messages", run: showLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
+			{name: "mac-addresses", help: "Show the MAC address table of bridges and VXLAN", run: showMACs, data: true, complete: completeInterface},
+			{name: "metrics", help: "Show all metrics in the Prometheus format", run: noArgs(showText("/v1/metrics"))},
+			{name: "nat", help: "Show NAT rules and their connections", run: noArgs(showNAT), data: true, sub: []*command{
+				{name: "translations", help: "Show active translations, for all addresses or an address or prefix", run: showTranslations, data: true, complete: hint("<address|prefix>", "Address before or after translation")},
 			}},
-			{name: "neighbors", help: "Hosts on connected networks (ARP, ND)", run: noArgs(showNeighbors), data: true},
-			{name: "route", help: "Routing table", run: showRoute("", "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
-				{name: "advertised", help: "Routes that are sent to a neighbor", run: showRoute(bird.Advertised, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
-				{name: "bgp", help: "Routes from BGP, also by AS path, community and RPKI state", run: showRoute("", bird.BGP, bgpRouteOptions), data: true, options: bgpRouteOptions, complete: bgpRouteOptions.completer(completeRoute)},
-				{name: "checks", help: "Whether the gateways of static routes answer", run: noArgs(showGateways), data: true},
-				{name: "filtered", help: "Routes that an import policy has rejected (needs keep-filtered)", run: showRoute(bird.Filtered, "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
-				{name: "received", help: "Routes as a neighbor sent them, before any policy (needs keep-filtered)", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
-				{name: "summary", help: "Size of the routing tables", run: noArgs(showRouteSummary), data: true},
+			{name: "neighbors", help: "Show the neighbor table (ARP, ND)", run: noArgs(showNeighbors), data: true},
+			{name: "route", help: "Show the routing table", run: showRoute("", "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
+				{name: "advertised", help: "Show routes advertised to a neighbor", run: showRoute(bird.Advertised, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "bgp", help: "Show BGP routes, by AS path, community, or RPKI state", run: showRoute("", bird.BGP, bgpRouteOptions), data: true, options: bgpRouteOptions, complete: bgpRouteOptions.completer(completeRoute)},
+				{name: "checks", help: "Show gateway checks of static routes", run: noArgs(showGateways), data: true},
+				{name: "filtered", help: "Show routes rejected by the import policy, requires keep-filtered", run: showRoute(bird.Filtered, "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "received", help: "Show routes as received, before the import policy, requires keep-filtered", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "summary", help: "Show the size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
-			{name: "speed-test", help: "Server against which others measure their throughput, and the last tests", run: noArgs(showSpeedTest), data: true},
-			{name: "sflow", help: "Samples of the traffic for collectors", run: noArgs(showSFlow), data: true},
-			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
+			{name: "speed-test", help: "Show the throughput test server and the last tests", run: noArgs(showSpeedTest), data: true},
+			{name: "sflow", help: "Show sFlow samples and collectors", run: noArgs(showSFlow), data: true},
+			{name: "system", help: "Show system information", run: noArgs(showSystem), data: true, sub: []*command{
 				showCertificates(),
 				showAuthorities(),
 				showBackup(),
 				showDynamicDNS(),
-				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
-				{name: "configuration-lock", help: "Who has locked the configuration", run: noArgs(showLock), data: true},
-				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
-				{name: "rollback", help: "What would change with an earlier configuration, or between two", run: showRollback, data: true, complete: completeRollback},
-				{name: "clock", help: "Time, and how well it follows the NTP servers", run: noArgs(showClock), data: true},
-				{name: "guest-agent", help: "What the host of this virtual machine may do, and has asked for", run: noArgs(showGuest), data: true},
-				{name: "cpu", help: "What the processors do, each of them, now and over the last minutes", run: noArgs(showCPU), data: true},
-				{name: "processes", help: "All processes, the busiest first", run: noArgs(showProcesses), data: true},
-				{name: "memory", help: "Memory, and what was done to protect it", run: noArgs(showMemory), data: true},
-				{name: "packages", help: "Software in the image: versions and licenses", run: noArgs(showPackages), data: true},
-				{name: "services", help: "Processes and parts of the management daemon, and their health; one of them with its log", run: showServices, data: true, complete: completeService},
-				{name: "hardware", help: "Manufacturer, model, firmware, processor and network cards; serial numbers for operators", run: noArgs(showHardware), data: true},
-				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
-				{name: "version", help: "Version of axion and its main parts", run: noArgs(showVersion), data: true},
+				{name: "commit", help: "Show the commit history, or the changes of one commit", run: showCommits, data: true, complete: completeCommits},
+				{name: "configuration-lock", help: "Show who has locked the configuration", run: noArgs(showLock), data: true},
+				{name: "lockout", help: "Show failed logins and blocked addresses", run: noArgs(showLockouts), data: true},
+				{name: "rollback", help: "Compare with an earlier configuration, or compare two", run: showRollback, data: true, complete: completeRollback},
+				{name: "clock", help: "Show the time and the NTP servers", run: noArgs(showClock), data: true},
+				{name: "guest-agent", help: "Show the permissions and requests of the hypervisor", run: noArgs(showGuest), data: true},
+				{name: "cpu", help: "Show CPU usage per processor, now and over the last minutes", run: noArgs(showCPU), data: true},
+				{name: "processes", help: "Show all processes, sorted by CPU usage", run: noArgs(showProcesses), data: true},
+				{name: "memory", help: "Show memory usage and memory protection", run: noArgs(showMemory), data: true},
+				{name: "packages", help: "Show software in the image, with versions and licenses", run: noArgs(showPackages), data: true},
+				{name: "services", help: "Show services and their health, or the details of one", run: showServices, data: true, complete: completeService},
+				{name: "hardware", help: "Show hardware: model, firmware, processor, network cards; serial numbers require class operator", run: noArgs(showHardware), data: true},
+				{name: "disks", help: "Show disks for the installation", run: noArgs(showDisks), data: true},
+				{name: "version", help: "Show the versions of axion, BIRD, and the kernel", run: noArgs(showVersion), data: true},
 				showSoftware(),
 			}},
-			{name: "users", help: "Who is logged in, and from where", run: noArgs(showUsers), data: true},
-			{name: "vrrp", help: "Addresses that this router shares with others, and who has them", run: noArgs(showVRRP(false)), data: true, sub: []*command{
-				{name: "detail", help: "Also priorities, and why the state has changed", run: noArgs(showVRRP(true)), data: true},
+			{name: "users", help: "Show logged-in users", run: noArgs(showUsers), data: true},
+			{name: "vrrp", help: "Show VRRP groups and the active routers", run: noArgs(showVRRP(false)), data: true, sub: []*command{
+				{name: "detail", help: "Show VRRP groups with priorities and the reason for the last change", run: noArgs(showVRRP(true)), data: true},
 			}},
 			showWireGuard(),
 		}},
-		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{
-			{name: "bgp", help: "Sessions and update rates", run: noArgs(monitorBGP)},
-			{name: "firewall", help: "Packet rates of the terms", run: noArgs(func(s *Shell, ctx context.Context) error { return monitorFirewall(s, ctx, scope{}) }), sub: scoped(false, monitorFirewall)},
-			{name: "interfaces", help: "Bandwidth", run: monitorInterfaces, complete: completeCard},
-			{name: "log", help: "Messages as they arrive", run: monitorLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
-			{name: "traffic", help: "Packets on an interface (tcpdump)", run: monitorTraffic, ready: atLeast(1), options: trafficOptions, complete: trafficOptions.after(completeCard)},
+		{name: "monitor", help: "Monitor the router in real time", run: noArgs(monitorAll), sub: []*command{
+			{name: "bgp", help: "Monitor BGP sessions and update rates", run: noArgs(monitorBGP)},
+			{name: "firewall", help: "Monitor the packet rates of filter terms", run: noArgs(func(s *Shell, ctx context.Context) error { return monitorFirewall(s, ctx, scope{}) }), sub: scoped(false, monitorFirewall)},
+			{name: "interfaces", help: "Monitor the bandwidth of interfaces", run: monitorInterfaces, complete: completeCard},
+			{name: "log", help: "Show log messages as they arrive", run: monitorLog, data: true, options: logOptions, complete: logOptions.completer(nil)},
+			{name: "traffic", help: "Capture packets on an interface", run: monitorTraffic, ready: atLeast(1), options: trafficOptions, complete: trafficOptions.after(completeCard)},
 		}},
-		{name: "ping", help: "Check whether a host answers", run: ping, ready: atLeast(1), data: true, options: pingOptions, complete: pingOptions.after(hint("<host>", "Name or address"))},
-		{name: "traceroute", help: "Show the path to a host", run: traceroute, ready: atLeast(1), data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
-		{name: "mtr", help: "Watch the path to a host", run: mtr, ready: atLeast(1), data: true, options: mtrOptions, complete: mtrOptions.after(hint("<host>", "Name or address"))},
-		{name: "clear", help: "Reset something", sub: []*command{
-			{name: "bgp", help: "BGP sessions", sub: []*command{
-				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, ready: atLeast(1), options: clearOptions, complete: clearOptions.after(completeNeighbor)},
+		{name: "ping", help: "Send echo requests to a host", run: ping, ready: atLeast(1), data: true, options: pingOptions, complete: pingOptions.after(hint("<host>", "Host name or address"))},
+		{name: "traceroute", help: "Show the path to a host", run: traceroute, ready: atLeast(1), data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Host name or address"))},
+		{name: "mtr", help: "Monitor the path to a host, with loss and delay per hop", run: mtr, ready: atLeast(1), data: true, options: mtrOptions, complete: mtrOptions.after(hint("<host>", "Host name or address"))},
+		{name: "clear", help: "Clear state or reset connections", sub: []*command{
+			{name: "bgp", help: "Restart BGP sessions", sub: []*command{
+				{name: "neighbor", help: "Restart a BGP session", run: clearBGP, ready: atLeast(1), options: clearOptions, complete: clearOptions.after(completeNeighbor)},
 			}},
-			{name: "bmp", help: "Connections to BMP collectors", sub: []*command{
-				{name: "station", help: "Connect to a collector anew and send it all routes again", run: clearStation, ready: atLeast(1), complete: completeStation},
+			{name: "bmp", help: "Reset connections to BMP collectors", sub: []*command{
+				{name: "station", help: "Reconnect to a BMP collector and send all routes again", run: clearStation, ready: atLeast(1), complete: completeStation},
 			}},
-			{name: "neighbors", help: "Forget hosts on connected networks (ARP, ND), until they are needed again", run: clearNeighbors, ready: atLeast(1), options: hostOptions, complete: hostOptions.completer(completeHost)},
-			{name: "rpki", help: "Connections to RPKI caches", sub: []*command{
-				{name: "server", help: "Connect to a cache anew and load its data again", run: clearCache, ready: atLeast(1), complete: completeCache},
+			{name: "neighbors", help: "Delete an entry of the neighbor table (ARP, ND), or all of an interface", run: clearNeighbors, ready: atLeast(1), options: hostOptions, complete: hostOptions.completer(completeHost)},
+			{name: "rpki", help: "Reset connections to RPKI servers", sub: []*command{
+				{name: "server", help: "Reconnect to an RPKI server and load its data again", run: clearCache, ready: atLeast(1), complete: completeCache},
 			}},
-			{name: "system", help: "System state", sub: []*command{
-				{name: "configuration-lock", help: "Let others change the configuration again, whoever has locked it", run: noArgs(clearLock)},
-				{name: "lockout", help: "Let an address log in again, or all without one", run: clearLockout, complete: completeLockout},
+			{name: "system", help: "Clear system state", sub: []*command{
+				{name: "configuration-lock", help: "Release the configuration lock of any user", run: noArgs(clearLock)},
+				{name: "lockout", help: "Unblock an address after failed logins, or all addresses", run: clearLockout, complete: completeLockout},
 			}},
 		}},
 		{name: "configure", help: "Enter configuration mode", run: noArgs(runConfigure), sub: []*command{
-			{name: "exclusive", help: "Lock the configuration, so that nobody else can change it meanwhile", run: noArgs(runExclusive)},
+			{name: "exclusive", help: "Enter configuration mode and lock the configuration", run: noArgs(runExclusive)},
 		}},
 		{name: "request", help: "Perform an action", sub: []*command{
 			{name: "api-token", help: "Generate an API token", run: noArgs(requestToken), data: true},
-			{name: "dns", help: "Contents of zones", sub: []*command{
-				{name: "load", help: "Replace the contents of a zone, from the terminal", run: loadZone, ready: atLeast(2), complete: completeZone(false)},
-				{name: "rollback", help: "Return to earlier contents of a zone, the previous ones without a version", run: rollbackZone, ready: atLeast(2), complete: completeZone(false)},
-				{name: "record", help: "Change single records until somebody sends the whole zone again", sub: []*command{
-					{name: "set", help: "Replace all records with this name and type by one", run: changeRecords(dns.SetRecords), ready: atLeast(5), complete: completeRecord},
-					{name: "add", help: "Add a record to those with this name and type", run: changeRecords(dns.AddRecords), ready: atLeast(5), complete: completeRecord},
+			{name: "dns", help: "Manage the contents of DNS zones", sub: []*command{
+				{name: "load", help: "Replace the contents of a zone from the terminal", run: loadZone, ready: atLeast(2), complete: completeZone(false)},
+				{name: "rollback", help: "Restore an earlier version of a zone (default: the previous one)", run: rollbackZone, ready: atLeast(2), complete: completeZone(false)},
+				{name: "record", help: "Change single records, until the whole zone is loaded again", sub: []*command{
+					{name: "set", help: "Replace all records with this name and type", run: changeRecords(dns.SetRecords), ready: atLeast(5), complete: completeRecord},
+					{name: "add", help: "Add a record, and keep others with this name and type", run: changeRecords(dns.AddRecords), ready: atLeast(5), complete: completeRecord},
 					{name: "delete", help: "Delete all records with this name and type", run: changeRecords(dns.DeleteRecords), ready: atLeast(4), complete: completeRecord},
 				}},
-				{name: "delete", help: "Forget the contents of a zone that is not configured", run: deleteZone, ready: atLeast(2), complete: completeZone(true)},
+				{name: "delete", help: "Delete the contents of a zone that is not configured", run: deleteZone, ready: atLeast(2), complete: completeZone(true)},
 			}},
-			{name: "maintenance", help: "Take the router, a BGP neighbor or an interface out of service and back", sub: []*command{
-				{name: "start", help: "Move traffic away while all sessions stay up; again for another text or end", run: maintain("start", startOptions), options: startOptions, complete: startOptions.completer(nil)},
-				{name: "shutdown", help: "Close the sessions of what is in maintenance", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
-				{name: "stop", help: "Return to service", run: maintain("stop", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
+			{name: "maintenance", help: "Control maintenance mode of the router, a BGP neighbor, or an interface", sub: []*command{
+				{name: "start", help: "Move traffic away without closing sessions; run again to change the text or time limit", run: maintain("start", startOptions), options: startOptions, complete: startOptions.completer(nil)},
+				{name: "shutdown", help: "Close the BGP sessions that are in maintenance mode", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
+				{name: "stop", help: "End maintenance mode and return to service", run: maintain("stop", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
 			}},
-			{name: "speed-test", help: "Measure the throughput to a host that runs an iperf3 server", run: speedTest, ready: atLeast(1), data: true, options: speedOptions, complete: speedOptions.after(hint("<host>", "Name or address"))},
-			{name: "system", help: "System actions", sub: []*command{
-				{name: "backup", help: "Manage copies of the configuration", sub: []*command{
-					{name: "push", help: "Push to a git repository now", run: pushBackup, ready: atLeast(1), complete: completeBackup},
+			{name: "speed-test", help: "Measure the throughput to an iperf3 server", run: speedTest, ready: atLeast(1), data: true, options: speedOptions, complete: speedOptions.after(hint("<host>", "Host name or address"))},
+			{name: "system", help: "Perform a system action", sub: []*command{
+				{name: "backup", help: "Manage git backups of the configuration", sub: []*command{
+					{name: "push", help: "Push the configuration to a git repository now", run: pushBackup, ready: atLeast(1), complete: completeBackup},
 				}},
-				{name: "dynamic-dns", help: "Manage names in DNS that follow the addresses of this router", sub: []*command{
-					{name: "update", help: "Compare a name with its provider now", run: updateDynamicDNS, ready: atLeast(1), complete: completeDynamicDNS},
+				{name: "dynamic-dns", help: "Manage dynamic DNS names", sub: []*command{
+					{name: "update", help: "Update a dynamic DNS name now", run: updateDynamicDNS, ready: atLeast(1), complete: completeDynamicDNS},
 				}},
 				{name: "certificate", help: "Manage certificates", sub: []*command{
-					{name: "renew", help: "Obtain a certificate now", run: renewCertificate, ready: atLeast(1), complete: completeCertificate},
+					{name: "renew", help: "Renew an ACME certificate now", run: renewCertificate, ready: atLeast(1), complete: completeCertificate},
 				}},
 				{name: "install", help: "Install the system to a disk", run: requestInstall, ready: atLeast(1), complete: completeDisk},
-				{name: "logout", help: "End logins of others", sub: []*command{
-					{name: "session", help: "One login, by its ID in: show users", run: logoutSession, ready: atLeast(1), complete: completeLogin(false)},
-					{name: "user", help: "All logins of a user, but not your own one", run: logoutUser, ready: atLeast(1), complete: completeLogin(true)},
+				{name: "logout", help: "End sessions of other users", sub: []*command{
+					{name: "session", help: "End one session, by its ID in: show users", run: logoutSession, ready: atLeast(1), complete: completeLogin(false)},
+					{name: "user", help: "End all sessions of a user, except your own", run: logoutUser, ready: atLeast(1), complete: completeLogin(true)},
 				}},
-				{name: "poweroff", help: "Turn the machine off", run: noArgs(func(s *Shell, ctx context.Context) error {
+				{name: "poweroff", help: "Shut down the router", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.confirmed(ctx, "Power off the system?", "/v1/system/poweroff")
 				})},
-				{name: "reboot", help: "Restart the machine", run: requestReboot, options: rebootOptions, complete: rebootOptions.completer(nil)},
-				{name: "resume-bgp", help: "Start BGP and RPKI again after they were stopped for want of memory", run: noArgs(func(s *Shell, ctx context.Context) error {
+				{name: "reboot", help: "Restart the router", run: requestReboot, options: rebootOptions, complete: rebootOptions.completer(nil)},
+				{name: "resume-bgp", help: "Start BGP and RPKI after they were stopped by memory protection", run: noArgs(func(s *Shell, ctx context.Context) error {
 					return s.Client.Do(ctx, http.MethodPost, "/v1/system/memory/resume", nil, nil, nil)
 				})},
 				{name: "clock", help: "Manage the clock", sub: []*command{
-					{name: "set", help: "Set date and time by hand", run: requestClock, ready: atLeast(1), complete: hint("<yyyy-mm-dd hh:mm:ss>", "Time in UTC, or like 2026-12-30T14:05:00+01:00")},
+					{name: "set", help: "Set the date and time", run: requestClock, ready: atLeast(1), complete: hint("<yyyy-mm-dd hh:mm:ss>", "Time in UTC, or with an offset, such as 2026-12-30T14:05:00+01:00")},
 				}},
 				{name: "service", help: "Manage services", sub: []*command{
-					{name: "restart", help: "Restart a process, or a part of the management daemon", run: restartService, ready: atLeast(1), complete: completeService},
+					{name: "restart", help: "Restart a service", run: restartService, ready: atLeast(1), complete: completeService},
 				}},
 				{name: "software", help: "Manage system images", sub: []*command{
-					{name: "add", help: "Install an image into the unused slot", run: requestUpgrade, ready: atLeast(1),
-						options: softwareOptions, complete: softwareOptions.after(hint("<url|file|->", "Signed system image; - reads it from the standard input"))},
-					{name: "boot", help: "Select the slot for the next start", run: requestBoot, ready: atLeast(1), complete: hint("<a|b>", "The other slot is tried once and kept if it works, the running one cancels that")},
-					{name: "rollback", help: "Boot the other slot next time", run: noArgs(requestSoftwareRollback)},
+					{name: "add", help: "Install a system image into the inactive slot", run: requestUpgrade, ready: atLeast(1),
+						options: softwareOptions, complete: softwareOptions.after(hint("<url|file|->", "URL of the signed system image, or - for the standard input"))},
+					{name: "boot", help: "Select the slot for the next start", run: requestBoot, ready: atLeast(1), complete: hint("<a|b>", "Slot to start from, kept only if it starts correctly; the running slot cancels a pending change")},
+					{name: "rollback", help: "Select the other slot for the next start", run: noArgs(requestSoftwareRollback)},
 				}},
 			}},
-			{name: "wireguard", help: "WireGuard helpers", sub: []*command{
-				{name: "generate-keypair", help: "Generate a key pair", run: noArgs(requestKeyPair), data: true},
+			{name: "wireguard", help: "Manage WireGuard keys", sub: []*command{
+				{name: "generate-keypair", help: "Generate a WireGuard key pair", run: noArgs(requestKeyPair), data: true},
 			}},
 		}},
-		{name: "help", help: "Manual of this router", run: help, complete: completeHelp},
-		{name: "man", help: "The same as help", run: help, complete: completeHelp},
+		{name: "help", help: "Show the manual", run: help, complete: completeHelp},
+		{name: "man", help: "Show the manual, same as help", run: help, complete: completeHelp},
 		{name: "exit", help: "Log out", run: noArgs(func(*Shell, context.Context) error { return ErrExit })},
 	}
 }
@@ -503,7 +503,7 @@ func showMemory(s *Shell, ctx context.Context) error {
 			stop = fmt.Sprintf("%s, %d lately: %s", utc(p.LastStop), p.Stops, p.Reason)
 		}
 		s.summary([][2]string{{"Available", fmt.Sprintf("%d of %d MiB", r.Available>>20, r.Total>>20)}, {"Compressed", fmt.Sprintf("%d MiB", r.Swapped>>20)},
-			{"Stalled", fmt.Sprintf("%.0f%% of the time for want of memory", p.Stalled)}, {"Protection", protection}, {"Last stop", stop}})
+			{"Stalled", fmt.Sprintf("%.0f%% of the time by insufficient memory", p.Stalled)}, {"Protection", protection}, {"Last stop", stop}})
 		s.printf("\n")
 		var rows [][]string
 		for _, x := range r.Services {
@@ -642,7 +642,7 @@ func showCertificates() *command {
 		}
 		return s.paint(red, "expired")
 	}
-	return entries(command{name: "certificates", help: "TLS certificates: until when they are valid; one of them with its last error"}, "/v1/system/certificates", func(c certs.Status) string { return c.Name },
+	return entries(command{name: "certificates", help: "Show TLS certificates, or the details of one"}, "/v1/system/certificates", func(c certs.Status) string { return c.Name },
 		func(s *Shell, l []certs.Status) {
 			s.sorted([]field{{name: "Certificate"}, {name: "State"}, {name: "Until", rank: 2}, {name: "Source", rank: 5}, {name: "Issuer", rank: 4}, {name: "Names", rank: 1, shorten: cutWords}}, each(l, func(c certs.Status) []string {
 				until := none
@@ -670,7 +670,7 @@ func showAuthorities() *command {
 	where := func(a outbound.AuthorityStatus) string {
 		return map[bool]string{true: "where named", false: "everywhere"}[a.OnlyNamed]
 	}
-	return entries(command{name: "certificate-authorities", help: "Private authorities whose certificates are accepted, and until when"}, "/v1/system/certificate-authorities", func(a outbound.AuthorityStatus) string { return a.Name },
+	return entries(command{name: "certificate-authorities", help: "Show private CAs and their expiration"}, "/v1/system/certificate-authorities", func(a outbound.AuthorityStatus) string { return a.Name },
 		func(s *Shell, l []outbound.AuthorityStatus) {
 			s.sorted([]field{{name: "Authority"}, {name: "State"}, {name: "Until", rank: 2}, {name: "Trusted", rank: 4}, {name: "Subject", rank: 1, shorten: cutEnd}}, each(l, func(a outbound.AuthorityStatus) []string {
 				return []string{a.Name, state(s, a), a.NotAfter.UTC().Format(time.DateOnly), where(a), cmp.Or(a.Subject, none)}
@@ -727,7 +727,7 @@ func showSoftware() *command {
 		}
 		return strings.Join(l, ", ")
 	}
-	return entries(command{name: "software", help: "Installed system images; one of them with its checksum and what is wrong with it"}, "/v1/system/software", func(x image.Slot) string { return x.Name },
+	return entries(command{name: "software", help: "Show the image slots, or the details of one"}, "/v1/system/software", func(x image.Slot) string { return x.Name },
 		func(s *Shell, l []image.Slot) {
 			s.sorted([]field{{name: "Slot"}, {name: "State"}, {name: "Version"}, {name: "Built", rank: 4}, checksum}, each(l, func(x image.Slot) []string {
 				m := cmp.Or(x.Manifest, &image.Manifest{})
@@ -762,7 +762,7 @@ func showWireGuard() *command {
 		}
 		return strings.Join(l, " ")
 	}
-	return entries(command{name: "wireguard", help: "Peers of WireGuard tunnels; those of one interface with its public key and source"}, "/v1/wireguard", func(t netif.TunnelStatus) string { return t.Name },
+	return entries(command{name: "wireguard", help: "Show WireGuard peers, for all or one interface"}, "/v1/wireguard", func(t netif.TunnelStatus) string { return t.Name },
 		func(s *Shell, l []netif.TunnelStatus) {
 			var rows [][]string
 			for _, t := range l {
@@ -847,8 +847,8 @@ func requestInstall(s *Shell, ctx context.Context, args []string) error {
 	return nil
 }
 
-var softwareOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file; required for http"},
-	{name: "stage", help: "Only install the image, do not boot it at the next start"}}
+var softwareOptions = options{{name: "sha256", value: "<checksum>", help: "Expected SHA-256 checksum of the file, required for http"},
+	{name: "stage", help: "Install the image without selecting it for the next start"}}
 
 func requestUpgrade(s *Shell, ctx context.Context, args []string) error {
 	o, name, err := softwareOptions.parse(args, 1)

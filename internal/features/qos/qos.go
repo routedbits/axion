@@ -60,13 +60,13 @@ func (*Feature) Name() string { return "qos" }
 
 // Schema implements engine.Feature.
 func (*Feature) Schema() []*schema.Node {
-	return []*schema.Node{schema.NewContainer("class-of-service", "Who goes first when an interface has more to send than it may",
-		schema.NewList("interface", "Interface with a shaping-rate that classes share. The limits are for IPv4, IPv6 and all routing instances", interfaces.NameType,
-			schema.NewList("class", "Traffic with a rate of its own", schema.Name,
-				schema.NewLeafList("dscp", "Marks of the packets in this class. One class can have none, it is for everything else", firewall.DSCP),
-				schema.NewLeaf("guaranteed-rate", "What it gets whenever it needs it, also on a full line", schema.Bandwidth),
-				schema.NewLeaf("maximum-rate", "What it never exceeds, even if the line is free", schema.Bandwidth),
-				schema.NewLeaf("priority", "Who gets first what others leave over. Default: normal", schema.Enum("high", "normal", "low")))))}
+	return []*schema.Node{schema.NewContainer("class-of-service", "Traffic classes for interfaces with a shaping-rate",
+		schema.NewList("interface", "Interface with a shaping-rate; classes apply to IPv4, IPv6, and all routing instances", interfaces.NameType,
+			schema.NewList("class", "Traffic class", schema.Name,
+				schema.NewLeafList("dscp", "DSCP values of this class; a class without them receives all other traffic", firewall.DSCP),
+				schema.NewLeaf("guaranteed-rate", "Guaranteed rate under load (default: 1 % of the shaping-rate)", schema.Bandwidth),
+				schema.NewLeaf("maximum-rate", "Maximum rate (default: the shaping-rate)", schema.Bandwidth),
+				schema.NewLeaf("priority", "Order in which classes receive unused bandwidth (default: normal)", schema.Enum("high", "normal", "low")))))}
 }
 
 // Validate implements engine.Feature.

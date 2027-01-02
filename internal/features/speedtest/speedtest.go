@@ -34,14 +34,14 @@ func (Feature) Name() string { return "speed-test" }
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	instance := vrf.Selector()
-	instance.Help = "Routing instance in which it is reachable (default: default)"
-	return []*schema.Node{schema.NewContainer("system", "Host name, users and management services",
+	instance.Help = "Routing instance of the server (default: default)"
+	return []*schema.Node{schema.NewContainer("system", "System settings: host name, users, and management services",
 		schema.NewContainer("services", "Management services",
-			schema.NewContainer("speed-test", "Server for iperf3, against which others measure their throughput",
-				schema.NewLeafList("allow", "Networks that may use it, over IPv4 and IPv6; nobody else can", schema.Prefix),
+			schema.NewContainer("speed-test", "Throughput test server (iperf3)",
+				schema.NewLeafList("allow", "Networks that are allowed to use the server, all others are blocked", schema.Prefix),
 				schema.NewLeaf("port", fmt.Sprintf("TCP and UDP port (default: %d)", speedtest.DefaultPort), schema.Uint(speedtest.LowestPort, speedtest.HighestPort)),
 				schema.NewLeaf("max-duration", fmt.Sprintf("Seconds that a test may take (default: %d)", speedtest.MaxDuration), schema.Uint(1, speedtest.LongestDuration)),
-				schema.NewLeaf("bitrate-limit", "Refuse tests that ask for more, and end those that are faster (default: no limit)", schema.Bandwidth),
+				schema.NewLeaf("bitrate-limit", "Maximum rate of a test (default: no limit)", schema.Bandwidth),
 				instance)))}
 }
 

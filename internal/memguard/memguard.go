@@ -261,9 +261,9 @@ func (g *Guard) decide() (what action, pid int, why string) {
 	case killed:
 		return stop, pid, g.hold(now, "the kernel had to end the routing daemon")
 	case stood:
-		return stop, pid, g.hold(now, "the machine stood still for want of memory")
+		return stop, pid, g.hold(now, "the machine was stalled by insufficient memory")
 	case long(patience), !g.worse.IsZero() && now.Sub(g.worse) >= severePatience:
-		return stop, pid, g.hold(now, fmt.Sprintf("nothing could run for want of memory %.0f %% of the time", share))
+		return stop, pid, g.hold(now, fmt.Sprintf("all processes were stalled by insufficient memory for %.0f %% of the time", share))
 	case g.state.Stops > 0 && now.Sub(g.state.LastStop) > maxPause+forget:
 		g.state.Stops = 0
 		g.save()

@@ -294,7 +294,7 @@ func (a *Agent) refresh(ctx context.Context, out *socket, o Options, ports map[s
 		}
 		p := ports[name]
 		if p == nil {
-			p = &active{index: l.Index, listener: a.Parts.Go(ctx, supervise.Part{Name: "lldp:" + name, Help: "Hears the other end of this cable", Run: func(ctx context.Context) error {
+			p = &active{index: l.Index, listener: a.Parts.Go(ctx, supervise.Part{Name: "lldp:" + name, Help: "LLDP neighbor on this interface", Run: func(ctx context.Context) error {
 				return a.listen(ctx, name, l.Index, news)
 			}})}
 			ports[name] = p

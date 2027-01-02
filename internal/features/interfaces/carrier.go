@@ -12,10 +12,10 @@ import (
 )
 
 func carrierSchema() *schema.Node {
-	return &schema.Node{Name: "tunnel", Help: "Ends of the tunnel (greN and ipipN only)", Children: append([]*schema.Node{
-		{Name: "remote-address", Help: "Address of the other end", Kind: schema.Leaf, Type: schema.Address, Required: true},
-		{Name: "key", Help: "Number that tells tunnels between the same addresses apart (greN only)", Kind: schema.Leaf, Type: schema.Uint(1, 1<<32-1)},
-	}, outerSchema("packets that carry the tunnel")...)}
+	return &schema.Node{Name: "tunnel", Help: "Tunnel endpoints (greN and ipipN only)", Children: append([]*schema.Node{
+		{Name: "remote-address", Help: "Address of the remote end", Kind: schema.Leaf, Type: schema.Address, Required: true},
+		{Name: "key", Help: "GRE key, required for several tunnels between the same addresses (greN only)", Kind: schema.Leaf, Type: schema.Uint(1, 1<<32-1)},
+	}, outerSchema("outer packets")...)}
 }
 
 // Carried is a GRE or IPIP tunnel.

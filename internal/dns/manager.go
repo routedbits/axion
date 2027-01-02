@@ -144,7 +144,7 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		r := m.runners[s.Name]
 		if r == nil {
 			r = &runner{m: m, name: s.Name, wake: make(chan struct{}, 1), server: s, status: ServerStatus{State: Starting, Since: time.Now()}}
-			r.handle = m.Parts.Go(ctx, supervise.Part{Name: Device(s.Name), Help: "Watches the DNS server " + s.Name, Run: supervise.Loop(r.run)})
+			r.handle = m.Parts.Go(ctx, supervise.Part{Name: Device(s.Name), Help: "Health check of the DNS server " + s.Name, Run: supervise.Loop(r.run)})
 			m.runners[s.Name] = r
 		}
 		m.mu.Unlock()

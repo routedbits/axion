@@ -26,11 +26,11 @@ const offload = "offload"
 func completeInterface(s *Shell, ctx context.Context, args []string) []config.Candidate {
 	switch {
 	case len(args) == 1 && args[0] != "detail":
-		return []config.Candidate{{Word: offload, Help: offloadHelp}, {Word: pluggables, Help: "The module in it: type, light levels, temperature"}}
+		return []config.Candidate{{Word: offload, Help: offloadHelp}, {Word: pluggables, Help: "Show the pluggable module: type, light levels, temperature"}}
 	case len(args) > 0:
 		return nil
 	}
-	out := []config.Candidate{{Word: "detail", Help: "Everything about all interfaces"}}
+	out := []config.Candidate{{Word: "detail", Help: "Show all interfaces with all details"}}
 	l, _ := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
 	for _, i := range l {
 		out = append(out, config.Candidate{Word: i.Name, Help: i.Description})

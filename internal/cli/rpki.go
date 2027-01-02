@@ -112,7 +112,7 @@ func (s *Shell) cache(x rpkiServer) {
 	fact := func(name, text string) { facts = append(facts, [2]string{name, text}) }
 	fact("State", lasts(s.cacheState(x), age(x.Since)))
 	if !x.StoppedUntil.IsZero() {
-		fact("Stopped until", utc(x.StoppedUntil)+", for want of memory")
+		fact("Stopped until", utc(x.StoppedUntil)+", because of insufficient memory")
 	}
 	if c.Address == "" {
 		s.facts(facts)
@@ -164,10 +164,10 @@ func completeCache(s *Shell, ctx context.Context, args []string) (out []config.C
 
 var (
 	originOptions = options{
-		{name: "as", value: "<number>", help: "Only what this AS may announce"},
-		{name: "server", value: "<name>", help: "Only what one cache says", dynamic: completeCache},
+		{name: "as", value: "<number>", help: "Entries of this origin AS"},
+		{name: "server", value: "<name>", help: "Entries of one RPKI server", dynamic: completeCache},
 	}
-	completeOrigin = hint("<address|prefix>", "Only entries for it and for larger networks around it, which decide whether it is valid")
+	completeOrigin = hint("<address|prefix>", "Entries that cover this address or prefix")
 )
 
 func showOrigins(s *Shell, ctx context.Context, args []string) error {

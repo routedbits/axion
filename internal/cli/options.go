@@ -155,6 +155,6 @@ func (x option) values(s *Shell, ctx context.Context) (out []config.Candidate) {
 }
 
 // "vrf" is shorter to type, and what many are used to.
-var instanceOption = option{name: "instance", alias: "vrf", value: "<instance>", help: `Routing instance, or "vrf" for short`, dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
+var instanceOption = option{name: "instance", alias: "vrf", value: "<instance>", help: `Routing instance, or vrf`, dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
 	return s.completePath(ctx, []string{"routing-instances"}, nil)
 }}
