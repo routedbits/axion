@@ -1,4 +1,4 @@
-# Proposes newer Alpine packages, which Dependabot does not know, for a pull request.
+# Proposes newer Alpine packages, which Dependabot does not know, as a pull request.
 # New packages run in jobs whose token can only read. The job that can write takes
 # nothing but two checked files from them and runs nothing of it.
 name: Weekly update
@@ -65,7 +65,7 @@ jobs:
       statuses: write
     outputs:
       commit: ${{ steps.push.outputs.commit }}
-      link: ${{ steps.open.outputs.link }}
+      problem: ${{ steps.open.outputs.problem }}
     env:
       BRANCH: alpine-packages
       EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
@@ -116,17 +116,19 @@ jobs:
         run: |
           jq -n --arg url "$PAGE/actions/runs/$GITHUB_RUN_ID" '{state: "pending", context: "Complete tests", description: "Running", target_url: $url}' |
             curl -fsS --json @- -H "Authorization: Bearer $TOKEN" "$API/statuses/$COMMIT" >/dev/null
-      # Opening one would need a setting that also lets workflows approve pull requests, so a
-      # person does it. GitHub takes the title and text from the commit.
-      - name: Update the pull request, or ask for one
+      # This needs a setting of the repository. Without it, a person can do it. The tests
+      # shall run nevertheless, so the last job fails instead of this one.
+      - name: Open or update the pull request
         id: open
         run: |
+          jq -n --arg title "$TITLE" --arg head "$BRANCH" --rawfile body "$RUNNER_TEMP/text.md" \
+            '{title: $title, head: $head, base: "main", body: $body}' >"$RUNNER_TEMP/pull.json"
           number=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$API/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" | jq -r '.[0].number // empty')
           if [ -n "$number" ]; then
-            jq -n --rawfile body "$RUNNER_TEMP/text.md" '{body: $body}' |
-              curl -fsS -X PATCH --json @- -H "Authorization: Bearer $TOKEN" "$API/pulls/$number" >/dev/null
-          else
-            echo "link=$PAGE/compare/main...$BRANCH?expand=1" >>"$GITHUB_OUTPUT"
+            jq '{body}' "$RUNNER_TEMP/pull.json" >"$RUNNER_TEMP/body.json"
+            curl -fsS -X PATCH --json @"$RUNNER_TEMP/body.json" -H "Authorization: Bearer $TOKEN" "$API/pulls/$number" >/dev/null
+          elif ! answer=$(curl -sS --fail-with-body --json @"$RUNNER_TEMP/pull.json" -H "Authorization: Bearer $TOKEN" "$API/pulls"); then
+            echo "problem=GitHub did not let this workflow open a pull request: $(jq -c .message <<<"$answer"). Open it yourself: $PAGE/compare/main...$BRANCH?expand=1" >>"$GITHUB_OUTPUT"
           fi
 
   # Everything, on all disks, which the checks of a pull request leave out. They also
@@ -162,11 +164,10 @@ jobs:
           [ "$RESULT" != success ] || state=success
           jq -n --arg state "$state" --arg text "Result: $RESULT" --arg url "$RUN" '{state: $state, context: "Complete tests", description: $text, target_url: $url}' |
             curl -fsS --json @- -H "Authorization: Bearer $TOKEN" "$STATUS" >/dev/null
-      # As a failure, because GitHub sends a mail only then.
-      - name: Ask for a pull request
-        if: ${{ always() && needs.propose.outputs.link }}
+      - name: Tell that there is no pull request
+        if: ${{ always() && needs.propose.outputs.problem }}
         env:
-          LINK: ${{ needs.propose.outputs.link }}
+          PROBLEM: ${{ needs.propose.outputs.problem }}
         run: |
-          echo "::error::There are newer packages. Open the pull request: $LINK"
+          echo "::error::$PROBLEM"
           exit 1

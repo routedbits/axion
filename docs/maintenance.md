@@ -100,28 +100,32 @@ nothing is proposed twice:
 | The workflow *Weekly update* | Alpine packages, and the digests of the images in the `Makefile`: what `make update-packages` does |
 | Dependabot | Go libraries, GitHub actions, and the images in the `Dockerfile`s |
 
-The workflow writes to the branch `alpine-packages` and asks for a pull request. Its text lists
-the old and new versions, and first what has to be done before a merge: for another package of
-[BIRD](#bird), a package that did not ship before, or one with another license. The complete tests
-for this commit start at once, also those in virtual machines on all kinds of disk. Their result
-is the line *Complete tests* in the pull request.
+The workflow opens one pull request from the branch `alpine-packages`. It lists the old and new
+versions, and first what has to be done before a merge: for another package of [BIRD](#bird), a
+package that did not ship before, or one with another license. It starts the complete tests for
+this commit at once, also those in virtual machines on all kinds of disk. Their result is the
+line *Complete tests* in the pull request.
 
-* **To open it**, follow the link on the page of the run. The run counts as failed until there is a
-  pull request, so that GitHub sends a mail. Title and text are filled in.
-* **To merge it**, wait for *Complete tests* and the checks that `main` requires.
+* **To merge it**, choose *Approve workflows to run* in the pull request. GitHub starts the checks
+  that `main` requires only then, because a workflow has opened it. Merge when they and *Complete
+  tests* have passed.
 * **If it needs work**, such as on `build/bird`, push commits to the branch. The workflow does not
   replace a branch with commits of people. If there are even newer packages, it fails and says so.
   Delete the branch to get a new proposal.
-* **Otherwise it stays up to date:** the next run replaces the branch and the text. Then choose
-  *Approve workflows to run* in the pull request: GitHub asks for it if a workflow has pushed.
-* **Mails**, also of a failed update or test, go to whoever has last changed the schedule in
-  `.github/workflows/weekly.yml`. The page of the run says why.
+* **Otherwise it stays up to date:** the next run replaces the branch and the text, and the checks
+  have to be approved again.
+* **If the update or a test fails**, GitHub sends a mail to whoever has last changed the schedule
+  in `.github/workflows/weekly.yml`. The page of the run says why.
 
 To start it at another time, such as for a fix that cannot wait, choose *Run workflow* on the page
 of the workflow.
 
-Leave the setting *Allow GitHub Actions to create and approve pull requests* off. The workflow does
-not need it, and it would let workflows approve pull requests, too.
+It needs the setting *Actions*, *General*, *Allow GitHub Actions to create and approve pull
+requests*. Without it, the workflow pushes the branch and tests it, then fails with a link that
+opens the pull request. If a person does that, the checks start without an approval. The
+setting lets every workflow whose token may write pull requests open and also approve them. As
+long as `main` requires no approval, that permits nothing else. If you require approvals one day,
+switch it off, or a workflow could give one.
 
 GitHub stops workflows with a schedule if nothing has happened in a public repository for 60 days,
 also the audit. Switch them on again on the page of the workflow.
