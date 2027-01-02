@@ -95,8 +95,13 @@ func boot(t *testing.T, args ...string) *vm {
 // expect waits for a pattern in the output that was not matched before.
 func (v *vm) expect(pattern string) string {
 	v.t.Helper()
+	return v.expectWithin(patience, pattern)
+}
+
+func (v *vm) expectWithin(longest time.Duration, pattern string) string {
+	v.t.Helper()
 	re := regexp.MustCompile(pattern)
-	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(longest); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		v.mu.Lock()
 		rest := v.log.String()[v.seen:]
 		loc := re.FindStringIndex(rest)

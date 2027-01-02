@@ -52,7 +52,10 @@ func TestDisks(t *testing.T) {
 			check(t, err)
 			reboot(t, v, c)
 
-			boot(t, args(disk, nic(port))...)
+			v = boot(t, args(disk, nic(port))...)
+			// The firmware of QEMU reads from eMMC so slowly that Linux starts after one or two
+			// minutes. Axion is ready a few seconds later.
+			v.expectWithin(3*patience, "press Enter")
 			i, err := client.Get[api.Info](ctx, remote(t, port), "/v1/system", nil)
 			if check(t, err); i.Slot != "a" || i.Hostname != "disks1" {
 				t.Errorf("installed system: %+v", i)
