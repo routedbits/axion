@@ -33,6 +33,27 @@ var (
 	signed   = schema.Match("<[+|-]number>", `[+-]?[0-9]{1,10}`)
 )
 
+// hopType is the next hop that a policy sets. A route to discard is in use, and drops packets.
+type hopType struct{}
+
+const discard = "discard"
+
+func (hopType) Parse(s string) (string, error) {
+	if s == discard {
+		return s, nil
+	}
+	a, err := schema.Address.Parse(s)
+	if err != nil {
+		return "", fmt.Errorf("%q is neither an address nor %s", s, discard)
+	}
+	return a, nil
+}
+
+func (hopType) Hint() string { return "<address|" + discard + ">" }
+
+// Values implements schema.Enumerated.
+func (hopType) Values() []string { return []string{schema.Address.Hint(), discard} }
+
 // param accepts values of a type, and variables standing for them.
 type param struct{ schema.Type }
 
@@ -200,7 +221,7 @@ func policyNodes() []*schema.Node {
 				box("then", "Actions; without accept or reject the next term is tried",
 					leaf("local-preference", "Set the local preference, or change it by +n or -n", param{signed}),
 					leaf("metric", "Set the MED, or change it by +n or -n", param{signed}),
-					leaf("next-hop", "Set the BGP next hop", param{schema.Address}),
+					leaf("next-hop", "Set the BGP next hop, or drop the packets to the destination (discard, for import policies)", param{hopType{}}),
 					leaf("as-path-prepend", "Prepend the own AS this many times", param{schema.Uint(1, 20)}),
 					box("community", "Change communities",
 						communities("set", "Replace all standard and large communities; extended ones stay unless deleted"),
@@ -274,6 +295,7 @@ type compiler struct {
 	scopes map[int]scope // of work on interfaces
 	table  bool          // the routes are from a table, where maintenance may have changed them
 	last   string        // statements for routes that a policy accepts
+	sends  bool          // the routes go to neighbors or the kernel: they leave the table, and do not come into it
 }
 
 func newCompiler(root *config.Node) *compiler {
@@ -669,7 +691,12 @@ func (c *compiler) actions(then *config.Node, env map[string]string, fail failFu
 			fail("%s %s: too large", x[0], v)
 		}
 	}
-	if v := then.Str("next-hop"); v != "" {
+	if v := then.Str("next-hop"); v == discard {
+		if c.sends {
+			fail("next-hop discard is for policies that import routes")
+		}
+		out = append(out, "dest = RTD_BLACKHOLE") // BIRD does not look up the BGP next hop any more
+	} else if v != "" {
 		out = append(out, "bgp_next_hop = "+v)
 	}
 	if n := then.Int("as-path-prepend", 0); n > 0 {

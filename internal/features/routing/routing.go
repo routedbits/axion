@@ -403,7 +403,9 @@ func (v validator) instance(i instance, fail func(string, ...any)) {
 	if a := ft.Strs("source-address"); len(a) == 2 && netip.MustParseAddr(a[0]).Is4() == netip.MustParseAddr(a[1]).Is4() || len(a) > 2 {
 		fail("routing-options forwarding-table source-address: only one per address family")
 	}
+	v.pc.sends = true
 	v.calls(ft.Strs("export"), i.env(), "routing-options forwarding-table export", fail)
+	v.pc.sends = false
 	for _, from := range i.Node.Entries("import-from") {
 		if from.Key == i.Name || from.Key != vrf.Default && v.root.Entry("routing-instances", from.Key) == nil {
 			fail("import-from %s: is not another instance", from.Key)
@@ -437,9 +439,11 @@ func (v validator) instance(i instance, fail func(string, ...any)) {
 			}
 			validateNeighbor(s, i.option("autonomous-system"), where, fail)
 			for _, dir := range []string{"import", "export"} {
+				v.pc.sends = dir == "export"
 				v.calls(s.strs(dir), s.env(), where+": "+dir, fail)
 				v.calls(s.maintenance(dir), s.env(), where+": maintenance "+dir, fail)
 			}
+			v.pc.sends = false
 		}
 	}
 }
