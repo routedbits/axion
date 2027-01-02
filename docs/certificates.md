@@ -56,7 +56,8 @@ telemetry {
   **port 80**, over IPv6 if there is an AAAA record. The port is only open for
   the seconds this takes. If you have an [input filter](firewall.md), accept TCP
   port 80 there; requests come from changing addresses.
-* `show system certificates` shows what is there, and why an attempt failed.
+* `show system certificates` shows what is there, and `show system certificates web` why an
+  attempt failed.
   Failed attempts are repeated after 15 minutes, then less and less often;
   `request system certificate renew web` tries at once.
 * Certificates are renewed when a third of their lifetime is left.

@@ -30,6 +30,7 @@ import (
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 var operationalCommands []*command
@@ -58,6 +59,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "dns", help: "DNS servers and their zones", run: noArgs(showDNS), data: true, sub: []*command{
 				{name: "contents", help: "Contents of a zone, as somebody has sent them", run: showZone, ready: atLeast(2), data: true, options: versionOptions, complete: completeVersion},
 				{name: "history", help: "Versions of the contents of a zone", run: showZoneHistory, ready: atLeast(2), data: true, complete: completeZone(false)},
+				{name: "zone", help: "State of a zone, its last problem, and what was changed here", run: showZoneDetails, ready: atLeast(2), data: true, complete: completeZone(false)},
 				{name: "keys", help: "Keys that sign zones, and the DS records for the zones above", run: noArgs(showDNSKeys), data: true},
 			}},
 			{name: "firewall", help: "Filters: what each term does, and how many packets it has matched", run: noArgs(func(s *Shell, ctx context.Context) error { return showFirewall(s, ctx, scope{}) }), data: true,
@@ -67,7 +69,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "addresses", help: "Addresses of all interfaces", run: noArgs(showAddresses), data: true},
 				{name: offload, help: offloadHelp, run: noArgs(func(s *Shell, ctx context.Context) error { return showOffload(s, ctx, "") }), data: true},
 				{name: "router-advertisement", help: "Interfaces where hosts are told about this router", run: noArgs(showAdvertisements), data: true},
-				{name: pluggables, help: "Modules in all interfaces: type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
+				{name: pluggables, help: "Modules in all interfaces, one line each: state, type, light levels, temperature", run: noArgs(func(s *Shell, ctx context.Context) error { return showPluggables(s, ctx, "") }), data: true},
 			}},
 			{name: "maintenance", help: "What is out of service for maintenance, and how much is still in use", run: noArgs(showMaintenance), data: true},
 			{name: "lldp", help: "What the other ends of cables say about themselves", sub: []*command{
@@ -93,10 +95,10 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "speed-test", help: "Server against which others measure their throughput, and the last tests", run: noArgs(showSpeedTest), data: true},
 			{name: "sflow", help: "Samples of the traffic for collectors", run: noArgs(showSFlow), data: true},
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
-				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},
-				{name: "certificate-authorities", help: "Private certificate authorities that this router trusts", run: noArgs(showAuthorities), data: true},
-				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
-				{name: "dynamic-dns", help: "Names in DNS that follow the addresses of this router", run: noArgs(showDynamicDNS), data: true},
+				showCertificates(),
+				showAuthorities(),
+				showBackup(),
+				showDynamicDNS(),
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
 				{name: "configuration-lock", help: "Who has locked the configuration", run: noArgs(showLock), data: true},
 				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
@@ -111,13 +113,13 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "hardware", help: "Manufacturer, model, firmware, processor and network cards; serial numbers for operators", run: noArgs(showHardware), data: true},
 				{name: "disks", help: "Installation targets", run: noArgs(showDisks), data: true},
 				{name: "version", help: "Version of axion and its main parts", run: noArgs(showVersion), data: true},
-				{name: "software", help: "Installed system images", run: noArgs(showSoftware), data: true},
+				showSoftware(),
 			}},
 			{name: "users", help: "Who is logged in, and from where", run: noArgs(showUsers), data: true},
 			{name: "vrrp", help: "Addresses that this router shares with others, and who has them", run: noArgs(showVRRP(false)), data: true, sub: []*command{
 				{name: "detail", help: "Also priorities, and why the state has changed", run: noArgs(showVRRP(true)), data: true},
 			}},
-			{name: "wireguard", help: "WireGuard tunnels", run: noArgs(showWireGuard), data: true},
+			showWireGuard(),
 		}},
 		{name: "monitor", help: "Watch the router in real time", run: noArgs(monitorAll), sub: []*command{
 			{name: "bgp", help: "Sessions and update rates", run: noArgs(monitorBGP)},
@@ -273,26 +275,27 @@ func showSystem(s *Shell, ctx context.Context) error {
 		from = "container image"
 	}
 	return s.show(i, func() {
-		s.table(func(row func(...any)) {
-			row("Host name:", strings.TrimSuffix(i.Hostname+"."+i.Domain, "."))
-			if m := i.Machine.String(); m != "" {
-				row("Machine:", m)
-			}
-			row("Version:", i.Version)
-			row("Kernel:", i.Kernel)
-			row("Running from:", from)
-			row("Uptime:", time.Duration(i.Uptime)*time.Second)
-			row("CPU:", fmt.Sprintf("%d, %.0f%% busy, load %.2f", i.CPUs, i.CPUPercent, i.Load))
-			row("Memory:", fmt.Sprintf("%d MiB, %d MiB available", i.MemoryTotal>>20, i.MemoryFree>>20))
-			if i.SwapTotal > 0 {
-				row("Compressed swap:", fmt.Sprintf("%d MiB, %d MiB used", i.SwapTotal>>20, (i.SwapTotal-i.SwapFree)>>20))
-			}
-			row("TLS fingerprint:", i.TLSFingerprint)
-			row("SSH host key:", i.SSHFingerprint)
-			if !i.CommitDeadline.IsZero() {
-				row("Unconfirmed commit:", "will be rolled back at "+i.CommitDeadline.Format(time.DateTime))
-			}
-		})
+		var facts [][2]string
+		row := func(name, text string) { facts = append(facts, [2]string{name, text}) }
+		row("Host name:", strings.TrimSuffix(i.Hostname+"."+i.Domain, "."))
+		if m := i.Machine.String(); m != "" {
+			row("Machine:", m)
+		}
+		row("Version:", i.Version)
+		row("Kernel:", i.Kernel)
+		row("Running from:", from)
+		row("Uptime:", duration(time.Duration(i.Uptime)*time.Second))
+		row("CPU:", fmt.Sprintf("%d, %.0f%% busy, load %.2f", i.CPUs, i.CPUPercent, i.Load))
+		row("Memory:", fmt.Sprintf("%d MiB, %d MiB available", i.MemoryTotal>>20, i.MemoryFree>>20))
+		if i.SwapTotal > 0 {
+			row("Compressed swap:", fmt.Sprintf("%d MiB, %d MiB used", i.SwapTotal>>20, (i.SwapTotal-i.SwapFree)>>20))
+		}
+		row("TLS fingerprint:", i.TLSFingerprint)
+		row("SSH host key:", i.SSHFingerprint)
+		if !i.CommitDeadline.IsZero() {
+			row("Unconfirmed commit:", "will be rolled back at "+utc(i.CommitDeadline))
+		}
+		s.pairs(facts)
 	})
 }
 
@@ -302,23 +305,16 @@ func showGateways(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		if len(l) == 0 {
-			s.printf("No static route has a check.\n")
-			return
-		}
-		s.table(func(row func(...any)) {
-			row("Address", "Interface", "Instance", "State", "For", optional(1, "Last answer"), "Lost", "Sent")
-			for _, g := range l {
-				state, rtt := s.paint(green, "answers"), "-"
-				if !g.Up {
-					state = s.paint(red, "no answer")
-				}
-				if g.RTT > 0 {
-					rtt = fmt.Sprintf("%.2f ms", g.RTT)
-				}
-				row(g.Address, cmp.Or(g.Interface, "-"), cmp.Or(g.Instance, "default"), state, age(g.Since.UTC().Format(time.RFC3339)), rtt, g.Lost, g.Sent)
+		s.sorted([]field{{name: "Address"}, {name: "Interface"}, instance, {name: "State"}, lasting, {name: "Last answer", right: true, rank: 5}, {name: "Lost", right: true, rank: 4}, {name: "Sent", right: true, rank: 4}}, each(l, func(g gateway.Status) []string {
+			state, rtt := s.paint(green, "answers"), none
+			if !g.Up {
+				state = s.paint(red, "no answer")
 			}
-		})
+			if g.RTT > 0 {
+				rtt = fmt.Sprintf("%.2f ms", g.RTT)
+			}
+			return []string{g.Address.String(), cmp.Or(g.Interface, none), cmp.Or(g.Instance, vrf.Default), state, since(g.Since), rtt, count(g.Lost), count(g.Sent)}
+		}))
 	})
 }
 
@@ -341,17 +337,16 @@ func showClock(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.printf("\n")
-		s.table(func(row func(...any)) {
-			row("  Server", "Address", optional(1, "Stratum"), "Offset", optional(2, "Delay"), "Problem")
-			for _, x := range c.Sources {
-				name := map[bool]string{true: "* ", false: "  "}[x.Selected] + x.Name
-				if x.Error != "" {
-					row(name, cmp.Or(x.Address, "-"), "-", "-", "-", s.paint(yellow, x.Error))
-					continue
-				}
-				row(name, x.Address, x.Stratum, x.Offset.Round(time.Microsecond), x.Delay.Round(time.Microsecond), "-")
+		s.sorted([]field{{name: "Server"}, {name: "State"}, {name: "Address", rank: 1}, {name: "Offset", right: true, rank: 4}, {name: "Delay", right: true, rank: 5}, {name: "Stratum", right: true, rank: 6}, {name: "Problem", usual: none}}, each(c.Sources, func(x clock.Source) []string {
+			if x.Error != "" {
+				return []string{x.Name, s.paint(yellow, "failed"), cmp.Or(x.Address, none), none, none, none, x.Error}
 			}
-		})
+			state := "answers"
+			if x.Selected {
+				state = s.paint(green, "selected")
+			}
+			return []string{x.Name, state, x.Address, x.Offset.Round(time.Microsecond).String(), x.Delay.Round(time.Microsecond).String(), strconv.Itoa(x.Stratum), none}
+		}))
 	})
 }
 
@@ -378,33 +373,29 @@ func showGuest(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.printf("\n")
-		s.table(func(row func(...any)) {
-			row("The host may", "")
-			for _, p := range []struct {
-				what    string
-				allowed bool
-			}{
-				{"see host name and version", g.Allowed.Identity}, {"see interfaces and addresses", g.Allowed.Addresses},
-				{"turn off and restart", g.Allowed.Shutdown}, {"stop writing to the disk for backups", g.Allowed.Freeze},
-				{"run commands, read files, set passwords", false},
-			} {
-				row(p.what, map[bool]string{true: "yes", false: "no"}[p.allowed])
-			}
-		})
+		allowed := [][2]string{{"The host may"}}
+		for _, p := range []struct {
+			what    string
+			allowed bool
+		}{
+			{"see host name and version", g.Allowed.Identity}, {"see interfaces and addresses", g.Allowed.Addresses},
+			{"turn off and restart", g.Allowed.Shutdown}, {"stop writing to the disk for backups", g.Allowed.Freeze},
+			{"run commands, read files, set passwords", false},
+		} {
+			allowed = append(allowed, [2]string{p.what, map[bool]string{true: "yes", false: "no"}[p.allowed]})
+		}
+		s.pairs(allowed)
 		if len(g.Requests) == 0 {
 			return
 		}
 		s.printf("\n")
-		s.table(func(row func(...any)) {
-			row("Request", "Times", "Last", "")
-			for _, r := range g.Requests {
-				note := ""
-				if r.Refused {
-					note = s.paint(yellow, "refused")
-				}
-				row(r.Name, r.Count, duration(time.Since(r.Last))+" ago", note)
+		s.sorted([]field{{name: "Request"}, {name: "State"}, {name: "Times", right: true}, {name: "Last", right: true}}, each(g.Requests, func(r guest.Request) []string {
+			state := "answered"
+			if r.Refused {
+				state = s.paint(yellow, "refused")
 			}
-		})
+			return []string{r.Name, state, count(r.Count), ago(r.Last)}
+		}))
 	})
 }
 
@@ -429,16 +420,13 @@ func showPackages(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Name", "Version", "From", "License")
-			for _, x := range l {
-				from := x.Kind
-				if x.Patched {
-					from += ", patched"
-				}
-				row(x.Name, x.Version, from, cmp.Or(x.License, "-"))
+		s.sorted([]field{{name: "Name"}, {name: "Version"}, {name: "From"}, {name: "License", rank: 1, shorten: cutEnd}}, each(l, func(x packages.Component) []string {
+			from := x.Kind
+			if x.Patched {
+				from += ", patched"
 			}
-		})
+			return []string{x.Name, x.Version, from, cmp.Or(x.License, none)}
+		}))
 	})
 }
 
@@ -479,7 +467,7 @@ func showVersion(s *Shell, ctx context.Context) error {
 	return s.show(v, func() {
 		built := ""
 		if v.Built != nil {
-			built = v.Built.Format(time.DateTime)
+			built = utc(*v.Built)
 		}
 		s.drawLogo()
 		s.facts([][2]string{{"Axion", v.Axion}, {"BIRD", v.BIRD}, {"Kernel", v.Kernel}, {"Slot", v.Slot}, {"Built", built}, {"SHA-256", v.SHA256}})
@@ -510,30 +498,29 @@ func showMemory(s *Shell, ctx context.Context) error {
 	return s.show(r, func() {
 		p := r.Protection
 		s.printf("Available   %d of %d MiB\nCompressed  %d MiB\nStalled     %.0f %% of the time for want of memory\n\n", r.Available>>20, r.Total>>20, r.Swapped>>20, p.Stalled)
-		s.table(func(row func(...any)) {
-			row("Process", "Resident", "Compressed", "Limit", "Used of it", "Ended")
-			for _, x := range r.Services {
-				if x.Part {
-					continue // of a process that is listed
-				}
-				limit, used, ends := "-", "-", "-"
-				if l := x.Limit; l != nil {
-					limit, used, ends = fmt.Sprintf("%d MiB", l.Max>>20), fmt.Sprintf("%.0f%%", l.Percent()), fmt.Sprint(l.Ends)
-				}
-				row(x.Name, fmt.Sprintf("%d MiB", x.Memory>>20), fmt.Sprintf("%d MiB", x.Swapped>>20), limit, used, ends)
+		var rows [][]string
+		for _, x := range r.Services {
+			if x.Part {
+				continue // of a process that is listed
 			}
-		})
+			limit, used, ends := none, none, none
+			if l := x.Limit; l != nil {
+				limit, used, ends = fmt.Sprintf("%d MiB", l.Max>>20), fmt.Sprintf("%.0f%%", l.Percent()), count(uint64(l.Ends))
+			}
+			rows = append(rows, []string{x.Name, fmt.Sprintf("%d MiB", x.Memory>>20), fmt.Sprintf("%d MiB", x.Swapped>>20), limit, used, ends})
+		}
+		s.sorted([]field{{name: "Process"}, {name: "Resident", right: true}, {name: "Compressed", right: true}, {name: "Limit", right: true}, {name: "Used of it", right: true}, {name: "Ended", right: true}}, rows)
 		s.printf("\n")
 		switch {
 		case !p.HeldUntil.IsZero():
-			s.printf("%s until %s, then they are tried again.\n", s.paint(red, "BGP and RPKI are stopped"), p.HeldUntil.Local().Format(time.DateTime))
+			s.printf("%s until %s, then they are tried again.\n", s.paint(red, "BGP and RPKI are stopped"), utc(p.HeldUntil))
 		case p.Inactive != "":
 			s.printf("Protection is not active: %s\n", p.Inactive)
 		default:
 			s.printf("Protection is active.\n")
 		}
 		if p.Stops > 0 {
-			s.printf("Last stop at %s, %d lately: %s\n", p.LastStop.Local().Format(time.DateTime), p.Stops, p.Reason)
+			s.printf("Last stop at %s, %d lately: %s\n", utc(p.LastStop), p.Stops, p.Reason)
 		}
 	})
 }
@@ -544,23 +531,21 @@ func showUsers(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("  ID", "User", "Class", "Service", "From", optional(1, "Since"), "Idle")
-			for _, x := range l {
-				mark, since, idle := "  ", "-", "-"
-				if x.Own {
-					mark = "* "
-				}
-				if !x.Since.IsZero() {
-					since, idle = x.Since.Local().Format(time.DateTime), duration(time.Since(x.LastUsed))
-				}
-				id := "-"
-				if x.ID != 0 {
-					id = fmt.Sprint(x.ID)
-				}
-				row(mark+id, x.User, x.Class, x.Service, cmp.Or(x.From, "-"), since, idle)
+		s.list([]field{{name: "  ID"}, {name: "User"}, {name: "Class", rank: 4}, {name: "Service"}, {name: "From"}, {name: "Idle", right: true, rank: 1}, {name: "Since", rank: 5}}, each(l, func(x auth.Login) []string {
+			id, idle := "  ", none
+			if x.Own {
+				id = "* "
 			}
-		})
+			if x.ID != 0 {
+				id += strconv.FormatUint(x.ID, 10)
+			} else {
+				id += none
+			}
+			if known(x.Since) {
+				idle = since(x.LastUsed)
+			}
+			return []string{id, x.User, x.Class, x.Service, cmp.Or(x.From, none), idle, cmp.Or(utc(x.Since), none)}
+		}))
 	})
 }
 
@@ -617,20 +602,9 @@ func showLockouts(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		if len(l) == 0 {
-			s.printf("No failed logins lately.\n")
-			return
-		}
-		s.table(func(row func(...any)) {
-			row("Source", "Failures", optional(2, "Service"), freeText(1, "Last user"), "Last", "Locked out until")
-			for _, x := range l {
-				until := "-"
-				if !x.LockedUntil.IsZero() {
-					until = s.paint(red, x.LockedUntil.Format(time.DateTime))
-				}
-				row(x.Source, x.Failures, x.Service, cmp.Or(x.User, "-"), x.Last.Format(time.DateTime), until)
-			}
-		})
+		s.sorted([]field{{name: "Source"}, {name: "Locked out until"}, {name: "Failures", right: true, rank: 4}, {name: "Last user", rank: 1, shorten: cutEnd, least: map[int]int{3: 20}}, {name: "Service", rank: 5}, {name: "Last", rank: 2}}, each(l, func(x auth.Source) []string {
+			return []string{x.Source, cmp.Or(s.paint(red, utc(x.LockedUntil)), none), count(uint64(x.Failures)), cmp.Or(x.User, none), cmp.Or(x.Service, none), utc(x.Last)}
+		}))
 	})
 }
 
@@ -646,7 +620,7 @@ func clearLockout(s *Shell, ctx context.Context, args []string) error {
 	if err := s.Client.Do(ctx, http.MethodPost, "/v1/system/lockouts/clear", nil, r, nil); err != nil {
 		return err
 	}
-	s.printf("Cleared. See: show system lockout\n")
+	s.printf("Cleared.\n")
 	return nil
 }
 
@@ -661,57 +635,54 @@ func completeLockout(s *Shell, ctx context.Context, args []string) (out []config
 	return out
 }
 
-func showCertificates(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]certs.Status](ctx, s.Client, "/v1/system/certificates", nil)
-	if err != nil {
-		return err
-	}
-	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Certificate", optional(2, "Source"), "State", "Until", freeText(1, "Issuer"), "Names")
-			for _, c := range l {
-				state, until := s.paint(red, "missing"), "-"
-				if !c.NotAfter.IsZero() {
-					state, until = s.paint(red, "expired"), c.NotAfter.Format(time.DateOnly)
-				}
-				if c.Valid {
-					state = s.paint(green, "valid")
-				}
-				row(c.Name, c.Source, state, until, cmp.Or(c.Issuer, "-"), cmp.Or(strings.Join(c.Domains, " "), "-"))
-			}
-		})
-		for _, c := range l {
-			if c.Error != "" {
-				s.paragraph(fmt.Sprintf("%s: %s, next attempt at %s", c.Name, c.Error, c.NextAttempt.Format(time.DateTime)))
-			}
+func showCertificates() *command {
+	state := func(s *Shell, c certs.Status) string {
+		switch {
+		case c.Valid && c.Error != "":
+			return s.paint(yellow, "valid, renewal failed")
+		case c.Valid:
+			return s.paint(green, "valid")
+		case c.NotAfter.IsZero():
+			return s.paint(red, "missing")
 		}
-	})
+		return s.paint(red, "expired")
+	}
+	return entries(command{name: "certificates", help: "TLS certificates: until when they are valid; one of them with its last error"}, "/v1/system/certificates", func(c certs.Status) string { return c.Name },
+		func(s *Shell, l []certs.Status) {
+			s.sorted([]field{{name: "Certificate"}, {name: "State"}, {name: "Until", rank: 2}, {name: "Source", rank: 5}, {name: "Issuer", rank: 4}, {name: "Names", rank: 1, shorten: cutWords}}, each(l, func(c certs.Status) []string {
+				until := none
+				if !c.NotAfter.IsZero() {
+					until = c.NotAfter.UTC().Format(time.DateOnly)
+				}
+				return []string{c.Name, state(s, c), until, cmp.Or(c.Source, none), cmp.Or(c.Issuer, none), cmp.Or(strings.Join(c.Domains, " "), none)}
+			}))
+		}, func(s *Shell, c certs.Status) {
+			s.facts([][2]string{{"State", state(s, c)}, {"Until", utc(c.NotAfter)}, {"Source", c.Source}, {"Issuer", c.Issuer}, {"Names", strings.Join(c.Domains, " ")}, {"SHA-256", c.Fingerprint},
+				{"Last error", c.Error}, {"Next attempt", utc(c.NextAttempt)}})
+		})
 }
 
-func showAuthorities(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]outbound.AuthorityStatus](ctx, s.Client, "/v1/system/certificate-authorities", nil)
-	if err != nil {
-		return err
+func showAuthorities() *command {
+	state := func(s *Shell, a outbound.AuthorityStatus) string {
+		switch {
+		case a.Valid:
+			return s.paint(green, "valid")
+		case time.Now().Before(a.NotBefore):
+			return s.paint(red, "not yet valid")
+		}
+		return s.paint(red, "expired")
 	}
-	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Authority", "State", "Until", "Trusted", "Subject")
-			for _, a := range l {
-				state, where := s.paint(green, "valid"), "everywhere"
-				switch {
-				case a.Valid:
-				case time.Now().Before(a.NotBefore):
-					state = s.paint(red, "not yet valid")
-				default:
-					state = s.paint(red, "expired")
-				}
-				if a.OnlyNamed {
-					where = "where named"
-				}
-				row(a.Name, state, a.NotAfter.Format(time.DateOnly), where, a.Subject)
-			}
+	where := func(a outbound.AuthorityStatus) string {
+		return map[bool]string{true: "where named", false: "everywhere"}[a.OnlyNamed]
+	}
+	return entries(command{name: "certificate-authorities", help: "Private authorities whose certificates are accepted, and until when"}, "/v1/system/certificate-authorities", func(a outbound.AuthorityStatus) string { return a.Name },
+		func(s *Shell, l []outbound.AuthorityStatus) {
+			s.sorted([]field{{name: "Authority"}, {name: "State"}, {name: "Until", rank: 2}, {name: "Trusted", rank: 4}, {name: "Subject", rank: 1, shorten: cutEnd}}, each(l, func(a outbound.AuthorityStatus) []string {
+				return []string{a.Name, state(s, a), a.NotAfter.UTC().Format(time.DateOnly), where(a), cmp.Or(a.Subject, none)}
+			}))
+		}, func(s *Shell, a outbound.AuthorityStatus) {
+			s.facts([][2]string{{"State", state(s, a)}, {"From", utc(a.NotBefore)}, {"Until", utc(a.NotAfter)}, {"Trusted", where(a)}, {"Subject", a.Subject}, {"SHA-256", a.Fingerprint}})
 		})
-	})
 }
 
 func renewCertificate(s *Shell, ctx context.Context, args []string) error {
@@ -721,7 +692,7 @@ func renewCertificate(s *Shell, ctx context.Context, args []string) error {
 	if err := s.Client.Do(ctx, http.MethodPost, "/v1/system/certificates/"+url.PathEscape(args[0])+"/renew", nil, nil, nil); err != nil {
 		return err
 	}
-	s.printf("Started. See: show system certificates\n")
+	s.printf("Started.\n")
 	return nil
 }
 
@@ -742,81 +713,87 @@ func showDisks(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Disk", "Size", "Model")
-			for _, d := range l {
-				row(d.Name, fmt.Sprintf("%d MiB", d.Size>>20), d.Model)
-			}
-		})
+		s.sorted([]field{{name: "Disk"}, {name: "Size", right: true}, {name: "Model"}}, each(l, func(d api.Disk) []string {
+			return []string{d.Name, fmt.Sprintf("%d MiB", d.Size>>20), cmp.Or(d.Model, none)}
+		}))
 	})
 }
 
-func showSoftware(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]image.Slot](ctx, s.Client, "/v1/system/software", nil)
-	if err != nil {
-		return err
+func showSoftware() *command {
+	state := func(x image.Slot) string {
+		var l []string
+		for _, f := range []struct {
+			on   bool
+			name string
+		}{{x.Running, "running"}, {x.Default, "default"}, {x.Next, "next boot"}, {x.Error != "", "not usable"}} {
+			if f.on {
+				l = append(l, f.name)
+			}
+		}
+		return strings.Join(l, ", ")
 	}
-	if len(l) == 0 && !s.json {
-		s.printf("No system image is installed on this machine.\n")
-		return nil
+	return entries(command{name: "software", help: "Installed system images; one of them with its checksum and what is wrong with it"}, "/v1/system/software", func(x image.Slot) string { return x.Name },
+		func(s *Shell, l []image.Slot) {
+			s.sorted([]field{{name: "Slot"}, {name: "State"}, {name: "Version"}, {name: "Built", rank: 4}, checksum}, each(l, func(x image.Slot) []string {
+				m := cmp.Or(x.Manifest, &image.Manifest{})
+				return []string{x.Name, cmp.Or(state(x), none), cmp.Or(m.Version, none), cmp.Or(utc(m.Built), none), cmp.Or(m.FileSHA256, none)}
+			}))
+		}, func(s *Shell, x image.Slot) {
+			m := cmp.Or(x.Manifest, &image.Manifest{})
+			s.facts([][2]string{{"State", state(x)}, {"Version", m.Version}, {"Built", utc(m.Built)}, {"SHA-256", m.FileSHA256}, {"Problem", x.Error}})
+		})
+}
+
+// peerFields are the columns of the list of WireGuard peers. Their keys are their names.
+var peerFields = []field{
+	{name: "Interface"}, {name: "Peer"}, instance, {name: "State"}, {name: "Handshake", right: true, rank: 2}, {name: "Endpoint", rank: 4}, {name: "Received", right: true, rank: 5}, {name: "Sent", right: true, rank: 5},
+	{name: "Allowed IPs", rank: 6, shorten: cutWords},
+}
+
+func showWireGuard() *command {
+	state := func(s *Shell, t netif.TunnelStatus) string {
+		switch {
+		case !t.Up:
+			return "disabled"
+		case slices.ContainsFunc(t.Sources, func(a netif.TunnelSource) bool { return a.Missing }):
+			return s.paint(red, "no source address")
+		}
+		return s.paint(green, "up")
 	}
-	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Slot", "Version", "Built", "State")
-			for _, x := range l {
-				version, built := "-", "-"
-				if x.Manifest != nil {
-					version, built = x.Manifest.Version, x.Manifest.Built.Format(time.DateTime)
+	allowed := func(p netif.PeerStatus) string {
+		var l []string
+		for _, a := range p.AllowedIPs {
+			l = append(l, a.String())
+		}
+		return strings.Join(l, " ")
+	}
+	return entries(command{name: "wireguard", help: "Peers of WireGuard tunnels; those of one interface with its public key and source"}, "/v1/wireguard", func(t netif.TunnelStatus) string { return t.Name },
+		func(s *Shell, l []netif.TunnelStatus) {
+			var rows [][]string
+			for _, t := range l {
+				if len(t.Peers) == 0 {
+					rows = append(rows, []string{t.Name, none, cmp.Or(t.Instance, vrf.Default), state(s, t), none, none, none, none, none})
 				}
-				var state []string
-				for _, f := range []struct {
-					on   bool
-					name string
-				}{{x.Running, "running"}, {x.Default, "default"}, {x.Next, "next boot"}, {x.Error != "", x.Error}} {
-					if f.on {
-						state = append(state, f.name)
+				rows = append(rows, each(t.Peers, func(p netif.PeerStatus) []string {
+					seen := "never"
+					if known(p.LastHandshake) {
+						seen = ago(p.LastHandshake)
 					}
-				}
-				row(x.Name, version, built, strings.Join(state, ", "))
+					return []string{t.Name, p.PublicKey, cmp.Or(t.Instance, vrf.Default), state(s, t), seen, cmp.Or(p.Endpoint, none), amount(uint64(p.RxBytes)), amount(uint64(p.TxBytes)), cmp.Or(allowed(p), none)}
+				})...)
+			}
+			s.sorted(peerFields, rows)
+		}, func(s *Shell, t netif.TunnelStatus) {
+			facts := [][2]string{{"State", state(s, t)}, {"Port", strconv.Itoa(t.ListenPort)}, {"Public key", t.PublicKey}, {"Instance", t.Instance}}
+			for _, a := range t.Sources {
+				facts = append(facts, [2]string{"Source", a.Address.String() + map[bool]string{true: ", no interface has this address"}[a.Missing]})
+			}
+			s.facts(facts)
+			for _, p := range t.Peers {
+				s.printf("  Peer %s\n", p.PublicKey)
+				s.facts([][2]string{{"  Endpoint", p.Endpoint}, {"  Last handshake", cmp.Or(utc(p.LastHandshake), "never")}, {"  Received", amount(uint64(p.RxBytes))}, {"  Sent", amount(uint64(p.TxBytes))}, {"  Allowed IPs", allowed(p)}})
 			}
 		})
-		s.printf("\nSHA-256 of the images:\n")
-		for _, x := range l {
-			if x.Manifest != nil {
-				s.printf("%s  %s\n", x.Name, x.Manifest.FileSHA256)
-			}
-		}
-	})
-}
-
-func showWireGuard(s *Shell, ctx context.Context) error {
-	l, err := client.Get[[]netif.TunnelStatus](ctx, s.Client, "/v1/wireguard", nil)
-	if err != nil {
-		return err
-	}
-	return s.show(l, func() {
-		for _, t := range l {
-			s.printf("%s: port %d, public key %s\n", t.Name, t.ListenPort, t.PublicKey)
-			if t.Instance != "" {
-				s.printf("  Routing instance: %s\n", t.Instance)
-			}
-			for _, a := range t.Sources {
-				s.printf("  Source: %s%s\n", a.Address, map[bool]string{true: ", no interface has this address"}[a.Missing])
-			}
-			for _, p := range t.Peers {
-				seen := "never"
-				if !p.LastHandshake.IsZero() {
-					seen = p.LastHandshake.Format(time.DateTime)
-				}
-				var allowed []string
-				for _, a := range p.AllowedIPs {
-					allowed = append(allowed, fmt.Sprint(a))
-				}
-				s.printf("  peer %s\n", p.PublicKey)
-				s.facts([][2]string{{"  Endpoint", fmt.Sprint(p.Endpoint)}, {"  Last handshake", seen}, {"  Received", amount(uint64(p.RxBytes))}, {"  Sent", amount(uint64(p.TxBytes))}, {"  Allowed IPs", strings.Join(allowed, " ")}})
-			}
-		}
-	})
 }
 
 func requestToken(s *Shell, ctx context.Context) error {

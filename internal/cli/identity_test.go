@@ -60,7 +60,7 @@ func TestIdentityIsComplete(t *testing.T) {
 		"/v1/dns":                               dns.Status{Servers: []dns.ServerStatus{{Name: "ns1", State: dns.Answering, Since: now, Zones: []dns.ZoneStatus{{Name: zone, Loaded: true, Signed: true, SignaturesUntil: now, Contents: &version}}}}},
 		"/v1/dns/zones/ns1/example.net/history": []dns.Version{version},
 		"/v1/routes/connections":                []bird.Connection{{Kind: bird.RPKI, Name: "cache", State: "up Established", Up: true, Since: now.Format(time.RFC3339), RPKI: &bird.Cache{Address: longAddress, IPv4: 543210, IPv6: 123456}}},
-		"/v1/lldp/neighbors":                    []lldp.Neighbor{{Interface: "eth10", Port: port, System: "switch1.building7.fra.example.net", PortDescription: longText, Expires: now.Add(time.Minute)}},
+		"/v1/lldp/neighbors":                    []lldp.Neighbor{{Interface: "eth10", Port: port, System: "switch1.building7.fra.example.net", PortDescription: longText, Expires: now.Add(90 * time.Minute)}},
 		"/v1/vrrp":                              []vrrp.Status{{Interface: "eth1", Group: 10, Family: "inet", Addresses: []netip.Addr{addr("192.0.2.1"), addr("192.0.2.2")}, State: vrrp.Active, Since: now, Router: "192.0.2.3"}},
 		"/v1/bgp/sessions":                      []*bird.Session{session(""), session("CUSTOMER-AB")},
 		"/v1/maintenance":                       []maintenance.Status{{Work: maintenance.Work{Since: now}, Sessions: []maintenance.Session{{Target: maintenance.Target{Instance: "CUSTOMER-AB", Neighbor: longAddress}, State: established, Active: 1234567, Advertised: 1234567, Interface: "eth10.4094"}}}},
@@ -70,7 +70,7 @@ func TestIdentityIsComplete(t *testing.T) {
 		for line, want := range map[string][]string{
 			"show dns":                         {"  " + zone, "loaded"},
 			"show dns history ns1 example.net": {user},
-			"show rpki":                        {longAddress, "543,210"},
+			"show rpki":                        {"cache up", longAddress},
 			"show lldp neighbors":              {port},
 			"show vrrp":                        {"192.0.2.1", "192.0.2.2"},
 			"monitor bgp":                      {"Instance", "CUSTOMER-AB", "default"},
@@ -108,8 +108,8 @@ func TestVRRPLines(t *testing.T) {
 		{Interface: "eth1", Group: 10, Family: "inet6", State: vrrp.Active, Since: time.Now(), Addresses: []netip.Addr{addr("fe80::1")}},
 	}})
 	lines := strings.Split(strings.TrimSpace(run("show vrrp")), "\n")
-	if len(lines) != 3 || !strings.HasSuffix(lines[0], "Addresses") || !strings.HasPrefix(lines[1], "eth10.4094") || !strings.HasSuffix(lines[1], "  "+longAddress+", "+second) ||
-		strings.Contains(lines[1], "fe80::1,") || !strings.HasSuffix(lines[2], "  fe80::1") {
+	if len(lines) != 3 || !strings.HasSuffix(lines[0], "Addresses") || !strings.HasPrefix(lines[2], "eth10.4094") || !strings.HasSuffix(lines[2], "  "+longAddress+", "+second) ||
+		strings.Contains(lines[2], "fe80::1,") || !strings.HasSuffix(lines[1], "  fe80::1") {
 		t.Errorf("got:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -117,13 +117,13 @@ func TestVRRPLines(t *testing.T) {
 // TestPortRoom: the name of a port has all the room that is there, and strangers cannot take more.
 func TestPortRoom(t *testing.T) {
 	show := func(port, system string) string {
-		return answers(t, 80, map[string]any{"/v1/lldp/neighbors": []lldp.Neighbor{{Interface: "eth0", Port: port, System: system, Expires: time.Now().Add(time.Minute)}}})("show lldp neighbors")
+		return answers(t, 80, map[string]any{"/v1/lldp/neighbors": []lldp.Neighbor{{Interface: "eth0", Port: port, System: system, Expires: time.Now().Add(90 * time.Minute)}}})("show lldp neighbors")
 	}
 	if port := strings.Repeat("p", 50); !strings.Contains(show(port, "r2"), port) {
 		t.Errorf("cut although it fits:\n%s", show(port, "r2"))
 	}
 	got := show(strings.Repeat("p", 250), "switch1.building7.fra.example.net")
-	if !strings.Contains(got, "ppp…  switch1.") {
+	if !strings.Contains(got, "ppp…") {
 		t.Errorf("got:\n%s", got)
 	}
 	for l := range strings.Lines(got) {

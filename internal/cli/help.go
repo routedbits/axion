@@ -72,17 +72,15 @@ func help(s *Shell, ctx context.Context, args []string) error {
 
 func (s *Shell) contents() {
 	s.printf("%s\n\n", s.paint(bold, "Manual"))
-	s.table(func(row func(...any)) {
-		for _, p := range docs.Pages() {
-			row("  help "+s.paint(cyan, p.Name), p.Title)
-		}
-	})
+	var pages [][2]string
+	for _, p := range docs.Pages() {
+		pages = append(pages, [2]string{"  help " + s.paint(cyan, p.Name), p.Title})
+	}
+	s.pairs(pages)
 	s.printf("\n")
-	s.table(func(row func(...any)) {
-		row("  help bgp multihop", "What a page says about something")
-		row("  help show route", "A command")
-		row("  help configuration hold-time", "A statement of the configuration, wherever it is")
-		row("  help search blackhole", "Search everything")
+	s.pairs([][2]string{
+		{"  help bgp multihop", "What a page says about something"}, {"  help show route", "A command"},
+		{"  help configuration hold-time", "A statement of the configuration, wherever it is"}, {"  help search blackhole", "Search everything"},
 	})
 	s.printf("\nPress ? at any place of a command for what may follow.\n")
 }
@@ -113,11 +111,10 @@ func (s *Shell) helpCommand(name string, c *command) {
 			return
 		}
 		s.printf("\n%s\n\n", s.paint(bold, title))
-		s.table(func(row func(...any)) {
-			for _, r := range rows {
-				row("  "+s.paint(cyan, r[0]), r[1])
-			}
-		})
+		for i := range rows {
+			rows[i][0] = "  " + s.paint(cyan, rows[i][0])
+		}
+		s.pairs(rows)
 	}
 	var sub, opts [][2]string
 	for _, x := range c.sub {
@@ -172,15 +169,15 @@ func (s *Shell) statement(d schema.Description) {
 	}
 	if len(d.Children) > 0 {
 		s.printf("\n%s\n\n", s.paint(bold, "Statements"))
-		s.table(func(row func(...any)) {
-			for _, c := range d.Children {
-				must := ""
-				if c.Required {
-					must = " (required)"
-				}
-				row("  "+s.paint(cyan, c.Name)+" "+c.Value, c.Help+must)
+		var rows [][2]string
+		for _, c := range d.Children {
+			must := ""
+			if c.Required {
+				must = " (required)"
 			}
-		})
+			rows = append(rows, [2]string{"  " + s.paint(cyan, c.Name) + " " + c.Value, c.Help + must})
+		}
+		s.pairs(rows)
 	}
 }
 

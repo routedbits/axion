@@ -1,9 +1,17 @@
 package cli
 
 import (
+	"cmp"
+	"context"
 	"fmt"
+	"net"
+	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // field is a column of a list, which has one line for each entry. A command says in one
@@ -28,18 +36,36 @@ type field struct {
 var (
 	lasting     = field{name: "For", rank: 2}
 	description = field{name: "Description", rank: 1, shorten: cutEnd, least: map[int]int{9: 40, 3: 20}}
+	instance    = field{name: "Instance", usual: vrf.Default}
+	// checksum has enough for a comparison by eye on any terminal, and all of it in a pipe.
+	checksum = field{name: "SHA-256", rank: 5, shorten: cutEnd, least: map[int]int{8: minText}}
 )
 
 const (
-	gap     = 2   // between columns
-	minText = 12  // columns that a shortened text needs to be of use
-	none    = "-" // what is unknown or does not apply
+	gap        = 2   // between columns
+	minText    = 12  // columns that a shortened text needs to be of use
+	oneAddress = 41  // columns for the longest address, and a sign that there are more
+	none       = "-" // what is unknown or does not apply
 )
+
+// oneLine is for texts of people, who may have pasted several lines.
+var oneLine = strings.NewReplacer("\n", " ", "\t", " ")
 
 // list prints a line for each entry that says everything about it, so that "| match" and
 // people find it in one place. Nothing is wrapped. What may neither be shortened nor left
 // out makes the lines longer than the terminal.
 func (s *Shell) list(fields []field, rows [][]string) {
+	if len(rows) == 0 {
+		s.printf("None.\n")
+		return
+	}
+	rows = each(rows, func(r []string) []string {
+		r = slices.Clone(r)
+		for i, c := range r {
+			r[i] = cmp.Or(oneLine.Replace(c), none)
+		}
+		return r
+	})
 	widths := fit(fields, rows, s.columns())
 	line := func(cell func(i int) string) {
 		var b strings.Builder
@@ -67,6 +93,115 @@ func (s *Shell) list(fields []field, rows [][]string) {
 	for _, r := range rows {
 		line(func(i int) string { return r[i] })
 	}
+}
+
+// sorted is a list in the order of what its lines are about: addresses or names, and the default
+// instance before others.
+func (s *Shell) sorted(fields []field, rows [][]string) {
+	slices.SortStableFunc(rows, func(a, b []string) int { return slices.CompareFunc(a, b, compareCells) })
+	s.list(fields, rows)
+}
+
+func compareCells(a, b string) int {
+	if a == b {
+		return 0
+	}
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b) // some are indented
+	address := func(s string) netip.Addr {            // or the start of a prefix
+		s, _, _ = strings.Cut(s, "/")
+		a, _ := netip.ParseAddr(s)
+		return a
+	}
+	if a == vrf.Default || b == vrf.Default {
+		return map[bool]int{true: -1, false: 1}[a == vrf.Default]
+	}
+	if _, err := net.ParseMAC(a); err == nil { // has hexadecimal numbers
+		return cmp.Compare(a, b)
+	}
+	return cmp.Or(address(a).Compare(address(b)), compareNames(a, b))
+}
+
+// compareNames compares numbers in names by their value: eth1.100, eth2, eth10, eth10.100.
+func compareNames(a, b string) int {
+	next := func(s string) (part, rest string, number bool) {
+		isDigit := func(r rune) bool { return r >= '0' && r <= '9' }
+		if i := strings.IndexFunc(s, func(r rune) bool { return !isDigit(r) }); i != 0 {
+			if i < 0 {
+				i = len(s)
+			}
+			return s[:i], s[i:], true
+		}
+		if i := strings.IndexFunc(s, isDigit); i > 0 {
+			return s[:i], s[i:], false
+		}
+		return s, "", false
+	}
+	for x, y := a, b; x != "" && y != ""; {
+		p, restX, m := next(x)
+		q, restY, n := next(y)
+		c := cmp.Compare(p, q)
+		if m && n {
+			p, q = strings.TrimLeft(p, "0"), strings.TrimLeft(q, "0")
+			c = cmp.Or(cmp.Compare(len(p), len(q)), cmp.Compare(p, q))
+		}
+		if c != 0 {
+			return c
+		}
+		x, y = restX, restY
+	}
+	return cmp.Compare(a, b)
+}
+
+// entries is a command that lists everything of a kind, or has the details of those with a name.
+func entries[T any](c command, path string, name func(T) string, list func(*Shell, []T), details func(*Shell, T)) *command {
+	get := func(s *Shell, ctx context.Context) ([]T, error) { return client.Get[[]T](ctx, s.Client, path, nil) }
+	c.data = true
+	c.run = func(s *Shell, ctx context.Context, args []string) error {
+		if len(args) > 1 {
+			return fmt.Errorf("unexpected argument: %s", args[1])
+		}
+		l, err := get(s, ctx)
+		if err != nil {
+			return err
+		}
+		if len(args) == 0 {
+			return s.show(l, func() { list(s, l) })
+		}
+		if l = slices.DeleteFunc(l, func(x T) bool { return name(x) != args[0] }); len(l) == 0 {
+			return fmt.Errorf("there is no %s", args[0])
+		}
+		return s.show(l, func() {
+			for i, x := range l {
+				if i > 0 {
+					s.printf("\n")
+				}
+				s.printf("%s\n", s.paint(bold, name(x)))
+				details(s, x)
+			}
+		})
+	}
+	c.complete = func(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
+		if len(args) > 0 {
+			return nil
+		}
+		l, _ := get(s, ctx) // only a convenience
+		for _, x := range l {
+			if w := (config.Candidate{Word: name(x), Help: "Its details"}); !slices.Contains(out, w) {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	return &c
+}
+
+// each makes the lines of a list.
+func each[T any](l []T, cells func(T) []string) [][]string {
+	rows := make([][]string, len(l))
+	for i, x := range l {
+		rows[i] = cells(x)
+	}
+	return rows
 }
 
 // fit returns how wide the columns are, and 0 for those that are left out.
@@ -115,19 +250,25 @@ func fit(fields []field, rows [][]string, limit int) []int {
 			}
 		}
 	}
-	// What was left out last may have made room for what went before it.
-	for rank := 1; rank <= highest; rank++ {
-		more := slices.Clone(widths)
+	// What was left out last may have made room for what went before it. A number only comes
+	// back if all do that are more important. A text needs more room than others, and does not
+	// keep them away.
+	for rank, full := 1, false; rank <= highest && !full; rank++ {
+		more, number := slices.Clone(widths), false
 		for i, f := range fields {
 			if f.rank == rank && widths[i] == 0 && whole[i] > 0 {
 				more[i] = whole[i]
 				if f.shorten != nil {
 					more[i] = min(whole[i], minText)
+				} else {
+					number = true
 				}
 			}
 		}
 		if left(more) >= 0 {
 			widths = more
+		} else {
+			full = number
 		}
 	}
 	for i, f := range fields {
@@ -150,28 +291,6 @@ func cutWords(text string, columns int) string {
 	return text[:strings.LastIndexByte(text, ' ')+1] + "…"
 }
 
-// column is a heading, with what may happen to its column if the terminal is too
-// narrow. Headings that are plain text always stay.
-type column struct {
-	name string
-	// rank decides what is left out first: the highest. Columns with 0 stay.
-	// Columns of the same rank go together.
-	rank int
-	// cut is for free text, which may lose its end.
-	cut bool
-}
-
-func optional(rank int, name string) column { return column{name: name, rank: rank} }
-
-// freeText is a column that is shortened first, and left out if that is not enough.
-func freeText(rank int, name string) column { return column{name: name, rank: rank, cut: true} }
-
-const (
-	minCut  = 16 // columns that free text needs to be of use
-	minWrap = 20 // columns that the last one needs to be continued on the next line
-	indent  = 4  // of a line that continues the one before
-)
-
 // columns is how much fits on a line, or 0 without a limit: what goes to a file or
 // a program does not depend on a terminal, and "| match" searches everything.
 func (s *Shell) columns() int {
@@ -182,196 +301,35 @@ func (s *Shell) columns() int {
 	return columns
 }
 
-// grid is a table before it is printed.
-type grid struct {
-	spec   []column
-	rows   [][]string
-	widths []int
-	right  []bool
-}
-
-// table prints rows in aligned columns. Numbers are aligned to the right. The
-// first row may have columns as its cells. If the lines are too long for the
-// terminal, it does the first of these that suffices: shorten free text and
-// continue the last column on the next line, leave out optional columns, give
-// long first cells a line of their own.
-func (s *Shell) table(f func(row func(cells ...any))) {
-	g := &grid{}
-	f(func(cells ...any) {
-		line := make([]string, len(cells))
-		for i, c := range cells {
-			if i == len(g.widths) {
-				g.widths, g.right, g.spec = append(g.widths, 0), append(g.right, false), append(g.spec, column{})
-			}
-			switch c := c.(type) {
-			case column:
-				g.spec[i], line[i] = c, c.name
-			case int, uint, uint16, uint32, uint64, int64, amounts:
-				g.right[i] = true
-				line[i] = fmt.Sprint(c)
-			default:
-				line[i] = fmt.Sprint(c)
-			}
-			g.widths[i] = max(g.widths[i], width(line[i]))
-		}
-		g.rows = append(g.rows, line)
-	})
-	g.fit(s.columns())
-	for _, line := range g.lines(s.columns()) {
-		s.printf("%s\n", line)
+// pairs prints names, each with a text that may be longer than a line: the rest goes below it.
+func (s *Shell) pairs(l [][2]string) {
+	first := gap
+	for _, x := range l {
+		first = max(first, width(x[0])+gap)
 	}
-}
-
-// fit makes the table narrower.
-func (g *grid) fit(limit int) {
-	for limit > 0 && g.total() > limit {
-		// Shrink what can be shrunk, the widest first.
-		over := g.total() - limit
-		var flexible []int
-		room := 0
-		least := make([]int, len(g.spec))
-		for i, c := range g.spec {
-			least[i] = g.least(i)
-			if r := g.widths[i] - least[i]; r > 0 && (c.cut || i == len(g.spec)-1) {
-				flexible, room = append(flexible, i), room+r
-			}
+	for _, x := range l {
+		lines := []string{x[1]}
+		if limit := s.columns(); limit > 0 {
+			lines = wrap(x[1], max(minText, limit-first))
 		}
-		if room >= over {
-			for ; over > 0; over-- {
-				widest := slices.MaxFunc(flexible, func(a, b int) int {
-					return min(1, max(0, g.widths[a]-least[a]))*g.widths[a] - min(1, max(0, g.widths[b]-least[b]))*g.widths[b]
-				})
-				g.widths[widest]--
+		for i, text := range lines {
+			if i > 0 {
+				x[0] = ""
 			}
-			return
-		}
-		out := -1
-		for i, c := range g.spec {
-			if c.rank > 0 && (out < 0 || c.rank > g.spec[out].rank) {
-				out = i
-			}
-		}
-		if out < 0 {
-			for _, i := range flexible {
-				g.widths[i] = least[i]
-			}
-			return
-		}
-		rank := g.spec[out].rank
-		for i := len(g.spec) - 1; i >= 0; i-- {
-			if g.spec[i].rank == rank {
-				g.remove(i)
-			}
+			s.printf("%s\n", strings.TrimRight(pad(x[0], first)+text, " "))
 		}
 	}
 }
 
-// least is the smallest useful width of a column.
-func (g *grid) least(i int) int {
-	switch {
-	case g.spec[i].cut:
-		return min(g.widths[i], max(minCut, width(g.spec[i].name)))
-	case i == len(g.spec)-1 && !g.right[i]:
-		longest := min(minWrap, g.widths[i])
-		for _, r := range g.rows {
-			if i < len(r) {
-				for _, w := range strings.Fields(r[i]) {
-					longest = max(longest, width(w))
-				}
-			}
-		}
-		return min(longest, g.widths[i])
-	}
-	return g.widths[i]
-}
-
-func (g *grid) total() int {
-	n := gap * (len(g.widths) - 1)
-	for _, w := range g.widths {
-		n += w
-	}
-	return n
-}
-
-func (g *grid) remove(i int) {
-	g.spec, g.widths, g.right = slices.Delete(g.spec, i, i+1), slices.Delete(g.widths, i, i+1), slices.Delete(g.right, i, i+1)
-	for n, r := range g.rows {
-		if i < len(r) {
-			g.rows[n] = slices.Delete(r, i, i+1)
+// facts prints those that have a value.
+func (s *Shell) facts(l [][2]string) {
+	var known [][2]string
+	for _, x := range l {
+		if x[1] != "" {
+			known = append(known, [2]string{"  " + x[0] + ":", x[1]})
 		}
 	}
-}
-
-// lines returns the finished lines.
-func (g *grid) lines(limit int) (out []string) {
-	first := 0 // width of the first column, if long cells get a line of their own
-	if over := g.total() - limit; limit > 0 && over > 0 {
-		first = max(indent, g.widths[0]-over)
-	}
-	for _, r := range g.rows {
-		if first > 0 && len(r) > 1 {
-			if width(r[0]) > first {
-				out = append(out, strings.TrimRight(r[0], " "))
-				r = append([]string{""}, r[1:]...)
-			}
-			g.widths[0] = first
-		}
-		out = append(out, g.line(r)...)
-	}
-	return out
-}
-
-// line returns a row, with further lines if its last cell does not fit.
-func (g *grid) line(r []string) []string {
-	var b strings.Builder
-	var more []string
-	start := 0
-	for i, c := range r {
-		w := g.widths[i]
-		if width(c) > w {
-			if i == len(g.spec)-1 && !g.spec[i].cut {
-				l := wrapWords(c, w)
-				c, more = l[0], l[1:]
-			} else if g.spec[i].cut {
-				c = clip(c, w-1) + "…"
-			}
-		}
-		fill := strings.Repeat(" ", max(0, w-width(c)))
-		if g.right[i] {
-			c = fill + c
-		} else {
-			c += fill
-		}
-		if i > 0 {
-			b.WriteString(strings.Repeat(" ", gap))
-			start += gap
-		}
-		b.WriteString(c)
-		if i < len(r)-1 {
-			start += w
-		}
-	}
-	out := []string{strings.TrimRight(b.String(), " ")}
-	for _, m := range more {
-		out = append(out, strings.Repeat(" ", start)+m)
-	}
-	return out
-}
-
-// wrapWords breaks a text between words. Colors stay with their words.
-func wrapWords(text string, columns int) (out []string) {
-	line := ""
-	for _, w := range strings.Split(text, " ") {
-		switch {
-		case line == "":
-			line = w
-		case width(line)+1+width(w) > columns:
-			out, line = append(out, line), w
-		default:
-			line += " " + w
-		}
-	}
-	return append(out, line)
+	s.pairs(known)
 }
 
 // paragraph prints a text that may be longer than a line. Further lines start like the
@@ -384,7 +342,7 @@ func (s *Shell) paragraph(text string) {
 	}
 	body := strings.TrimLeft(text, " ")
 	start := text[:len(text)-len(body)]
-	for _, l := range wrapWords(body, limit-len(start)) {
+	for _, l := range wrap(body, limit-len(start)) {
 		s.printf("%s%s\n", start, l)
 	}
 }

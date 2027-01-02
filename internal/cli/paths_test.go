@@ -121,5 +121,12 @@ func TestPathsWidth(t *testing.T) {
 		if !strings.Contains(out.String(), "  1  "+a.String()) || !strings.Contains(out.String(), "  2  "+b.String()) {
 			t.Errorf("an address is cut:\n%s", out.String())
 		}
+		if kind == probe.Unreachable {
+			pipe := strings.Builder{}
+			(&Shell{Out: &pipe}).printFlows(p)
+			if !strings.Contains(out.String(), " address unreachable") || !strings.Contains(pipe.String(), "  address unreachable from "+b.String()+"\n") {
+				t.Errorf("no reason:\n%s\n%s", out.String(), pipe.String())
+			}
+		}
 	}
 }

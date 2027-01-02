@@ -12,6 +12,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 func (s *Shell) stations(ctx context.Context) ([]relay.Status, error) {
@@ -34,12 +35,9 @@ func showBMP(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Name", "State", "For")
-			for _, x := range l {
-				row(x.Name, s.stationState(x), since(x.Since))
-			}
-		})
+		s.sorted([]field{{name: "Name"}, instance, {name: "State"}, lasting}, each(l, func(x relay.Status) []string {
+			return []string{x.Name, cmp.Or(x.Instance, vrf.Default), s.stationState(x), since(x.Since)}
+		}))
 	})
 }
 
@@ -62,7 +60,7 @@ func showStation(s *Shell, ctx context.Context, args []string) error {
 	}
 	return s.show(l, func() {
 		if len(l) == 0 {
-			s.printf("No BMP station is configured.\n")
+			s.printf("None.\n")
 		}
 		for i, x := range l {
 			if i > 0 {
@@ -87,7 +85,7 @@ func (s *Shell) station(x relay.Status) {
 	if x.Remote != "" {
 		sent := count(x.Sent) + " bytes"
 		if x.LastSent != nil {
-			sent += ", the last " + since(*x.LastSent) + " ago"
+			sent += ", the last " + ago(*x.LastSent)
 		}
 		facts = append(facts, [2]string{"Connection", x.Local + " to " + x.Remote}, [2]string{"Sent", sent},
 			[2]string{"Waiting", fmt.Sprintf("%s bytes, limit %d MiB", count(x.Queued), x.BufferLimit>>20)})
@@ -102,12 +100,26 @@ func (s *Shell) station(x relay.Status) {
 		facts = append(facts, [2]string{"Next attempt", "in " + duration(time.Until(*x.NextAttempt))})
 	}
 	if x.LastErrorAt != nil {
-		facts = append(facts, [2]string{"Last error", x.LastError + ", " + since(*x.LastErrorAt) + " ago"})
+		facts = append(facts, [2]string{"Last error", x.LastError + ", " + ago(*x.LastErrorAt)})
 	}
 	s.facts(facts)
 }
 
-func since(t time.Time) string { return duration(time.Since(t)) }
+// since is how long something lasts, if it is known.
+func since(t time.Time) string {
+	if !known(t) {
+		return none
+	}
+	return duration(time.Since(t))
+}
+
+// ago is when something has happened, if it ever has.
+func ago(t time.Time) string {
+	if !known(t) {
+		return none
+	}
+	return since(t) + " ago"
+}
 
 func clearStation(s *Shell, ctx context.Context, args []string) error {
 	if len(args) != 1 {

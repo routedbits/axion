@@ -270,12 +270,13 @@ show log source firewall      packets of terms with "log"
 
 ```
 admin@edge1> show firewall input
-TO-ROUTER (input)
-  Term           Action   Packets      Bytes
-  management     accept     8,112    1.1 MiB
-  no-management  discard       94    5.4 KiB
-  rest           accept   204,331   61.2 MiB
-  (default)      discard        0        0 B
+Tracked connections: 812 of 262,144
+
+Filter     Term           Action   Packets     Bytes  Place
+TO-ROUTER  management     accept     8,112   1.1 MiB  input
+TO-ROUTER  no-management  discard       94   5.4 KiB  input
+TO-ROUTER  rest           accept   204,331  61.2 MiB  input
+TO-ROUTER  (default)      discard        0       0 B  input
 ```
 
 `(default)` is what no term has decided on. A filter that is used in two places counts

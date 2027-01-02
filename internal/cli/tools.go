@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -330,54 +331,54 @@ func (p *path) data() any {
 	}{p.target, p.path.Reached(), hops}
 }
 
+// hopFields are the columns of a path. The note says why it ends, and which labels packets have.
+var hopFields = []field{
+	{name: "Hop", right: true}, {name: "Address"}, {name: "Name", rank: 1, shorten: cutEnd, least: map[int]int{9: 40, 3: 20}}, {name: "AS", rank: 4}, {name: "Loss", right: true}, {name: "Sent", right: true, rank: 5},
+	{name: "Last", right: true, rank: 3}, {name: "Avg", right: true}, {name: "Best", right: true, rank: 6}, {name: "Worst", right: true, rank: 6}, {name: "Jitter", right: true, rank: 7}, {name: "History", rank: 8}, {name: "Note", usual: none},
+}
+
 func (s *Shell) printPath(p *path, history bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var notes []string
-	s.table(func(row func(...any)) {
-		head := []any{"Hop", "Address", freeText(1, "Name"), optional(2, "AS"), "Loss", optional(3, "Sent"), "Last", "Avg", optional(4, "Best"), optional(4, "Worst"), optional(5, "Jitter")}
-		if history {
-			head = append(head, optional(6, "History"))
-		}
-		row(head...)
-		for _, h := range p.path.Hops() {
-			if len(h.From) == 0 {
-				row(h.Hop, s.paint(dim, "no answer"), "", "", s.paint(dim, "100%"), h.Sent)
-				continue
-			}
+	fields := hopFields
+	if !history {
+		fields = slices.DeleteFunc(slices.Clone(fields), func(f field) bool { return f.name == "History" })
+	}
+	s.list(fields, each(p.path.Hops(), func(h *probe.Stats) []string {
+		cells := []string{strconv.Itoa(h.Hop), s.paint(dim, "no answer"), none, none, s.paint(dim, "100%"), strconv.Itoa(h.Sent), none, none, none, none, none, none}
+		var notes []string
+		if len(h.From) > 0 {
 			latest := h.From[len(h.From)-1]
-			host := p.hosts[latest]
-			address, name := latest.String(), host.Name
-			if n := len(h.From) - 1; n > 0 {
-				address += fmt.Sprintf(" +%d", n) // the path is shared by several
-			}
-			if len(h.MPLS) > 0 {
-				notes = append(notes, fmt.Sprintf("Hop %d: MPLS %v", h.Hop, h.MPLS))
-			}
-			if h.Detail != "" {
-				notes = append(notes, fmt.Sprintf("Hop %d: %s", h.Hop, s.paint(red, h.Detail)))
-			}
-			color := green
+			host, color := p.hosts[latest], green
 			if h.Loss() >= 20 {
 				color = red
 			} else if h.Loss() > 0 {
 				color = yellow
 			}
-			if h.Received == 0 { // refused, there are no times
-				row(h.Hop, address, name, host.AS, s.paint(color, "100%"), h.Sent)
-				continue
+			cells[1], cells[2], cells[3], cells[4] = latest.String(), cmp.Or(host.Name, none), cmp.Or(host.AS, none), s.paint(color, fmt.Sprintf("%.0f%%", h.Loss()))
+			if n := len(h.From) - 1; n > 0 {
+				cells[1] += fmt.Sprintf(" +%d", n) // the path is shared by several
 			}
-			ms := func(v float64) string { return fmt.Sprintf("%.1f", v) }
-			cells := []any{h.Hop, address, name, host.AS, s.paint(color, fmt.Sprintf("%.0f%%", h.Loss())), h.Sent, ms(h.Last), ms(h.Avg), ms(h.Best), ms(h.Worst), ms(h.Jitter)}
-			if history {
-				cells = append(cells, sparkline(h.History, 20))
+			if h.Detail != "" {
+				notes = append(notes, s.paint(red, h.Detail))
 			}
-			row(cells...)
+			if len(h.MPLS) > 0 {
+				notes = append(notes, fmt.Sprintf("MPLS %v", h.MPLS))
+			}
 		}
-	})
-	for _, n := range notes {
-		s.paragraph(n)
-	}
+		if h.Received > 0 { // otherwise it is silent or refuses, and there are no times
+			for i, ms := range []float64{h.Last, h.Avg, h.Best, h.Worst, h.Jitter} {
+				cells[6+i] = fmt.Sprintf("%.1f", ms)
+			}
+			cells[11] = sparkline(h.History, 20)
+		} else if len(h.From) > 0 {
+			cells[4] = s.paint(red, "100%")
+		}
+		if !history {
+			cells = cells[:11]
+		}
+		return append(cells, cmp.Or(strings.Join(notes, ", "), none))
+	}))
 	if !p.path.Reached() && p.rounds > 0 {
 		s.printf("%s has not answered.\n", p.target)
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -94,14 +95,13 @@ func showLock(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(x, func() {
-		if x.Lock == nil {
-			s.printf("Nobody has locked the configuration.\n")
-			return
+		l := []api.Lock{}
+		if x.Lock != nil {
+			l = append(l, *x.Lock)
 		}
-		s.table(func(row func(...any)) {
-			row("User", "From", "Since", "For")
-			row(x.Lock.User, x.Lock.From, x.Lock.Since.Local().Format(time.DateTime), duration(time.Since(x.Lock.Since)))
-		})
+		s.list([]field{{name: "User"}, {name: "From"}, lasting, {name: "Since", rank: 4}}, each(l, func(x api.Lock) []string {
+			return []string{x.User, cmp.Or(x.From, none), since(x.Since), utc(x.Since)}
+		}))
 	})
 }
 

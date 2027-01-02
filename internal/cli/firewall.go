@@ -84,12 +84,11 @@ func place(f firewall.Filter) string {
 	return strings.Join(f.Places, ", ")
 }
 
-func (s *Shell) nothingAt(x scope) {
-	if x.place != "" {
-		s.printf("There is no filter for %s, all packets are accepted.\n", x.place)
-	} else {
-		s.printf("There are no filters.\n")
-	}
+// termFields are the columns of the terms of filters, in the order in which packets meet them.
+// Excess is what a term has dropped because its maximum-rate was reached.
+var termFields = []field{
+	{name: "Filter"}, {name: "Term"}, {name: "Action"}, {name: "Packets", right: true, rank: 3}, {name: "Bytes", right: true, rank: 5},
+	{name: "Excess packets", right: true, rank: 4, usual: none}, {name: "Excess bytes", right: true, rank: 5, usual: none}, {name: "Place", rank: 6},
 }
 
 func showFirewall(s *Shell, ctx context.Context, x scope) error {
@@ -98,23 +97,18 @@ func showFirewall(s *Shell, ctx context.Context, x scope) error {
 		return err
 	}
 	return s.show(l, func() {
-		if len(l) == 0 {
-			s.nothingAt(x)
-		}
-		for _, f := range l {
-			s.paragraph(fmt.Sprintf("%s (%s)", s.paint(bold, f.Name), place(f)))
-			s.table(func(row func(...any)) {
-				row("  Term", "Action", "Packets", "Bytes")
-				for _, t := range f.Terms {
-					row("  "+t.Name, act(f, t), amounts(count(t.Packets)), amounts(amount(t.Bytes)))
-					if t.MaximumRate > 0 {
-						row("    over "+si(float64(t.MaximumRate), "bps"), "discard", amounts(count(t.ExcessPackets)), amounts(amount(t.ExcessBytes)))
-					}
-				}
-			})
-			s.printf("\n")
-		}
 		s.tracked(ctx)
+		var rows [][]string
+		for _, f := range l {
+			rows = append(rows, each(f.Terms, func(t firewall.Term) []string {
+				packets, bytes := none, none
+				if t.MaximumRate > 0 {
+					packets, bytes = count(t.ExcessPackets), amount(t.ExcessBytes)
+				}
+				return []string{f.Name, t.Name, act(f, t), count(t.Packets), amount(t.Bytes), packets, bytes, place(f)}
+			})...)
+		}
+		s.list(termFields, rows)
 	})
 }
 
@@ -126,10 +120,13 @@ func act(f firewall.Filter, t firewall.Term) string {
 		if f.Name == firewall.ControlPlane {
 			word = "over"
 		}
-		out += fmt.Sprintf(" %s %d/s", word, t.Limit)
+		out += fmt.Sprintf(" %s %s/s", word, count(uint64(t.Limit)))
 	}
 	if t.PerSource {
 		out += " per source"
+	}
+	if t.MaximumRate > 0 {
+		out += " up to " + si(float64(t.MaximumRate), "bps")
 	}
 	if t.Log {
 		out += ", log"
@@ -161,25 +158,20 @@ func monitorFirewall(s *Shell, ctx context.Context, x scope) error {
 		}
 		now := time.Now()
 		s.printf("%s on %s\n\n", s.paint(bold, "Firewall"), s.Host)
-		if len(l) == 0 {
-			s.nothingAt(x)
-			return nil
-		}
-		s.table(func(row func(...any)) {
-			row("Filter", "Term", "Packets/s", optional(2, "Rate"), optional(1, "Packets"), optional(3, "Activity"))
-			for _, f := range l {
-				for _, t := range f.Terms {
-					key := f.Name + "/" + t.Name
-					rate, bits := m.rate(key, t.Packets, now), 8*m.rate(key+" bytes", t.Bytes, now)
-					row(f.Name, t.Name, fmt.Sprintf("%.0f", rate), si(bits, "bps"), count(t.Packets), s.paint(blue, sparkline(m.history[key], 20)))
-					if t.MaximumRate > 0 {
-						key += " excess"
-						rate, bits := m.rate(key, t.ExcessPackets, now), 8*m.rate(key+" bytes", t.ExcessBytes, now)
-						row("", "  over "+si(float64(t.MaximumRate), "bps"), fmt.Sprintf("%.0f", rate), si(bits, "bps"), count(t.ExcessPackets), s.paint(red, sparkline(m.history[key], 20)))
-					}
+		var rows [][]string
+		for _, f := range l {
+			rows = append(rows, each(f.Terms, func(t firewall.Term) []string {
+				key := f.Name + "/" + t.Name
+				rate, bits := m.rate(key, t.Packets, now), 8*m.rate(key+" bytes", t.Bytes, now)
+				excess, over := none, none
+				if t.MaximumRate > 0 {
+					excess, over = fmt.Sprintf("%5.0f", m.rate(key+" excess", t.ExcessPackets, now)), steady(8*m.rate(key+" excess bytes", t.ExcessBytes, now), "bps")
 				}
-			}
-		})
+				return []string{f.Name, t.Name, fmt.Sprintf("%5.0f", rate), steady(bits, "bps"), count(t.Packets), excess, over, s.paint(blue, sparkline(m.history[key], 20))}
+			})...)
+		}
+		s.list([]field{{name: "Filter"}, {name: "Term"}, {name: "Packets/s", right: true}, {name: "Rate", right: true, rank: 5}, {name: "Packets", right: true, rank: 4},
+			{name: "Excess/s", right: true, usual: none}, {name: "Excess rate", right: true, rank: 5, usual: none}, {name: "Activity", rank: 6}}, rows)
 		return nil
 	}, nil)
 }

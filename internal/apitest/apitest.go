@@ -129,7 +129,7 @@ func (*Machine) Links() ([]netif.Link, error) {
 // Tunnels implements api.Status.
 func (*Machine) Tunnels() ([]netif.TunnelStatus, error) {
 	return []netif.TunnelStatus{{Name: "wg0", PublicKey: "PUB", ListenPort: 51820, Peers: []netif.PeerStatus{
-		{PublicKey: "A", LastHandshake: time.Unix(0, 0).UTC(), RxBytes: 5}, {PublicKey: "B"}}},
+		{PublicKey: "A", LastHandshake: time.Now().Add(-2 * time.Hour).UTC(), RxBytes: 5}, {PublicKey: "B"}}},
 		{Name: "wg1", PublicKey: "PUB1", ListenPort: 51821, Peers: []netif.PeerStatus{}, Instance: "red",
 			Sources: []netif.TunnelSource{{Address: netip.MustParseAddr("192.0.2.1")}, {Address: netip.MustParseAddr("2001:db8::9"), Missing: true}}},
 	}, nil
@@ -325,7 +325,7 @@ func (m *Machine) Renew(name string) error {
 
 // Leases implements api.DHCP.
 func (*Machine) Leases() []dhcp.Lease {
-	return []dhcp.Lease{{Interface: "eth0", Address: netip.MustParsePrefix("192.0.2.1/24"), Server: "192.0.2.254", Expires: time.Now().Add(time.Hour + time.Second),
+	return []dhcp.Lease{{Interface: "eth0", Address: netip.MustParsePrefix("192.0.2.1/24"), Server: "192.0.2.254", Expires: time.Now().Add(time.Hour + 30*time.Second),
 		Routes: []dhcp.Route{{Destination: netip.MustParsePrefix("0.0.0.0/0"), Gateway: netip.MustParseAddr("192.0.2.254")}}, DNS: []netip.Addr{netip.MustParseAddr("192.0.2.53")}}}
 }
 
@@ -726,7 +726,7 @@ type BMP struct{}
 // Status implements api.BMP.
 func (BMP) Status() []relay.Status {
 	now := time.Now()
-	last, next, broken := now.Add(-3*time.Second), now.Add(20*time.Second+500*time.Millisecond), now.Add(-time.Minute)
+	last, next, broken := now.Add(-2*time.Hour), now.Add(2*time.Hour+30*time.Second), now.Add(-time.Minute)
 	return []relay.Status{
 		{Name: "collector", Host: "bmp.example.net", Address: "192.0.2.60", Port: 11019, Instance: "mgmt", Monitor: []string{"pre-policy", "post-policy"}, BufferLimit: 64 << 20,
 			State: relay.Connected, Since: now.Add(-time.Hour), Local: "192.0.2.10:40112", Remote: "192.0.2.60:11019", Sent: 1234567, LastSent: &last, Queued: 2000,
@@ -890,7 +890,7 @@ type Guest struct{}
 // Status implements api.Guest.
 func (Guest) Status() guest.Status {
 	return guest.Status{Virtual: true, Machine: "QEMU Standard PC", Offered: true, Enabled: true, Allowed: guest.Permissions{Identity: true, Addresses: true, Freeze: true},
-		Requests: []guest.Request{{Name: "guest-exec", Count: 1, Last: time.Now(), Refused: true}, {Name: "guest-ping", Count: 12, Last: time.Now()}}}
+		Requests: []guest.Request{{Name: "guest-exec", Count: 1, Last: time.Now().Add(-2 * time.Hour), Refused: true}, {Name: "guest-ping", Count: 12, Last: time.Now()}}}
 }
 
 // NAT implements api.NAT.

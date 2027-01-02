@@ -61,7 +61,8 @@ routing-instances { red { interface [ eth1 dum1 ]; } green { interface [ eth2 du
 	}
 	inside()
 	outside()
-	n.shows("a", "show wireguard", "Routing instance: red", "Source: 10.99.1.1\n", "Source: 2001:db8:9901::1\n", "Routing instance: green")
+	n.shows("a", "show wireguard", " red ", " green ")
+	n.shows("a", "show wireguard wg0", "Source:      10.99.1.1\n", "Source:      2001:db8:9901::1\n")
 	n.shows("b", "show wireguard", "10.99.1.1:51820")
 	n.shows("c", "show wireguard", "[2001:db8:12::1]:51821")
 

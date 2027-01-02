@@ -71,31 +71,38 @@ func (s *Shell) utilization(m *meter, i api.Interface, name string, rate float64
 
 func (s *Shell) interfaceRates(m *meter, l []api.Interface, columns int) {
 	now := time.Now()
-	steady := func(v float64, unit string) string { // the columns must not come and go
-		return fmt.Sprintf("%-*s", len("999.99 M"+unit), si(v, unit))
-	}
-	s.table(func(row func(...any)) {
-		row("Interface", "Link", "In", optional(2, "Load in"), optional(3, "pps in"), "Out", optional(2, "Load out"), optional(3, "pps out"), "Errors", "Drops", freeText(4, "Description"))
-		for _, i := range l {
-			link := s.paint(green, "up")
-			if !i.Up {
-				link = s.paint(dim, "disabled")
-			} else if !i.Carrier {
-				link = s.paint(red, "DOWN")
+	s.list(loadFields, each(l, func(i api.Interface) []string {
+		state := linkState(i.Link)
+		in, out := 8*m.rate(i.Name+" in", i.RxBytes, now), 8*m.rate(i.Name+" out", i.TxBytes, now)
+		pin, pout := m.rate(i.Name+" pin", i.RxPackets, now), m.rate(i.Name+" pout", i.TxPackets, now)
+		problem := func(name string, total uint64) string {
+			text := count(total)
+			if m.rate(i.Name+name, total, now) > 0 {
+				return s.paint(red, text)
 			}
-			in, out := 8*m.rate(i.Name+" in", i.RxBytes, now), 8*m.rate(i.Name+" out", i.TxBytes, now)
-			pin, pout := m.rate(i.Name+" pin", i.RxPackets, now), m.rate(i.Name+" pout", i.TxPackets, now)
-			problem := func(name string, total uint64) string {
-				text := count(total)
-				if m.rate(i.Name+name, total, now) > 0 {
-					return s.paint(red, text)
-				}
-				return text
-			}
-			row(i.Name, link, steady(in, "bps"), s.utilization(m, i, i.Name+" in", in, columns), steady(pin, ""), steady(out, "bps"), s.utilization(m, i, i.Name+" out", out, columns), steady(pout, ""),
-				problem(" errors", i.RxErrors+i.TxErrors), problem(" drops", i.RxDropped+i.TxDropped), i.Description)
+			return text
 		}
-	})
+		return []string{i.Name, cmp.Or(i.Instance, vrf.Default), s.paint(map[string]string{"up": green, "down": red, "disabled": dim}[state], state), cmp.Or(i.Description, none), pad(linkFor(i.Link), lastingWidth),
+			steady(in, "bps"), s.utilization(m, i, i.Name+" in", in, columns), steady(pin, "pps"), steady(out, "bps"), s.utilization(m, i, i.Name+" out", out, columns), steady(pout, "pps"),
+			problem(" errors", i.RxErrors+i.TxErrors), problem(" drops", i.RxDropped+i.TxDropped)}
+	}))
+}
+
+// lastingWidth is for the longest time of less than 1000 days, such as 365d23h. Live lists
+// always have it, so that their columns do not move when a time gets longer.
+const lastingWidth = 7
+
+// steady writes a rate with the same width each time, so that columns do not come and go.
+func steady(v float64, unit string) string {
+	return fmt.Sprintf("%*s", len("999.99 M"+unit), si(v, unit))
+}
+
+// loadFields are the columns of the live list of interfaces.
+var loadFields = []field{
+	{name: "Interface"}, instance, {name: "State"}, description, {name: "For", rank: 5},
+	{name: "Input", right: true}, {name: "Load in", rank: 6}, {name: "Packets in", right: true, rank: 7},
+	{name: "Output", right: true}, {name: "Load out", rank: 6}, {name: "Packets out", right: true, rank: 7},
+	{name: "Errors", right: true, rank: 4}, {name: "Drops", right: true, rank: 4},
 }
 
 func monitorInterfaces(s *Shell, ctx context.Context, args []string) error {
@@ -176,50 +183,44 @@ func graph(values []float64, columns, height int) []string {
 	return out
 }
 
-// order lists sessions that need attention first.
-func order(l []*bird.Session) []*bird.Session {
-	out := slices.Clone(l)
-	rank := func(b *bird.Session) int {
-		switch {
-		case b.State == established:
-			return 1
-		case rests(b):
-			return 2
-		}
-		return 0
-	}
-	slices.SortStableFunc(out, func(a, b *bird.Session) int { return cmp.Compare(rank(a), rank(b)) })
-	return out
-}
+// updateFields are the columns of the live list of sessions.
+var updateFields = slices.Insert(slices.Clone(bgpFields), len(bgpFields)-1,
+	field{name: "In/s", right: true, rank: 2}, field{name: "Out/s", right: true, rank: 2}, field{name: "Activity", rank: 6})
 
+// bgpRates counts the updates of all families of a session.
 func (s *Shell) bgpRates(m *meter, l []*bird.Session) {
 	now := time.Now()
-	withInstance := instances(l)
-	s.table(func(line func(...any)) {
-		row := func(neighbor, instance any, cells ...any) {
-			if withInstance {
-				cells = append([]any{instance}, cells...)
-			}
-			line(append([]any{neighbor}, cells...)...)
+	s.sorted(updateFields, each(l, func(b *bird.Session) []string {
+		received, sent, key := uint64(0), uint64(0), b.Instance+" "+b.Neighbor
+		for _, f := range b.Families {
+			received, sent = received+f.UpdatesReceived+f.WithdrawsReceived, sent+f.UpdatesSent+f.WithdrawsSent
 		}
-		row("Neighbor", "Instance", "AS", "State", optional(3, "For"), "Family", optional(1, "Received"), "Active", optional(4, "Advertised"), "In/s", "Out/s", optional(5, "Activity"), freeText(6, "Description"))
-		for _, b := range order(l) {
-			if len(b.Families) == 0 {
-				row(b.Neighbor, cmp.Or(b.Instance, vrf.Default), b.PeerAS, s.state(b), age(b.Since), "", "", "", "", "", "", "", b.Description)
-			}
-			for i, f := range b.Families {
-				key := b.Instance + " " + b.Neighbor + " " + f.Name
-				in := m.rate(key+" in", f.UpdatesReceived+f.WithdrawsReceived, now)
-				out := m.rate(key+" out", f.UpdatesSent+f.WithdrawsSent, now)
-				neighbor, instance, head := b.Neighbor, cmp.Or(b.Instance, vrf.Default), []any{b.PeerAS, s.state(b), age(b.Since)}
-				if i > 0 {
-					neighbor, instance, head = "", "", []any{"", "", ""}
-				}
-				row(neighbor, instance, append(head, f.Name, count(f.Imported+f.Filtered), count(f.Active), count(f.Exported), fmt.Sprintf("%.0f", in), fmt.Sprintf("%.0f", out),
-					s.paint(blue, sparkline(m.history[key+" in"], 12)), b.Description)...)
-			}
+		in, out := m.rate(key+" in", received, now), m.rate(key+" out", sent, now)
+		updates := []string{none, none}
+		if len(b.Families) > 0 {
+			updates = []string{fmt.Sprintf("%5.0f", in), fmt.Sprintf("%5.0f", out)}
 		}
-	})
+		cells := s.bgpCells(b)
+		cells[4] = pad(cells[4], lastingWidth)
+		return append(cells, updates[0], updates[1], s.paint(blue, sparkline(m.history[key+" in"], 12)), cmp.Or(b.Description, none))
+	}))
+}
+
+// some has as many names as fit on a line, and how many more there are.
+func some(title string, names []string, columns int) string {
+	if columns == 0 {
+		return title + strings.Join(names, ", ")
+	}
+	for n := min(len(names), columns); n > 0; n-- {
+		text := title + strings.Join(names[:n], ", ")
+		if n < len(names) {
+			text += fmt.Sprintf(", %d more", len(names)-n)
+		}
+		if width(text) <= columns {
+			return text
+		}
+	}
+	return title + fmt.Sprint(len(names))
 }
 
 func monitorBGP(s *Shell, ctx context.Context) error {
@@ -229,13 +230,18 @@ func monitorBGP(s *Shell, ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		up := 0
+		var others []string
 		for _, b := range l {
-			if b.State == established {
-				up++
+			if b.State != established {
+				others = append(others, neighborName(b))
 			}
 		}
-		s.printf("%s on %s: %d of %d established\n\n", s.paint(bold, "BGP"), s.Host, up, len(l))
+		s.printf("%s on %s: %d of %d established\n", s.paint(bold, "BGP"), s.Host, len(l)-len(others), len(l))
+		if len(others) > 0 {
+			slices.SortFunc(others, compareCells)
+			s.printf("%s\n", s.paint(yellow, some("Not established: ", others, s.columns())))
+		}
+		s.printf("\n")
 		s.bgpRates(m, l)
 		return nil
 	}, nil)
@@ -461,9 +467,11 @@ func (d dashboard) brief(s *Shell) string {
 		fmt.Fprintf(&b, "  %s\n", s.paint(yellow, m))
 	}
 	problems := d.problems()
+	if len(problems) > 4 {
+		fmt.Fprintf(&b, "  %s\n", s.paint(yellow, fmt.Sprintf("! %d problems", len(problems))))
+	}
 	for n, p := range problems {
 		if n == 4 {
-			fmt.Fprintf(&b, "  %s\n", s.paint(yellow, fmt.Sprintf("! and %d more", len(problems)-n)))
 			break
 		}
 		fmt.Fprintf(&b, "  %s\n", s.paint(yellow, "! "+p))

@@ -18,8 +18,6 @@ import (
 	"github.com/routedbits/axion/internal/dns"
 )
 
-const shortSum = 12 // characters of a checksum that are enough to compare by eye
-
 func zonePath(server, zone string) string {
 	return "/v1/dns/zones/" + url.PathEscape(server) + "/" + url.PathEscape(zone)
 }
@@ -31,7 +29,7 @@ func showDNS(s *Shell, ctx context.Context) error {
 	}
 	return s.show(st, func() {
 		if len(st.Servers)+len(st.Unused) == 0 {
-			s.printf("No DNS server is configured.\n")
+			s.printf("None.\n")
 		}
 		for i, x := range st.Servers {
 			if i > 0 {
@@ -44,9 +42,7 @@ func showDNS(s *Shell, ctx context.Context) error {
 				s.printf("\n")
 			}
 			s.printf("Contents of zones that are not configured:\n")
-			for _, z := range st.Unused {
-				s.printf("  %s %s\n", z.Server, z.Zone)
-			}
+			s.sorted([]field{{name: "  Zone"}, {name: "Server"}}, each(st.Unused, func(z dns.Stored) []string { return []string{"  " + z.Zone, z.Server} }))
 		}
 	})
 }
@@ -72,42 +68,73 @@ func (s *Shell) dnsServer(x dns.ServerStatus) {
 	if x.Failures > 0 {
 		failures = strconv.Itoa(x.Failures)
 	}
-	s.facts([][2]string{{"Instance", x.Instance}, {"Addresses", join(x.Addresses)}, {"Service addresses", join(x.ServiceAddresses)}, {"Announced", announced}, {"Failures", failures}})
-	if x.Problem != "" {
-		s.paragraph("  Problem: " + x.Problem)
+	s.facts([][2]string{{"Instance", x.Instance}, {"Addresses", join(x.Addresses)}, {"Service addresses", join(x.ServiceAddresses)}, {"Announced", announced}, {"Failures", failures}, {"Problem", x.Problem}})
+	if len(x.Zones) == 0 {
+		return
 	}
 	s.printf("\n")
-	s.table(func(row func(...any)) {
-		row("  Zone", "State", optional(1, "Changed"), optional(2, "Signed until"), "SHA-256")
+	s.sorted([]field{{name: "  Zone"}, {name: "State"}, {name: "Changed", rank: 2}, {name: "Signed until", rank: 4}, checksum}, each(x.Zones, func(z dns.ZoneStatus) []string {
+		changed, sum := none, none
+		if c := z.Contents; c != nil {
+			changed, sum = ago(c.Time), c.SHA256
+		}
+		return []string{"  " + z.Name, zoneState(z), changed, signedUntil(z), sum}
+	}))
+}
+
+func zoneState(z dns.ZoneStatus) string {
+	old := ""
+	if z.Problem != "" { // with the newest ones
+		old = ", old contents"
+	}
+	switch c := z.Contents; {
+	case c == nil:
+		return "no contents"
+	case z.Loaded && len(c.Edited) > 0:
+		return "edited" + old
+	case z.Loaded:
+		return "loaded" + old
+	case z.Problem != "":
+		return "old contents"
+	}
+	return "not loaded"
+}
+
+func signedUntil(z dns.ZoneStatus) string {
+	switch {
+	case !z.Signed:
+		return "not signed"
+	case z.SignaturesUntil.IsZero():
+		return none
+	}
+	return z.SignaturesUntil.UTC().Format(time.DateOnly)
+}
+
+// showZoneDetails has the reasons for the state of a zone.
+func showZoneDetails(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: show dns zone <server> <zone>")
+	}
+	st, err := client.Get[dns.Status](ctx, s.Client, "/v1/dns", nil)
+	if err != nil {
+		return err
+	}
+	for _, x := range st.Servers {
 		for _, z := range x.Zones {
-			state, changed, sum, signed := "no contents", "-", "-", "-"
-			if c := z.Contents; c != nil {
-				state, changed, sum = "not loaded", duration(time.Since(c.Time))+" ago", c.SHA256[:min(shortSum, len(c.SHA256))]
-				switch {
-				case z.Loaded && len(c.Edited) > 0:
-					state = "edited"
-				case z.Loaded:
-					state = "loaded"
-				case z.Problem != "":
-					state = "old contents"
+			if x.Name != args[0] || z.Name != args[1] {
+				continue
+			}
+			return s.show(z, func() {
+				facts := [][2]string{{"State", zoneState(z)}, {"Problem", z.Problem}, {"Signed until", signedUntil(z)}}
+				if c := z.Contents; c != nil {
+					facts = append(facts, [][2]string{{"Changed", utc(c.Time)}, {"User", c.User}, {"SHA-256", c.SHA256}, {"Changed here", strings.Join(c.Edited, ", ")}}...)
 				}
-			}
-			if !z.Signed {
-				signed = "not signed"
-			} else if !z.SignaturesUntil.IsZero() {
-				signed = z.SignaturesUntil.UTC().Format(time.DateOnly)
-			}
-			row("  "+z.Name, state, changed, signed, sum)
-		}
-	})
-	for _, z := range x.Zones {
-		if z.Problem != "" {
-			s.paragraph("  " + z.Name + ": " + z.Problem)
-		}
-		if c := z.Contents; c != nil && len(c.Edited) > 0 {
-			s.paragraph("  " + z.Name + ": changed here since it was sent: " + strings.Join(c.Edited, ", "))
+				s.printf("%s on %s\n", s.paint(bold, z.Name), x.Name)
+				s.facts(facts)
+			})
 		}
 	}
+	return fmt.Errorf("there is no zone %s on a server %s", args[1], args[0])
 }
 
 func showDNSKeys(s *Shell, ctx context.Context) error {
@@ -129,7 +156,7 @@ func showDNSKeys(s *Shell, ctx context.Context) error {
 	}
 	return s.show(l, func() {
 		if len(l) == 0 {
-			s.printf("No zone is signed.\n")
+			s.printf("None.\n")
 		}
 		for i, z := range l {
 			if i > 0 {
@@ -183,12 +210,13 @@ func showZoneHistory(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Version", "Time", "User", optional(1, "Bytes"), optional(2, "Edited"), "SHA-256")
-			for i, v := range l {
-				row(i, v.Time.Local().Format(time.DateTime), cmp.Or(v.User, "-"), v.Size, len(v.Edited), v.SHA256[:min(shortSum, len(v.SHA256))])
-			}
+		rows := each(l, func(v dns.Version) []string {
+			return []string{"", utc(v.Time), cmp.Or(v.User, none), count(uint64(v.Size)), strconv.Itoa(len(v.Edited)), v.SHA256}
 		})
+		for i := range rows {
+			rows[i][0] = strconv.Itoa(i)
+		}
+		s.list([]field{{name: "Version", right: true}, {name: "Time"}, {name: "User"}, {name: "Bytes", right: true, rank: 4}, {name: "Edited", right: true, rank: 5}, checksum}, rows)
 	})
 }
 

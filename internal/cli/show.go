@@ -60,7 +60,23 @@ func units(n int, unit string, more int, smaller string) string {
 }
 
 // utc writes a point in time, whatever the time zone of the router or its user.
-func utc(t time.Time) string { return t.UTC().Format(time.DateTime) + " UTC" }
+func utc(t time.Time) string {
+	if !known(t) {
+		return ""
+	}
+	return t.UTC().Format(time.DateTime) + " UTC"
+}
+
+// known is false for what has never happened. Some have no time then, others that of 1970.
+func known(t time.Time) bool { return t.Unix() > 0 }
+
+// left is the time until something ends, if it does.
+func left(t time.Time) string {
+	if !known(t) {
+		return none
+	}
+	return duration(time.Until(t).Round(time.Second))
+}
 
 // count writes a large number with separators.
 func count(n uint64) string {
@@ -246,13 +262,9 @@ func sameAddress(neighbor, address string) bool {
 
 // bgpFields are the columns of lists of sessions.
 var bgpFields = []field{
-	{name: "Neighbor"}, {name: "Instance", usual: vrf.Default}, {name: "AS", right: true}, {name: "State"}, lasting,
+	{name: "Neighbor"}, instance, {name: "AS", right: true}, {name: "State"}, lasting,
 	{name: "IPv4", right: true, rank: 4}, {name: "IPv6", right: true, rank: 4},
 	description,
-}
-
-func instances(l []*bird.Session) bool {
-	return slices.ContainsFunc(l, func(b *bird.Session) bool { return b.Instance != "" })
 }
 
 // neighborName is for text, where the instance has no column.
@@ -263,41 +275,33 @@ func neighborName(b *bird.Session) string {
 	return b.Neighbor + " in " + b.Instance
 }
 
-// bgpTable counts the routes that the import policy has accepted: BIRD only knows how many
-// were sent if the rejected ones are kept.
 func (s *Shell) bgpTable(l []*bird.Session) {
-	l = slices.SortedStableFunc(slices.Values(l), func(a, b *bird.Session) int {
-		return cmp.Or(compareNeighbors(a.Neighbor, b.Neighbor), cmp.Compare(a.Instance, b.Instance))
-	})
-	rows := make([][]string, len(l))
-	for i, b := range l {
-		as, accepted := none, map[string]string{}
-		if b.PeerAS != 0 { // one that waits for any neighbor
-			as = strconv.FormatUint(uint64(b.PeerAS), 10)
-		}
-		for _, f := range b.Families {
-			if b.State == established || f.Imported > 0 { // graceful restart keeps them for a while
-				accepted[f.Name] = count(f.Imported)
-			}
-		}
-		rows[i] = []string{b.Neighbor, cmp.Or(b.Instance, vrf.Default), as, s.state(b), cmp.Or(age(b.Since), none),
-			cmp.Or(accepted[bird.Inet], none), cmp.Or(accepted[bird.Inet6], none), cmp.Or(b.Description, none)}
-	}
-	s.list(bgpFields, rows)
+	s.sorted(bgpFields, each(l, func(b *bird.Session) []string { return append(s.bgpCells(b), cmp.Or(b.Description, none)) }))
 }
 
-// compareNeighbors orders addresses, and the ranges of neighbors that are not known yet.
-func compareNeighbors(a, b string) int {
-	address := func(s string) netip.Addr {
-		s, _, _ = strings.Cut(s, "/")
-		a, _ := netip.ParseAddr(s)
-		return a
+// bgpCells are all but the description. They count the routes that the import policy has
+// accepted: BIRD only knows how many were sent if the rejected ones are kept.
+func (s *Shell) bgpCells(b *bird.Session) []string {
+	as, accepted := none, map[string]string{}
+	if b.PeerAS != 0 { // one that waits for any neighbor
+		as = strconv.FormatUint(uint64(b.PeerAS), 10)
 	}
-	return cmp.Or(address(a).Compare(address(b)), cmp.Compare(a, b))
+	for _, f := range b.Families {
+		if b.State == established || f.Imported > 0 { // graceful restart keeps them for a while
+			accepted[f.Name] = count(f.Imported)
+		}
+	}
+	return []string{b.Neighbor, cmp.Or(b.Instance, vrf.Default), as, s.state(b), cmp.Or(age(b.Since), none), cmp.Or(accepted[bird.Inet], none), cmp.Or(accepted[bird.Inet6], none)}
+}
+
+// familyFields are the columns of the families of a session.
+var familyFields = []field{
+	{name: "  Family"}, {name: "Accepted", right: true}, {name: "Rejected", right: true}, {name: "Active", right: true}, {name: "Advertised", right: true}, {name: "Limit", right: true},
+	{name: "Updates in", right: true, rank: 4}, {name: "Withdraws in", right: true, rank: 6}, {name: "Updates out", right: true, rank: 5}, {name: "Withdraws out", right: true, rank: 7},
 }
 
 func (s *Shell) bgpDetail(b *bird.Session, all bool) {
-	s.printf("%s, AS %d, %s for %s\n", s.paint(bold, b.Neighbor), b.PeerAS, s.state(b), age(b.Since))
+	s.printf("%s, AS %d, %s for %s\n", s.paint(bold, b.Neighbor), b.PeerAS, s.state(b), cmp.Or(age(b.Since), none))
 	facts := [][2]string{
 		{"Description", b.Description}, {"Instance", b.Instance}, {"Local address", b.LocalAddress}, {"Local AS", fmt.Sprint(b.LocalAS)},
 		{"Router ID", b.PeerID}, {"Session", b.Kind}, {"Hold timer", b.HoldTimer}, {"Keepalive timer", b.KeepaliveTimer},
@@ -317,17 +321,16 @@ func (s *Shell) bgpDetail(b *bird.Session, all bool) {
 		facts = append(facts, [2]string{"Capabilities", strings.Join(names, ", ")})
 	}
 	s.facts(append(facts, [2]string{"Last error", b.LastError}))
-	s.table(func(row func(...any)) {
-		row("  Family", "Accepted", "Rejected", "Active", "Advertised", "Limit", optional(1, "Updates in"), optional(3, "Withdraws in"), optional(2, "Updates out"), optional(4, "Withdraws out"))
-		for _, f := range b.Families {
-			limit := "-"
+	if len(b.Families) > 0 {
+		s.list(familyFields, each(b.Families, func(f *bird.Family) []string {
+			limit := none
 			if f.Limit > 0 {
 				limit = count(f.Limit)
 			}
-			n := func(n uint64) amounts { return amounts(count(n)) }
-			row("  "+f.Name, n(f.Imported), n(f.Filtered), n(f.Active), n(f.Exported), amounts(limit), n(f.UpdatesReceived), n(f.WithdrawsReceived), n(f.UpdatesSent), n(f.WithdrawsSent))
-		}
-	})
+			return []string{"  " + f.Name, count(f.Imported), count(f.Filtered), count(f.Active), count(f.Exported), limit,
+				count(f.UpdatesReceived), count(f.WithdrawsReceived), count(f.UpdatesSent), count(f.WithdrawsSent)}
+		}))
+	}
 	if !all {
 		return
 	}
@@ -335,17 +338,6 @@ func (s *Shell) bgpDetail(b *bird.Session, all bool) {
 	for _, f := range b.Families {
 		s.familyDetail(f)
 	}
-}
-
-// facts prints those that have a value.
-func (s *Shell) facts(l [][2]string) {
-	s.table(func(row func(...any)) {
-		for _, x := range l {
-			if x[1] != "" {
-				row("  "+x[0]+":", x[1])
-			}
-		}
-	})
 }
 
 // capabilities compares both sides: only what both have is in use.
@@ -364,12 +356,9 @@ func (s *Shell) capabilities(b *bird.Session) {
 		}
 	}
 	s.printf("\n")
-	s.table(func(row func(...any)) {
-		row("  Capability", "This router", "Neighbor")
-		for _, n := range names {
-			row("  "+n, cmp.Or(sides[0][n], "-"), cmp.Or(sides[1][n], "-"))
-		}
-	})
+	s.list([]field{{name: "  Capability"}, {name: "This router"}, {name: "Neighbor"}}, each(names, func(n string) []string {
+		return []string{"  " + n, cmp.Or(sides[0][n], none), cmp.Or(sides[1][n], none)}
+	}))
 }
 
 func (s *Shell) familyDetail(f *bird.Family) {
@@ -391,13 +380,10 @@ func (s *Shell) familyDetail(f *bird.Family) {
 	if len(f.Changes) == 0 {
 		return
 	}
-	s.table(func(row func(...any)) {
-		row("  Changes", "Received", "Rejected", "Filtered", optional(2, "Ignored"), optional(1, "Over limit"), "Accepted")
-		for _, c := range f.Changes {
-			n := func(n uint64) amounts { return amounts(count(n)) }
-			row("  "+c.Name, n(c.Received), n(c.Rejected), n(c.Filtered), n(c.Ignored), n(c.Limited), n(c.Accepted))
-		}
-	})
+	s.list([]field{{name: "  Changes"}, {name: "Received", right: true}, {name: "Rejected", right: true}, {name: "Filtered", right: true}, {name: "Ignored", right: true, rank: 5},
+		{name: "Over limit", right: true, rank: 4}, {name: "Accepted", right: true}}, each(f.Changes, func(c *bird.Changes) []string {
+		return []string{"  " + c.Name, count(c.Received), count(c.Rejected), count(c.Filtered), count(c.Ignored), count(c.Limited), count(c.Accepted)}
+	}))
 }
 
 var clearOptions = options{{name: "soft", help: "Keep the session and only exchange the routes again"}, instanceOption}
@@ -481,10 +467,6 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 		s.printf("%s\n", count(uint64(r.Total)))
 		return nil
 	}
-	if view == bird.Filtered && r.Lookup == nil && len(r.Routes) == 0 && q.After == "" && !q.Filters() && !s.json {
-		s.printf("None. Rejected routes are only remembered for neighbors with keep-filtered.\n")
-		return nil
-	}
 	if s.json {
 		return s.show(r, nil)
 	}
@@ -495,15 +477,15 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 		}
 	}
 	for shown, rest := 0, endPages; ; {
-		if o["detail"] != "" {
+		if o["detail"] == "" || len(r.Routes) == 0 {
+			s.routes(r.Routes)
+		} else {
 			for i, x := range r.Routes {
 				if shown+i > 0 {
 					s.printf("\n")
 				}
 				s.routeDetail(x)
 			}
-		} else {
-			s.routes(r.Routes)
 		}
 		shown += len(r.Routes)
 		if !r.Truncated {
@@ -666,13 +648,10 @@ func showRouteSummary(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(x, func() {
-		s.table(func(row func(...any)) {
-			row("Instance", "Family", "Destinations", "Routes", "In the kernel")
-			for _, t := range x.Tables {
-				row(cmp.Or(t.Instance, "default"), t.Family, count(t.Networks), count(t.Routes), count(t.Installed))
-			}
-		})
-		s.printf("Memory of the routing daemon: %s\n", mebibytes(int64(x.Memory)))
+		s.printf("Memory of the routing daemon: %s\n\n", mebibytes(int64(x.Memory)))
+		s.sorted([]field{instance, {name: "Family"}, {name: "Destinations", right: true}, {name: "Routes", right: true}, {name: "In the kernel", right: true}}, each(x.Tables, func(t *bird.Table) []string {
+			return []string{cmp.Or(t.Instance, vrf.Default), t.Family, count(t.Networks), count(t.Routes), count(t.Installed)}
+		}))
 	})
 }
 
@@ -701,7 +680,7 @@ func showInstances(s *Shell, ctx context.Context) error {
 	}
 	l := []*instanceData{}
 	find := func(name string) *instanceData {
-		name = cmp.Or(name, "default")
+		name = cmp.Or(name, vrf.Default)
 		for _, i := range l {
 			if i.Name == name {
 				return i
@@ -731,22 +710,11 @@ func showInstances(s *Shell, ctx context.Context) error {
 		}
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Instance", "BGP", "IPv4 routes", "IPv6 routes", "Interfaces")
-			for _, i := range l {
-				row(i.Name, fmt.Sprintf("%d/%d", i.Established, i.Sessions), count(i.IPv4), count(i.IPv6), strings.Join(i.Interfaces, " "))
-			}
-		})
+		s.sorted([]field{{name: "Instance"}, {name: "BGP", right: true}, {name: "IPv4 routes", right: true}, {name: "IPv6 routes", right: true},
+			{name: "Interfaces", rank: 1, shorten: cutWords}}, each(l, func(i *instanceData) []string {
+			return []string{i.Name, fmt.Sprintf("%d/%d", i.Established, i.Sessions), count(i.IPv4), count(i.IPv6), cmp.Or(strings.Join(i.Interfaces, " "), none)}
+		}))
 	})
-}
-
-func (s *Shell) connections(ctx context.Context, kind string) ([]bird.Connection, error) {
-	l, err := client.Get[[]bird.Connection](ctx, s.Client, "/v1/routes/connections", nil)
-	return slices.DeleteFunc(l, func(c bird.Connection) bool { return c.Kind != kind }), err
-}
-
-func (s *Shell) connectionState(c bird.Connection) string {
-	return s.paint(map[bool]string{true: green, false: red}[c.Up], c.State)
 }
 
 func showNeighbors(s *Shell, ctx context.Context) error {
@@ -755,12 +723,9 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Address", "MAC address", "Interface", "Instance", "State") // a long address gets a line of its own
-			for _, n := range l {
-				row(n.Address, cmp.Or(n.MAC, "-"), n.Interface, cmp.Or(n.Instance, "default"), n.State)
-			}
-		})
+		s.sorted([]field{{name: "Address"}, {name: "Interface"}, instance, {name: "State"}, {name: "MAC address"}}, each(l, func(n netif.Neighbor) []string {
+			return []string{n.Address.String(), n.Interface, cmp.Or(n.Instance, vrf.Default), cmp.Or(n.State, none), cmp.Or(n.MAC, none)}
+		}))
 	})
 }
 
@@ -817,16 +782,13 @@ func showMACs(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("MAC address", "Interface", "Bridge", "Remote address")
-			for _, m := range l {
-				remote := "-"
-				if m.Remote.IsValid() {
-					remote = m.Remote.String()
-				}
-				row(m.MAC, m.Interface, cmp.Or(m.Bridge, "-"), remote)
+		s.sorted([]field{{name: "MAC address"}, {name: "Interface"}, {name: "Bridge", rank: 1}, {name: "Remote address"}}, each(l, func(m netif.LearnedMAC) []string {
+			remote := none
+			if m.Remote.IsValid() {
+				remote = m.Remote.String()
 			}
-		})
+			return []string{m.MAC, m.Interface, cmp.Or(m.Bridge, none), remote}
+		}))
 	})
 }
 
@@ -836,23 +798,16 @@ func showAdvertisements(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		if len(l) == 0 {
-			s.printf("None are sent.\n")
-			return
-		}
-		s.table(func(row func(...any)) {
-			row("Interface", "Default router for", "Last sent", "Next in")
-			for _, a := range l {
-				sent, lifetime := "-", "-"
-				if t, err := time.Parse(time.RFC3339, a.Sent); err == nil {
-					sent = duration(time.Since(t)) + " ago"
-				}
-				if a.Lifetime > 0 {
-					lifetime = duration(time.Duration(a.Lifetime) * time.Second)
-				}
-				row(a.Interface, lifetime, sent, duration(time.Duration(a.Next*float64(time.Second))))
+		s.sorted([]field{{name: "Interface"}, {name: "Default router for", right: true}, {name: "Last sent", right: true}, {name: "Next in", right: true}}, each(l, func(a bird.Advertisement) []string {
+			sent, lifetime := none, none
+			if t, err := time.Parse(time.RFC3339, a.Sent); err == nil {
+				sent = ago(t)
 			}
-		})
+			if a.Lifetime > 0 {
+				lifetime = duration(time.Duration(a.Lifetime) * time.Second)
+			}
+			return []string{a.Interface, lifetime, sent, duration(time.Duration(a.Next * float64(time.Second)))}
+		}))
 	})
 }
 
@@ -862,21 +817,18 @@ func showDHCP(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Interface", "Instance", "Address", optional(1, "Gateway"), optional(2, "Name servers"), optional(3, "Server"), "Expires in")
-			for _, x := range l {
-				gateway, dns := "-", []string{}
-				for _, r := range x.Routes {
-					if r.Destination.Bits() == 0 {
-						gateway = r.Gateway.String()
-					}
+		s.sorted([]field{{name: "Interface"}, instance, {name: "Address"}, {name: "Expires in", rank: 1}, {name: "Gateway", rank: 2}, {name: "Name servers", rank: 3}, {name: "Server", rank: 4}}, each(l, func(x dhcp.Lease) []string {
+			gateway, dns := none, []string{}
+			for _, r := range x.Routes {
+				if r.Destination.Bits() == 0 {
+					gateway = r.Gateway.String()
 				}
-				for _, a := range x.DNS {
-					dns = append(dns, a.String())
-				}
-				row(x.Interface, cmp.Or(x.Instance, "default"), x.Address, gateway, cmp.Or(strings.Join(dns, " "), "-"), cmp.Or(x.Server, "-"), duration(time.Until(x.Expires)))
 			}
-		})
+			for _, a := range x.DNS {
+				dns = append(dns, a.String())
+			}
+			return []string{x.Interface, cmp.Or(x.Instance, vrf.Default), x.Address.String(), left(x.Expires), gateway, cmp.Or(strings.Join(dns, " "), none), cmp.Or(x.Server, none)}
+		}))
 	})
 }
 
@@ -886,22 +838,14 @@ func showDHCPRelay(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		if len(l) == 0 {
-			s.printf("No relay is configured.\n")
-			return
-		}
-		s.table(func(row func(...any)) {
-			row("Interface", "Server", "Requests", "Replies", "Failed", optional(1, "Dropped"), optional(2, "Instance"))
-			for _, x := range l {
-				for i, a := range x.Servers {
-					if i == 0 {
-						row(x.Interface, a, x.Requests, x.Replies, x.Failed, x.Dropped, cmp.Or(x.Instance, "default"))
-					} else {
-						row("", a, "", "", "", "", "")
-					}
-				}
+		s.sorted([]field{{name: "Interface"}, instance, {name: "Family"}, {name: "Requests", right: true, rank: 4}, {name: "Replies", right: true, rank: 4}, {name: "Failed", right: true, rank: 5}, {name: "Dropped", right: true, rank: 6},
+			{name: "Servers", shorten: cutWords, least: map[int]int{1: oneAddress}}}, each(l, func(x dhcprelay.Status) []string {
+			var servers []string
+			for _, a := range x.Servers {
+				servers = append(servers, a.String())
 			}
-		})
+			return []string{x.Interface, cmp.Or(x.Instance, vrf.Default), x.Family, count(x.Requests), count(x.Replies), count(x.Failed), count(x.Dropped), strings.Join(servers, " ")}
+		}))
 	})
 }
 
@@ -921,17 +865,27 @@ func showServices(s *Shell, ctx context.Context, args []string) error {
 		return showService(s, ctx, l[i])
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Service", freeText(0, "State"), optional(3, "User"), optional(2, "PID"), "Uptime", "Restarts", "Memory", optional(4, "Swapped"), optional(5, "CPU time"))
-			for _, x := range l {
-				if x.Part {
-					row(x.Name, s.serviceState(x), "", "", serviceUptime(x), x.Restarts)
-					continue
-				}
-				row(x.Name, s.serviceState(x), cmp.Or(x.User, "-"), x.PID, serviceUptime(x), x.Restarts, mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU))
+		s.sorted(serviceFields, each(l, func(x health.Service) []string {
+			user, pid, memory, swapped, used := none, none, none, none, none
+			if !x.Part { // what others use is not known
+				user, pid, memory, swapped, used = cmp.Or(x.User, none), strconv.Itoa(x.PID), mebibytes(x.Memory), mebibytes(x.Swapped), fmt.Sprintf("%.1fs", x.CPU)
 			}
-		})
+			if x.PID == 0 {
+				pid = none
+			}
+			state, uptime := s.serviceState(x), serviceUptime(x)
+			if !x.Healthy {
+				state, uptime = s.paint(red, "failed"), none
+			}
+			return []string{x.Name, state, uptime, count(uint64(x.Restarts)), memory, swapped, used, user, pid}
+		}))
 	})
+}
+
+// serviceFields are the columns of the list of services. Why one has failed is in its details.
+var serviceFields = []field{
+	{name: "Service"}, {name: "State"}, {name: "Uptime", right: true, rank: 2}, {name: "Restarts", right: true, rank: 4}, {name: "Memory", right: true, rank: 4},
+	{name: "Swapped", right: true, rank: 6}, {name: "CPU time", right: true, rank: 7}, {name: "User", rank: 5}, {name: "PID", right: true, rank: 5},
 }
 
 func (s *Shell) serviceState(x health.Service) string {
@@ -965,26 +919,18 @@ func showService(s *Shell, ctx context.Context, x health.Service) error {
 		Log []logs.Entry `json:"log"`
 	}{x, l}, func() {
 		s.printf("%s: %s\n\n", s.paint(bold, x.Name), x.Help)
-		s.table(func(row func(...any)) {
-			row("State", s.serviceState(x))
-			row("Uptime", serviceUptime(x))
-			row("Restarts", fmt.Sprint(x.Restarts))
-			if x.LastError != "" {
-				row("Last error", x.LastError)
+		facts := [][2]string{{"State", s.serviceState(x)}, {"Uptime", serviceUptime(x)}, {"Restarts", strconv.Itoa(x.Restarts)}}
+		if x.LastError != "" {
+			facts = append(facts, [2]string{"Last error", x.LastError})
+		}
+		if !x.Part {
+			facts = append(facts, [][2]string{{"PID", strconv.Itoa(x.PID)}, {"User", cmp.Or(x.User, none)}, {"Memory", mebibytes(x.Memory)}, {"Swapped", mebibytes(x.Swapped)}}...)
+			if l := x.Limit; l != nil {
+				facts = append(facts, [2]string{"Memory limit", fmt.Sprintf("%s, %.0f%% used", mebibytes(l.Max), l.Percent())}, [2]string{"Ended by the kernel", strconv.FormatInt(l.Ends, 10)})
 			}
-			if !x.Part {
-				row("PID", fmt.Sprint(x.PID))
-				row("User", cmp.Or(x.User, "-"))
-				row("Memory", mebibytes(x.Memory))
-				row("Swapped", mebibytes(x.Swapped))
-				if l := x.Limit; l != nil {
-					row("Memory limit", fmt.Sprintf("%s, %.0f%% used", mebibytes(l.Max), l.Percent()))
-					row("Ended by the kernel", fmt.Sprint(l.Ends))
-				}
-				row("CPU time", fmt.Sprintf("%.1fs", x.CPU))
-			}
-			row("A restart interrupts", cmp.Or(x.Interrupts, "nothing"))
-		})
+			facts = append(facts, [2]string{"CPU time", fmt.Sprintf("%.1fs", x.CPU)})
+		}
+		s.pairs(append(facts, [2]string{"A restart interrupts", cmp.Or(x.Interrupts, "nothing")}))
 		s.printf("\n")
 		for _, e := range l {
 			s.logLine(e)
@@ -1029,14 +975,17 @@ func showNAT(s *Shell, ctx context.Context) error {
 		return err
 	}
 	return s.show(l, func() {
-		s.table(func(row func(...any)) {
-			row("Direction", "Rule", "Connections")
-			for _, r := range l {
-				row(r.Direction, r.Name, r.Connections)
-			}
-		})
 		s.tracked(ctx)
+		s.list([]field{{name: "Direction"}, {name: "Rule"}, {name: "Connections", right: true}}, each(l, func(r nat.Rule) []string {
+			return []string{r.Direction, r.Name, count(r.Connections)}
+		}))
 	})
+}
+
+// translationFields are the columns of translated connections. Most networks only replace
+// sources, or only destinations.
+var translationFields = []field{
+	{name: "Protocol"}, {name: "Source"}, {name: "Destination"}, {name: "State"}, {name: "New source", usual: none}, {name: "New destination", usual: none}, {name: "Expires in", right: true, rank: 2},
 }
 
 func showTranslations(s *Shell, ctx context.Context, args []string) error {
@@ -1052,23 +1001,26 @@ func showTranslations(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	return s.show(x, func() {
-		s.table(func(row func(...any)) {
-			row("Protocol", "State", "Expires", "Source -> destination, before and after")
-			for _, t := range x.Translations {
-				row(t.Protocol, t.State, duration(time.Duration(t.Expires)*time.Second),
-					fmt.Sprintf("%s -> %s as %s -> %s", t.Source, t.Destination, cmp.Or(t.NewSource, &t.Source), cmp.Or(t.NewDestination, &t.Destination)))
+		s.sorted(translationFields, each(x.Translations, func(t nat.Translation) []string {
+			source, destination := none, none
+			if t.NewSource != nil {
+				source = t.NewSource.String()
 			}
-		})
+			if t.NewDestination != nil {
+				destination = t.NewDestination.String()
+			}
+			return []string{t.Protocol, t.Source.String(), t.Destination.String(), cmp.Or(t.State, none), source, destination, duration(time.Duration(t.Expires) * time.Second)}
+		}))
 		if x.Truncated {
-			s.printf("Only %d translations are shown.\n", len(x.Translations))
+			s.printf("Only %s translations are shown.\n", count(uint64(len(x.Translations))))
 		}
 	})
 }
 
-// tracked shows how full the connection table is.
+// tracked shows above a list how full the connection table is.
 func (s *Shell) tracked(ctx context.Context) {
 	if i, err := client.Get[api.Info](ctx, s.Client, "/v1/system", nil); err == nil && i.ConnectionsMax > 0 {
-		s.printf("Tracked connections: %d of %d\n", i.Connections, i.ConnectionsMax)
+		s.printf("Tracked connections: %s of %s\n\n", count(uint64(i.Connections)), count(uint64(i.ConnectionsMax)))
 	}
 }
 
@@ -1090,7 +1042,55 @@ func completeCard(s *Shell, ctx context.Context, args []string) (out []config.Ca
 	return out
 }
 
-// showPluggables describes the modules of all interfaces, or of one if there is
+// moduleFields are the columns of the list of modules.
+var moduleFields = []field{
+	{name: "Interface"}, {name: "State"}, {name: "Type"}, {name: "Vendor", rank: 2}, {name: "Part", rank: 1}, {name: "Received", right: true, rank: 3}, {name: "Transmitted", right: true, rank: 3},
+	{name: "Temperature", right: true, rank: 4}, {name: "Wavelength", right: true, rank: 5}, {name: "Serial number", rank: 6},
+}
+
+// modules has the worst state of all readings, and the power of each lane.
+func (s *Shell) modules(l []netif.Pluggable) {
+	s.sorted(moduleFields, each(l, func(o netif.Pluggable) []string {
+		var all []netif.Reading
+		temperature, wavelength := none, none
+		if o.Temperature != nil {
+			all, temperature = append(all, *o.Temperature), fmt.Sprintf("%.4g °C", o.Temperature.Value)
+		}
+		if o.Voltage != nil {
+			all = append(all, *o.Voltage)
+		}
+		if o.Wavelength > 0 {
+			wavelength = fmt.Sprintf("%g nm", o.Wavelength)
+		}
+		received, transmitted := "", ""
+		for _, x := range o.Lanes {
+			all = append(all, x.RxPower, x.TxPower, x.Bias)
+			received, transmitted = received+fmt.Sprintf("%.4g ", x.RxPower.Value), transmitted+fmt.Sprintf("%.4g ", x.TxPower.Value)
+		}
+		if received == "" {
+			received, transmitted = none, none
+		} else {
+			received, transmitted = received+"dBm", transmitted+"dBm"
+		}
+		states := []string{"ok", "warning", "alarm"}
+		worst := -1
+		for _, r := range all {
+			worst = max(worst, slices.Index(states, r.State()))
+		}
+		state := none
+		if worst >= 0 {
+			state = s.reading(states[worst])
+		}
+		return []string{o.Interface, state, cmp.Or(o.Type, none), cmp.Or(o.Vendor, none), cmp.Or(o.Part, none), received, transmitted, temperature, wavelength, cmp.Or(o.Serial, none)}
+	}))
+}
+
+// reading paints the state of a reading.
+func (s *Shell) reading(state string) string {
+	return s.paint(map[string]string{"ok": green, "warning": yellow, "alarm": red}[state], state)
+}
+
+// showPluggables lists the modules of all interfaces, or has the readings of one if there is
 // a name.
 func showPluggables(s *Shell, ctx context.Context, name string) error {
 	l, err := client.Get[[]netif.Pluggable](ctx, s.Client, "/v1/pluggables", url.Values{"interface": {name}})
@@ -1098,41 +1098,45 @@ func showPluggables(s *Shell, ctx context.Context, name string) error {
 		return err
 	}
 	return s.show(l, func() {
+		if name == "" {
+			s.modules(l)
+			return
+		}
 		for _, o := range l {
 			s.printf("%s: %s %s %s, serial number %s", s.paint(bold, o.Interface), o.Type, o.Vendor, o.Part, o.Serial)
 			if o.Wavelength > 0 {
 				s.printf(", %g nm", o.Wavelength)
 			}
-			s.printf("\n  Read %s ago\n", duration(time.Since(o.ReadAt)))
-			s.table(func(row func(...any)) {
-				row("  ", "Value", "State", "Warning outside", "Alarm outside")
-				reading := func(name, unit string, r netif.Reading) {
-					state := map[string]string{"ok": s.paint(green, "ok"), "warning": s.paint(yellow, "warning"), "alarm": s.paint(red, "ALARM")}[r.State()]
-					cells := []any{"  " + name, fmt.Sprintf("%g %s", r.Value, unit), state}
-					if m := r.Limits; m != nil {
-						cells = append(cells, fmt.Sprintf("%g to %g", m.LowWarning, m.HighWarning), fmt.Sprintf("%g to %g", m.LowAlarm, m.HighAlarm))
-					}
-					row(cells...)
+			s.printf("\n  Read %s\n", ago(o.ReadAt))
+			var rows [][]string
+			reading := func(name, unit string, r netif.Reading) {
+				warning, alarm := none, none
+				if m := r.Limits; m != nil {
+					warning, alarm = fmt.Sprintf("%.4g to %.4g", m.LowWarning, m.HighWarning), fmt.Sprintf("%.4g to %.4g", m.LowAlarm, m.HighAlarm)
 				}
-				if o.Temperature != nil {
-					reading("Temperature", "°C", *o.Temperature)
+				rows = append(rows, []string{"  " + name, s.reading(r.State()), fmt.Sprintf("%.4g %s", r.Value, unit), warning, alarm})
+			}
+			if o.Temperature != nil {
+				reading("Temperature", "°C", *o.Temperature)
+			}
+			if o.Voltage != nil {
+				reading("Voltage", "V", *o.Voltage)
+			}
+			for i, x := range o.Lanes {
+				lane := ""
+				if len(o.Lanes) > 1 {
+					lane = fmt.Sprintf(" %d", i+1)
 				}
-				if o.Voltage != nil {
-					reading("Voltage", "V", *o.Voltage)
-				}
-				for i, x := range o.Lanes {
-					lane := ""
-					if len(o.Lanes) > 1 {
-						lane = fmt.Sprintf(" %d", i+1)
-					}
-					reading("Received power"+lane, "dBm", x.RxPower)
-					reading("Transmitted power"+lane, "dBm", x.TxPower)
-					reading("Laser bias"+lane, "mA", x.Bias)
-				}
-			})
+				reading("Received power"+lane, "dBm", x.RxPower)
+				reading("Transmitted power"+lane, "dBm", x.TxPower)
+				reading("Laser bias"+lane, "mA", x.Bias)
+			}
+			if len(rows) > 0 {
+				s.list([]field{{name: "  Reading"}, {name: "State"}, {name: "Value", right: true}, {name: "Warning outside"}, {name: "Alarm outside"}}, rows)
+			}
 		}
 		if len(l) == 0 {
-			s.printf("No pluggable module with readable data was found.\n")
+			s.printf("None.\n")
 		}
 	})
 }

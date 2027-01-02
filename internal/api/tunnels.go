@@ -23,8 +23,12 @@ func (s *Server) tunnels() ([]netif.TunnelStatus, error) {
 }
 
 // addOuter adds to the state of tunnels what the kernel does not know: the
-// instance and the source addresses are not settings of its own.
+// instance and the source addresses are not settings of its own, and whether the
+// interface is up is not one of WireGuard.
 func addOuter(tunnels []netif.TunnelStatus, links []netif.Link, c *config.Node) {
+	for i, t := range tunnels {
+		tunnels[i].Up = slices.ContainsFunc(links, func(l netif.Link) bool { return l.Name == t.Name && l.Up })
+	}
 	for _, o := range interfaces.Outers(c) {
 		i := slices.IndexFunc(tunnels, func(t netif.TunnelStatus) bool { return t.Name == o.Interface })
 		if i < 0 {

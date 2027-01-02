@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/vrf"
@@ -16,7 +15,7 @@ import (
 // vrrpFields are the columns of the list of groups. All addresses stay: they tell what is
 // at stake.
 var vrrpFields = []field{
-	{name: "Interface"}, {name: "Group", right: true}, {name: "Instance", usual: vrf.Default}, {name: "State"}, lasting,
+	{name: "Interface"}, {name: "Group", right: true}, instance, {name: "State"}, lasting,
 	{name: "Priority", right: true, rank: 5}, {name: "Active router", rank: 4}, {name: "Addresses"},
 }
 
@@ -28,7 +27,7 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 		}
 		return s.show(l, func() {
 			if len(l) == 0 {
-				s.printf("No groups.\n")
+				s.printf("None.\n")
 				return
 			}
 			state := func(g vrrp.Status) string {
@@ -47,7 +46,6 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 				}
 				return strings.Join(out, ", ")
 			}
-			since := func(g vrrp.Status) string { return age(g.Since.UTC().Format(time.RFC3339)) }
 			if !detail {
 				rows := make([][]string, len(l))
 				for i, g := range l {
@@ -55,9 +53,9 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 					if g.Family == "inet6" && len(addresses) > 1 {
 						addresses = addresses[1:] // the first one is link-local
 					}
-					rows[i] = []string{g.Interface, strconv.Itoa(g.Group), cmp.Or(g.Instance, vrf.Default), state(g), since(g), strconv.Itoa(g.Priority), cmp.Or(g.Router, none), join(addresses)}
+					rows[i] = []string{g.Interface, strconv.Itoa(g.Group), cmp.Or(g.Instance, vrf.Default), state(g), since(g.Since), strconv.Itoa(g.Priority), cmp.Or(g.Router, none), join(addresses)}
 				}
-				s.list(vrrpFields, rows)
+				s.sorted(vrrpFields, rows)
 				return
 			}
 			for i, g := range l {
@@ -69,7 +67,7 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 				if g.Priority != g.Configured {
 					priority += " instead of " + strconv.Itoa(g.Configured)
 				}
-				for _, x := range [][2]string{{"State", state(g) + " for " + since(g)}, {"Reason", g.Reason}, {"Changes", strconv.FormatUint(g.Changes, 10)}, {"Addresses", join(g.Addresses)}, {"Active router", g.Router},
+				for _, x := range [][2]string{{"State", state(g) + " for " + since(g.Since)}, {"Reason", g.Reason}, {"Changes", strconv.FormatUint(g.Changes, 10)}, {"Addresses", join(g.Addresses)}, {"Active router", g.Router},
 					{"Priority", priority}, {"Missing", strings.Join(g.Missing, ", ")}, {"Instance", g.Instance}} {
 					if x[1] != "" {
 						s.paragraph("  " + x[0] + ": " + x[1])

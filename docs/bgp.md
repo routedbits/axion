@@ -450,7 +450,8 @@ configuration; `delete` the word to use it again. What it said is forgotten at o
 that without another server all routes are `unknown`.
 
 If the memory does not suffice, the router stops BGP and all RPKI servers
-[for a while](operations.md#when-the-memory-does-not-suffice), and `show rpki` says so.
+[for a while](operations.md#when-the-memory-does-not-suffice). They are `stopped` in
+`show rpki` then, and `show rpki server` says until when.
 
 `from rpki invalid` matches in policies. When the data of the cache changes, or arrives
 after the routes, as it does after a start, the routes are evaluated again. For that, the
@@ -468,9 +469,9 @@ router remembers what neighbors with such an import policy sent, as with `keep-f
 
 ```
 admin@edge1> show rpki prefixes 192.0.2.0/24
-Prefix        Up to  AS     Servers
-192.0.2.0/24  /24    65001  cache1 cache2
-192.0.0.0/16  /20    65003  cache1 cache2
+Prefix        Up to     AS  Servers
+192.0.2.0/24    /24  65001  cache1 cache2
+192.0.0.0/16    /20  65003  cache1 cache2
 ```
 
 A route is `valid` if one of the entries has its origin AS and allows its length ("Up to"),

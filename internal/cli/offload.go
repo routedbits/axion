@@ -26,14 +26,14 @@ func showOffload(s *Shell, ctx context.Context, name string) error {
 			s.printf("%s:\n", s.paint(bold, o.Interface))
 			state := func(names ...string) string { return featureState(o.Features, names) }
 			facts := [][2]string{
-				{"  Checksums", "received " + state("rx-checksum") + ", sent " + state("tx-checksum-ip-generic", "tx-checksum-ipv4", "tx-checksum-ipv6")},
-				{"  Split on sending", "TCP " + state("tx-tcp-segmentation", "tx-tcp6-segmentation") + ", other " + state("tx-generic-segmentation")},
-				{"  Join received", "GRO " + state("rx-gro") + ", LRO " + state("rx-lro")},
-				{"  VLAN tags", "received " + state("rx-vlan-hw-parse") + ", sent " + state("tx-vlan-hw-insert")},
+				{"Checksums", "received " + state("rx-checksum") + ", sent " + state("tx-checksum-ip-generic", "tx-checksum-ipv4", "tx-checksum-ipv6")},
+				{"Split on sending", "TCP " + state("tx-tcp-segmentation", "tx-tcp6-segmentation") + ", other " + state("tx-generic-segmentation")},
+				{"Join received", "GRO " + state("rx-gro") + ", LRO " + state("rx-lro")},
+				{"VLAN tags", "received " + state("rx-vlan-hw-parse") + ", sent " + state("tx-vlan-hw-insert")},
 			}
 			amount := func(name string, a netif.Amount) {
 				if a.Max > 0 {
-					facts = append(facts, [2]string{"  " + name, count(uint64(a.Have)) + " of " + count(uint64(a.Max))})
+					facts = append(facts, [2]string{name, count(uint64(a.Have)) + " of " + count(uint64(a.Max))})
 				}
 			}
 			amount("Queues", o.Queues)
@@ -42,25 +42,21 @@ func showOffload(s *Shell, ctx context.Context, name string) error {
 			s.facts(facts)
 			if len(o.Counters) > 0 {
 				s.printf("\n")
-				s.table(func(row func(...any)) {
-					row("  Queue", "Received", "Dropped", "Sent", "Dropped")
-					for _, q := range o.Counters {
-						row("  "+strconv.Itoa(q.Queue), counted(q.RxPackets), counted(q.RxDropped), counted(q.TxPackets), counted(q.TxDropped))
-					}
-				})
+				s.list([]field{{name: "  Queue"}, {name: "Received", right: true}, {name: "Dropped", right: true}, {name: "Sent", right: true}, {name: "Dropped", right: true}}, each(o.Counters, func(q netif.QueueCounters) []string {
+					return []string{"  " + strconv.Itoa(q.Queue), counted(q.RxPackets), counted(q.RxDropped), counted(q.TxPackets), counted(q.TxDropped)}
+				}))
 			}
 			if len(o.Interrupts) > 0 {
 				s.printf("\n")
-				s.table(func(row func(...any)) {
-					row("  Processor", "Interrupts")
-					for cpu, v := range o.Interrupts {
-						row("  "+strconv.Itoa(cpu), count(v))
-					}
-				})
+				rows := each(o.Interrupts, func(n uint64) []string { return []string{"", count(n)} })
+				for cpu := range rows {
+					rows[cpu][0] = "  " + strconv.Itoa(cpu)
+				}
+				s.list([]field{{name: "  Processor"}, {name: "Interrupts", right: true}}, rows)
 			}
 		}
 		if len(l) == 0 {
-			s.printf("No network card was found.\n")
+			s.printf("None.\n")
 		}
 	})
 }

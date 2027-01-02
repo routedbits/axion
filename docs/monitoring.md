@@ -147,8 +147,8 @@ admin@edge1> show sflow
 Agent address: 192.0.2.2
 Lost samples:  0
 
-Interface  Index  Rate    Samples
-eth0       2      1/1000  81,234
+Interface  Index    Rate  Samples
+eth0           2  1/1000   81,234
 
 Collector flows
   Address:   198.51.100.20:6343

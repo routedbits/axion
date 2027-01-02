@@ -200,8 +200,8 @@ protocols {
 
 ```
 axion> show lldp neighbors
-Interface  Port                      System     Description   Valid for
-eth0       TenGigabitEthernet1/0/24  switch1    edge1 uplink  1m40s
+Interface  System   Port                      Description   Valid for
+eth0       switch1  TenGigabitEthernet1/0/24  edge1 uplink      1m40s
 ```
 
 `show lldp neighbors detail` also has the description and addresses of the system.
@@ -234,7 +234,7 @@ show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed
 show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
-show interfaces pluggables       the same for all interfaces
+show interfaces pluggables       one line for each module, with its worst state
 show neighbors                   ARP and ND
 clear neighbors 192.0.2.10       forget a host, for example after it was replaced
 clear neighbors interface eth1   forget all hosts on an interface

@@ -189,6 +189,7 @@ type TunnelStatus struct {
 	Name       string `json:"name"`
 	PublicKey  string `json:"public_key"`
 	ListenPort int    `json:"listen_port"`
+	Up         bool   `json:"up"`
 	// Instance and Sources belong to the encrypted packets.
 	Instance string         `json:"instance,omitempty"`
 	Sources  []TunnelSource `json:"sources,omitempty"`

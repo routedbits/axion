@@ -4,24 +4,16 @@ import (
 	"cmp"
 	"context"
 	"strings"
-	"time"
 
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/lldp"
 )
 
-// portRoom is how much of the name of a port fits on a line, or 0 without a limit. Names come
-// from strangers and may be longer than any terminal.
-func (s *Shell) portRoom(l []lldp.Neighbor) int {
-	columns := s.columns()
-	if columns == 0 {
-		return 0
-	}
-	first, system := width("Interface"), width("System")
-	for _, n := range l {
-		first, system = max(first, width(n.Interface)), max(system, width(cmp.Or(n.System, n.Chassis)))
-	}
-	return max(minCut, columns-first-min(minCut, system)-width("Valid for")-3*gap)
+// lldpFields are the columns of the list of neighbors. Their names come from strangers and may
+// be longer than any terminal.
+var lldpFields = []field{
+	{name: "Interface"}, {name: "System", shorten: cutEnd, least: map[int]int{3: 20, 1: minText}}, {name: "Port", shorten: cutEnd, least: map[int]int{1: minText}},
+	{name: "Description", rank: 2, shorten: cutEnd, least: map[int]int{9: 40, 3: 20}}, {name: "Valid for", right: true, rank: 3},
 }
 
 func showLLDP(detail bool) func(*Shell, context.Context) error {
@@ -32,22 +24,14 @@ func showLLDP(detail bool) func(*Shell, context.Context) error {
 		}
 		return s.show(l, func() {
 			if len(l) == 0 {
-				s.printf("No neighbors.\n")
+				s.printf("None.\n")
 				return
 			}
-			valid := func(n lldp.Neighbor) time.Duration { return max(0, time.Until(n.Expires)).Round(time.Second) }
+			valid := func(n lldp.Neighbor) string { return left(n.Expires) }
 			if !detail {
-				room := s.portRoom(l)
-				s.table(func(row func(...any)) {
-					row("Interface", "Port", freeText(0, "System"), freeText(1, "Description"), "Valid for")
-					for _, n := range l {
-						port := n.Port
-						if room > 0 && width(port) > room {
-							port = clip(port, room-1) + "…"
-						}
-						row(n.Interface, port, cmp.Or(n.System, n.Chassis), cmp.Or(n.PortDescription, "-"), valid(n))
-					}
-				})
+				s.sorted(lldpFields, each(l, func(n lldp.Neighbor) []string {
+					return []string{n.Interface, cmp.Or(n.System, n.Chassis), cmp.Or(n.Port, none), cmp.Or(n.PortDescription, none), valid(n)}
+				}))
 				return
 			}
 			for i, n := range l {
@@ -60,7 +44,7 @@ func showLLDP(detail bool) func(*Shell, context.Context) error {
 					addresses = append(addresses, a.String())
 				}
 				for _, x := range [][2]string{{"System", n.System}, {"Chassis", n.Chassis}, {"Port", n.Port}, {"Port description", n.PortDescription},
-					{"Description", n.Description}, {"Addresses", strings.Join(addresses, ", ")}, {"Seen since", n.Since.UTC().Format(time.DateTime)}, {"Valid for", valid(n).String()}} {
+					{"Description", n.Description}, {"Addresses", strings.Join(addresses, ", ")}, {"Seen since", utc(n.Since)}, {"Valid for", valid(n)}} {
 					if x[1] != "" {
 						s.paragraph("  " + x[0] + ": " + x[1])
 					}

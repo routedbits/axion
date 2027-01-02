@@ -32,7 +32,7 @@ func TestLogoutOthers(t *testing.T) {
 				t.Errorf("the end: %v", err)
 			}
 			do(t, admin, "show", "run show system configuration-lock", "run show users")
-			if s := b.String(); !strings.Contains(s, "Logins ended: 1") || strings.Contains(s, "late") || !strings.Contains(s, "Nobody") {
+			if s := b.String(); !strings.Contains(s, "Logins ended: 1") || strings.Contains(s, "late") || !strings.Contains(s, "None.") {
 				t.Errorf("left behind: %s", s)
 			}
 			if err := admin.Run(context.Background(), "run request system logout session x"); err == nil || !strings.Contains(err.Error(), "not the ID of a login") {

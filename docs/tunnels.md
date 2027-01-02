@@ -44,7 +44,8 @@ firewall {
   everything as above and let BGP and static routes decide.
 * The MTU is 1420 unless configured. `clamp-mss` lowers the segment size of TCP
   connections through the tunnel, which avoids hanging connections.
-* `show wireguard` shows the last handshake of each peer.
+* `show wireguard` shows the last handshake of each peer, and whether the interface is up and has
+  its source address. `show wireguard wg0` also shows the public key of this router.
 
 ### Which way the encrypted packets go
 
