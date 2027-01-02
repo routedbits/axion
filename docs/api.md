@@ -1,26 +1,43 @@
 # API
 
-HTTPS on port 8443, once `system services api enable` is set
-([how](management.md#api)). Requests and answers are JSON unless noted. Errors
-have a fitting status and `{"error": "..."}`.
+The router is managed through an HTTP API, which the command line uses as well. Everything that the
+command line does can therefore be automated. Requests and responses are JSON unless noted
+otherwise. Errors have a corresponding HTTP status and a body in the form `{"error": "..."}`.
+
+* [Get started](#get-started): certificate, token, first request
+* [Find the request for a command](#find-the-request-for-a-command): display the request of a command
+* [Change the configuration](#change-the-configuration): candidate, check, commit, lock
+* [Requests](#requests): all requests by topic
+* [Query routes](#query-routes): parameters and paging
+* [Probes](#probes): path MTU, multipath tests
+
+## Get started
+
+Enable the API with `system services api enable`, see [System management](management.md#api). It
+uses HTTPS on port 8443.
+
+1. Obtain the certificate once, and compare its SHA-256 fingerprint with the output of
+   `show system`. It is self-signed unless you [configure a certificate](certificates.md). Then
+   trust only this certificate with `--cacert`:
+
+```sh
+openssl s_client -connect 192.0.2.10:8443 </dev/null | openssl x509 > edge1.pem
+openssl x509 -in edge1.pem -noout -fingerprint -sha256
+```
+
+2. Create a token with `request api-token`. It remains valid until it is removed from the
+   configuration. Alternatively, `POST /v1/login` with `{"user", "password"}` returns a token for a
+   session.
+3. Send a request:
 
 ```sh
 export AXION=https://192.0.2.10:8443 TOKEN=axt_...
 curl --cacert edge1.pem -H "Authorization: Bearer $TOKEN" $AXION/v1/bgp/sessions
 ```
 
-The certificate is self-signed unless you
-[configure one](certificates.md). Fetch it once, compare its SHA-256
-fingerprint with `show system`, then trust exactly this one with `--cacert`.
+## Find the request for a command
 
-A token comes from `request api-token` and stays valid until it is removed from
-the configuration. `POST /v1/login` with `{"user", "password"}` gives one for a
-session.
-
-## Find the right request
-
-The command line uses nothing but this API. Put `| display request` behind any
-command to see how it does it:
+Add `| display request` to any command to display its request:
 
 ```
 admin@edge1> show bgp | display request
@@ -32,147 +49,236 @@ POST /v1/system/clock
 }
 ```
 
-Address and login are left out. A command that would change something, or start
-something like a ping, **is not carried out**: you see its request up to there. In
-place of a file or an image it says `<the input as it is>`. Secrets that you type
-are shown.
+* The address and the login are omitted.
+* A command that changes something, or starts something such as a ping, **is not executed**. You
+  only see its requests up to that point.
+* The content of a file or an image is displayed as `<the input as it is>`.
+* Secrets that you enter are displayed.
 
 ## Change the configuration
 
 ```sh
 api() { curl -sf --cacert edge1.pem -H "Authorization: Bearer $TOKEN" "$@"; }
 
-# single statements; all of them or none
+# change statements; all operations succeed, or none
 api -X PATCH $AXION/v1/config/candidate -d '{"operations": [
   {"op": "set", "path": ["interfaces", "eth1", "mtu", "9000"]},
   {"op": "delete", "path": ["interfaces", "eth1", "disable"]}]}'
 
-# or a file: mode merge or replace, format text, set or json
+# or load a file: mode merge or replace, format text, set or json
 api -X PUT "$AXION/v1/config/candidate?mode=replace&format=text" --data-binary @edge1.conf
 
 api "$AXION/v1/config/diff"
 api -X POST $AXION/v1/config/check
 api -X POST $AXION/v1/config/commit -d '{"comment": "from git", "confirm_minutes": 5}'
-# still reachable? then keep it
+# confirm the commit if the router is still reachable
 api -X POST $AXION/v1/config/commit -d '{}'
 ```
 
-The candidate is shared. To notice changes by others, send the `Axion-Revision`
-header of `GET /v1/config?source=candidate` as `revision` in the commit; it
-fails with status 409 if someone else was faster.
+All users share the candidate configuration. To detect changes by others, send the `Axion-Revision`
+header of `GET /v1/config?source=candidate` as `revision` in the commit. The commit fails with
+status 409 if someone else has changed the candidate in the meantime.
 
-To keep everybody else out meanwhile, lock it. The lock lasts as long as the request
-that takes it, so that no program can leave it behind. Its first line has the `id` that
-your changes need:
+### Lock the configuration
+
+To prevent changes by others, lock the configuration. The lock lasts as long as the request that
+created it, so a program cannot leave it behind. The first line of the response contains the `id`
+that your changes require:
 
 ```sh
 curl -sN -X POST $AXION/v1/config/lock ... &       # {"id": "...", "user": "ci", ...}
 api -X PATCH -H "Axion-Lock: $ID" $AXION/v1/config/candidate -d '...'
 api -X POST -H "Axion-Lock: $ID" $AXION/v1/config/commit -d '{}'
-kill %1                                            # unlocks it
+kill %1                                            # releases the lock
 ```
 
-When the lock ends, changes that are not committed are discarded. Others get status 423 for
-changes. Locking fails with 409 if the candidate has open changes already. You get 409 if somebody has cleared your lock.
+* Uncommitted changes are discarded when the lock ends.
+* Changes by others fail with status 423.
+* The lock request fails with status 409 if the candidate already contains uncommitted changes.
+* Your changes fail with status 409 if someone has cleared your lock.
 
 ## Requests
 
-| Request | Class | |
+The class is the minimum [class of the user](management.md#users).
+
+### Sessions and users
+
+| Request | Class | Description |
 |---|---|---|
-| `POST /v1/login` | none | Open a session |
-| `GET /v1/banner` | none | Text before the login |
-| `POST /v1/logout` | read-only | End the session. `?reason=idle` logs that nobody used it |
-| `GET /v1/session` | read-only | User and class. Does not count as use in `show users`. `?wait=true` answers when the login ends, or after a minute |
-| `GET /v1/config` | read-only | `source=running\|candidate\|<number>`, `format=text\|set\|json`, `path=...` (repeated) |
-| `GET /v1/config/diff` | read-only | `from`, `to`, as `source` above |
-| `GET /v1/config/history` | read-only | Commits |
-| `GET /v1/config/complete` | read-only | What may follow `path` |
-| `GET /v1/config/schema` | read-only | Explains the statement `path=...`, from the top or by its name |
-| `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after`, and `rename` and `copy` with the new path in `to`. After `rename`, `references` has the statements that changed as well |
-| `PUT /v1/config/candidate` | super-user | A whole configuration, `mode`, `format` |
-| `POST /v1/config/candidate/fetch` | super-user | The same from a `url`, with `sha256`, `mode` and `format`. The router downloads it |
+| `POST /v1/login` | none | Create a session |
+| `GET /v1/banner` | none | Text that is displayed before the login |
+| `POST /v1/logout` | read-only | End the session. `?reason=idle` logs that it was idle |
+| `GET /v1/session` | read-only | User and class. Does not count as activity in `show users`. `?wait=true` responds when the session ends, or after a minute |
+| `GET /v1/users` | read-only | Logged-in users, with source address, login time, last activity, and an ID for each login |
+| `POST /v1/users/logout` | super-user | End a login of another user, `{"id": 3}`, or all logins of a user except your own, `{"user": "kim"}`. Returns the number of ended logins |
+| `GET /v1/system/lockouts` | read-only | Failed logins by address |
+| `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
+
+### Configuration
+
+| Request | Class | Description |
+|---|---|---|
+| `GET /v1/config` | read-only | `source=running\|candidate\|<number>`, `format=text\|set\|json`, `path=...` (can be repeated) |
+| `GET /v1/config/diff` | read-only | `from` and `to`, with the same values as `source` above |
+| `GET /v1/config/history` | read-only | List of commits |
+| `GET /v1/config/complete` | read-only | Possible continuations of `path` |
+| `GET /v1/config/schema` | read-only | Description of the statement `path=...`, by its full path or its name |
+| `PATCH /v1/config/candidate` | super-user | Operations `set`, `delete`, `before`, `after`, and `rename` and `copy` with the new path in `to`. After `rename`, `references` contains the other statements that were changed |
+| `PUT /v1/config/candidate` | super-user | Load a configuration, with `mode` and `format` |
+| `POST /v1/config/candidate/fetch` | super-user | Load a configuration from a `url`, with `sha256`, `mode`, and `format`. The router downloads it |
 | `POST /v1/config/check` | super-user | Check the candidate |
-| `GET /v1/config/lock` | read-only | Who has locked the configuration, or `null` |
-| `POST /v1/config/lock` | super-user | Lock it for as long as this request lasts, see above |
-| `DELETE /v1/config/lock` | super-user | End your own lock with the header `Axion-Lock`, without it that of anybody |
+| `GET /v1/config/lock` | read-only | Owner of the lock, or `null` |
+| `POST /v1/config/lock` | super-user | Lock the configuration for the duration of this request, see [Lock the configuration](#lock-the-configuration) |
+| `DELETE /v1/config/lock` | super-user | Release your own lock with the header `Axion-Lock`. Without the header, release the lock of any user |
 | `POST /v1/config/commit` | super-user | `comment`, `confirm_minutes`, `revision` |
-| `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
+| `POST /v1/config/rollback` | super-user | Load an earlier configuration into the candidate: `{"id": 1}` |
+
+### Interfaces and neighbors
+
+| Request | Class | Description |
+|---|---|---|
 | `GET /v1/interfaces` | read-only | State, counters, rates |
-| `GET /v1/offloads` | read-only | What network cards do by themselves, their queues and interrupts. `?interface=eth0` for one |
-| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
-| `GET /v1/neighbors` | read-only | ARP and ND |
-| `POST /v1/neighbors/clear` | operator | Forgets neighbors: `address`, which is in `instance` or in none, or all on an `interface`. Permanent ones stay. Returns how many were `cleared` |
-| `GET /v1/mac-addresses` | read-only | Hosts behind the members of [bridges](bridges.md#bridges) and the ends of [VXLAN](tunnels.md#vxlan). `interface` is a member or bridge, `mac` an address |
-| `GET /v1/sflow` | read-only | Samples of the traffic that were taken, sent and lost |
-| `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |
-| `GET /v1/dns` | read-only | DNS servers and their zones: state, checksums, keys |
-| `GET /v1/dns/zones/{server}/{zone}` | read-only | Contents of a zone, `version=1` for those before |
-| `PUT /v1/dns/zones/{server}/{zone}` | super-user | Replace the contents with the text in the body. `changed` is false if they were the same. 422 if they are wrong |
-| `DELETE /v1/dns/zones/{server}/{zone}` | super-user | Forget the contents. 409 while the zone is configured |
-| `GET /v1/dns/zones/{server}/{zone}/history` | read-only | Versions, the newest first |
-| `POST /v1/dns/zones/{server}/{zone}/records` | super-user | Change single records, see [DNS](dns.md#change-a-record-in-an-emergency) |
-| `POST /v1/dns/zones/{server}/{zone}/rollback` | super-user | `{"version": 1}` returns to the contents before |
-| `GET /v1/vrrp` | read-only | Addresses that this router shares with others (VRRP) |
-| `GET /v1/dhcp` | read-only | Leases |
-| `GET /v1/dhcp/relay` | read-only | What the DHCP relay has passed on |
-| `GET /v1/wireguard` | read-only | Tunnels |
-| `POST /v1/wireguard/keypair` | read-only | New keys; nothing is stored |
-| `GET /v1/bgp/sessions` | read-only | Sessions |
-| `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
-| `GET /v1/routes` | read-only | `for`, `neighbor`, `instance`, `family=inet\|inet6`, `view=received\|filtered\|advertised`, `active=true`, `limit` (up to 10000), `after=<prefix>`. Ordered by prefix, with the `total`. `for` is an address, a prefix or a name with a dot: then `lookup` has the addresses that DNS told this router, up to 8, those `without_route`, and `failed` families. `limit` counts for each address then, and there are no further pages. All paths to a prefix are together, also if they are more than `limit`. If the answer is `truncated`, continue with the last prefix as `after`. Filters are those of [`show route`](bgp.md#find-routes): `orlonger=true`, `protocol=bgp`, `origin-as`, `through-as`, `neighbor-as`, `as-path`, `as-path-length`, `community`, `rpki`; `count=true` returns only the `total`. `inactive_reason` and `rpki` are [what decided against a path](bgp.md#why-a-route-is-not-the-active-one) and its RPKI state |
-| `GET /v1/routes/checks` | read-only | Whether the gateways of static routes answer |
-| `GET /v1/routes/summary` | read-only | Size of the tables |
-| `GET /v1/routes/connections` | read-only | RPKI caches, BMP collectors |
+| `GET /v1/offloads` | read-only | Hardware offloads, queues, and interrupts of network cards. `?interface=eth0` for one interface |
+| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for one interface |
+| `GET /v1/neighbors` | read-only | ARP and neighbor discovery entries |
+| `POST /v1/neighbors/clear` | operator | Delete an entry by `address`, with an optional `instance`, or all entries of an `interface`. Permanent entries are kept. Returns the number of `cleared` entries |
+| `GET /v1/mac-addresses` | read-only | Hosts behind the members of [bridges](bridges.md#bridging) and the remote ends of [VXLAN](tunnels.md#vxlan). `interface` is a member or bridge, `mac` an address |
+| `GET /v1/lldp/neighbors` | read-only | LLDP neighbors |
+| `GET /v1/vrrp` | read-only | VRRP groups and their state |
+| `GET /v1/dhcp` | read-only | DHCP leases |
+| `GET /v1/dhcp/relay` | read-only | DHCP relay: interfaces, servers, counters |
+| `GET /v1/wireguard` | read-only | WireGuard tunnels |
+| `POST /v1/wireguard/keypair` | read-only | Generate a key pair. It is not stored |
 | `GET /v1/router-advertisements` | read-only | Interfaces with router advertisements |
-| `POST /v1/rpki/clear` | operator | `server`: connect anew |
-| `GET /v1/bmp/stations` | read-only | Connections to BMP stations: addresses, state, bytes sent and waiting, attempts and the last error |
-| `POST /v1/bmp/clear` | operator | `station`: connect anew |
-| `GET /v1/rpki/prefixes` | read-only | Which AS may announce what: `for` (address or prefix), `as`, `server`, `limit` (up to 10000) |
-| `GET /v1/firewall/filters` | read-only | All filters, where they are used, their terms with packets and bytes, and what exceeded a `maximum-rate` |
+
+### Routing
+
+| Request | Class | Description |
+|---|---|---|
+| `GET /v1/bgp/sessions` | read-only | BGP sessions |
+| `POST /v1/bgp/clear` | operator | `neighbor`, `instance`, `soft` |
+| `GET /v1/routes` | read-only | Routes, see [Query routes](#query-routes) |
+| `GET /v1/routes/checks` | read-only | State of the gateway checks of static routes |
+| `GET /v1/routes/summary` | read-only | Size of the routing tables |
+| `GET /v1/routes/connections` | read-only | RPKI servers and BMP collectors |
+| `POST /v1/rpki/clear` | operator | Reconnect to a `server` |
+| `GET /v1/bmp/stations` | read-only | Connections to BMP collectors: addresses, state, sent and queued bytes, attempts, and the last error |
+| `POST /v1/bmp/clear` | operator | Reconnect to a `station` |
+| `GET /v1/rpki/prefixes` | read-only | RPKI entries: `for` (address or prefix), `as`, `server`, `limit` (up to 10000) |
+
+### Firewall and NAT
+
+| Request | Class | Description |
+|---|---|---|
+| `GET /v1/firewall/filters` | read-only | All filters with their directions, terms, packets, and bytes, and the packets above a `maximum-rate` |
 | `GET /v1/nat/rules` | read-only | Connections per NAT rule |
 | `GET /v1/nat/translations` | read-only | Active translations: `address` (or prefix), `limit` (up to 10000) |
-| `GET /v1/firewall/rules` | super-user | nftables ruleset, text |
+| `GET /v1/firewall/rules` | super-user | nftables ruleset, as text |
+
+### DNS servers
+
+| Request | Class | Description |
+|---|---|---|
+| `GET /v1/dns` | read-only | DNS servers and their zones: state, checksums, keys |
+| `GET /v1/dns/zones/{server}/{zone}` | read-only | Contents of a zone. `version=1` for the previous version |
+| `PUT /v1/dns/zones/{server}/{zone}` | super-user | Replace the contents with the text in the body. `changed` is false if they were identical. Status 422 if they are invalid |
+| `DELETE /v1/dns/zones/{server}/{zone}` | super-user | Delete the contents. Status 409 while the zone is configured |
+| `GET /v1/dns/zones/{server}/{zone}/history` | read-only | Versions, latest first |
+| `POST /v1/dns/zones/{server}/{zone}/records` | super-user | Change single records, see [DNS](dns.md#change-single-records) |
+| `POST /v1/dns/zones/{server}/{zone}/rollback` | super-user | Restore a previous version: `{"version": 1}` |
+
+### Maintenance mode
+
+| Request | Class | Description |
+|---|---|---|
+| `GET /v1/maintenance` | read-only | Active maintenance, with state, active routes, and traffic for each session. `vrrp` contains the groups, for the whole router or an interface. `interface_rates` is present for an interface |
+| `POST /v1/maintenance/start` | operator | Move traffic away: `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, `{"interface": "eth0"}`, or `{}` for the router. Repeat the request to change the text or the time limit |
+| `POST /v1/maintenance/shutdown` | operator | Close the sessions, with the same `neighbor` and `instance`, or `interface` |
+| `POST /v1/maintenance/restart` | operator | Move traffic away, restart, and return to service when the routes are back: `{"text": "new kernel", "minutes": 10}`, or `{}`. `minutes` limits each of the two waiting periods. After it is complete, `GET /v1/maintenance` no longer contains it |
+| `POST /v1/maintenance/stop` | operator | Return to service, with the same `neighbor` and `instance`, or `interface` |
+
+### Monitoring and diagnostics
+
+| Request | Class | Description |
+|---|---|---|
+| `GET /v1/sflow` | read-only | sFlow samples: taken, sent, lost |
 | `GET /v1/logs` | read-only | `source`, `level`, `since`, `match`, `last`, `follow` |
 | `GET /v1/metrics` | read-only | Prometheus text format |
-| `POST /v1/probe` | operator | ping, traceroute, mtr; a line of JSON per event. With `hops`, the `size` is at least 2. `path_mtu=true` searches the [path MTU](operations.md#find-the-path-mtu): a `result` for each `size`, another one if its answer comes late, and `path_mtu` at the end. `paths` tests [several paths](operations.md#test-several-paths) with TCP to a `port`, 443 by default: each `result` has its `flow`, and a `hop` of 0 for packets to the destination |
-| `GET /v1/speed-test` | read-only | The server against which others measure, and the last tests |
-| `POST /v1/speed-test` | operator | Measures the throughput to an iperf3 server, `target`; a line of JSON for each second and a summary at the end. Options as on the command line; `bitrate` is a number of bits per second |
+| `POST /v1/probe` | operator | ping, traceroute, and mtr. Returns one line of JSON per event, see [Probes](#probes) |
+| `GET /v1/speed-test` | read-only | State of the test server, and the last tests |
+| `POST /v1/speed-test` | operator | Measure the throughput to an iperf3 server, `target`. Returns a line of JSON for each second, and a summary. The options are the same as on the command line. `bitrate` is a number in bits per second |
 | `GET /v1/capture` | operator | `interface`, `filter`, `count`, `format=pcap` |
 | `GET /v1/services` | read-only | Processes and parts of the management daemon, and their health |
-| `POST /v1/services/{name}/restart` | operator | |
+| `POST /v1/services/{name}/restart` | operator | Restart a service |
+
+### System
+
+| Request | Class | Description |
+|---|---|---|
 | `GET /v1/system` | read-only | Version, memory, CPU, fingerprints |
-| `GET /v1/system/hardware` | read-only | Manufacturer, model, firmware, processor and network cards; serial numbers for operators only |
-| `POST /v1/system/reboot` | operator | |
-| `POST /v1/system/poweroff` | operator | |
+| `GET /v1/system/hardware` | read-only | Manufacturer, model, firmware, processor, and network cards. Serial numbers require the class operator |
+| `POST /v1/system/reboot` | operator | Restart the router |
+| `POST /v1/system/poweroff` | operator | Shut down the router |
 | `POST /v1/system/api-token` | super-user | Generate a token |
 | `GET /v1/system/packages` | read-only | Software in the image, with versions |
 | `GET /v1/system/clock` | read-only | Time, and state of the NTP servers |
-| `GET /v1/system/guest-agent` | read-only | What the host of the virtual machine may do, and has asked for |
-| `POST /v1/system/clock` | super-user | `time`, such as `2026-12-30T14:05:00Z` |
-| `GET /v1/system/cpu` | read-only | What each processor does: now, over 1, 5 and 15 minutes, and in total |
-| `GET /v1/system/processes` | read-only | All processes; the answer takes a second, in which they are measured |
-| `GET /v1/system/memory` | read-only | State of the memory protection |
-| `POST /v1/system/memory/resume` | operator | Let BGP and RPKI start again now |
-| `GET /v1/maintenance` | read-only | What is out of service, and for each session its state, active routes and traffic. `vrrp` has the groups, if it is the whole router or an interface. An interface has `interface_rates` |
-| `POST /v1/maintenance/start` | operator | `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, `{"interface": "eth0"}`, or `{}` for the router: move traffic away. Again for another text and end |
-| `POST /v1/maintenance/shutdown` | operator | The same `neighbor` and `instance`, or `interface`: close the sessions |
-| `POST /v1/maintenance/restart` | operator | `{"text": "new kernel", "minutes": 10}`, or `{}`: move traffic away, restart, and return to service with the routes. `minutes` is the longest time for each wait. `GET /v1/maintenance` has nothing of it once it is over |
-| `POST /v1/maintenance/stop` | operator | The same `neighbor` and `instance`, or `interface`: return to service |
-| `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when, with an ID for each login |
-| `POST /v1/users/logout` | super-user | End a login of somebody else: `{"id": 3}`, or all of a user but the own one: `{"user": "kim"}`. Returns how many |
-| `GET /v1/system/lockouts` | read-only | Failed logins by address |
-| `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
-| `GET /v1/system/dynamic-dns` | read-only | Names in DNS that follow the addresses of this router |
-| `POST /v1/system/dynamic-dns/{name}/update` | super-user | Compare now; `?adopt=true` replaces what others have made |
-| `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories. `waiting` counts configurations, `waiting_files` contents of zones |
-| `POST /v1/system/backup/{name}/push` | super-user | Push now; `?adopt=true` replaces what somebody else has put into the directory of this router |
+| `GET /v1/system/guest-agent` | read-only | Permissions and requests of the hypervisor |
+| `POST /v1/system/clock` | super-user | Set the clock: `time`, such as `2026-12-30T14:05:00Z` |
+| `GET /v1/system/cpu` | read-only | Usage of each processor: now, over 1, 5, and 15 minutes, and in total |
+| `GET /v1/system/processes` | read-only | All processes. The response takes a second, during which the usage is measured |
+| `GET /v1/system/memory` | read-only | Memory usage, and state of the memory protection |
+| `POST /v1/system/memory/resume` | operator | Start BGP and RPKI now, after they were stopped by the memory protection |
+| `GET /v1/system/dynamic-dns` | read-only | Dynamic DNS names and their state |
+| `POST /v1/system/dynamic-dns/{name}/update` | super-user | Update now. `?adopt=true` also replaces records of others |
+| `GET /v1/system/backup` | read-only | State of the backups to git. `waiting` counts configurations, and `waiting_files` the contents of zones |
+| `POST /v1/system/backup/{name}/push` | super-user | Push now. `?adopt=true` replaces the files of others in the directory of this router |
 | `GET /v1/system/certificates` | read-only | Names, issuer, validity |
-| `GET /v1/system/certificate-authorities` | read-only | Certificates of private authorities, and how long they are valid |
-| `POST /v1/system/certificates/{name}/renew` | operator | Obtain it again now, only with ACME |
-| `GET /v1/system/disks` | operator | Installation targets |
-| `POST /v1/system/install` | super-user | `{"disk": "vda"}` |
-| `GET /v1/system/software` | read-only | Slots; `file_sha256` is the checksum of the image |
-| `PUT /v1/system/software` | super-user | Image as body; `?sha256=` refuses any other, `?stage=true` does not boot it |
-| `POST /v1/system/software/fetch` | super-user | `url`, `sha256`, `stage` |
-| `POST /v1/system/software/boot` | super-user | `slot`: `a` or `b`, for the next start |
-| `POST /v1/system/software/rollback` | super-user | Boot the other slot next time |
+| `GET /v1/system/certificate-authorities` | read-only | Certificates of private CAs, and their validity |
+| `POST /v1/system/certificates/{name}/renew` | operator | Renew an ACME certificate now |
+
+### Installation and upgrade
+
+| Request | Class | Description |
+|---|---|---|
+| `GET /v1/system/disks` | operator | Disks for the installation |
+| `POST /v1/system/install` | super-user | Install to a disk: `{"disk": "vda"}` |
+| `GET /v1/system/software` | read-only | Image slots. `file_sha256` is the checksum of the image |
+| `PUT /v1/system/software` | super-user | Install the image in the body. `?sha256=` refuses any other image, and `?stage=true` does not select it for the next start |
+| `POST /v1/system/software/fetch` | super-user | Install an image from a URL: `url`, `sha256`, `stage` |
+| `POST /v1/system/software/boot` | super-user | Select the slot for the next start: `slot` is `a` or `b` |
+| `POST /v1/system/software/rollback` | super-user | Select the other slot for the next start |
+
+## Query routes
+
+`GET /v1/routes` has these parameters:
+
+| Parameter | Meaning |
+|---|---|
+| `for` | An address, a prefix, or a name that contains a dot |
+| `family=inet\|inet6`, `instance` | Address family and routing instance |
+| `neighbor` | Routes of a BGP neighbor |
+| `view=received\|filtered\|advertised` | Routes of the neighbor before the import policy, rejected routes, or advertised routes |
+| `active=true` | Only active routes |
+| `orlonger=true`, `protocol=bgp`, `origin-as`, `through-as`, `neighbor-as`, `as-path`, `as-path-length`, `community`, `rpki` | Filters, see [Filter routes](routes.md#filter-routes) |
+| `limit` | Maximum number of routes, up to 10000 |
+| `after=<prefix>` | Continue after this prefix |
+| `count=true` | Return only the `total` |
+
+* Routes are sorted by prefix, and the response contains their `total` number. All paths to a
+  prefix are returned together, even if this exceeds `limit`.
+* If the response is `truncated`, repeat the request with the last prefix as `after`.
+* If `for` is a name, `lookup` contains the addresses that DNS returned to this router (up to 8),
+  the addresses `without_route`, and the `failed` address families. `limit` then applies to each
+  address, and there are no further pages.
+* `inactive_reason` explains why a path is [not active](routes.md#best-path-selection), and `rpki`
+  contains its validation state.
+
+## Probes
+
+`POST /v1/probe` supports these options in addition to those of the command line:
+
+* With `hops`, the minimum `size` is 2.
+* `path_mtu=true` searches the [path MTU](troubleshooting.md#path-mtu). The response contains a
+  `result` for each `size`, a second one if a reply arrives late, and `path_mtu` at the end.
+* `paths` tests [several paths](troubleshooting.md#multipath-testing) with TCP to a `port`, 443 by
+  default. Each `result` contains its `flow`. A `hop` of 0 indicates packets to the destination.

@@ -1,58 +1,66 @@
 # Firewall
 
-The router protects itself without any configuration. Filters decide about everything else.
-All statements are in the [reference](reference/configuration.md#firewall).
+The firewall consists of three parts: a control plane protection that is always active, stateless
+and stateful filters that you configure, and source address validation. All statements are in the
+[reference](reference/configuration.md#firewall).
 
-* [What is protected without any configuration](#what-is-protected-without-any-configuration): the router itself
-* [Filters](#filters): terms, and where they apply
-* [Source addresses that cannot be right](#source-addresses-that-cannot-be-right): drop forged packets
-* [State](#state): counters, and what was dropped
-* [Scans of your networks](#scans-of-your-networks): ARP, and addresses that nobody uses
-* [Under attack](#under-attack): what helps
+* [Control plane protection](#control-plane-protection): default protection of the router
+* [Firewall filters](#firewall-filters): terms, actions, management access
+* [Stateful filter](#stateful-filter): allow outgoing connections only
+* [Source address validation](#source-address-validation): drop spoofed packets
+* [Verification](#verification): counters and logs
+* [Address scans](#address-scans): ARP and neighbor table limits
+* [DDoS mitigation](#ddos-mitigation): blackhole an address at your providers
 
-## What is protected without any configuration
+## Control plane protection
 
-Packets to the router itself pass the *control plane protection* before any
-filter:
+Packets that are addressed to the router pass the control plane protection before any filter. It
+requires no configuration, and adapts to the configured neighbors and services:
 
 | Traffic | Treatment |
 |---|---|
-| BGP and BFD from configured neighbors and `listen-range` | Accepted without limit; for other services they are like everybody else |
-| BGP and BFD from anyone else | Dropped |
-| Connections that are open | Accepted |
-| New connections to SSH, API, metrics | 20 per second and source, with IPv6 per /64 |
-| ARP (IPv4) | 10000 requests and 10000 replies per second from each interface, and as many that are not broadcasts |
-| ARP requests of the router itself, for hosts it has not heard of | 100 per second into each network, and 1000 at once |
-| Neighbor discovery (IPv6) | 1000 questions and 1000 answers per second, dropped if they come from another network |
+| BGP and BFD from configured neighbors and `listen-range` | Accepted without a limit. Other traffic of these neighbors has no exception |
+| BGP and BFD from other sources | Dropped |
+| Established connections | Accepted |
+| New connections to SSH, API, metrics | 20 per second and source, for IPv6 per /64 |
+| ARP (IPv4) | 10000 requests and 10000 replies per second from each interface, and the same number of unicast messages |
+| ARP requests of the router for unknown hosts | 100 per second into each network, with a burst of 1000 |
+| Neighbor discovery (IPv6) | 1000 solicitations and 1000 advertisements per second. Dropped if they come from another network |
 | Other ICMP | 200 per second |
-| WireGuard | Accepted, it protects itself. Dropped if it comes from another routing instance than that of the tunnel |
-| Questions to the [DNS servers](dns.md) of this router | 5000 per second |
-| GRE and IPIP | Accepted from the `remote-address` of a tunnel, in its routing instance. If there is a tunnel, dropped from anyone else |
-| L2TPv3 | Accepted from the `remote-address` of a session, with its `session-id` and in its routing instance. If there is a session, dropped from anyone else |
-| VXLAN | Accepted from each `remote-address`, with the `vni` and in the routing instance of the interface. Dropped from anyone else who sends to its port |
-| Anything else | 2000 per second |
+| [DNS servers](dns.md) of this router | 5000 packets per second |
+| WireGuard | Accepted, because it authenticates its packets. Dropped if it arrives in another routing instance than that of the tunnel |
+| GRE and IPIP | If a tunnel is configured, only accepted from its `remote-address`, in its routing instance |
+| L2TPv3 | If a session is configured, only accepted from its `remote-address`, with its `session-id`, in its routing instance |
+| VXLAN | Only accepted from each `remote-address`, with the `vni`, in the routing instance of the interface. Other packets to the port are dropped |
+| Anything else | 2000 packets per second |
 
-It adapts as you add neighbors and services. Change the limits under
-`firewall control-plane`, or turn it off with `control-plane disable`. If you
-have your own DNS name for a neighbor that changes its address, there is no way
-around a `listen-range`.
+Change the limits under `firewall control-plane`, or disable the protection with
+`control-plane disable`. If the address of a neighbor changes dynamically, use a `listen-range` in
+BGP, because neighbors are configured by address and not by name.
 
-**Packets between the members of a bridge are not filtered**, only those that the router
-routes. See [Bridges](bridges.md#bridges).
+**Transit traffic is not affected.** The router forwards it unless a `forward` filter drops it.
+Without a `forward` filter that uses `state`, and without a [NAT](nat.md) rule for the traffic, no
+connections are tracked. A flood of new connections then cannot exhaust the connection table.
 
-**Traffic that passes through the router is not affected.** It is forwarded unless
-a `forward` filter of yours stops it. It is not tracked as
-connections unless a `forward` filter uses `state` or a [NAT](nat.md) rule is about it: a flood of new connections
-cannot fill a table that is not used.
+**Traffic between the members of a bridge is not filtered**, see [Bridging](bridges.md#bridging).
+Filters only apply to packets that the router routes.
 
-If a WireGuard tunnel has a `routing-instance`, the router tracks its own connections even
-with `control-plane disable`, to keep the instances apart.
+If a WireGuard tunnel has a `routing-instance`, the router tracks its own connections even with
+`control-plane disable`, to keep the instances separate.
 
-## Filters
+## Firewall filters
 
-There are three places for a filter: `input` (to the router), `forward`
-(through it) and `output` (from it). A place without a filter accepts
-everything.
+A filter is a list of terms. It is applied to one or more directions:
+
+| Direction | Traffic |
+|---|---|
+| `input` | Addressed to the router |
+| `forward` | Routed through the router |
+| `output` | Sent by the router |
+
+Without a filter, a direction accepts all traffic. This example limits management access to an
+administrative network, and protects others from a customer: packets with
+spoofed source addresses are dropped, and SMTP is rejected:
 
 ```axion
 interfaces {
@@ -116,20 +124,6 @@ firewall {
     }
     filter CUSTOMERS {
         default-action accept;
-        term spoofed {
-            from {
-                interface eth1;
-                source-address 203.0.113.0/24;
-            }
-            then accept;
-        }
-        term not-ours {
-            from interface eth1;
-            then {
-                log;
-                discard;
-            }
-        }
         term smtp {
             from {
                 interface eth1;
@@ -138,23 +132,54 @@ firewall {
             }
             then reject;
         }
+        term assigned-addresses {
+            from {
+                interface eth1;
+                source-address 203.0.113.0/24;
+            }
+            then accept;
+        }
+        term spoofed {
+            from interface eth1;
+            then {
+                log;
+                discard;
+            }
+        }
     }
 }
 ```
 
-* Terms are tried in order; the first `accept`, `discard` or `reject` decides.
-  A term with only `log`, or with `next-term`, decides nothing.
-* Every term and the default action count packets, see [State](#state).
-* Conditions in `from` must all match; several values of one are alternatives.
-* What no term decides is discarded, unless `default-action` says otherwise.
-* `limit 100` matches at most 100 packets per second. Accept with a limit, then
-  discard the rest in the next term.
-* `then maximum-rate 50m` drops what exceeds 50 Mbit/s, of all packets of the term together,
-  see [QoS](qos.md#limits-for-what-arrives).
-* `clamp-mss wg0` adapts TCP connections to a tunnel.
-* `dscp` matches and sets the mark for the importance of a packet, see [QoS](qos.md).
+* Terms are evaluated in order. The first `accept`, `discard`, or `reject` decides. `smtp` is
+  therefore before the term that accepts all traffic of the customer. A term that only contains
+  `log`, or `next-term`, does not decide.
+* All conditions in `from` must match. Several values of one condition are alternatives.
+* **Packets that no term decides are discarded**, unless `default-action accept` is set.
+* `limit 100` matches at most 100 packets per second. Accept with a limit, and discard the rest in
+  the next term.
+* `then maximum-rate 50m` drops packets above 50 Mbit/s, for all packets of the term together, see
+  [Policing](qos.md#policing).
+* `dscp` matches and sets the DSCP value, see [QoS](qos.md).
+* `firewall clamp-mss wg0` adjusts the TCP segment size for a tunnel, see [MTU and TCP
+  MSS](tunnels.md#mtu-and-tcp-mss).
 
-A stateful filter, for a network that only makes outgoing connections:
+**An `input` filter that discards by default must accept the traffic that the router needs:**
+
+| Traffic | Condition |
+|---|---|
+| Replies to the router | `state [ established related ]` |
+| ICMP. IPv6 does not work without it | `protocol [ icmp icmpv6 ]` |
+| BGP | TCP port 179 from your neighbors, and the UDP ports of BFD if used |
+| Management | The TCP ports of SSH (22), API (8443), and metrics (9100) |
+| DHCPv6 client | UDP from port 547 to port 546 |
+| Tunnels and services | The ports and protocols of configured tunnels, DNS servers, and DHCP relay |
+
+Use `commit confirmed` for every change of an `input` filter.
+
+## Stateful filter
+
+This filter allows a network to open connections to the outside, and only accepts replies from
+there:
 
 ```axion
 interfaces {
@@ -185,19 +210,14 @@ firewall {
 }
 ```
 
-Do not do this on a router with asymmetric paths, such as two transits: it
-never sees one half of the connections.
+**Do not use stateful filters on routers with asymmetric paths**, such as an edge router with two
+providers. The router only sees one direction of many connections, and drops them.
 
-**An input filter that discards by default** must accept what the router needs:
-`state [ established related ]`, `protocol [ icmp icmpv6 ]` (IPv6 does not work
-without), BGP from your neighbors, SSH and the API, and with DHCPv6 UDP from
-port 547 to 546. Commit it with `commit confirmed`.
+## Source address validation
 
-## Source addresses that cannot be right
-
-A customer should only send packets from addresses that are theirs. Otherwise they can
-attack others in somebody else's name (BCP 38 and 84). The routing table knows which
-addresses these are:
+Customers should only send packets with their own source addresses. Otherwise, they can attack
+others with spoofed addresses (BCP 38, BCP 84). `source-check` compares the source address of
+received packets with the routing table, also known as unicast reverse path forwarding (uRPF):
 
 ```axion
 interfaces {
@@ -230,43 +250,43 @@ firewall {
 }
 ```
 
-| Mode | A packet passes if | For |
+| Mode | Accepts a packet if | Use for |
 |---|---|---|
-| `strict` | the best route to its source leaves through this interface | Customers with one connection |
-| `loose` | there is any route to its source | Customers and peers with several connections |
+| `strict` | The best route to its source uses the same interface | Customers with a single connection |
+| `loose` | Any route to its source exists | Customers and peers with several connections |
 
-* It is off by default. **`strict` drops good packets if they come in on another path than
-  the way back**, such as from a customer who has a second provider. Do not use it
-  towards transits.
-* If the way back is shared between several interfaces, `strict` accepts all of them with
-  IPv4, and with IPv6 in the images. In a container on an older kernel it may not: use
-  `loose` there.
-* **A default route is a route.** With one, `loose` only drops what is routed to
-  `discard`. This includes the one that Docker gives to a container. With a full table and without a default route, it drops all addresses that
-  nobody announces.
-* Both modes drop packets *from* prefixes that are routed to `discard`, and those that
-  pretend to come from the router itself.
-* In a routing instance, only its own routes count.
-* Only routes in the kernel count. What `forwarding-table export` keeps out of it does not.
-* Each unit has to be listed, such as `eth2.100`: `eth2` alone is only for packets without
-  a VLAN. A family that is not mentioned is not checked.
-* It concerns all packets that arrive, also those to the router itself. IPv6
-  link-local addresses, neighbor discovery and DHCP go on working.
+It is disabled by default, and applies to all packets that arrive on the interface, including
+packets to the router. IPv6 link-local addresses, neighbor discovery, and DHCP are exempt.
 
-Commit it with `commit confirmed`, and look at `show firewall source-check`.
+* **`strict` drops legitimate packets on asymmetric paths**, for example from a customer with a
+  second provider. Do not use it toward providers.
+* **A default route matches every source.** With a default route, `loose` only drops sources that
+  are routed to `discard`. This includes the default route that Docker adds to a container. With a
+  full table and no default route, `loose` drops all addresses that nobody announces.
+* Both modes drop packets from prefixes that are routed to `discard`, and packets with an address
+  of the router as the source.
+* If several interfaces share the traffic to a source, `strict` accepts all of them for IPv4, and
+  with the axion images also for IPv6. In a container on an older kernel, this may not work for
+  IPv6. Use `loose` there.
+* Only routes of the same routing instance are considered, and only routes in the kernel. Routes
+  that `forwarding-table export` rejects do not count.
+* Configure each unit separately, such as `eth2.100`. `eth2` only covers untagged packets. An
+  address family that is not configured is not checked.
 
-## State
+Use `commit confirmed`, and verify with `show firewall source-check`.
 
-```
-show firewall                 all filters: terms in their order, packets and bytes
-show firewall input           only the filter used there; also forward and output
-show firewall control-plane   what the protection of the router has dropped
-show firewall source-check    what was dropped for its source address, per interface
-show firewall filter NAME     one filter, also if it is not in use
-show firewall rules           what the kernel has, in nftables language (super-user)
-monitor firewall              packet rates, live; takes input, filter NAME and so on
-show log source firewall      packets of terms with "log"
-```
+## Verification
+
+| Command | Output |
+|---|---|
+| `show firewall` | All filters, with packets and bytes of each term |
+| `show firewall input`, `forward`, `output` | The filter that is applied in this direction |
+| `show firewall filter NAME` | One filter, even if it is not applied |
+| `show firewall control-plane` | Packets that the control plane protection dropped |
+| `show firewall source-check` | Packets that the source address validation dropped, per interface |
+| `show firewall rules` | The nftables rules in the kernel, for super-users |
+| `monitor firewall` | Live packet rates. Accepts the same arguments |
+| `show log source firewall` | Packets of terms with `log` |
 
 ```
 admin@edge1> show firewall input
@@ -279,30 +299,33 @@ TO-ROUTER  rest           accept   204,331  61.2 MiB  input
 TO-ROUTER  (default)      discard        0       0 B  input
 ```
 
-`(default)` is what no term has decided on. A filter that is used in two places counts
-both together. A commit that changes the firewall sets all counters to
-zero, except those of ARP.
+`(default)` counts the packets that no term decided. A filter that is applied in two directions
+counts both together. A commit that changes the firewall resets all counters except those of ARP.
 
-## Scans of your networks
+## Address scans
 
-Public networks are scanned all the time. For each address that nobody uses, the router asks
-with ARP or neighbor discovery for three seconds, and remembers that it does. While its table is
-full, hosts that exist are found late.
+Public networks are scanned continuously. For each unused address, the router sends ARP or neighbor
+discovery requests for three seconds and occupies an entry in the neighbor table. When this table
+is full, the resolution of existing hosts is delayed.
 
-So that nobody can make the router fill a network with broadcasts, it only sends 100 ARP requests
-per second into each network for hosts that it has not heard of. Change that with
-`firewall control-plane arp-query-rate`. Who has sent anything with ARP is known for six hours,
-up to 16384 hosts, and requests for them are not limited. Most hosts ask for their router first.
-One that has not sent anything for so long may be found late during a scan. `show firewall` counts the requests that were not
-sent as `arp-for-unknown-hosts`. There is no such limit with IPv6, where questions are
-multicasts that reach few hosts.
+The router therefore limits ARP requests for unknown hosts to 100 per second for each network.
+Change this with `firewall control-plane arp-query-rate`. Hosts that have sent an ARP message are
+known for six hours, up to 16384 hosts, and requests for them are not limited. During a scan, a
+host that has been silent for longer may be resolved late. `show firewall` counts the suppressed
+requests as `arp-for-unknown-hosts`. IPv6 has no such limit, because its requests are multicasts
+that reach few hosts.
 
-The table grows with the memory: 4096 addresses each for IPv4 and IPv6 with up to 256 MB, 16384
-with 1 GB and 65536 with 4 GB. In a container, it is the one of the host. `show neighbors` has
-what is in it.
+The size of the neighbor table depends on the memory, separately for IPv4 and IPv6. A container
+uses the table of its host. `show neighbors` lists the entries.
 
-If you use only a part of a network, configure only that part on the interface, and discard the
-rest. Scans of the rest then end in the router, without a question and without an entry:
+| Memory | Entries |
+|---|---|
+| Up to 256 MB | 4096 |
+| 1 GB | 16384 |
+| 4 GB | 65536 |
+
+If you only use a part of a network, configure only this part on the interface, and discard the
+rest. Scans of the rest then cause no requests and no entries:
 
 ```axion
 interfaces {
@@ -321,20 +344,93 @@ routing-options {
 }
 ```
 
-The route with the longer prefix wins, so hosts in `203.0.113.0/26` are reached as before. This
-matters most with IPv6: a /64 has more addresses than any table. A `forward` filter that only
-lets in packets for addresses in use has the same effect.
+The more specific route takes precedence, so hosts in `203.0.113.0/26` remain reachable. This is
+most important for IPv6, because a /64 has more addresses than any table. A `forward` filter that
+only accepts the addresses in use has the same effect.
 
-## Under attack
+## DDoS mitigation
 
-Filters stop packets that arrive. They cannot help once the line to the VM is
-full. What does:
+Filters drop packets after they arrive. They cannot help if the connection to the router is
+saturated. In this case, ask your provider to drop the traffic:
 
-1. `monitor interfaces` and `monitor traffic eth0` show what arrives.
-2. Announce the attacked address with the blackhole community of your transit:
-   a static route `203.0.113.66/32 { discard; }` and an export term for it that
-   adds the community (`65535:666` for many).
-3. For what still arrives, a term with `discard` in `forward`.
+1. Identify the target with `monitor interfaces` and `monitor traffic eth0`.
+2. Announce the target address with the blackhole community of your provider, often `65535:666`
+   (`blackhole`). Configure a static route with `discard`, and an export term that adds the
+   community.
 
-Your customers can ask you for the same, if your policy allows it:
-[Honor blackhole requests from a neighbor](policy.md#honor-blackhole-requests-from-a-neighbor).
+This configuration announces 203.0.113.66 with the blackhole community. For IPv6, use a `/128`:
+
+```axion
+routing-options {
+    router-id 192.0.2.2;
+    autonomous-system 64496;
+    static {
+        203.0.113.0/24 {
+            discard;
+        }
+        203.0.113.66/32 {
+            discard;
+        }
+    }
+}
+policy-options {
+    community BLACKHOLE {
+        members blackhole;
+    }
+    policy-statement DEFAULT-ROUTE {
+        term default {
+            from {
+                route-filter 0.0.0.0/0;
+            }
+            then accept;
+        }
+    }
+    policy-statement TRANSIT-OUT {
+        term blackhole {
+            from {
+                protocol static;
+                route-filter 203.0.113.66/32;
+            }
+            then {
+                community {
+                    add BLACKHOLE;
+                }
+                accept;
+            }
+        }
+        term own {
+            from {
+                protocol static;
+                route-filter 203.0.113.0/24;
+            }
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group transit {
+            type external;
+            import DEFAULT-ROUTE;
+            export TRANSIT-OUT;
+            family inet {
+                prefix-limit 10;
+            }
+            neighbor 192.0.2.1 {
+                peer-as 64500;
+            }
+        }
+    }
+}
+```
+
+**The address is then unreachable for everyone.** This router discards all traffic to it, and
+networks that honor the announcement discard the traffic earlier. The other addresses of the prefix
+stay available. Remove the static route when the attack is over.
+
+Only send the announcement to providers that offer this service. Other neighbors usually reject a
+`/32`, and if they accept it, they attract the traffic without discarding it. If the router has
+several providers, use the term in the export policy of those that support it.
+
+Your customers can send you the same request if your policy allows it, see [Honor blackhole requests
+from a neighbor](policy.md#honor-blackhole-requests-from-a-neighbor).

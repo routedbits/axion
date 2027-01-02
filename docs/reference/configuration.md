@@ -86,7 +86,7 @@ Translation of addresses (NAT). Explained in [NAT](../nat.md).
 
 ## interfaces
 
-Network interfaces. Explained in [Interfaces](../interfaces.md), [Addresses](../addresses.md), [Bundles and bridges](../bridges.md), [Tunnels](../tunnels.md).
+Network interfaces. Explained in [Interfaces](../interfaces.md), [IP addressing](../addresses.md), [Link aggregation and bridging](../bridges.md), [Tunnels](../tunnels.md).
 
 | Statement | Meaning |
 |---|---|
@@ -177,7 +177,7 @@ Network interfaces. Explained in [Interfaces](../interfaces.md), [Addresses](../
 
 ## class-of-service
 
-Who goes first when an interface has more to send than it may. Explained in [QoS](../qos.md).
+Who goes first when an interface has more to send than it may. Explained in [Quality of service](../qos.md).
 
 | Statement | Meaning |
 |---|---|
@@ -190,7 +190,7 @@ Who goes first when an interface has more to send than it may. Explained in [QoS
 
 ## routing-options
 
-Settings shared by all routing protocols. Explained in [Static routes](../static.md), [BGP](../bgp.md), [Route policy](../policy.md).
+Settings shared by all routing protocols. Explained in [Static routes](../static.md), [BGP](../bgp.md), [Routing policy](../policy.md), [RPKI origin validation](../rpki.md), [BMP](../bmp.md).
 
 | Statement | Meaning |
 |---|---|
@@ -244,7 +244,7 @@ Settings shared by all routing protocols. Explained in [Static routes](../static
 
 ## policy-options
 
-Routing policy. Explained in [Route policy](../policy.md).
+Routing policy. Explained in [Routing policy](../policy.md).
 
 | Statement | Meaning |
 |---|---|
@@ -309,7 +309,7 @@ Routing policy. Explained in [Route policy](../policy.md).
 
 ## protocols
 
-Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [Addresses](../addresses.md), [Interfaces](../interfaces.md).
+Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addressing](../addresses.md), [DHCP relay](../dhcp-relay.md), [Interfaces](../interfaces.md).
 
 | Statement | Meaning |
 |---|---|
@@ -677,7 +677,7 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 
 ## system
 
-Host settings. Explained in [Management](../management.md), [Certificates](../certificates.md), [Backup to git](../backup.md), [Operations](../operations.md).
+Host settings. Explained in [System management](../management.md), [TLS certificates](../certificates.md), [Configuration backup](../backup.md), [Dynamic DNS](../dynamic-dns.md), [Throughput tests](../speed-test.md), [Memory](../memory.md), [Virtual machines](../virtual-machines.md).
 
 | Statement | Meaning |
 |---|---|
@@ -776,7 +776,7 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 
 ## telemetry
 
-Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
+Logs and metrics. Explained in [Logging and metrics](../monitoring.md), [sFlow](../sflow.md).
 
 | Statement | Meaning |
 |---|---|
@@ -836,7 +836,7 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 
 ## dns
 
-Answer questions about your own zones. This is not a resolver. Explained in [DNS](../dns.md).
+Answer questions about your own zones. This is not a resolver. Explained in [Authoritative DNS server](../dns.md).
 
 | Statement | Meaning |
 |---|---|

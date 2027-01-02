@@ -1,36 +1,40 @@
 # Interfaces
 
-Names and settings of cards and VLANs. Other pages are about [addresses](addresses.md),
-[bundles and bridges](bridges.md) and [tunnels](tunnels.md).
-All statements are in the reference, under [interfaces](reference/configuration.md#interfaces)
-and [protocols](reference/configuration.md#protocols).
+Names, physical settings, VLANs, and the state of interfaces. Related pages: [IP
+addressing](addresses.md), [Link aggregation and bridging](bridges.md), and [Tunnels](tunnels.md).
+All statements are in the [reference](reference/configuration.md#interfaces).
 
-* [VLANs](#vlans): units of a card
-* [Shaping](#shaping): send less than a card can
-* [What the network card does](#what-the-network-card-does): offloading
-* [LLDP](#lldp): which port a cable leads to
-* [State](#state): counters, modules, errors
+* [Interface names](#interface-names): types, and how ports are numbered
+* [Basic configuration](#basic-configuration): addresses, MTU, MAC address, speed
+* [VLANs](#vlans): 802.1Q and QinQ
+* [Hardware offload](#hardware-offload): checksums, segmentation, queues
+* [LLDP](#lldp): discover the devices at the other end of cables
+* [Verification](#verification): state, counters, pluggable modules
 
-| Name | Kind |
+## Interface names
+
+| Name | Type |
 |---|---|
-| `eth0`, `eth1`, ... | Network cards |
-| `eth0.100`, ... | Units of a card, for [VLANs](#vlans) |
-| `bond0`, ... | Several cards as one, see [Bundles](bridges.md#bundles). They have units, too |
-| `bridge1`, ... | Interfaces that are connected on layer 2, see [Bridges](bridges.md#bridges). They have units, too. Up to 4 digits |
-| `dum0`, ... | Dummy interfaces, for addresses that are always up (loopbacks). Up to 12 digits |
-| `wg0`, ... | [WireGuard tunnels](tunnels.md#wireguard). Up to 13 digits, such as the AS number of the peer: `wg4242420207` |
-| `l2tp1`, ... | [L2TPv3 sessions](tunnels.md#l2tpv3), with units like a card. Up to 4 digits. There is no `l2tp0` |
-| `vxlan1`, ... | [VXLAN](tunnels.md#vxlan), with units like a card. Up to 4 digits. There is no `vxlan0` |
-| `gre1`, ... | [GRE tunnels](tunnels.md#gre-and-ipip). Up to 12 digits. There is no `gre0` |
-| `ipip1`, ... | [IPIP tunnels](tunnels.md#gre-and-ipip). Up to 11 digits. There is no `ipip0` |
+| `eth0`, `eth1`, ... | Ethernet ports |
+| `eth0.100`, ... | Units of a port, for [VLANs](#vlans) |
+| `bond0`, ... | [Aggregated ports](bridges.md#link-aggregation). Support units |
+| `bridge1`, ... | [Bridges](bridges.md#bridging). Support units. Up to 4 digits |
+| `dum0`, ... | Dummy interfaces for addresses that are always up (loopbacks). Up to 12 digits |
+| `wg0`, ... | [WireGuard tunnels](tunnels.md#wireguard). Up to 13 digits, which leaves room for the AS number of the peer |
+| `gre1`, ... | [GRE tunnels](tunnels.md#gre-and-ipip). Up to 12 digits. `gre0` does not exist |
+| `ipip1`, ... | [IPIP tunnels](tunnels.md#gre-and-ipip). Up to 11 digits. `ipip0` does not exist |
+| `l2tp1`, ... | [L2TPv3 sessions](tunnels.md#l2tpv3). Support units. Up to 4 digits. `l2tp0` does not exist |
+| `vxlan1`, ... | [VXLAN](tunnels.md#vxlan). Supports units. Up to 4 digits. `vxlan0` does not exist |
 
-A name belongs to a PCI slot. At the first start, cards are numbered in the
-order of their slots; from then on a slot keeps its name, across reboots,
-kernel upgrades and replaced cards. A new card gets the lowest free number and
-never renames the others. `show interfaces eth0` prints the slot.
+The name of an Ethernet port belongs to its PCI slot. At the first start, the router numbers the
+ports in the order of their slots. After that, a slot keeps its name across reboots, upgrades, and
+the replacement of a card. A new card gets the lowest free number and never renames others.
+`show interfaces eth0` prints the slot.
 
-Interfaces that are not configured are down. Configured ones without `disable`
-are up.
+## Basic configuration
+
+An interface is down until it is configured. A configured interface is up unless it contains
+`disable`.
 
 ```axion
 interfaces {
@@ -65,14 +69,16 @@ interfaces {
 }
 ```
 
-`mac-address` replaces the address of the card. Many providers drop packets
-from addresses they did not assign. `speed` turns negotiation off; virtual
-cards ignore it or refuse it.
+* `mac-address` replaces the hardware address. Many providers drop packets from addresses that they
+  did not assign.
+* `speed` disables autonegotiation. Virtual network cards ignore or refuse it.
+* `shaping-rate` limits the transmit rate, see [Traffic shaping](qos.md#traffic-shaping).
+* `dum0` is the usual place for the router ID and for the source address of BGP sessions.
 
 ## VLANs
 
-Packets with a VLAN tag belong to a `unit` of the card. `vlan-id` is for one tag,
-`vlan-tags` for two of them (QinQ).
+A `unit` is a subinterface that receives packets with a VLAN tag. `vlan-id` sets one tag, and
+`vlan-tags` sets two (QinQ):
 
 ```axion
 interfaces {
@@ -107,52 +113,43 @@ routing-instances {
 }
 ```
 
-* Everywhere else, `unit 200` of `eth1` is the interface `eth1.200`: in filters,
-  NAT, BGP, routing instances and commands.
-* The number of a unit is yours to choose, from 0 to 9999. It is customary to use
-  the VLAN ID, but it means nothing: a customer who moves to another VLAN keeps the unit,
-  and all that refers to it.
-* `outer` can have a TPID in front of the VLAN ID, the kind of tag. Without one it
-  is `0x8100` (802.1q). Many carriers want `0x88a8` (802.1ad); ask them. For a single tag of
-  that kind, leave out `inner`.
-* A VLAN ID with units for its inner tags cannot also have a unit of its own.
-* A unit has its own addresses, DHCP, shaping and description, and can be in another
-  [routing instance](vrf.md) than its card. What it shares with the card is
-  `mac-address`, `speed` and `duplex`, and if the card is disabled, its units are down.
-* Packets without a tag belong to the card itself: its addresses are outside of
-  units, there is no `unit 0` for them.
-* The MTU is that of the card unless configured, and cannot be larger. It does
-  not count the tags, 4 bytes each. If large packets get lost with two tags, a
-  switch or the hypervisor on the way does not allow for them: set `mtu 1496`.
-* A change of the tags interrupts the unit.
-* The virtual network of most providers drops packets with tags. VLANs are for
-  hosts where you decide about the network, and for real hardware.
+* `unit 200` of `eth1` is the interface `eth1.200` in filters, NAT, BGP, routing instances, and
+  commands.
+* The unit number can be any number from 0 to 9999. It is customary to use the VLAN ID. If a
+  customer moves to another VLAN, the unit and all references to it can stay the same.
+* `outer` accepts a TPID before the VLAN ID. The default is `0x8100` (802.1Q). Many carriers
+  require `0x88a8` (802.1ad). For a single tag with this TPID, omit `inner`.
+* A VLAN ID whose units use inner tags cannot also have a unit without an inner tag.
+* Each unit has its own addresses, DHCP client, shaping, and description, and can be in another
+  [routing instance](vrf.md) than the port. It shares `mac-address`, `speed`, and `duplex` with the
+  port. If the port is disabled, its units are down.
+* Untagged packets belong to the port itself. Configure their addresses directly under the port.
+  They do not belong to `unit 0`.
+* The MTU of a unit defaults to the MTU of the port, and cannot be larger. It does not include the
+  tags, which add 4 bytes each. If large packets with two tags are lost, a switch or hypervisor on
+  the path does not support the larger frames. Set `mtu 1496` on the unit.
+* A change of the tags interrupts traffic on the unit.
+* The virtual networks of most hosting providers drop tagged packets. Use VLANs on physical
+  servers, and on hypervisors that you control.
 
-## Shaping
+## Hardware offload
 
-`shaping-rate 500m` limits what an interface sends. Use it slightly below what
-you pay for: the queue is then here, where it is managed well, and not in a
-device of the provider that drops packets at random.
+Network cards verify and calculate checksums, segment and merge packets, and distribute received
+packets over several queues, which different processors serve. All packets of one connection use
+the same queue. Drivers enable what they support, so normally no configuration is required. Show
+the state with `show interfaces eth0 offload`:
 
-[QoS](qos.md) describes how to choose what goes first, and classes with rates of their own,
-with examples.
+```
+admin@edge1> show interfaces eth0 offload
+eth0
+  Checksums:         received on, sent on
+  Split on sending:  TCP on, other on
+  Join received:     GRO off, LRO not possible
+  VLAN tags:         received on, sent on
+  Queues:            1 of 4
+```
 
-The queue ([CAKE](https://man7.org/linux/man-pages/man8/tc-cake.8.html)) shares
-the rate fairly between hosts and flows, keeps delays short, and lets packets
-marked as important go first. BGP packets are marked this way.
-`show interfaces eth1` shows what is queued and dropped.
-
-Received traffic cannot be shaped: it has already used the line. See
-[Firewall](firewall.md) for what protects the router itself.
-
-## What the network card does
-
-Cards check and calculate checksums, split and join packets, and spread what
-arrives over several queues, each with a processor of its own. Drivers turn on what
-they can, so there is normally nothing to configure. `show interfaces eth0 offload`
-shows it. All packets of one connection use the same queue.
-
-If a driver or a virtual machine has a bug, or the defaults do not fit:
+To work around a defect in a driver or hypervisor, or to tune the card:
 
 ```axion
 interfaces {
@@ -168,24 +165,24 @@ interfaces {
 }
 ```
 
-| | |
+| Statement | Effect |
 |---|---|
-| `no-receive-checksum` | The processor checks received packets. Virtual cards often cannot turn this off |
-| `no-transmit-checksum` | The processor calculates the checksums of sent packets. The card then cannot split packets either |
-| `no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
-| `no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
-| `queues` | More than the router has processors are of no use |
-| `ring-size` | Packets that wait in each queue. More of them survive a burst, and need memory. Some drivers round it, others only take powers of two |
+| `no-receive-checksum` | Verify the checksums of received packets with the processor. Virtual cards often cannot disable this offload |
+| `no-transmit-checksum` | Calculate the checksums of sent packets with the processor. This also disables segmentation by the card |
+| `no-receive-merge` | Do not merge received packets of a connection (GRO, LRO) |
+| `no-transmit-segmentation` | Do not segment large packets on the card (TSO, GSO) |
+| `queues` | Number of queues. More queues than processors have no benefit |
+| `ring-size` | Packets that each queue can hold. Larger rings absorb bursts, but use memory. Some drivers round the value, others only accept powers of two |
 
-* A card that cannot do what is configured fails the commit. If this happens when the router
-  starts, such as with another card, the interface works without it.
-* Without a statement, the card gets back what it had before.
-* Many cards lose the link for a moment when `queues` or `ring-size` change. Other
-  commits do not touch them.
+* If the card does not support a setting, the commit fails. If this happens at startup, for example
+  with a replacement card, the interface works without the setting.
+* Removing a statement restores the previous setting of the card.
+* On many cards, a change of `queues` or `ring-size` interrupts the link briefly. Other commits do
+  not affect them.
 
 ## LLDP
 
-Which switch and port does this cable go to? LLDP tells, if both sides use it:
+LLDP identifies the device and port at the other end of a cable, if both sides use it:
 
 ```axion
 protocols {
@@ -204,51 +201,60 @@ Interface  System   Port                      Description   Valid for
 eth0       switch1  TenGigabitEthernet1/0/24  edge1 uplink      1m40s
 ```
 
-`show lldp neighbors detail` also has the description and addresses of the system.
+`show lldp neighbors detail` adds the description and addresses of the system.
 
-**It is off by default**, because it tells whoever is on the cable what this router is.
-On ports of exchanges, providers and customers, leave it off, or use `receive-only`, which
-sends nothing.
+**LLDP is disabled by default**, because it discloses information about the router. Keep it
+disabled on ports toward exchanges, providers, and customers, or use `receive-only`, which sends
+nothing.
 
-* The other side learns the name of the port, a hardware address that is the same on all
-  ports, and the host name.
-  `send` replaces the host name: with `port-description`, the description of the interface,
-  with `software-version`, with several of them, or with `none`.
-* `management-address` adds addresses under which this router can be managed.
-* `interface all` means all network cards, also those that are added later. What an
-  interface says itself takes precedence, such as `disable`.
-* It belongs to the cable: members of a bundle speak it each, and there is none for VLANs, tunnels and routing instances.
-* What others say is not verified, and is believed for an hour at most. Up to 8 neighbors
-  for each interface are kept. The metric `axion_lldp_neighbors` counts them.
-* Some network cards, such as those of Intel with the drivers `i40e` and `ice`, answer LLDP
-  themselves. Then neither side sees this router until that is turned off in the card.
-* Hypervisors and bridges do not pass it on. A virtual machine sees the switch only with a
+* The router sends the port name, a hardware address that is the same on all ports, and the host
+  name. `send` replaces the host name with `port-description`, `software-version`, several of
+  these, or `none`. `management-address` adds addresses for the management of this router.
+* `interface all` applies to all Ethernet ports, including ports that are added later. Settings of
+  a specific interface, such as `disable`, take precedence.
+* LLDP runs on physical ports only: on each member of an aggregated interface, but not on VLANs,
+  tunnels, or per routing instance.
+* Received information is not verified, and expires after an hour at most. The router stores up to
+  8 neighbors per interface. The metric `axion_lldp_neighbors` counts them.
+* Some network cards, such as Intel cards with the drivers `i40e` and `ice`, process LLDP in their
+  firmware. Neither side then sees this router until the function is disabled in the card.
+* Hypervisors and bridges do not forward LLDP. A virtual machine only sees the switch through a
   card of its own (PCI passthrough).
 
-## State
+## Verification
 
 ```
-show interfaces                  all: state, description, rates, errors and drops
-show interfaces addresses        one line for each address
-show interfaces router-advertisement  where hosts are told about this router
-show interfaces eth0             errors, drops, driver, slot, speed
-show interfaces eth0 offload     work of the card, queues, processors
-show interfaces eth0 pluggables  type, light levels and temperature of its module
-show interfaces pluggables       one line for each module, with its worst state
-show neighbors                   ARP and ND
-clear neighbors 192.0.2.10       forget a host, for example after it was replaced
-clear neighbors interface eth1   forget all hosts on an interface
-show mac-addresses [bridge1]     Hosts behind members of bridges and ends of VXLAN
-show lldp neighbors              the other ends of cables
-monitor interfaces [eth0]        live bandwidth
+admin@edge1> show interfaces
+Interface  State  Description         For      Input   Output  Errors  Drops  Speed   MTU
+eth0       up     Provider A          -    1.48 kbps  457 bps       0      0      -  1500
+eth1       up     Provider B          -    1.47 kbps  457 bps       0      0      -  1500
+eth2       up     Customer, AS 64511  -    1.61 kbps  519 bps       0      0      -  1500
+dum0       up     Loopback            -        0 bps    0 bps       0      0      -  1500
 ```
 
-Modules need real hardware whose driver can read them. As that is slow on some cards, they
-are read once a minute, and when the link changes. Everything shows the last reading, and
-how old it is. Empty cages are tried every ten minutes, when the link changes, and once a
-minute while somebody looks.
+| Command | Output |
+|---|---|
+| `show interfaces` | State, description, rates, errors, and drops of all interfaces |
+| `show interfaces eth0` | Error types, drops, driver, slot, and speed |
+| `show interfaces addresses` | One line for each address |
+| `show interfaces eth0 offload` | Hardware offload, queues, and their processors |
+| `show interfaces pluggables` | One line for each pluggable module, with its worst state |
+| `show interfaces eth0 pluggables` | Type, light levels, and temperature of one module |
+| `show lldp neighbors` | Devices at the other end of cables |
+| `show neighbors` | ARP and neighbor discovery tables |
+| `clear neighbors 192.0.2.10` | Delete an entry, for example after a host was replaced |
+| `clear neighbors interface eth1` | Delete all entries of an interface |
+| `show mac-addresses [bridge1]` | MAC addresses learned by bridges and VXLAN |
+| `monitor interfaces [eth0]` | Live bandwidth |
 
-Metrics have the same:
-`axion_pluggable_rx_power_dbm`, `tx_power_dbm` and `bias_milliamperes` for each lane,
-`temperature_celsius`, `voltage_volts`, and the limits of the vendor in
-`axion_pluggable_limit`.
+### Pluggable modules
+
+The diagnostic values of SFP and similar modules require physical hardware with driver support. The
+router reads modules once a minute and when the link changes, because reading is slow on some
+cards. All displays show the last reading and its age. Empty module slots are checked every ten minutes,
+when the link changes, and once a minute while a user displays them.
+
+The metrics `axion_pluggable_rx_power_dbm`, `axion_pluggable_tx_power_dbm`, and
+`axion_pluggable_bias_milliamperes` contain the values of each lane.
+`axion_pluggable_temperature_celsius`, `axion_pluggable_voltage_volts`, and the vendor limits in
+`axion_pluggable_limit` describe the module.

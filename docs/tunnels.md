@@ -1,17 +1,32 @@
 # Tunnels
 
-Connections through other networks. Only WireGuard encrypts.
-All statements are in the [reference](reference/configuration.md#interfaces).
+Point-to-point and multipoint connections through other networks. All statements are in the
+[reference](reference/configuration.md#interfaces).
 
-* [WireGuard](#wireguard): encrypted, between sites and people
-* [GRE and IPIP](#gre-and-ipip): plain, to other routers
-* [L2TPv3](#l2tpv3): one Ethernet cable through a network
-* [VXLAN](#vxlan): one Ethernet network between many
+* [Tunnel types](#tunnel-types): comparison
+* [WireGuard](#wireguard): encrypted, layer 3
+* [GRE and IPIP](#gre-and-ipip): unencrypted, layer 3
+* [L2TPv3](#l2tpv3): unencrypted, Ethernet between two routers
+* [VXLAN](#vxlan): unencrypted, Ethernet between several routers
+* [MTU and TCP MSS](#mtu-and-tcp-mss): avoid fragmentation and hanging connections
+
+## Tunnel types
+
+| Type | Carries | Encryption | Use |
+|---|---|---|---|
+| WireGuard | IPv4, IPv6 | Yes | Connections between sites over the internet |
+| GRE, IPIP | IPv4, IPv6 | No | Remote ends without WireGuard, such as scrubbing services and tunnel brokers |
+| L2TPv3 | Ethernet | No | One Ethernet connection between two routers |
+| VXLAN | Ethernet | No | One Ethernet network between several routers |
+
+**Only WireGuard encrypts and authenticates.** With the other types, anyone who can send packets
+with the source address of the remote end can send packets into the tunnel. For L2TPv3, they also
+need the session ID and the `cookie`. Use these types in trusted networks, or through WireGuard.
 
 ## WireGuard
 
-`request wireguard generate-keypair` prints a pair. The private key goes here,
-the public one to the other side.
+`request wireguard generate-keypair` generates a key pair. Configure the private key on this
+router, and the public key at the remote end:
 
 ```axion
 interfaces {
@@ -40,18 +55,29 @@ firewall {
 }
 ```
 
-* `allowed-ips` is a filter, not a route. For BGP over the tunnel, allow
-  everything as above and let BGP and static routes decide.
-* The MTU is 1420 unless configured. `clamp-mss` lowers the segment size of TCP
-  connections through the tunnel, which avoids hanging connections.
-* `show wireguard` shows the last handshake of each peer, and whether the interface is up and has
-  its source address. `show wireguard wg0` also shows the public key of this router.
+* `allowed-ips` is a filter and does not add routes. To run BGP over the tunnel, allow all
+  addresses as shown, and let BGP or [static routes](static.md) select the traffic.
+* `persistent-keepalive` keeps the mapping in a NAT device open if this end is behind NAT.
+* Each tunnel requires its own `listen-port`, even in different routing instances.
+* An [input filter](firewall.md) that discards by default must accept UDP to the `listen-port`.
 
-### Which way the encrypted packets go
+`show wireguard` lists the peers with their last handshake, and shows whether the interface is up
+and has its source address. `show wireguard wg0` also prints the public key of this router.
 
-A tunnel has two sides: the interface with the traffic inside, and the encrypted
-packets between the routers. `interface wg0` in a [routing instance](vrf.md) is
-about the inside. The settings for the encrypted packets are part of the tunnel:
+### Source address and routing instance
+
+A tunnel has two sides: the tunnel interface with the traffic inside, and the encrypted packets
+between the routers. `interface wg0` in a [routing instance](vrf.md) applies to the traffic inside.
+These statements under `wireguard` apply to the encrypted packets:
+
+| Statement | Meaning |
+|---|---|
+| `routing-instance` | Instance that sends and receives the encrypted packets. Default: the default instance. Requires a `listen-port` |
+| `local-address` | Source address, at most one for each family. It must be configured on an interface of that instance |
+| `local-interface` | Use the first configured address of each family on this interface. Addresses from DHCP are not considered |
+
+This tunnel is transported through the instance `uplink`, and its traffic belongs to the instance
+`customers`:
 
 ```axion
 interfaces {
@@ -92,31 +118,18 @@ routing-instances {
 }
 ```
 
-| | |
-|---|---|
-| `routing-instance` | Where the encrypted packets are sent and accepted, the default instance if it is missing. Needs a `listen-port` |
-| `local-address` | Their source address, at most one for IPv4 and one for IPv6. It must be on an interface of that instance |
-| `local-interface` | Takes the first configured address of each family from this interface instead. Addresses from DHCP do not count |
-
-* Without a source address, that of the interface with the route to the peer is used.
-  In the default instance, a peer that has sent to another address of the router gets
-  its answers from there. In other instances it does not: if peers connect to a
-  loopback address, set it as the source.
-* With one, all packets have it, answers included. Peers behind a firewall or
-  NAT must use this address as their `endpoint`.
-* The source does not decide which way the packets go, the routes of the
-  instance do.
-* Each tunnel needs a `listen-port` of its own, also in different instances.
+* Without a source address, the router uses the address of the interface with the route to the
+  peer. In the default instance, it replies to a peer from the address that the peer has contacted.
+  In other instances, it does not. If peers connect to a loopback address there, configure it as
+  the source address.
+* With a source address, all packets use it, including replies. Peers behind a firewall or NAT must
+  use this address as their `endpoint`.
+* The source address does not select the path. The routes of the instance do.
 
 ## GRE and IPIP
 
-These tunnels put a header in front of each packet and nothing else. They are for
-other ends that do not speak WireGuard, such as scrubbing services and tunnel
-brokers.
-
-**Nothing is encrypted, and nobody proves who they are.** Whoever can send packets
-with the address of the other end can send packets into the tunnel. The `key` is
-a number in the clear, not a password.
+GRE and IPIP add a header to each packet, without encryption or authentication. The `key` of GRE is
+an identifier that is sent in clear text. It is not a password.
 
 ```axion
 interfaces {
@@ -161,46 +174,33 @@ firewall {
 }
 ```
 
-| | |
+| Statement | Meaning |
 |---|---|
-| `remote-address` | The other end, IPv4 or IPv6. This decides what carries the tunnel |
-| `local-address`, `local-interface` | The source address, as for [WireGuard](#which-way-the-encrypted-packets-go). Required over IPv6. Over IPv4 it may be missing: the route decides then, usually for the address of its interface, and the tunnel accepts packets to any address of the router |
-| `routing-instance` | Where the packets that carry the tunnel are sent and accepted, the default instance if it is missing |
-| `key` | Tells several GRE tunnels between the same addresses apart. Both ends need the same |
+| `remote-address` | Remote end, IPv4 or IPv6. This selects the protocol that carries the tunnel |
+| `local-address`, `local-interface` | Source address, as for [WireGuard](#source-address-and-routing-instance). Required over IPv6. Over IPv4, the route determines it by default, which usually selects the address of the outgoing interface, and the tunnel accepts packets to any address of the router |
+| `routing-instance` | Instance that carries the tunnel. Default: the default instance |
+| `key` | Distinguishes several GRE tunnels between the same addresses. Must be the same at both ends |
 
-Both kinds carry IPv4 and IPv6, over either of them. `ipip` over IPv4 is what
-others call IPIP (protocol 4) for IPv4 inside, and SIT or 6in4 (protocol 41) for
-IPv6 inside.
+Both types carry IPv4 and IPv6, over either protocol. Other systems use different names for `ipip`
+over IPv4: IPIP (protocol 4) for IPv4 inside, and SIT or 6in4 (protocol 41) for IPv6 inside.
 
-Both ends need the same `mtu`. The default is what fits into 1500 bytes:
-
-| | Over IPv4 | Over IPv6 |
-|---|---|---|
-| `gre` | 1476 | 1456 |
-| `gre` with a `key` | 1472 | 1452 |
-| `ipip` | 1480 | 1460 |
-
-* The packets that carry a tunnel are never split on the way. If there is a smaller
-  MTU between the ends, set the `mtu` of the tunnel, and use `clamp-mss`.
-* The link is up as soon as the tunnel exists, whether the other end answers
-  or not. Keepalives of GRE are not supported. BGP, or BFD with it, notices when the
-  other end is gone.
-* The route to the `remote-address` must not lead into the tunnel. This
-  happens if the other end announces a more specific route to its own address
-  through the tunnel. Filter it, or carry the tunnel in another instance.
-* `ipip` tunnels over IPv4 to the same `remote-address` cannot be in the default instance
-  and in another one at once.
-* After a change of the ends or the key, the tunnel is created again.
-* The firewall accepts these protocols only from a configured `remote-address`.
+* **The tunnel interface is up as soon as it is configured**, whether the remote end responds or
+  not. GRE keepalives are not supported. Use BGP, with BFD if required, to detect a failure.
+* The route to the `remote-address` must not lead into the tunnel itself. This happens if the
+  remote end advertises a more specific route to its own address through the tunnel. Filter this
+  route, or carry the tunnel in another instance.
+* `ipip` tunnels over IPv4 to the same `remote-address` cannot be in the default instance and in
+  another instance at the same time.
+* A change of an address or the key recreates the tunnel.
+* The control plane protection only accepts these protocols from a configured `remote-address`.
 
 ## L2TPv3
 
-An L2TPv3 session carries ethernet frames, so the interface is like a network card with a
-cable to the other end: it has [units](interfaces.md#vlans), DHCP and router advertisements. Both ends
-are configured by hand.
-
-**Nothing is encrypted, and nobody proves who they are**, as with GRE. A `cookie` only
-stops those who send packets blindly.
+An L2TPv3 session carries Ethernet frames between two routers. The interface behaves like an
+Ethernet port with a cable to the remote end: it supports [units](interfaces.md#vlans), DHCP, and
+router advertisements. Both ends are configured statically, without a control protocol. L2TPv3 does
+not encrypt or authenticate. A `cookie` only stops those who send packets
+blindly. It is not encryption or authentication.
 
 ```axion
 interfaces {
@@ -259,59 +259,44 @@ routing-options {
 }
 ```
 
-| | |
+| Statement | Meaning |
 |---|---|
-| `encapsulation` | `ip` is protocol 115. `udp` also gets through NAT, if the address and port that it makes never change: the other end needs them as `remote-address` and `remote-port` |
-| `remote-address` | The other end, IPv4 or IPv6 |
-| `local-address`, `local-interface` | The source address, as for [WireGuard](#which-way-the-encrypted-packets-go). One of them is required. It cannot be on another L2TP interface |
-| `local-port`, `remote-port` | For `udp`, both 1701 if they are missing |
-| `routing-instance` | Where the packets that carry the tunnel are sent and accepted, the default instance if it is missing |
-| `tunnel-id`, `session-id` | The numbers of this end |
-| `remote-tunnel-id`, `remote-session-id` | The numbers of the other end |
-| `cookie` | 8 or 16 hexadecimal digits that arriving packets must have |
+| `encapsulation` | `ip` uses protocol 115. `udp` also works through NAT, if the translated address and port are fixed. The remote end must configure them as `remote-address` and `remote-port` |
+| `remote-address` | Remote end, IPv4 or IPv6 |
+| `local-address`, `local-interface` | Source address, as for [WireGuard](#source-address-and-routing-instance). One of them is required. It cannot be on another L2TP interface |
+| `local-port`, `remote-port` | UDP ports for `udp`. Default: 1701 |
+| `routing-instance` | Instance that carries the tunnel. Default: the default instance |
+| `tunnel-id`, `session-id` | IDs of this end |
+| `remote-tunnel-id`, `remote-session-id` | IDs of the remote end |
+| `cookie` | 8 or 16 hexadecimal digits that received packets must contain |
 | `remote-cookie` | The same for sent packets |
-| `l2-specific-sublayer` | 4 more bytes in front of each frame. Both ends need the same, or nothing gets through |
+| `l2-specific-sublayer` | Add 4 bytes before each frame. Must be the same at both ends, or no traffic passes |
 
-`remote-tunnel-id`, `remote-session-id` and `remote-cookie` are what the other end has as
-`tunnel-id`, `session-id` and `cookie`. Linux calls the remote cookie `cookie`, and the one of this end `peer_cookie`. `ip l2tp` also uses
-the sublayer if you do not say `l2spec_type none`.
+The `remote-` values must match the `tunnel-id`, `session-id`, and `cookie` of the remote end. On
+Linux, `cookie` is the remote cookie and `peer_cookie` the local one, and `ip l2tp` uses the
+sublayer unless you specify `l2spec_type none`.
 
-Several interfaces with the same `tunnel-id` are sessions of one tunnel. Everything about the
-tunnel must be the same then. A `session-id` is unique on the router.
+Interfaces with the same `tunnel-id` are sessions of one tunnel and require identical tunnel
+settings. A `session-id` must be unique on the router.
 
-The default `mtu` is what fits into 1500 bytes, see the table. It is smaller by the length of
-the longer cookie (4 or 8 bytes), by 4 for the sublayer, and by 4 for each VLAN tag of a unit.
-
-| | Over IPv4 | Over IPv6 |
-|---|---|---|
-| `ip` | 1462 | 1442 |
-| `udp` | 1450 | 1430 |
-
-* With a larger `mtu`, such as 1500, packets that do not fit travel in two parts.
-  This works, but is slow.
-* The link is up as soon as the session exists, whether the other end answers or not.
-* The MAC address is made from the addresses and numbers of the tunnel, so it stays the same.
-  `mac-address` sets another one.
-* After a change in this section, the session is created again. So are all of them if the
-  daemon restarts, for example after a crash: the kernel keeps them only as long as
-  it runs. With `dhcp`, the router asks for an address again. Forwarding between other
-  interfaces goes on meanwhile.
-* The firewall accepts these packets only from the configured `remote-address` with the
-  right `session-id`.
-* Tunnels and sessions that are negotiated (the control protocol), L2TPv2 and PPP are not
+* The interface is up as soon as it is configured, whether the remote end responds or not.
+* The MAC address is derived from the addresses and IDs of the tunnel, and is therefore permanent.
+  `mac-address` overrides it.
+* A change in the `l2tp` section recreates the session. A restart of the management daemon, for
+  example after a crash, recreates all sessions, because the kernel only keeps them while the
+  daemon runs. With `dhcp`, the router then requests an address again. Traffic between other
+  interfaces is not affected.
+* The control plane protection only accepts packets from the configured `remote-address` with the
+  correct `session-id`.
+* Dynamically negotiated tunnels and sessions (the control protocol), L2TPv2, and PPP are not
   supported.
 
 ## VXLAN
 
-With VXLAN, several routers share one ethernet network over any IP network. The
-interface is like a network card in it: it has [units](interfaces.md#vlans), DHCP and router
-advertisements. All ends are configured by hand, without multicast.
-
-**Nothing is encrypted, and nobody proves who they are.** Whoever can send packets
-with the source address of another end is in the network. Use it in networks that you
-trust, or through [WireGuard](#wireguard).
-
-This is the first of three routers:
+VXLAN connects several routers to one Ethernet network over any IP network. The interface behaves
+like an Ethernet port: it supports [units](interfaces.md#vlans), DHCP, and router advertisements.
+All ends are configured statically, without multicast. VXLAN does not encrypt or authenticate. This
+is the first of three routers:
 
 ```axion
 interfaces {
@@ -341,18 +326,19 @@ routing-options {
 }
 ```
 
-The others have their own addresses in the same places, and the addresses of the other two
-as `remote-address`. Each one needs all others: nobody passes on packets between them.
+The other routers use their own addresses, and list the addresses of the other two as
+`remote-address`. Every router needs all others, because none forwards packets between two remote
+ends.
 
-| | |
+| Statement | Meaning |
 |---|---|
-| `vni` | Number of the network, the same at all ends. It need not be the number in the name |
-| `remote-address` | The other ends, all IPv4 or all IPv6 |
-| `local-address`, `local-interface` | The source address, as for [WireGuard](#which-way-the-encrypted-packets-go). One of them is required. The other ends have it as `remote-address` |
-| `port` | UDP port, the same at all ends, 4789 if it is missing |
-| `routing-instance` | Where the packets that carry the network are sent and accepted, the default instance if it is missing |
+| `vni` | Network identifier, the same at all ends. It is independent of the number in the interface name |
+| `remote-address` | Remote ends, either all IPv4 or all IPv6 |
+| `local-address`, `local-interface` | Source address, as for [WireGuard](#source-address-and-routing-instance). One of them is required. The remote ends configure it as `remote-address` |
+| `port` | UDP port, the same at all ends. Default: 4789 |
+| `routing-instance` | Instance that carries the network. Default: the default instance |
 
-On Linux, the second of them would be:
+The equivalent configuration of the second router on Linux:
 
 ```
 ip link add vxlan10 mtu 1450 type vxlan id 10 dstport 4789 local 198.51.100.1
@@ -362,21 +348,43 @@ ip address add 10.0.0.2/24 dev vxlan10
 ip link set vxlan10 up
 ```
 
-* Broadcasts and packets to unknown hosts go to all other ends. The router learns from the
-  answers which host is behind which end, see `show mac-addresses`. It remembers up to 8192
-  per interface.
-* The default `mtu` is what fits into 1500 bytes: 1450 over IPv4, 1430 over IPv6. It is 4 less
-  for each VLAN tag of a unit. All ends need the same. With a larger one, packets that do not
-  fit travel in two parts. This works, but is slow, and some devices do not accept it.
-* The link is always up, whether the other ends answer or not.
-* Adding or removing a `remote-address` does not interrupt the others. After any other change
-  in this section, the interface is created again. With `dhcp`, the router then asks for an
-  address again.
-* Two interfaces can have the same `vni` only with different ports, also if they are in
-  different routing instances.
-* An interface in the default instance and one in another instance need different ports as
-  well, unless one uses IPv4 and the other IPv6.
-* The MAC address is made from the source address and the numbers of the network, so it stays
-  the same. `mac-address` sets another one.
-* To connect the network to a card, make both members of a [bridge](bridges.md#bridges).
-* Learning hosts through BGP (EVPN) is not supported.
+* Broadcasts and packets to unknown hosts are sent to all remote ends. The router learns from
+  received packets which host is behind which end, up to 8192 per interface. `show mac-addresses`
+  lists them.
+* The interface is always up, whether the remote ends respond or not.
+* Adding or removing a `remote-address` does not interrupt the others. Any other change in the
+  `vxlan` section recreates the interface. With `dhcp`, the router then requests an address again.
+* Two interfaces can only have the same `vni` if they use different ports, even in different
+  routing instances.
+* An interface in the default instance and one in another instance also require different ports,
+  unless one uses IPv4 and the other IPv6.
+* The MAC address is derived from the source address and the identifiers of the network, and is
+  therefore permanent. `mac-address` overrides it.
+* To connect the network to an Ethernet port, add both to a [bridge](bridges.md#bridging).
+* EVPN (learning of hosts through BGP) is not supported.
+
+## MTU and TCP MSS
+
+The default `mtu` of a tunnel assumes that the path between the ends carries packets of 1500 bytes:
+
+| Type | Over IPv4 | Over IPv6 |
+|---|---|---|
+| `wg` | 1420 | 1420 |
+| `gre` | 1476 | 1456 |
+| `gre` with a `key` | 1472 | 1452 |
+| `ipip` | 1480 | 1460 |
+| `l2tp` with `encapsulation ip` | 1462 | 1442 |
+| `l2tp` with `encapsulation udp` | 1450 | 1430 |
+| `vxlan` | 1450 | 1430 |
+
+* Both ends require the same `mtu`.
+* L2TPv3 and VXLAN: subtract 4 bytes for each VLAN tag of a unit. L2TPv3: also subtract the length
+  of the longer cookie (4 or 8 bytes), and 4 bytes for the sublayer. The default accounts for
+  these.
+* **Fragmentation:** GRE and IPIP packets are never fragmented on the path. L2TPv3 and VXLAN with a
+  larger `mtu`, such as 1500, send large packets in two fragments. This works, but is slow, and
+  some VXLAN devices do not accept fragments.
+* If the path has a smaller MTU, lower the `mtu` of the tunnel.
+  [`ping path-mtu`](troubleshooting.md#path-mtu) measures it.
+* `firewall clamp-mss wg0` lowers the TCP segment size of connections through the tunnel. This
+  prevents connections that establish and then hang.

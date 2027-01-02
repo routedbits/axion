@@ -1,71 +1,99 @@
-# QoS
+# Quality of service
 
-When a line is full, something has to wait. QoS decides what: calls go on without gaps
-while a backup takes what is left.
-All statements are in the reference, under
+Quality of service (QoS) controls which traffic is sent first when a connection is saturated, for
+example voice before backups. It has no effect while there is free bandwidth, and does not increase
+the bandwidth. All statements are in the reference, under
 [class-of-service](reference/configuration.md#class-of-service),
-[firewall](reference/configuration.md#firewall) for marks and
+[firewall](reference/configuration.md#firewall) for marking, and
 [interfaces](reference/configuration.md#interfaces) for shaping.
 
-* [How it works](#how-it-works): marks, queues, classes
-* [Setting marks](#setting-marks): with filters
-* [Examples](#examples): a line with calls, VLANs, WireGuard, limits
-* [Classes with rates of their own](#classes-with-rates-of-their-own): a share for each
-* [Does it work?](#does-it-work): counters, and what they mean
-* [Common marks](#common-marks): names and numbers
+* [Traffic shaping](#traffic-shaping): limit what an interface sends
+* [Default traffic classes](#default-traffic-classes): four classes by DSCP
+* [DSCP marking](#dscp-marking): classify traffic with filters
+* [Examples](#examples): voice, customers, tunnels
+* [Policing](#policing): limit what arrives
+* [Custom traffic classes](#custom-traffic-classes): guaranteed and maximum rates
+* [Verification](#verification): counters and common problems
+* [DSCP values](#dscp-values): names and numbers
 
-**It does not make a line faster**, and it does nothing while there is room for everything.
+QoS works in three steps:
 
-## How it works
+1. Packets have a DSCP value, set by the sender or by a [firewall
+   filter](firewall.md#firewall-filters) of this router.
+2. `shaping-rate` on the outgoing interface creates a queue in the router, instead of in a device
+   of the provider.
+3. The queue assigns packets to traffic classes by their DSCP value, and each class receives its
+   share of the rate.
 
-1. A packet gets a **mark** (DSCP), from whoever sent it or from a
-   [filter](firewall.md#filters) of this router.
-2. `shaping-rate` on the interface that it leaves through makes the **queue** wait here, and
-   not in a device of the provider.
-3. The queue puts packets into four **classes** by their mark, and each class gets its part
-   of the rate.
+## Traffic shaping
 
-| Class | Marks | For | Part when all want more |
+`shaping-rate` limits the transmit rate of an interface:
+
+```axion
+interfaces {
+    eth0 {
+        description "Internet, 100 Mbit/s upstream";
+        shaping-rate 95m;
+        family inet {
+            address 192.0.2.2/30;
+        }
+    }
+}
+```
+
+* Set the rate slightly below the capacity of the connection, for example to 95 %. If it is higher,
+  packets queue in the device of the provider, and the traffic classes have no effect.
+* The queue ([CAKE](https://man7.org/linux/man-pages/man8/tc-cake.8.html)) shares the rate fairly
+  between hosts and connections, and keeps the delay low.
+* Without `shaping-rate`, there are no traffic classes on the interface. DSCP values are still set
+  for the next router.
+* Received traffic cannot be shaped. See [Different rates in each
+  direction](#different-rates-in-each-direction) and [Policing](#policing).
+* The queue of an interface uses one processor at a time. On fast connections, compare the
+  throughput with and without `shaping-rate`.
+
+## Default traffic classes
+
+| Class | DSCP values | Use | Share under load |
 |---|---|---|---|
 | `voice` | `ef` `va` `cs4` `cs5` `cs6` `cs7` | Calls, routing protocols | 25 % |
 | `video` | `af21`-`af43` `cs2` `cs3` | Conferences, streaming | 50 % |
 | `normal` | `cs0`, and all others | Everything else | 19 % |
 | `background` | `cs1` `le` | Backups, updates | 6 % |
 
-* As long as `voice` and `video` stay below their part, their packets hardly wait.
-* What a class does not need goes to the others, so each can have the whole line if nobody
-  else wants it. But nobody can stop the others by marking everything as `ef`.
-* Within a class, hosts and connections share the rate fairly. With [source NAT](nat.md),
-  all hosts inside look like one towards the internet, and only connections share.
-* **BGP and BFD of this router are always in `voice`**, whatever a filter says. If they go
-  through a tunnel, see [there](#through-a-wireguard-tunnel).
-* If these classes do not fit, make [your own](#classes-with-rates-of-their-own), with a rate
-  for each.
-* Nothing of this happens without `shaping-rate`. Marks are still set, for the next router.
+* While `voice` and `video` stay below their share, their packets have almost no delay.
+* Unused bandwidth is available to the other classes, so each class can use the full rate. A sender
+  that marks all packets as `ef` cannot block the other classes.
+* Within a class, hosts and connections share the rate fairly. With [source NAT](nat.md), all
+  internal hosts appear as one toward the internet, so only connections share.
+* **BGP and BFD of this router always use `voice`**, regardless of filters. For sessions through a
+  tunnel, see [WireGuard tunnel](#wireguard-tunnel).
 
-Set `shaping-rate` a little below what the line can do, such as 95 %. If it is higher, the
-queue is in the device of the provider, and the classes have no effect.
+To define other classes and rates, see [Custom traffic classes](#custom-traffic-classes).
 
-## Setting marks
+## DSCP marking
 
-Marks are set by terms of a filter:
+Terms of a firewall filter match and set the DSCP value:
 
-* `then dscp ef` marks the packet and goes on with the next term. Together with `accept`, it
-  is done.
-* `from dscp ef` matches a mark, also one that a term before it has set.
-* `dscp cs0` removes a mark.
-* Use `forward` for traffic that passes through, and `output` for that of the router itself.
-* **Such a filter needs `default-action accept`**, or a term that accepts the rest.
-  Otherwise, it discards what it does not mention.
+| Statement | Effect |
+|---|---|
+| `then dscp ef` | Set the value, and continue with the next term. Add `accept` to end the evaluation |
+| `from dscp ef` | Match a value, including one that an earlier term has set |
+| `then dscp cs0` | Remove the marking |
 
-Without such a term, marks stay as they came, and the queue believes them.
+Use `forward` for transit traffic, and `output` for traffic of the router itself. **Set
+`default-action accept` in such a filter**, or add a term that accepts the rest. Otherwise, the
+filter discards all traffic that it does not mention.
+
+Without marking, packets keep the value that they arrived with, and the queue trusts it. See [Trust
+boundaries](#trust-boundaries).
 
 ## Examples
 
-### Internet line with calls and backups
+### Internet connection with voice and backups
 
-The line can send 100 Mbit/s. Calls and video conferences hardly wait. The backup gets little
-more than what is left.
+A connection with 100 Mbit/s upstream. Calls and video conferences have priority, and backups use
+what is left:
 
 ```axion
 interfaces {
@@ -125,14 +153,14 @@ firewall {
 }
 ```
 
-Look up the ports of your phones and programs. These are common ones for SIP and RTP, and
-for conferences. `conferences` comes first because some of its ports are also in the range of
-`calls`.
+Adapt the ports to your phones and applications. These are common ports for SIP, RTP, and
+conferences. `conferences` comes first, because some of its ports are also in the range of `calls`.
 
 ### Different rates in each direction
 
-`shaping-rate` limits what an interface sends. What comes from the internet leaves towards
-the office, so that is where its queue has to be. This line has 50 Mbit/s down and 10 up:
+`shaping-rate` limits what an interface sends. Downloads leave the router toward the office, so
+their queue belongs on the internal interface. This connection has 50 Mbit/s downstream and 10
+Mbit/s upstream:
 
 ```axion
 interfaces {
@@ -153,14 +181,14 @@ interfaces {
 }
 ```
 
-Downloads have already used the line when they arrive. Dropping some of them makes their
-senders slow down, which needs more distance: 90 % of the line, or less. It works for TCP
-and the like, but not against a flood. With several interfaces towards the inside, each of
-them has a limit of its own.
+Downloads have already used the connection when they arrive. Dropped packets cause their senders to
+slow down, which requires a larger margin: use 90 % of the downstream rate or less. This works for
+TCP and similar protocols, but not against a flood. With several internal interfaces, each has its
+own limit.
 
 ### Customers on VLANs
 
-Each customer gets the rate that they pay for, and shares it fairly between their hosts:
+Each customer receives the rate of their contract, shared fairly between their hosts:
 
 ```axion
 interfaces {
@@ -185,13 +213,13 @@ interfaces {
 }
 ```
 
-This is what they receive. What they send leaves through another interface, together with
-that of everybody else, so these limits do not apply to it. See [there](#limits-for-what-arrives).
+This limits the traffic to the customers. To limit the traffic from them, see
+[Policing](#policing).
 
-### Trust marks of the own network only
+### Trust boundaries
 
-Customers and peers may mark everything as important. This removes their marks, and keeps
-those of `eth1`:
+Customers and peers can mark all their packets as important. This filter removes the DSCP values of
+external traffic, and keeps those of your own network on `eth1`:
 
 ```axion
 interfaces {
@@ -219,7 +247,7 @@ firewall {
     forward QOS;
     filter QOS {
         default-action accept;
-        term strangers {
+        term external {
             from interface [ eth0 eth2 ];
             then {
                 dscp cs0;
@@ -230,81 +258,12 @@ firewall {
 }
 ```
 
-Terms after `strangers` can set marks again, or decide what may pass.
+Later terms can set new values, or decide which traffic is allowed.
 
-### Limits for what arrives
+### WireGuard tunnel
 
-`shaping-rate` limits what an interface sends. What arrives can only be limited by dropping
-it: `then maximum-rate` in a filter. This customer pays for 100 Mbit/s in both directions, and
-one of their servers may send 10 Mbit/s of them:
-
-```axion
-interfaces {
-    eth0 {
-        family inet {
-            address 192.0.2.2/30;
-        }
-    }
-    eth1 {
-        description "Customer, 100 Mbit/s";
-        shaping-rate 100m;
-        family inet {
-            address 203.0.113.1/24;
-        }
-    }
-}
-firewall {
-    forward LIMITS;
-    filter LIMITS {
-        default-action accept;
-        term server {
-            from {
-                interface eth1;
-                source-address 203.0.113.20/32;
-            }
-            then maximum-rate 10m;
-        }
-        term customer {
-            from interface eth1;
-            then {
-                maximum-rate 100m;
-                accept;
-            }
-        }
-    }
-}
-```
-
-* All packets of a term share its rate, IPv4 and IPv6 together. For a limit per customer, make
-  a term for each.
-* Without `accept`, what is below the rate goes on with the next term. Here, `customer` also
-  counts what the server sends.
-* What exceeds the rate is dropped, whatever its mark is. Where it is possible, a
-  `shaping-rate` on the interface that it leaves through is better: packets wait instead.
-* After a pause, as much as the rate allows in one second may come at once, and 128 KiB more.
-* The rate counts IP packets without the headers of Ethernet, 14 bytes for each.
-* `log` only logs what is below the rate.
-* A `forward` filter does not see what is addressed to the router itself. In an `input` or
-  `output` filter, the limit can also drop BGP, BFD and SSH. Accept those in a term before.
-
-`show firewall forward` has what each term has let through and dropped:
-
-```
-admin@edge1> show firewall forward
-Tracked connections: 812 of 262,144
-
-Filter  Term       Action                       Packets     Bytes  Excess packets
-LIMITS  server     next-term up to 10.00 Mbps    81,230  97.1 MiB           2,408
-LIMITS  customer   accept up to 100.00 Mbps   1,234,567   1.5 GiB               0
-LIMITS  (default)  accept                     2,345,678   2.9 GiB               -
-```
-
-`Excess` is what was over the rate and dropped.
-
-### Through a WireGuard tunnel
-
-Nobody can see into an encrypted packet, and WireGuard does not tell its mark: outside, calls
-and backups look the same. Shape the tunnel itself, where they still have their own:
+The router cannot classify encrypted packets, and WireGuard does not copy the DSCP value to the
+outer packet. Shape the tunnel interface, where the packets are not encrypted yet:
 
 ```axion
 interfaces {
@@ -379,17 +338,84 @@ firewall {
 }
 ```
 
-The rate has to leave room for the headers that the tunnel adds, 60 to 80 bytes for each
-packet.
+Leave room in the rate for the tunnel headers, which add 60 to 80 bytes to each packet.
 
-If other traffic uses the same line, `eth0` needs a `shaping-rate`, too. The filter `TUNNEL`
-is for its queue: the whole tunnel is in `video` there, or else calls, BGP and BFD inside of
-it would wait together with all normal traffic.
+If other traffic shares the connection, configure a `shaping-rate` on `eth0` as well. The filter
+`TUNNEL` applies to this queue: it assigns the whole tunnel to `video`. Otherwise, calls, BGP, and
+BFD inside the tunnel would compete with all normal traffic.
 
-## Classes with rates of their own
+## Policing
 
-`class-of-service` replaces the four classes of an interface. Here, a server always gets
-30 Mbit/s of a line with 100, calls go first, and backups never take more than 20:
+Policing limits received traffic by dropping packets above a rate, with `then maximum-rate` in a
+filter. This customer has 100 Mbit/s in both directions, and one of their servers may send up to 10
+Mbit/s of it:
+
+```axion
+interfaces {
+    eth0 {
+        family inet {
+            address 192.0.2.2/30;
+        }
+    }
+    eth1 {
+        description "Customer, 100 Mbit/s";
+        shaping-rate 100m;
+        family inet {
+            address 203.0.113.1/24;
+        }
+    }
+}
+firewall {
+    forward LIMITS;
+    filter LIMITS {
+        default-action accept;
+        term server {
+            from {
+                interface eth1;
+                source-address 203.0.113.20/32;
+            }
+            then maximum-rate 10m;
+        }
+        term customer {
+            from interface eth1;
+            then {
+                maximum-rate 100m;
+                accept;
+            }
+        }
+    }
+}
+```
+
+* All packets of a term share its rate, IPv4 and IPv6 together. For a limit per customer, use a
+  term for each.
+* Without `accept`, packets below the rate continue with the next term. In this example, `customer`
+  also counts the traffic of the server.
+* Packets above the rate are dropped regardless of their DSCP value. Where possible, use
+  `shaping-rate` on the outgoing interface instead, because packets then wait in a queue.
+* After a pause, a burst of up to one second at the configured rate plus 128 KiB is accepted.
+* The rate counts IP packets without the 14 bytes of the Ethernet header.
+* `log` only logs packets below the rate.
+* A `forward` filter does not apply to packets that are addressed to the router. In an `input` or
+  `output` filter, the limit can also drop BGP, BFD, and SSH. Accept those in an earlier term.
+
+```
+admin@edge1> show firewall forward
+Tracked connections: 812 of 262,144
+
+Filter  Term       Action                       Packets     Bytes  Excess packets
+LIMITS  server     next-term up to 10.00 Mbps    81,230  97.1 MiB           2,408
+LIMITS  customer   accept up to 100.00 Mbps   1,234,567   1.5 GiB               0
+LIMITS  (default)  accept                     2,345,678   2.9 GiB               -
+```
+
+`Excess packets` counts the packets that were dropped because of the rate.
+
+## Custom traffic classes
+
+`class-of-service` replaces the four default classes of an interface. In this example, a server is
+guaranteed 30 Mbit/s of a connection with 100 Mbit/s, calls have priority, and backups never use
+more than 20 Mbit/s:
 
 ```axion
 interfaces {
@@ -429,7 +455,7 @@ firewall {
     forward QOS;
     filter QOS {
         default-action accept;
-        term strangers {
+        term external {
             from interface eth0;
             then {
                 dscp cs0;
@@ -464,52 +490,35 @@ firewall {
 }
 ```
 
-| | |
-|---|---|
-| `dscp` | Marks of the packets in this class. They come from a filter, or from whoever sent them |
-| `guaranteed-rate` | What the class gets whenever it needs it. If it is missing, 1 % of the `shaping-rate` |
-| `maximum-rate` | What it never exceeds, even if the line is free. If it is missing, the `shaping-rate` |
-| `priority` | `high`, `normal` or `low`: who gets first what others leave over. `normal` if it is missing |
+| Statement | Default | Meaning |
+|---|---|---|
+| `dscp` | | DSCP values of the packets in this class |
+| `guaranteed-rate` | 1 % of the `shaping-rate` | Rate that the class receives whenever it needs it |
+| `maximum-rate` | the `shaping-rate` | Rate that the class never exceeds |
+| `priority` | `normal` | `high`, `normal`, or `low`: order in which classes receive unused bandwidth |
 
-* **Each class first gets its guaranteed rate.** What is left goes to the classes with the
-  highest priority that want more, up to their maximum. Give a class with `priority high` a
-  `maximum-rate`, or it can take all that is left.
-* Packets with other marks, or none, are in the class `other`. To set its rates, make a class
-  without `dscp`, of any name.
-* **The router has a class of its own**, `control`, for the BGP, BFD, neighbor discovery and
-  ARP that it sends itself. It goes first, gets 5 %, and never more than 25 %. Nobody else gets
-  into it, whatever the mark: forwarded packets with `cs6` or `cs7` are in `other`, or in the
-  class that has these marks.
-* The guaranteed rates together can be up to 85 % of the `shaping-rate`.
-* Within a class, connections share the rate fairly.
-* An interface can have up to 8 classes. A card with classes also sees what its units send,
-  and units can have their own in addition.
-* What the router sends through a WireGuard tunnel is encrypted when it gets to the card, and
-  is in `other` there, unless a class there has its mark.
-* Below 100 Mbit/s, each class takes about 1 MB of memory, above that less.
-* In a container on a host with an older Linux, such as 6.1, what units with two VLAN tags send
-  is in `other` on the card. Make the classes on these units instead.
-* A change of rates or priorities loses no packets. If classes are added, removed or renamed,
-  or the `shaping-rate` crosses 100 Mbit/s, those that wait are lost and the counters start
-  again.
+* **Each class first receives its guaranteed rate.** The remaining bandwidth goes to the classes
+  with the highest priority, up to their maximum. Set a `maximum-rate` for classes with
+  `priority high`, or they can use all of it.
+* Packets that match no class use the class `other`. To configure its rates, define a class of any
+  name without `dscp`.
+* **The router uses a separate class `control`** for its own BGP, BFD, neighbor discovery, and ARP
+  packets. It is served first, with a guaranteed rate of 5 % and a maximum of 25 %. Forwarded
+  packets never use it: packets with `cs6` or `cs7` use `other`, or the class with these values.
+* The guaranteed rates can add up to 85 % of the `shaping-rate`.
+* An interface supports up to 8 classes. The classes of a port also apply to the traffic of its
+  units. Units can have their own classes in addition.
+* Packets that the router sends through a WireGuard tunnel are encrypted when they reach the port.
+  There, they use `other`, unless a class matches their DSCP value.
+* Each class uses about 1 MB of memory below 100 Mbit/s, and less above.
+* In a container on a host with an older Linux kernel, such as 6.1, traffic of units with two VLAN
+  tags uses `other` on the port. Configure the classes on these units instead.
+* A change of rates or priorities does not drop packets. If you add, remove, or rename classes, or
+  if the `shaping-rate` crosses 100 Mbit/s, queued packets are dropped and the counters restart.
 
-`show interfaces` has the classes with their rates:
+## Verification
 
-```
-admin@edge1> show interfaces eth0
-...
-  Class    Rate            Packets      Bytes  Dropped    Queued
-  control  4.75m-23.75m      8,112  812.4 KiB        0       0 B
-  voice    5m-20m           51,210   10.1 MiB        0       0 B
-  server   30m-95m       1,234,567    1.5 GiB      312   2.9 KiB
-  backup   950k-20m        812,345    1.1 GiB    9,120  41.2 KiB
-  other    950k-95m        456,789  312.5 MiB        0       0 B
-```
-
-`Rate` is from the guaranteed to the maximum rate. `Packets` and `Bytes` are what was sent,
-without those that were dropped.
-
-## Does it work?
+`show interfaces` displays the queue and the classes:
 
 ```
 admin@edge1> show interfaces eth0
@@ -522,39 +531,48 @@ admin@edge1> show interfaces eth0
   background          0        0 B        0      0 B     0s
 ```
 
-`Delay` is the average of the last packets that were sent. `Packets` and `Bytes` are all that came to the queue, also those that were dropped there.
-Metrics have all but `Queued` per class, see `axion_interface_class_bytes_total`. `show
-firewall forward` counts what each term has matched.
+With the default classes, `Packets` and `Bytes` include dropped packets, and `Delay` is the average
+of the packets that were sent last. With custom classes, the output contains the guaranteed and
+maximum rates, and the counters exclude dropped packets:
 
-If a class has no effect:
+```
+admin@edge1> show interfaces eth0
+...
+  Class    Rate            Packets      Bytes  Dropped    Queued
+  control  4.75m-23.75m      8,112  812.4 KiB        0       0 B
+  voice    5m-20m           51,210   10.1 MiB        0       0 B
+  server   30m-95m       1,234,567    1.5 GiB      312   2.9 KiB
+  backup   950k-20m        812,345    1.1 GiB    9,120  41.2 KiB
+  other    950k-95m        456,789  312.5 MiB        0       0 B
+```
 
-| What you see | Reason |
+`show firewall forward` counts the packets that each term has matched. The metrics, such as
+`axion_interface_class_bytes_total`, contain all values per class except `Queued`.
+
+| Symptom | Cause |
 |---|---|
-| No classes at all | The interface has no `shaping-rate` |
-| Nothing is dropped or queued although the line is full | `shaping-rate` is above what the line can do, or the full line is another one |
-| All packets are in `normal`, or in `other` | No term has matched. Look at `show firewall forward`, and whether an earlier term accepts them |
-| Calls are in `voice` and still bad | The other direction is full. It needs a queue, too |
-| Right here, wrong at the next router | Providers often remove marks |
+| No classes are displayed | The interface has no `shaping-rate` |
+| No packets are queued or dropped although the connection is saturated | `shaping-rate` is higher than the capacity, or another connection is saturated |
+| All packets are in `normal` or `other` | No term has matched. Check `show firewall forward`, and whether an earlier term accepts the packets |
+| Calls are in `voice`, but the quality is poor | The other direction is saturated and needs its own queue |
+| Correct on this router, but not on the next one | Providers often remove DSCP values |
 
-The queue for an interface works on one processor at a time. On fast lines, compare the
-throughput with and without `shaping-rate`.
-
-## Common marks
+## DSCP values
 
 | Name | DSCP | Use |
 |---|---|---|
-| `cs0` | 0 | No mark |
-| `le` | 1 | Less than normal: backups |
-| `cs1` | 8 | The same, older |
+| `cs0` | 0 | Best effort, no marking |
+| `le` | 1 | Lower effort: backups |
+| `cs1` | 8 | Background, older marking |
 | `af11` `af12` `af13` | 10 12 14 | Large transfers |
 | `cs2` | 16 | Management |
-| `af21` `af22` `af23` | 18 20 22 | Applications that somebody waits for |
-| `cs3` | 24 | Television, signaling |
+| `af21` `af22` `af23` | 18 20 22 | Interactive applications |
+| `cs3` | 24 | Broadcast video, signaling |
 | `af31` `af32` `af33` | 26 28 30 | Streaming |
 | `cs4` | 32 | Interactive video |
 | `af41` `af42` `af43` | 34 36 38 | Conferences |
-| `cs5` | 40 | Signaling of calls |
-| `va` | 44 | Calls with admission control |
-| `ef` | 46 | Calls |
+| `cs5` | 40 | Call signaling |
+| `va` | 44 | Voice with admission control |
+| `ef` | 46 | Voice |
 | `cs6` | 48 | Routing protocols |
-| `cs7` | 56 | Reserved for the network |
+| `cs7` | 56 | Network control |

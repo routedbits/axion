@@ -1,51 +1,83 @@
 # Summary
 
 [Introduction](index.md)
-[What do you want to do?](tasks.md)
 [Getting started](getting-started.md)
+[Command line interface](command-line.md)
+[Configuration management](configuration-management.md)
+[Task index](tasks.md)
+[Configuration examples](examples.md)
 
-# Connect
+# System management
+
+- [System management](management.md)
+- [TLS certificates](certificates.md)
+- [Configuration backup](backup.md)
+
+# Interfaces
 
 - [Interfaces](interfaces.md)
-- [Addresses](addresses.md)
-- [Bundles and bridges](bridges.md)
+- [IP addressing](addresses.md)
+- [Link aggregation and bridging](bridges.md)
 - [Tunnels](tunnels.md)
-- [VRRP](vrrp.md)
 
-# Route
+# Routing
 
 - [Static routes](static.md)
 - [BGP](bgp.md)
-- [Route policy](policy.md)
+- [Routing policy](policy.md)
+- [Route lookup and path selection](routes.md)
 - [Routing instances](vrf.md)
 
-# Protect and serve
+# Security
 
 - [Firewall](firewall.md)
 - [NAT](nat.md)
-- [QoS](qos.md)
-- [DNS](dns.md)
+- [RPKI origin validation](rpki.md)
 
-# Operate
+# Services
 
-- [Management](management.md)
-- [Certificates](certificates.md)
+- [Authoritative DNS server](dns.md)
 - [Dynamic DNS](dynamic-dns.md)
-- [Backup to git](backup.md)
-- [Logs and metrics](monitoring.md)
+- [DHCP relay](dhcp-relay.md)
+
+# High availability
+
+- [VRRP](vrrp.md)
+- [Maintenance mode](maintenance-mode.md)
+
+# Quality of service
+
+- [Quality of service](qos.md)
+
+# Monitoring and troubleshooting
+
+- [Logging and metrics](monitoring.md)
+- [sFlow](sflow.md)
+- [BMP](bmp.md)
 - [Grafana dashboards](grafana.md)
-- [Operations](operations.md)
+- [System health](system-health.md)
+- [Troubleshooting](troubleshooting.md)
+- [Throughput tests](speed-test.md)
+
+# Software
+
+- [Upgrade and recovery](upgrade.md)
+- [Release notes](releases.md)
+
+# Deployment
+
 - [Memory](memory.md)
+- [Virtual machines](virtual-machines.md)
 - [Containers](containers.md)
+- [containerlab](containerlab.md)
 
 # Reference
 
-- [Configuration](reference/configuration.md)
-- [Commands](reference/cli.md)
+- [Configuration reference](reference/configuration.md)
+- [Command reference](reference/cli.md)
 - [API](api.md)
-- [Release notes](releases.md)
 
 # Development
 
 - [Architecture](architecture.md)
-- [Maintenance](maintenance.md)
+- [Building and releasing](maintenance.md)

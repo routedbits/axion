@@ -1,13 +1,13 @@
-# Bundles and bridges
+# Link aggregation and bridging
 
-A bundle makes several cards one interface. A bridge connects interfaces on layer 2, like a
-switch.
-All statements are in the [reference](reference/configuration.md#interfaces).
+Link aggregation combines several Ethernet ports into one interface. A bridge connects interfaces
+on layer 2, like a switch. All statements are in the
+[reference](reference/configuration.md#interfaces).
 
-## Bundles
+## Link aggregation
 
-Several cables to the same switch or router work as one interface, for more bandwidth and
-because one of them may fail:
+An aggregated interface `bondN` provides more bandwidth and continues to work if a member fails.
+Use it between the router and one switch or another router. Both ends must be configured:
 
 ```axion
 interfaces {
@@ -32,32 +32,19 @@ interfaces {
 }
 ```
 
-* Everything that `ethN` can have belongs to `bond0`: addresses, units, `mtu`,
-  `mac-address`, `shaping-rate`, the routing instance. A member itself can only have
-  `description`, `speed`, `duplex`, `offload` and `disable`, which takes it out of use.
-* Both sides have to be configured. They ask each other with LACP (802.3ad), so that a cable
-  that leads somewhere else, or to a dead switch with a signal, is not used. If nobody
-  answers on any of them, the bundle is down.
-  `lacp-rate fast` notices that after 3 seconds, `slow`, the default, after 90. A cable
-  without a signal is noticed at once with both.
-* `lacp-passive` waits for the other side to begin. One of the two has to be active.
-* `no-lacp` is for switches that do not speak it. All members with a signal are then used.
-* `minimum-members` takes the whole bundle down if fewer work, for routers that have a
-  better way then. It needs LACP.
-* Packets are spread by address and port. Those of one connection use the same cable, so a
-  single one is never faster than that.
-* The bundle has the MAC address of its first member, unless `mac-address` says otherwise.
-* Members can be added and removed while it works. Another first one changes the MAC
-  address, which neighbors notice. Turning LACP on or off, or changing how
-  it is spoken, makes a new bundle and interrupts it for some seconds.
-* LACP needs the speed of a card, which virtio cards do not know. Members get `10g` then,
-  unless `speed` says otherwise. The bridge of a hypervisor does not pass LACP on.
-* To move the interface that you are connected through, use `commit confirmed`.
-* Firewall, NAT, routing and everything else refer to `bond0`. Only LLDP belongs to the
-  members.
-* In a container, the kernel of the host needs the module `bonding`, and the cards have to
-  belong to the container. Load it there with `max_bonds=0`. With an older kernel, the
-  bundle stays up if nobody answers.
+All settings that an `ethN` interface can have are configured on `bond0`: addresses, units, `mtu`,
+`mac-address`, `shaping-rate`, and the routing instance. Firewall, NAT, and routing refer to
+`bond0` as well. A member can only have `description`, `speed`, `duplex`, `offload`, and `disable`,
+which removes it from use.
+
+| Statement | Effect |
+|---|---|
+| `lacp-rate` | `slow` (default) detects a silent neighbor after 90 seconds, `fast` after 3. A lost link is detected immediately with both |
+| `lacp-passive` | Wait for the remote end to start LACP. At least one end must be active |
+| `no-lacp` | Static aggregation, for switches without LACP. All members with a link are used |
+| `minimum-members` | Take the interface down if fewer members are active, so that a better path is used. Requires LACP |
+
+Verify the members:
 
 ```
 axion> show interfaces bond0
@@ -74,10 +61,27 @@ bond0
 
 The metric `axion_bundle_member_active` is 1 for members that carry traffic.
 
-## Bridges
+* **LACP (802.3ad) prevents the use of a wrong port.** A member that is connected to another
+  device, or to a failed switch that still provides a link, is not used. If no member receives
+  LACP, the interface is down.
+* **Load balancing** uses addresses and ports. All packets of one connection use the same member,
+  so a single connection is never faster than one member.
+* **MAC address:** the interface uses the address of its first member unless `mac-address` is set.
+  If the first member changes, so does the address.
+* **Changes:** members can be added and removed without an interruption. A change of the LACP
+  settings recreates the interface and interrupts it for a few seconds. Use `commit confirmed` if
+  you are connected through the interface.
+* **Virtual machines:** virtio cards do not report a speed, which LACP requires. Members then use
+  `10g` unless `speed` is set. The bridge of a hypervisor does not forward LACP.
+* **Containers:** the host requires the kernel module `bonding`. Load it with `max_bonds=0`. The
+  ports must belong to the container. With an older kernel, the interface stays up if the remote
+  end does not respond.
+* LLDP runs on the members.
 
-A bridge connects interfaces on layer 2, like the ports of a switch. This router connects a
-VLAN on its card with the same network at another site:
+## Bridging
+
+A bridge forwards Ethernet frames between its members. This example connects a VLAN on a local port
+to the same network at another site, through VXLAN:
 
 ```axion
 interfaces {
@@ -118,56 +122,26 @@ routing-options {
 }
 ```
 
-The other site has the same with its own addresses, such as `10.0.0.2/24`.
+The other site uses the same configuration with its own addresses, such as `10.0.0.2/24`.
 
-* Members can be `ethN`, `bondN`, `l2tpN`, `vxlanN` and their units. Addresses, units, `mtu`,
-  `mac-address` and the routing instance belong to the bridge. Everything else in the
-  configuration refers to `bridge1`, too.
-* **Without `family`, the router is not a part of the network.** It connects the members, and
-  drops what is sent to itself. Units of the bridge can still have addresses.
-* All members have the `mtu` of the bridge, 1500 if it is missing. In tunnels, large packets
-  then travel in two parts, which is slow. If the network between the sites allows larger
-  ones, raise the `mtu` of the card there.
-* VLAN tags stay as they are.
-* Members can be added and removed while it works. The bridge keeps its MAC address, which is
-  made up from those of all network cards. Two virtual machines whose only card has the same
-  default address need a `mac-address` for the bridge.
-* `shaping-rate` of a member limits what is sent there. That of the bridge is only for
-  packets of the router itself and those that it routes.
-* To move the interface that you are connected through, use `commit confirmed`. If its address
-  returns from a bridge to the card, neighbors may need some seconds to notice.
-* In containers, the host needs the modules `bridge` and `nft_meta_bridge`.
-
-### What the members can do to each other
-
-**Whoever is behind one member is in the same network as all others.** The firewall does not
-see packets between members, and there is no protection from forged router advertisements,
-DHCP servers or addresses. Only connect networks that trust each other.
-
-| | |
-|---|---|
-| `mac-limit` | How many hosts the bridge remembers, 8192 if it is missing. Packets to others go to all members |
-| `member eth2 { mac-limit 10; }` | Packets of more hosts behind this member are dropped, until one has been silent for 5 minutes |
-| `flood-rate` | Broadcasts and multicasts per second that each member may send, 1000 if it is missing. Raise it for television over multicast |
-| `between-tunnels` | Pass packets from one tunnel to another |
-
-Packets from one `l2tpN` or `vxlanN` do not go to another one. With tunnels between all sites,
-they would go in circles. For a star, whose sites have a tunnel only to the center, set
-`between-tunnels` there, and only there.
-
-**There is no spanning tree.** If two sites have a second connection on layer 2, or a cable
-leads back to the same switch, packets go in circles until the loop is removed. They can
-fill the connections and occupy the processor. `flood-rate` keeps broadcasts from
-multiplying, so that the router can still be managed. Afterwards, some hosts may not be
-reached for some seconds, until they send something. Messages of the spanning tree of
-switches pass through the bridge, so that switches at both ends can find it.
-
-### Virtual machines
-
-A hypervisor often drops packets from MAC addresses that it does not know, and gives a card
-only those for its own. On the card that is a member, allow both: "promiscuous mode" and
-"forged transmits" in VMware, "MAC address spoofing" in Hyper-V. In Proxmox, turn off the
-MAC filter of its firewall. Most clouds do not allow it.
+* **Members** are `ethN`, `bondN`, `l2tpN`, `vxlanN`, and their units. Addresses, units, `mtu`,
+  `mac-address`, and the routing instance are configured on the bridge, and the rest of the
+  configuration refers to `bridge1`.
+* **Without `family`, the router has no address in the network.** It forwards between the members
+  and drops packets that are addressed to itself. Units of the bridge can still have addresses.
+* **MTU:** all members use the `mtu` of the bridge, which is 1500 by default. Large packets in
+  tunnels are then fragmented, which is slow. If the network between the sites supports larger
+  packets, increase the `mtu` of the port that carries the tunnel.
+* **VLAN tags** are forwarded unchanged.
+* **MAC address:** the bridge derives a permanent address from the addresses of all Ethernet ports.
+  Two virtual machines whose only port has the same default address require a `mac-address` on the
+  bridge.
+* **Shaping:** `shaping-rate` on a member limits all packets that are sent there. On the bridge, it
+  only limits packets that the router sends or routes.
+* **Changes:** members can be added and removed without an interruption. Use `commit confirmed` if
+  you are connected through the interface. If an address moves from a bridge back to a port,
+  neighbors can take a few seconds to update.
+* **Containers:** the host requires the kernel modules `bridge` and `nft_meta_bridge`.
 
 ```
 axion> show interfaces bridge1
@@ -180,3 +154,41 @@ bridge1
     eth2.100:   forwarding
     vxlan10:    forwarding, isolated from other tunnels
 ```
+
+`show mac-addresses bridge1` lists the learned addresses and their members.
+
+### Security and loops
+
+**All hosts behind the members share one network.** The firewall does not filter packets between
+members, and the bridge does not block rogue router advertisements, rogue DHCP servers, or spoofed
+addresses. Only connect networks that trust each other.
+
+**Spanning tree is not supported.** A second layer 2 connection between two sites, or a cable back
+to the same switch, creates a loop. It can saturate links and the processor until you remove it.
+`flood-rate` limits the growth of broadcasts, so that the router remains manageable. After a loop,
+some hosts can be unreachable for a few seconds until they send a packet. The bridge forwards the
+spanning tree messages of switches, so switches at both ends can detect the loop.
+
+Packets from one tunnel (`l2tpN` or `vxlanN`) are not forwarded to another tunnel, because this
+would create loops in a full mesh. In a star topology, where each site only has a tunnel to the
+center, set `between-tunnels` on the central router only.
+
+| Statement | Default | Effect |
+|---|---|---|
+| `mac-limit` | 8192 | Number of addresses that the bridge learns. Packets to further ones are flooded to all members |
+| `member eth2 { mac-limit 10; }` | none | Number of hosts behind this member. Packets from further ones are dropped until a known one has been silent for 5 minutes |
+| `flood-rate` | 1000 | Broadcast and multicast packets per second that each member may send. Increase it for multicast video |
+| `between-tunnels` | off | Forward packets between tunnels |
+
+### Bridges in virtual machines
+
+Hypervisors often drop packets from unknown MAC addresses, and only deliver packets for the address
+of the virtual card. Allow both for the card that is a member of the bridge:
+
+| Hypervisor | Setting |
+|---|---|
+| VMware | Enable "promiscuous mode" and "forged transmits" |
+| Hyper-V | Enable "MAC address spoofing" |
+| Proxmox VE | Disable the MAC filter of its firewall |
+
+Most public clouds do not allow this.

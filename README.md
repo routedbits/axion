@@ -30,7 +30,7 @@ containers, configured and operated through an API.
   Prometheus by remote write. [Dashboards and alerts for Grafana](docs/grafana.md) are
   included.
 * **Self-healing:** crashed or hanging services are restarted.
-* **Also a container** for [containerlab](docs/containers.md).
+* **Available as a container**, for example for [containerlab](docs/containerlab.md).
 
 ```
 admin@edge1> show bgp
@@ -107,46 +107,33 @@ make image      # out/axion-<version>.iso, .qcow2 and .img
 make container  # axion:latest, and as a file next to them
 ```
 
-The same image runs in virtual machines and on real hardware.
+The same image runs in virtual machines and on physical servers.
 
 This needs only Docker and make. Continue with
 [Getting started](docs/getting-started.md).
 
 ## Documentation
 
-**[What do you want to do?](docs/tasks.md)** lists tasks, and where they are explained. On the
-router, `help` shows these pages, and `help configuration` the statements.
+The [task index](docs/tasks.md) lists common tasks, and where they are described. The
+[configuration examples](docs/examples.md) are complete configurations for typical networks.
+On the router, `help` displays the same manual, and `help configuration` the statements.
 
-| | |
+| Topic | Pages |
 |---|---|
-| [Getting started](docs/getting-started.md) | Install, first configuration, commit and rollback |
-| [Interfaces](docs/interfaces.md) | Names, VLANs, shaping, offloading, LLDP |
-| [Addresses](docs/addresses.md) | From the provider, for hosts, DHCP relay |
-| [Bundles and bridges](docs/bridges.md) | Several cards as one, and a switch |
-| [Tunnels](docs/tunnels.md) | WireGuard, GRE, IPIP, L2TPv3, VXLAN |
-| [VRRP](docs/vrrp.md) | One gateway address for several routers |
-| [Static routes](docs/static.md) | IPv4, IPv6, tunnels, several gateways |
-| [BGP](docs/bgp.md) | Transit, peers, route reflection, RPKI, BMP, a complete hobby ASN |
-| [Route policy](docs/policy.md) | Terms, parameters, variables |
-| [Firewall](docs/firewall.md) | Filters, protection against floods |
-| [QoS](docs/qos.md) | What goes first when a line is full, and limits |
-| [DNS](docs/dns.md) | Answer for your own zones, with DNSSEC and anycast |
-| [NAT](docs/nat.md) | Private networks, port forwarding, prefix translation |
-| [Routing instances](docs/vrf.md) | VRFs, a separate management network |
-| [Management](docs/management.md) | Users, SSH, API tokens, time, serial console, virtual machines |
-| [Certificates](docs/certificates.md) | Let's Encrypt, or your own |
-| [Dynamic DNS](docs/dynamic-dns.md) | Names that follow the addresses of the router |
-| [Backup to git](docs/backup.md) | Each commit in a repository |
-| [Logs and metrics](docs/monitoring.md) | Loki, syslog, Prometheus, sFlow |
-| [Grafana dashboards](docs/grafana.md) | All routers at a glance, everything about one, alerts |
-| [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |
-| [Release notes](docs/releases.md) | Versions, and what they promise |
-| [Maintenance](docs/maintenance.md) | Locked versions, vulnerabilities, updates |
-| [API](docs/api.md) | Automation |
-| [Containers](docs/containers.md) | Docker and containerlab |
-| [Memory](docs/memory.md) | What a full table needs, measured |
-| [Architecture](docs/architecture.md) | How it works and why |
-| Reference | [Configuration](docs/reference/configuration.md), [commands](docs/reference/cli.md) |
+| Getting started | [Installation](docs/getting-started.md), [command line](docs/command-line.md), [configuration management](docs/configuration-management.md) |
+| System management | [Users, SSH, API, time](docs/management.md), [TLS certificates](docs/certificates.md), [configuration backup](docs/backup.md) |
+| Interfaces | [Interfaces and VLANs](docs/interfaces.md), [IP addressing](docs/addresses.md), [link aggregation and bridging](docs/bridges.md), [tunnels](docs/tunnels.md) |
+| Routing | [Static routes](docs/static.md), [BGP](docs/bgp.md), [routing policy](docs/policy.md), [route lookup](docs/routes.md), [routing instances](docs/vrf.md) |
+| Security | [Firewall](docs/firewall.md), [NAT](docs/nat.md), [RPKI](docs/rpki.md) |
+| Services | [Authoritative DNS](docs/dns.md), [dynamic DNS](docs/dynamic-dns.md), [DHCP relay](docs/dhcp-relay.md) |
+| High availability | [VRRP](docs/vrrp.md), [maintenance mode](docs/maintenance-mode.md) |
+| Quality of service | [Shaping, traffic classes, policing](docs/qos.md) |
+| Monitoring | [Logging and metrics](docs/monitoring.md), [sFlow](docs/sflow.md), [BMP](docs/bmp.md), [Grafana dashboards](docs/grafana.md), [system health](docs/system-health.md) |
+| Troubleshooting | [Commands by symptom](docs/troubleshooting.md), [throughput tests](docs/speed-test.md) |
+| Software | [Upgrade and recovery](docs/upgrade.md), [release notes](docs/releases.md) |
+| Deployment | [Memory](docs/memory.md), [virtual machines](docs/virtual-machines.md), [containers](docs/containers.md), [containerlab](docs/containerlab.md) |
+| Reference | [Configuration](docs/reference/configuration.md), [commands](docs/reference/cli.md), [API](docs/api.md) |
+| Development | [Architecture](docs/architecture.md), [building and releasing](docs/maintenance.md) |
 
 ## Development
 

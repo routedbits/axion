@@ -11,8 +11,8 @@ func TestHelp(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
 		"help":                                   {"help bgp", "help search blackhole"},
-		"help policy":                            {"ROUTE POLICY", "PARAMETERS AND VARIABLES", "    policy-options {"},
-		"man bgp multihop":                       {"COMMON OPTIONS", "multihop 5"},
+		"help policy":                            {"ROUTING POLICY", "PARAMETERS AND VARIABLES", "    policy-options {"},
+		"man bgp multihop":                       {"SESSION OPTIONS", "multihop 5"},
 		"help show route":                        {"Routing table.", "| display json", "show route filtered", "neighbor <address>", "help bgp \"show route\""},
 		"help show firewall rules":               {"Rules in the kernel."},
 		"help commit":                            {"Activate the changes."},
@@ -22,7 +22,7 @@ func TestHelp(t *testing.T) {
 		"help configuration protocols bgp group G neighbor 192.0.2.1 role": {"protocols bgp group neighbor role"},
 		"help configuration system name-server 192.0.2.1":                  {"Several values can be given"},
 		"help configuration system login user class":                       {"It must be set."},
-		"help search rpki invalid":                                         {"help bgp"},
+		"help search rpki invalid":                                         {"help rpki"},
 		"help grafana":                                                     {"Picture: All routers", "AxionBgpSessionDown"},
 		"help search xyzzy":                                                {"Nothing about"},
 	} {
@@ -66,18 +66,18 @@ func TestPager(t *testing.T) {
 	c, leave := session(t)
 	defer leave()
 	c.press(t, "help policy\r")
-	c.waitFor(t, "ROUTE POLICY")
+	c.waitFor(t, "ROUTING POLICY")
 	c.waitFor(t, "  q quit")
-	if strings.Contains(c.text(), "WHAT THE KERNEL GETS") {
+	if strings.Contains(c.text(), "FORWARDING TABLE POLICY") {
 		t.Fatal("everything at once")
 	}
 	c.press(t, "G")
-	c.waitFor(t, "WHAT THE KERNEL GETS")
+	c.waitFor(t, "FORWARDING TABLE POLICY")
 	c.waitFor(t, "|  100%")
 	c.press(t, "g \x1b[A\x1b[B\x1b[5~")
 	c.press(t, "\x03") // like in every other display
 	c.waitFor(t, "\x1b[?1049l")
 	c.press(t, "help bgp\r")
-	c.waitFor(t, "A HOBBY ASN")
+	c.waitFor(t, "Dual-homed edge router")
 	c.press(t, "q")
 }

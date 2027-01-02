@@ -67,9 +67,12 @@ func TestCommandReference(t *testing.T) {
 
 // guides explain the statements that the reference only lists.
 var guides = map[string][]string{
-	"firewall": {"firewall"}, "nat": {"nat"}, "interfaces": {"interfaces", "addresses", "bridges", "tunnels"}, "class-of-service": {"qos"},
-	"routing-options": {"static", "bgp", "policy"}, "policy-options": {"policy"}, "protocols": {"bgp", "vrrp", "addresses", "interfaces"}, "routing-instances": {"vrf"},
-	"system": {"management", "certificates", "backup", "operations"}, "telemetry": {"monitoring"}, "dns": {"dns"},
+	"firewall": {"firewall"}, "nat": {"nat"}, "class-of-service": {"qos"}, "dns": {"dns"},
+	"interfaces":      {"interfaces", "addresses", "bridges", "tunnels"},
+	"routing-options": {"static", "bgp", "policy", "rpki", "bmp"}, "policy-options": {"policy"}, "routing-instances": {"vrf"},
+	"protocols": {"bgp", "vrrp", "addresses", "dhcp-relay", "interfaces"},
+	"system":    {"management", "certificates", "backup", "dynamic-dns", "speed-test", "memory", "virtual-machines"},
+	"telemetry": {"monitoring", "sflow"},
 }
 
 func TestConfigurationReference(t *testing.T) {

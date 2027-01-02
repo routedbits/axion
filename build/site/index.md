@@ -1,16 +1,18 @@
 # axion
 
-A small, immutable software router for virtual machines, real servers and containers,
-configured and operated through an API.
+axion is a small, immutable software router for virtual machines, physical servers, and containers.
+It is configured and operated through an API.
 
-> **Pre-release, and an experimental hobby project.** There is no stable release yet: the
-> configuration, commands and API may still change, and things may break. Try it in a lab
-> first, and do not rely on it where an outage would hurt.
+> **Pre-release, and an experimental hobby project.** There is no stable release yet. The
+> configuration, commands, and API can still change, and errors are likely. Test it in a lab first,
+> and do not use it where an outage would cause damage.
 
-* [Getting started](getting-started.md): install it, and the first configuration
-* [What do you want to do?](tasks.md): tasks, and where they are explained
-* [Configuration](reference/configuration.md) and [commands](reference/cli.md): every statement and command
+* [Getting started](getting-started.md): installation and initial configuration
+* [Configuration examples](examples.md): complete configurations for typical networks
+* [Task index](tasks.md): tasks, and where they are described
+* [Configuration reference](reference/configuration.md) and [command reference](reference/cli.md):
+  all statements and commands
 
-The router has this manual too: `help` shows it on the command line. This website describes
-the newest state of the [source](https://github.com/routedbits/axion), which may be ahead of
-the version that you run. `help` always fits yours.
+The manual is also available on the router with the command `help`, in the version that matches its
+software. This website describes the latest state of the
+[source code](https://github.com/routedbits/axion), which can be newer than the version that you run.

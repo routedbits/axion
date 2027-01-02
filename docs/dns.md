@@ -1,21 +1,21 @@
-# DNS
+# Authoritative DNS server
 
-The router can answer for a few zones of your own, such as the reverse zones of your
-networks. It is not a resolver: questions about anything else are refused. Without a
-DNS server in the configuration, nothing of this runs or needs memory.
-All statements are in the [reference](reference/configuration.md#dns).
+The router can be the authoritative DNS server for a small number of zones, such as the reverse
+zones of your networks. It is not a resolver: it refuses queries for all other names. If no DNS
+server is configured, the function uses no memory. All statements are in the
+[reference](reference/configuration.md#dns).
 
-* [A zone on an address of the router](#a-zone-on-an-address-of-the-router): the smallest example
-* [Which contents are in use](#which-contents-are-in-use): a file, or what was sent to the API
-* [Change a record in an emergency](#change-a-record-in-an-emergency): without the source of the zone
-* [The same address on several routers](#the-same-address-on-several-routers): anycast
-* [DNSSEC](#dnssec): signed zones, and the key at the parent
-* [Several servers](#several-servers): also in routing instances
-* [Protection](#protection): what strangers can do, and limits
-* [Large zones](#large-zones): what they need
-* [Watch it](#watch-it): state, log and alerts
+* [Configuration](#configuration): two zones on an address of the router
+* [Zone contents](#zone-contents): load, history, rollback
+* [Change single records](#change-single-records): if the source of a zone is unavailable
+* [Anycast service addresses](#anycast-service-addresses): the same address on several routers
+* [DNSSEC](#dnssec): signed zones, DS records, key replacement
+* [Multiple servers](#multiple-servers): also in routing instances
+* [Security and limits](#security-and-limits): isolation, rate limits
+* [Large zones](#large-zones): memory and signing time
+* [Monitoring](#monitoring): metrics and logs
 
-## A zone on an address of the router
+## Configuration
 
 ```axion
 interfaces {
@@ -37,8 +37,15 @@ dns {
 }
 ```
 
-The configuration has the names of the zones. Their contents are data: you send them as
-a whole, in the usual text format (RFC 1035).
+The configuration only contains the names of the zones. Load their contents separately, as
+described in the next section.
+
+If an `input` filter discards by default, it must accept port 53 over UDP and TCP, for IPv4 and
+IPv6.
+
+## Zone contents
+
+Load a zone as a whole, in the standard zone file format (RFC 1035):
 
 ```
 axion> request dns load ns1 example.net
@@ -54,30 +61,25 @@ load complete
 SHA-256: 4f9d...
 ```
 
-Programs use the API:
+For automation, use the API. If the name of a zone contains a `/`, write `%2F` in the URL:
 
 ```sh
 curl -sk -H "Authorization: Bearer $TOKEN" --data-binary @example.net.zone \
     -X PUT https://192.0.2.1:8443/v1/dns/zones/ns1/example.net
 ```
 
-* If the name of a zone has a `/`, write `%2F` in the address.
-* The contents are checked first. If something is wrong, the answer says in which line,
-  and the old contents stay.
-* The same contents again change nothing, so a program can send them as often as it wants.
-* `$INCLUDE` and `$GENERATE` are not possible, and neither are names outside of the zone.
-* A zone has up to 1 MB of text, 100,000 names, and 1000 records with the same name and
-  type. What its server would need more memory for than its `memory-limit` is refused, see
-  [Large zones](#large-zones).
-* All zones with their history have up to 16 MB, compressed. If that is full, the oldest
-  history goes first.
-* Contents survive restarts and upgrades of the router. They are not part of the
-  configuration and its history. A [backup to git](backup.md#contents-of-zones) has them
-  with `include-zones`.
+* The router validates the contents first. If there is an error, it reports the line and keeps the
+  previous contents.
+* Loading identical contents changes nothing, so automation can repeat it at any time.
+* Each router is independent and receives the contents from you. Zone transfers are not supported.
+* `$INCLUDE`, `$GENERATE`, and names outside the zone are not supported.
+* A zone can have up to 1 MB of text, 100,000 names, and 1000 records with the same name and type.
+  Contents that would exceed the `memory-limit` of the server are refused, see [Large
+  zones](#large-zones).
+* Contents persist across restarts and upgrades. They are not part of the configuration or its
+  history. A [backup to git](backup.md#dns-zones) includes them with `include-zones`.
 
-Every router is independent and gets the contents from you. There are no zone transfers.
-
-## Which contents are in use
+### Verification
 
 ```
 axion> show dns
@@ -91,13 +93,15 @@ ns1
   example.net              loaded  12m5s ago  2027-01-15    4f9d6a0e77c1…
 ```
 
-`show dns zone ns1 example.net` tells more about one of them, such as its whole checksum and its
-last problem.
+`show dns zone ns1 example.net` shows the details of one zone, such as the complete checksum and
+the last error.
 
-The checksum is that of the text as you have sent it, so it is the same on all routers
-with the same contents. The serial number in the SOA record does not matter to the router.
+The checksum is calculated from the text as you sent it, so it is identical on all routers with the
+same contents. The router does not evaluate the serial number in the SOA record.
 
-The last five versions are kept:
+### History and rollback
+
+The router keeps the last five versions of each zone:
 
 ```
 axion> show dns history ns1 example.net
@@ -105,18 +109,19 @@ axion> show dns contents ns1 example.net version 1
 axion> request dns rollback ns1 example.net
 ```
 
-A file that is damaged on the disk does not count: the router uses the version before, `show dns`
-has the state `loaded, old contents`, and `show dns zone` the reason. Sending the contents again repairs that.
+* All zones and their history can use up to 16 MB, compressed. When this is full, the oldest
+  versions are deleted first.
+* If a file is damaged on the disk, the router uses the previous version. `show dns` then shows the
+  state `loaded, old contents`, and `show dns zone` the reason. Load the contents again to correct
+  this.
+* Contents belong to the name of the server. After you rename a server, load its contents again.
+  Until then, its service address is not advertised.
+* A zone that you remove from the configuration is no longer served, but its contents remain until
+  `request dns delete`.
 
-Contents belong to the name of the server. If you rename it, it has none until you send
-them again, and its address is not announced meanwhile.
+## Change single records
 
-A zone that you remove from the configuration does not answer any more, but its contents
-stay until `request dns delete`.
-
-## Change a record in an emergency
-
-If whatever sends your zones does not work, change single records on the router:
+If the system that normally loads your zones is unavailable, change records directly on the router:
 
 ```
 axion> request dns record set ns1 example.net www AAAA 2001:db8:1::81
@@ -126,33 +131,36 @@ axion> request dns record add ns1 example.net @ MX ttl 300 20 mail2
 axion> request dns record delete ns1 example.net old A
 ```
 
-* `set` replaces all records with this name and type by the new one, `add` keeps the others,
-  and `delete` removes all of them. All records with the same name and type have one TTL, so
-  `add` with another `ttl` changes that of the others, too.
-* Names are like in a zone: `www`, `www.example.net.` or `@`. Behind the type comes the data
-  of the record. Put text with spaces in quotes.
-* Without `ttl`, the new record has that of the ones with this name and type, or else the
-  one that the zone has for all.
-* The checks and the limits are those for a whole zone, and everything else in its text
-  stays as it is. `request dns rollback` goes back. However many records you change, the
-  history keeps the last contents that were sent as a whole, unless the 16 MB are full.
-* Only this router changes. Do the same on the others that answer for the zone.
+| Operation | Effect |
+|---|---|
+| `set` | Replaces all records with this name and type |
+| `add` | Adds a record, and keeps the others |
+| `delete` | Deletes all records with this name and type |
 
-Until somebody sends the whole zone again, `show dns` has the state `edited`, and the checksum
-is another one than that of the text that was sent. `show dns zone ns1 example.net` has what was
-changed, next to `Changed here`:
+* Names have the same format as in a zone file: `www`, `www.example.net.`, or `@`. The type is
+  followed by the data of the record. Quote text that contains spaces.
+* Records with the same name and type share one TTL. `add` with a different `ttl` changes it for
+  all of them. Without `ttl`, the record uses the TTL of the existing records, or the default of
+  the zone.
+* The same checks and limits apply as for a whole zone. The rest of its text is not changed.
+* `request dns rollback` reverts the change. The history always keeps the last contents that were
+  loaded as a whole, unless the 16 MB are full.
+* The change only applies to this router. Repeat it on the other servers of the zone.
+
+Until the whole zone is loaded again, `show dns` shows the state `edited` and a different checksum.
+`show dns zone ns1 example.net` lists the changes under `Changed here`:
 
 ```
   Zone         State   Changed  Signed until  SHA-256
   example.net  edited  20s ago  2027-01-15    91c07be21d3f…
 ```
 
-**The next whole zone replaces all of these changes**, also if it is the same as the last
-one. So automation that works again and sends its zones undoes them: make the change there,
-too. Up to 100 different names and types can be changed before.
+**Loading the whole zone replaces these changes**, even if its contents are the same as before.
+Also make the change in the source of the zone, or your automation will revert it. Up to 100
+different names and types can be changed before the zone must be loaded again.
 
-Programs use the API. `change` is `set`, `add` or `delete`, which has no `values`, and `ttl`
-is optional. The answer is 404 if there is nothing to delete, and 422 if something is wrong:
+With the API, `change` is `set`, `add`, or `delete` (without `values`), and `ttl` is optional. The
+status is 404 if there is nothing to delete, and 422 if the change is invalid:
 
 ```sh
 curl -sk -H "Authorization: Bearer $TOKEN" -X POST \
@@ -160,11 +168,11 @@ curl -sk -H "Authorization: Bearer $TOKEN" -X POST \
     https://192.0.2.1:8443/v1/dns/zones/ns1/example.net/records
 ```
 
-## The same address on several routers
+## Anycast service addresses
 
-With `service-address`, several routers answer on the same address (anycast). The address
-exists on a router only while its server answers for its zones. BGP sees it as a connected
-network, and announces it if a policy says so:
+With `service-address`, several routers can answer on the same address (anycast). The address
+exists on a router only while its server answers for all of its zones. BGP treats it as a directly
+connected network, and advertises it if a policy accepts it:
 
 ```axion
 interfaces {
@@ -178,7 +186,7 @@ interfaces {
     }
 }
 routing-options {
-    autonomous-system 64500;
+    autonomous-system 64496;
     router-id 198.51.100.1;
 }
 policy-options {
@@ -213,27 +221,29 @@ dns {
 }
 ```
 
-Other networks accept nothing smaller than a `/24` or a `/48`. To be reached from there,
-announce such a network around the address with a [static route](static.md). Then this
-router attracts the questions even while its server does not answer, and passes them on to
-another router that announces the address inside of your network.
+Other networks usually accept no prefixes longer than `/24` or `/48`. To make the address reachable
+from the internet, announce such a prefix with a [static route](static.md). The router then
+attracts the queries even if its own server is not working, and forwards them to another router
+that advertises the address inside your network.
 
-* A router that starts without contents announces nothing. All zones of the server need
-  contents first. If you add a zone to a server that is announced already, it stays
-  announced: until its contents arrive, questions about the new zone are refused.
-* Every second, the router looks whether the server has all zones, with signatures that are
-  valid now. If it has ended, or a zone is wrong three times in a row, the address is removed
-  and the server started again. The address comes back after it has worked for 10 seconds.
-* The router asks Knot itself for that, and not with a question over the network. So the
-  address stays while strangers take all TCP connections or send more questions than the
-  server can answer: on the next router, they would do the same.
-* A change of the configuration of a server starts it again. That takes less than a second
-  with small zones. If it takes longer than three, the address is removed meanwhile. New
-  contents do not start it again.
-* The address is on an interface `dns-` with the name of the server. Do not configure it
-  under `interfaces` as well.
+* All zones of a server must have contents before its address is advertised for the first time. If
+  you add a zone later, the address remains advertised, and queries for the new zone are refused
+  until its contents are loaded.
+* The router checks every second whether the server has all zones with valid signatures. If the
+  server has exited, or a zone fails three checks in a row, the router removes the address and
+  restarts the server. The address returns after the server has worked for 10 seconds.
+* The check uses the control interface of the server, and not a DNS query. An attack that exhausts
+  the query capacity of the server therefore does not remove the address. Otherwise, the attack
+  would move to the next router.
+* A change to the configuration of a server restarts it. This takes less than a second with small
+  zones. If it takes more than three seconds, the address is removed during this time. New zone
+  contents do not cause a restart.
+* The address is configured on an interface named `dns-` and the name of the server. Do not
+  configure it under `interfaces`.
 
 ## DNSSEC
+
+The router signs the zone with a key that you provide:
 
 ```axion
 dns {
@@ -250,18 +260,27 @@ dns {
 }
 ```
 
-The router signs the zone itself. Signatures are valid for 14 days and renewed after 7. It
-never makes keys and never replaces them: they come from you. With the same keys on all
-routers, a resolver can get the keys from one and the answer from another.
+Signatures are valid for 14 days and are renewed after 7 days. The router never generates or
+replaces keys. Use the same keys on all routers, so that a resolver can obtain the keys from one
+router and an answer from another.
 
-| Statement | |
-|---|---|
-| `private-key` | From a file of another server, what is behind `PrivateKey:`. Or PKCS #8, which starts with `-----BEGIN PRIVATE KEY-----`; RSA keys need this format. Only super-users see it, and backups leave it out |
-| `algorithm` | `ecdsap256sha256` (default), `ecdsap384sha384`, `ed25519` or `rsasha256` |
-| `role` | `csk` signs everything (default). With two keys, `ksk` signs the keys and `zsk` everything else |
-| `publish-only` | Resolvers see the key, but it does not sign |
+| Statement | Default | Meaning |
+|---|---|---|
+| `private-key` | | The value after `PrivateKey:` in the key file of another server, or a key in PKCS #8 format, which starts with `-----BEGIN PRIVATE KEY-----`. RSA keys require PKCS #8. Only super-users can display it, and backups do not include it |
+| `algorithm` | `ecdsap256sha256` | `ecdsap256sha256`, `ecdsap384sha384`, `ed25519`, or `rsasha256` |
+| `role` | `csk` | `csk` signs all records. With two keys, `ksk` signs the keys, and `zsk` all other records |
+| `publish-only` | | Publish the key, but do not sign with it |
 
-`show dns keys` has the DS records for the registry or the zone above:
+With `nsec3`, it is more difficult to list the names of the zone. This has no benefit for reverse
+zones, because their names are known.
+
+Generate a key on another machine:
+
+```sh
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
+```
+
+`show dns keys` prints the DS records for the registry or the parent zone:
 
 ```
 axion> show dns keys
@@ -274,41 +293,34 @@ example.net on ns1
     DS:         example.net. IN DS 55648 13 2 B4C8C1FE2E7477127B27115656AD6256F424625BF5C1E2770CE6D6E37DF61D17
 ```
 
-To make a key on another machine:
+### Replace a key
 
-```sh
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
-```
-
-**To replace a key** with one of the same algorithm, commit each step on all routers, and wait
-as long as the TTL of the records in between, at least that of the DNSKEY and DS records:
+To replace a key with one of the same algorithm, commit each step on all routers. Between the
+steps, wait for the TTL of the records, at least that of the DNSKEY and DS records:
 
 1. Add the new key with `publish-only`.
-2. Remove `publish-only` from the new key, and change the DS record in the zone above.
+2. Remove `publish-only` from the new key, and change the DS record in the parent zone.
 3. Add `publish-only` to the old key.
 4. Delete the old key.
 
-The router does not support a gradual change to another algorithm. Without signatures in
-between it works: remove the DS record, wait, change the key, wait, and add the new DS record.
+A gradual change to a different algorithm is not supported. Instead, leave the zone unsigned in
+between: remove the DS record, wait, change the key, wait, and add the new DS record.
 
-With `nsec3`, nobody can list the names of the zone as easily. For reverse zones this makes
-no difference, as their names are known.
+### Clock requirements
 
-### The clock
+Signatures are only valid for a period of time. If [NTP servers](management.md) are configured, a
+server with signed zones starts only after NTP has set the clock, or after
+`request system clock set`. Therefore, the NTP servers must not depend on these zones. Without NTP
+servers, the router relies on the clock of the machine.
 
-Signatures have a beginning and an end. If [NTP servers](management.md) are configured, a
-server with signed zones does not start before one of them has set the clock, or you have
-with `request system clock set`. Servers that do not answer do not count. So the NTP servers
-must not depend on these zones. Without NTP servers, the clock of the machine counts.
+After a restart of the management daemon, the clock counts as not set. Running DNS servers are not
+affected. However, if no NTP server responds at this time, a server with signed zones does not
+start again after a failure or a change of its configuration.
 
-A restart of the daemon forgets that the clock was set. DNS servers that run go on. But if no
-NTP server answers then, one with signed zones stays down after a failure, or a change of its
-configuration.
+## Multiple servers
 
-## Several servers
-
-Each server is a process of its own with its own zones, addresses and [routing
-instance](vrf.md). The same zone may have other contents on each:
+Each server has its own zones, addresses, and [routing instance](vrf.md). The same zone can have
+different contents on each server, for example for internal and external clients:
 
 ```axion
 interfaces {
@@ -342,62 +354,65 @@ dns {
 }
 ```
 
-A server cannot be asked from another instance. In [containers](containers.md), servers
-only work in the default instance.
+A server does not answer queries from other instances. In [containers](containers.md), servers only
+work in the default instance.
 
-## Protection
+## Security and limits
 
-* A server does not run as root and cannot read the configuration. Each has a user of its
-  own, so it cannot read the keys and zones of another one.
-* It has a limit for its memory: `memory-limit`, 64 MB by default. It needs about 7 MB with
-  small zones. If it needs more than its limit, it is restarted, and nothing else suffers.
-  Containers have no such limit, but that of the whole container. They need process IDs of
-  their own (not `--pid=host`), or the server does not start.
-* A server has up to 128 processes and threads, and needs fewer than 10. Linux counts them
-  together for all containers of a host, so more than about 12 routers with DNS servers
-  need more than one host, or containers with user namespaces.
-* One address gets up to `response-rate` answers per second over UDP, 50 by default. Beyond
-  that, the answers only say that it should use TCP, which resolvers do. So the server is of
-  no use for attacks on others.
-* A server has up to 100 TCP connections, and ends those that do nothing for 5 seconds.
-  Somebody who takes them all keeps others from asking over TCP. Questions over UDP are still
-  answered. But if that somebody also sends questions with the forged address of a resolver,
-  this resolver is told to use TCP, and gets no full answers until the attack ends.
-* The [control plane protection](firewall.md) lets 5000 packets per second pass to all
-  DNS servers together. Change it with `firewall control-plane dns-rate`.
-* If you have an `input` filter that discards what it does not know, allow port 53 with UDP
-  and TCP, in both address families.
-* The server does not tell what software it is, and on which router it runs.
+| Resource | Limit |
+|---|---|
+| Queries | 5000 packets per second for all DNS servers together, in the [control plane protection](firewall.md#control-plane-protection). Change this with `firewall control-plane dns-rate` |
+| UDP responses | `response-rate` per second and client address, 50 by default. Above this rate, the server tells clients to use TCP, which resolvers support. This prevents the use of the server for amplification attacks |
+| TCP connections | 100 per server. Idle connections are closed after 5 seconds |
+| Memory | `memory-limit` per server, 64 MB by default. A server with small zones uses about 7 MB. If it exceeds the limit, only this server is restarted |
+| Processes and threads | 128 per server. Fewer than 10 are used |
+
+* A server does not run as root, and cannot read the configuration. Each server has its own user,
+  so it cannot read the keys and zones of another server.
+* The server does not disclose its software or the router that it runs on.
+* If an attacker occupies all TCP connections, other clients can only use UDP. If the attacker also
+  sends queries with the forged address of a resolver, this resolver is told to use TCP, and
+  receives no complete answers until the attack ends.
+
+In containers:
+
+* `memory-limit` has no effect. Only the limit of the whole container applies.
+* A server does not start if the container shares the process IDs of the host (`--pid=host`).
+* Linux counts the processes of all containers of a host together. For more than about 12 routers
+  with DNS servers, use several hosts, or containers with user namespaces.
 
 ## Large zones
 
-Signatures need most of the memory and time. While a zone gets new contents, its server has
-the old ones, too. With the default limit of 64 MB, one zone may have about
+Signatures use most of the memory and time. While new contents are loaded, the server also keeps
+the old ones. With the default limit of 64 MB, a zone can have approximately:
 
 | Zone | Names |
 |---|---|
-| Not signed | 50,000 |
-| ECDSA or Ed25519 | 20,000 |
-| The same with `nsec3` | 11,000 |
+| Unsigned | 50,000 |
+| Signed with ECDSA or Ed25519 | 20,000 |
+| Signed, with `nsec3` | 11,000 |
 
-More needs a higher `memory-limit`. Signing takes about a second for 10,000 names with
-ECDSA P-256 on a fast processor, and 25 times as long with RSA. It happens after each start
-and each change. Until then, a server that has started does not answer for this zone.
+Increase `memory-limit` for larger zones. Signing 10,000 names with ECDSA P-256 takes about a
+second on a fast processor, and 25 times as long with RSA. The zone is signed after each start and
+each change. After a start, the server does not answer for the zone until it is signed.
 
-## Watch it
+## Monitoring
 
-| Metric | |
+| Metric | Meaning |
 |---|---|
 | `axion_dns_up` | 1 while the server answers |
-| `axion_dns_announced` | 1 while its service addresses are in place |
-| `axion_dns_failures_total` | How often it did not work |
-| `axion_dns_zone_loaded` | 1 if the newest contents are in use |
-| `axion_dns_zone_contents_info` | The label `sha256` has the checksum of the contents |
-| `axion_dns_zone_changed_seconds` | When the contents were sent |
-| `axion_dns_zone_edited_records` | How many names and types were changed on the router since the whole zone was sent |
-| `axion_dns_signatures_expiry_seconds` | When the first signature expires |
+| `axion_dns_announced` | 1 while its service addresses are active |
+| `axion_dns_failures_total` | Number of failures |
+| `axion_dns_zone_loaded` | 1 if the latest contents are in use |
+| `axion_dns_zone_contents_info` | Checksum of the contents, in the label `sha256` |
+| `axion_dns_zone_changed_seconds` | Time when the contents were loaded |
+| `axion_dns_zone_edited_records` | Names and types that were changed on the router since the whole zone was loaded |
+| `axion_dns_signatures_expiry_seconds` | Time when the first signature expires |
 
-To find routers with other contents than the rest:
-`count by (server, zone) (count by (server, zone, sha256) (axion_dns_zone_contents_info)) > 1`.
+This query finds zones whose contents differ between routers:
 
-Messages are in `show log match dns`, and those of the server itself in `show log match knot`.
+```
+count by (server, zone) (count by (server, zone, sha256) (axion_dns_zone_contents_info)) > 1
+```
+
+Log messages are in `show log match dns`, and those of the server process in `show log match knot`.

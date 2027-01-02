@@ -33,4 +33,4 @@ Anything that lets somebody do more than they should, for example:
 Vulnerabilities in the software of others that we ship, such as BIRD or Linux, belong to those
 projects. Tell us too if axion makes them worse, or does not ship the fix yet. A daily check
 compares the packages and Go libraries that we ship with databases of known vulnerabilities; it
-hardly covers the kernel, see [Maintenance](docs/maintenance.md#is-anything-vulnerable).
+hardly covers the kernel, see [Maintenance](docs/maintenance.md#vulnerability-audit).
