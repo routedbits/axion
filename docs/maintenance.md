@@ -295,10 +295,10 @@ If a step fails, the release remains a draft. Run the failed job again, or delet
 tag, fix the problem, and start over with the next number.
 
 * The notes become part of the images. `help releases` displays them.
-* The container image is tagged with the version, and with `latest` unless it is a pre-release. If
-  you abandon a release whose image was already pushed, delete this version under *Packages*. The
-  image has its own visibility setting there. It must be public, so that it can be downloaded
-  without a login.
+* The container image is tagged with the version, and with `latest`. Pre-releases are only tagged
+  with `latest` until the first full release. If you abandon a release whose image was already
+  pushed, delete this version under *Packages*. The image has its own visibility setting there. It
+  must be public, so that it can be downloaded without a login.
 * To test the whole process, use a version such as `v1.2.3-rc.1`, and select *Set as a
   pre-release*.
 

@@ -28,7 +28,7 @@ at the first start.
 
 | Source | Command or name |
 |---|---|
-| Registry | `ghcr.io/routedbits/axion:latest` is the latest release, without pre-releases. Docker uses its local copy until you run `docker pull`. To use a fixed version, specify it: `ghcr.io/routedbits/axion:1.2.3` |
+| Registry | `ghcr.io/routedbits/axion:latest` is the latest release, or the latest pre-release until the first release is available. Docker uses its local copy until you run `docker pull`. To use a fixed version, specify it: `ghcr.io/routedbits/axion:1.2.3` |
 | File of a release | `docker load < axion-1.2.3-container.tar.gz`, for machines without access to the registry. The image is then named `axion:1.2.3` |
 | Source code | `make container` builds `axion:latest` |
 
