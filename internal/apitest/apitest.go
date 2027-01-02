@@ -841,7 +841,7 @@ type Clock struct{ *Machine }
 
 // Status implements api.Clock.
 func (Clock) Status() clock.Status {
-	return clock.Status{Now: time.Now(), Synchronized: true, Offset: 1500 * time.Microsecond, LastSync: time.Now(), Sources: []clock.Source{
+	return clock.Status{Now: time.Now(), Synchronized: true, Configured: true, Offset: 1500 * time.Microsecond, LastSync: time.Now(), Sources: []clock.Source{
 		{Name: "ntp.example.net", Address: "192.0.2.123", Stratum: 2, Offset: 1500 * time.Microsecond, Delay: 12 * time.Millisecond, Selected: true},
 		{Name: "192.0.2.124", Address: "192.0.2.124", Error: "no answer"}}}
 }

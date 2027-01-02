@@ -131,7 +131,7 @@ func TestFollowsServers(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !s.Synchronized || !near(s.Offset, 20*time.Millisecond) || s.Problem != "" || len(s.Sources) != 3 || !s.Sources[0].Selected || s.Sources[1].Selected || s.Sources[0].Stratum != 2 {
+	if !s.Synchronized || !s.Configured || !near(s.Offset, 20*time.Millisecond) || s.Problem != "" || len(s.Sources) != 3 || !s.Sources[0].Selected || s.Sources[1].Selected || s.Sources[0].Stratum != 2 {
 		t.Fatalf("status %+v", s)
 	}
 	w.mu.Lock()
@@ -140,7 +140,7 @@ func TestFollowsServers(t *testing.T) {
 	}
 	w.mu.Unlock()
 	c.Configure(nil, "")
-	if s := c.Status(); s.Synchronized || s.Problem == "" {
+	if s := c.Status(); s.Synchronized || s.Configured || s.Problem == "" {
 		t.Errorf("without servers: %+v", s)
 	}
 }

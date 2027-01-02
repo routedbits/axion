@@ -23,6 +23,7 @@ func TestHelp(t *testing.T) {
 		"help configuration system name-server 192.0.2.1":                  {"Several values can be given"},
 		"help configuration system login user class":                       {"It must be set."},
 		"help search rpki invalid":                                         {"help bgp"},
+		"help grafana":                                                     {"Picture: All routers", "AxionBgpSessionDown"},
 		"help search xyzzy":                                                {"Nothing about"},
 	} {
 		r.contains(r.run(line), want...)

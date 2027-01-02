@@ -233,6 +233,9 @@ func (s Sources) maintenance(_ context.Context, m *metrics.Set) error {
 
 func (s Sources) clock(_ context.Context, m *metrics.Set) error {
 	st := s.Clock.Status()
+	if !st.Configured {
+		return nil // there is nothing that it could follow
+	}
 	m.Add("axion_clock_synchronized", metrics.Gauge, "Whether the clock follows NTP servers", boolean(st.Synchronized))
 	m.Add("axion_clock_offset_seconds", metrics.Gauge, "Difference to the NTP servers at the last measurement", st.Offset.Seconds())
 	return nil

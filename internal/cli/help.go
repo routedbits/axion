@@ -317,6 +317,10 @@ func (s *Shell) markdown(text string) {
 		case strings.HasPrefix(l, "* ") || numbered(l):
 			flush()
 			paragraph = l
+		case strings.HasPrefix(l, "!["): // a terminal has no pictures, only what they are about
+			flush()
+			alt, _, _ := strings.Cut(l[2:], "](")
+			paragraph = "Picture: " + alt
 		default:
 			paragraph = strings.TrimSpace(paragraph + " " + trimmed)
 		}

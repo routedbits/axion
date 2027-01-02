@@ -11,6 +11,7 @@ before a change that crosses packages.
 | `go test ./...` | Fast. Tests that need BIRD, nft or a network namespace are skipped |
 | `make test` | Everything but virtual machines, in Docker, with coverage. **Run it before a commit** |
 | `make lint` | golangci-lint |
+| `make alerts-test` | Alert rules in `examples/grafana`, and the queries of the dashboards |
 | `make fuzz` | Random input for all parsers of what strangers send. `FUZZTIME=5m` for longer. Runs every night, see [docs/maintenance.md](docs/maintenance.md#random-input) |
 | `make docs` | Writes `docs/reference`, after a change of the schema or commands |
 | `make image` | ISO, disk and upgrade image in `out/` |
@@ -49,7 +50,7 @@ before a change that crosses packages.
 | `internal/packages` | Lock, audit and inventory of packages, at build time |
 | `internal/daemon` | Connects all of it |
 | `build/` | Images; `build/image/modules-*` lists the kernel modules that ship, `build/bird` has patches for BIRD |
-| `test/` | `e2e` (VMs), `container`, `topology` (several routers), `docs`, and `feed`, a synthetic internet table |
+| `test/` | `e2e` (VMs), `container`, `topology` (several routers), `docs`, `alerts` (rules for Prometheus), and `feed`, a synthetic internet table |
 
 ## Rules
 

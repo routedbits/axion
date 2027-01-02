@@ -1,0 +1,231 @@
+# Alert rules for Prometheus, Mimir and the like: docs/grafana.md says how to use them.
+# The panels "Needs attention" of the dashboards have the same expressions. Change both.
+groups:
+  - name: axion
+    rules:
+      - alert: AxionRouterSilent
+        expr: max by (site, instance) (max_over_time(axion_info[1d])) unless on (site, instance) max by (site, instance) (axion_info)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: Router sends no metrics: {{ $labels.site }}"
+          description: "There were metrics in the last day, and there are none now. The router, its line or the way to this server is down."
+      - alert: AxionBgpSessionDown
+        expr: axion_bgp_session_up == 0 unless on (site, instance, routing_instance, neighbor) axion_maintenance{neighbor!=""} == 1 unless on (site, instance) axion_maintenance{neighbor=""} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: BGP session is down: {{ $labels.neighbor }} {{ $labels.description }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "Sessions that are in maintenance do not count. On the router: show bgp neighbor {{ $labels.neighbor }}"
+      - alert: AxionBgpSessionFlaps
+        expr: changes(axion_bgp_session_state_change_seconds[30m]) > 4
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: BGP session flaps: {{ $labels.neighbor }} {{ $labels.description }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "The state has changed more than four times in half an hour."
+      - alert: AxionBgpPrefixLimit
+        expr: axion_bgp_routes_accepted / axion_bgp_routes_limit > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Close to the prefix limit: {{ $labels.neighbor }} {{ $labels.description }} {{ $labels.family }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "More than 90 % of the prefix limit are in use."
+      - alert: AxionBgpHeld
+        expr: axion_bgp_held == 1
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: BGP is stopped to save memory"
+          description: "The memory did not suffice, so the router has stopped BGP and RPKI for a while. On the router: show system memory"
+      - alert: AxionRoutingConnectionDown
+        expr: axion_routing_connection_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: No connection to an RPKI cache or BMP collector: {{ $labels.kind }} {{ $labels.name }}"
+          description: "On the router: show rpki, or show bmp"
+      - alert: AxionLinkDown
+        expr: axion_interface_up == 0 and max_over_time(axion_interface_up[1d]) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: Link went down: {{ $labels.interface }}"
+          description: "The interface has passed traffic in the last day. Those that never do, such as free ports, do not count."
+      - alert: AxionLinkFlaps
+        expr: increase(axion_interface_carrier_changes_total[30m]) > 4
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Link flaps: {{ $labels.interface }}"
+          description: "The link has changed more than four times in half an hour."
+      - alert: AxionBundleMemberDown
+        expr: axion_bundle_member_active == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Member of a bundle carries no traffic: {{ $labels.interface }} {{ $labels.bundle }}"
+          description: "The bundle has less capacity."
+      - alert: AxionInterfaceErrors
+        expr: rate(axion_interface_errors_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Damaged packets: {{ $labels.interface }} {{ $labels.direction }}"
+          description: "A cable, a module or a port is probably bad."
+      - alert: AxionInterfaceFull
+        expr: rate(axion_interface_bytes_total[5m]) * 8 / on (site, instance, routing_instance, interface) group_left () max by (site, instance, routing_instance, interface) (axion_interface_speed_bits_per_second) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Link is almost full: {{ $labels.interface }} {{ $labels.direction }}"
+          description: "More than 90 % of the speed of the link are in use."
+      - alert: AxionOpticsLimit
+        expr: axion_pluggable_state > 0 unless on (site, instance, interface) axion_interface_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Optical module beyond its limits: {{ $labels.interface }} {{ $labels.reading }} {{ $labels.lane }}"
+          description: "A reading is beyond a limit of the vendor: 1 is a warning, 2 an alarm. Interfaces that are down do not count. On the router: show interfaces pluggables"
+      - alert: AxionDnsDown
+        expr: axion_dns_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: DNS server does not answer: {{ $labels.server }}"
+          description: "On the router: show dns"
+      - alert: AxionDnsZoneNotLoaded
+        expr: axion_dns_zone_loaded == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Zone is not loaded: {{ $labels.server }} {{ $labels.zone }}"
+          description: "The server does not answer with the newest contents of the zone."
+      - alert: AxionDnsSignaturesExpire
+        expr: axion_dns_signatures_expiry_seconds - time() < 5 * 86400
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: Signatures of a zone expire: {{ $labels.server }} {{ $labels.zone }}"
+          description: "Less than 5 days are left. They should have been renewed after 7 of 14 days."
+      - alert: AxionGatewayDown
+        expr: axion_gateway_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: Gateway does not answer: {{ $labels.address }} {{ $labels.interface }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "On the router: show route checks"
+      - alert: AxionVrrpDown
+        expr: axion_vrrp_state{state="down"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: VRRP group is down: {{ $labels.interface }} {{ $labels.group }} {{ $labels.family }}"
+          description: "This router cannot take over the address of the group. On the router: show vrrp detail"
+      - alert: AxionLoginFailures
+        expr: rate(axion_login_failures_total[10m]) > 0.1
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Many failed logins"
+          description: "Somebody guesses."
+      - alert: AxionDynamicDnsFails
+        expr: axion_dynamic_dns_success == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Name in DNS is not up to date: {{ $labels.name }}"
+          description: "The name may not have the addresses of its interface. On the router: show system dynamic-dns"
+      - alert: AxionBackupFails
+        expr: axion_backup_success == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Backup fails: {{ $labels.backup }}"
+          description: "The configuration, or contents of zones, cannot be pushed to git."
+      - alert: AxionCertificateExpires
+        expr: axion_certificate_expiry_seconds - time() < 7 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Certificate expires soon: {{ $labels.certificate }}"
+          description: "Less than 7 days are left. Certificates of ACME should have been renewed long ago."
+      - alert: AxionCertificateInvalid
+        expr: axion_certificate_valid == 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: No valid certificate: {{ $labels.certificate }}"
+          description: "On the router: show system certificates"
+      - alert: AxionAuthorityExpires
+        expr: axion_certificate_authority_expiry_seconds - time() < 30 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Private authority expires soon: {{ $labels.authority }}"
+          description: "Less than 30 days are left. The router will not trust servers with its certificates then. Install the new one next to it."
+      - alert: AxionServiceUnhealthy
+        expr: axion_service_healthy == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: Service does not work: {{ $labels.service }}"
+          description: "On the router: show system services"
+      - alert: AxionServiceRestarts
+        expr: increase(axion_service_restarts_total[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Service was restarted: {{ $labels.service }}"
+          description: "A service, or a part of the daemon, has failed in the last hour. The daemon itself is not counted, as its counters start again with it."
+      - alert: AxionMemoryLow
+        expr: axion_system_memory_available_bytes / axion_system_memory_total_bytes < 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Little memory is left"
+          description: "Less than 10 % of the memory are available."
+      - alert: AxionClockNotSynchronized
+        expr: axion_clock_synchronized == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Clock does not follow a server"
+          description: "Certificates, DNSSEC and logs need the right time. On the router: show system clock"
+      - alert: AxionMetricsIncomplete
+        expr: axion_collect_success == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Some metrics are missing: {{ $labels.part }}"
+          description: "The router cannot collect this part, so problems there would not be seen."
+      - alert: AxionRouterRestarted
+        expr: axion_system_uptime_seconds < 900
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $labels.instance }}: Router has just started"
+          description: "It started less than 15 minutes ago."

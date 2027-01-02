@@ -89,23 +89,9 @@ telemetry {
 }
 ```
 
-`show metrics` prints all metrics. Useful alerts:
+`show metrics` prints all metrics.
 
-| Expression | Meaning |
-|---|---|
-| `axion_bgp_session_up == 0` | A session is down |
-| `rate(axion_interface_errors_total[5m]) > 0` | Errors on an interface |
-| `axion_pluggable_state > 0` | Light, bias, temperature or voltage of a module is beyond its limits: 1 warning, 2 alarm |
-| `axion_dns_up == 0` | A DNS server does not answer |
-| `axion_dns_signatures_expiry_seconds - time() < 5 * 86400` | Signatures of a zone were not renewed |
-| `axion_gateway_up == 0` | The gateway of a static route does not answer |
-| `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
-| `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
-| `axion_dynamic_dns_success == 0` | A name in DNS may not have the addresses of its interface |
-| `axion_backup_success == 0` | The configuration, or contents of zones, cannot be pushed to git |
-| `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
-| `axion_certificate_authority_expiry_seconds - time() < 86400 * 30` | A private authority expires |
-| `increase(axion_service_restarts_total[1h]) > 0` | A service or a part of the daemon failed |
+[Dashboards for Grafana and rules for alerts](grafana.md) are ready to use.
 
 ## Who uses the bandwidth
 

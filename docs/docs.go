@@ -18,7 +18,7 @@ type Page struct {
 }
 
 // order is that of reading. Pages that are missing here come last.
-var order = []string{"getting-started", "tasks", "interfaces", "addresses", "bridges", "tunnels", "static", "bgp", "policy", "firewall", "qos", "nat", "vrf", "dns", "vrrp", "management", "certificates", "backup", "monitoring", "operations", "api", "containers", "memory", "releases", "maintenance", "architecture"}
+var order = []string{"getting-started", "tasks", "interfaces", "addresses", "bridges", "tunnels", "static", "bgp", "policy", "firewall", "qos", "nat", "vrf", "dns", "vrrp", "management", "certificates", "backup", "monitoring", "grafana", "operations", "api", "containers", "memory", "releases", "maintenance", "architecture"}
 
 // Pages returns the whole manual.
 func Pages() []Page {

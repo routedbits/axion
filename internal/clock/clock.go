@@ -64,7 +64,8 @@ type Source struct {
 type Status struct {
 	Now          time.Time     `json:"now"`
 	Synchronized bool          `json:"synchronized"`
-	Offset       time.Duration `json:"offset_ns"` // at the last measurement
+	Configured   bool          `json:"configured"` // there are servers, and the clock can be set here
+	Offset       time.Duration `json:"offset_ns"`  // at the last measurement
 	LastSync     time.Time     `json:"last_sync,omitzero"`
 	Sources      []Source      `json:"sources"`
 	Problem      string        `json:"problem,omitempty"`
@@ -161,6 +162,7 @@ func (c *Client) Status() Status {
 	s := c.status
 	s.Now, s.Sources = time.Now(), append([]Source{}, s.Sources...)
 	s.Synchronized = !c.synced.IsZero() && time.Since(c.synced) < stale
+	s.Configured = c.Unavailable == "" && len(c.servers) > 0
 	switch {
 	case c.Unavailable != "":
 		s.Problem = c.Unavailable

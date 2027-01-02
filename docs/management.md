@@ -87,7 +87,7 @@ system {
 * A name can stand for several servers, up to four of them are asked.
 * `routing-instance` selects where the servers are reached from.
 * `show system clock` shows the difference, and what is wrong with a server. The
-  metric `axion_clock_synchronized` is made for an alert.
+  metric `axion_clock_synchronized` is made for an alert. It exists if servers are configured.
 * `request system clock set 2026-12-30 14:05:00` sets the clock by hand, in UTC. That
   helps if there is no NTP, or if a clock that is far off keeps a certificate from being
   accepted before NTP answers. With NTP servers, their time counts as soon as they answer.
