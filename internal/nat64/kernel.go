@@ -42,7 +42,9 @@ const (
 const (
 	instruction = 8 // bytes
 	loadNumber  = unix.BPF_LD | unix.BPF_IMM | unix.BPF_DW
-	reasons     = 4 // why packets are dropped: not supported, full, unknown, crowded
+	// Signals are rare, and checking a program takes some milliseconds.
+	loadAttempts = 10
+	reasons      = 4 // why packets are dropped: not supported, full, unknown, crowded
 )
 
 // kernel is the two programs and what they share. They end with the last descriptor and
@@ -150,7 +152,17 @@ func (k *kernel) program(name string, file []byte) (int, error) {
 		_              [80]byte
 	}{kind: unix.BPF_PROG_TYPE_SCHED_CLS, count: uint32(len(code) / instruction), code: unsafe.Pointer(&code[0]), license: unsafe.Pointer(&license[0])}
 	copy(a.name[:15], name)
-	fd, err := bpf(unix.BPF_PROG_LOAD, unsafe.Pointer(&a), unsafe.Sizeof(a))
+	try := func() (fd int, err error) {
+		// While it checks a program, the kernel gives up if there is a signal for the thread, and
+		// the Go runtime sends some to its own threads. So that says nothing about the program.
+		for range loadAttempts {
+			if fd, err = bpf(unix.BPF_PROG_LOAD, unsafe.Pointer(&a), unsafe.Sizeof(a)); !errors.Is(err, unix.EAGAIN) {
+				break
+			}
+		}
+		return fd, err
+	}
+	fd, err := try()
 	if err == nil {
 		return fd, nil
 	}
@@ -160,7 +172,9 @@ func (k *kernel) program(name string, file []byte) (int, error) {
 	// Once more, to learn why.
 	log := make([]byte, 1<<20)
 	a.level, a.size, a.log = 1, uint32(len(log)), unsafe.Pointer(&log[0])
-	_, _ = bpf(unix.BPF_PROG_LOAD, unsafe.Pointer(&a), unsafe.Sizeof(a))
+	if fd, err := try(); err == nil {
+		return fd, nil // whatever it was, it is over
+	}
 	lines := strings.Split(strings.TrimSpace(unix.ByteSliceToString(log)), "\n")
 	return -1, fmt.Errorf("the kernel refuses to translate: %w: %s", err, strings.Join(lines[max(0, len(lines)-25):], "; "))
 }
