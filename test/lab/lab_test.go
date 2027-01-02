@@ -6,6 +6,8 @@ package lab
 
 import (
 	"cmp"
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,43 +51,69 @@ func (p page) block(section string, n int) string {
 	return ""
 }
 
-// shell runs commands on the host. There is no terminal: a login ends at once.
+// Far more than any command needs. A deployment may download an image.
+const (
+	patience       = time.Minute
+	deployPatience = 4 * time.Minute
+)
+
+// run executes a program that gets no input, or the given one. Nothing waits without an end.
+func run(limit time.Duration, dir, input, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	c := exec.CommandContext(ctx, name, args...)
+	c.Dir = dir
+	if input != "" {
+		c.Stdin = strings.NewReader(input)
+	}
+	c.WaitDelay = time.Second // what it has started may live on, and keep the output open
+	out, err := c.CombinedOutput()
+	if ctx.Err() != nil {
+		err = fmt.Errorf("no end within %v", limit)
+	}
+	return string(out), err
+}
+
+// shell runs commands on the host. There is no terminal and no input, so a login ends at once.
 func (p page) shell(commands string) string {
 	p.t.Helper()
+	limit := patience
+	if strings.Contains(commands, "containerlab deploy") {
+		limit = deployPatience
+	}
 	commands = strings.ReplaceAll(commands, "sudo containerlab", "sudo AXION_IMAGE="+image+" containerlab")
-	commands = strings.ReplaceAll(commands, "docker exec -it", "docker exec -i")
-	c := exec.Command("bash", "-euo", "pipefail", "-c", commands)
-	c.Dir = p.dir
-	out, err := c.CombinedOutput()
+	// Without "-i" as well: if the input is empty, Docker sometimes does not tell the program in
+	// the container that it has ended, and that waits forever.
+	commands = strings.ReplaceAll(commands, "docker exec -it", "docker exec")
+	out, err := run(limit, p.dir, "", "bash", "-euo", "pipefail", "-c", commands)
 	if err != nil {
 		p.t.Fatalf("%s: %v\n%s", commands, err, out)
 	}
-	return string(out)
+	return out
 }
 
 // router types commands into the command line of a router.
 func (p page) router(name, commands string) string {
 	p.t.Helper()
-	c := exec.Command("docker", "exec", "-i", "clab-"+name, "axion")
-	c.Stdin = strings.NewReader(commands)
-	out, err := c.CombinedOutput()
-	if err != nil || strings.Contains(string(out), "error:") {
+	// The last one ends it even if the end of the input gets lost, see above.
+	out, err := run(patience, "", commands+"\nexit\n", "docker", "exec", "-i", "clab-"+name, "axion")
+	if err != nil || strings.Contains(out, "error:") {
 		p.t.Fatalf("%s: %s: %v\n%s", name, commands, err, out)
 	}
-	return string(out)
+	return out
 }
 
 // shows waits until a command of a router prints a text a number of times.
 func (p page) shows(name, command, want string, times int) {
 	p.t.Helper()
-	out := ""
+	out, err := "", error(nil)
 	for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
-		b, _ := exec.Command("docker", "exec", "clab-"+name, "axion", command).CombinedOutput()
-		if out = string(b); strings.Count(out, want) >= times {
+		out, err = run(patience, "", "", "docker", "exec", "clab-"+name, "axion", command)
+		if strings.Count(out, want) >= times {
 			return
 		}
 	}
-	p.t.Fatalf("%s: %s does not show %q %d times:\n%s", name, command, want, times, out)
+	p.t.Fatalf("%s: %s does not show %q %d times: %v\n%s", name, command, want, times, err, out)
 }
 
 // TestPage follows the page from the download to the removal of the labs.
@@ -106,9 +134,9 @@ func TestPage(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		if t.Failed() {
-			for _, r := range []string{"axion-r1", "axion-r2", "frr-edge1", "frr-provider"} {
-				b, _ := exec.Command("docker", "logs", "--tail", "50", "clab-"+r).CombinedOutput()
-				t.Logf("%s:\n%s", r, b)
+			for _, r := range []string{"axion-r1", "axion-r2", "axion-r3", "frr-edge1", "frr-provider"} {
+				out, err := run(patience, "", "", "bash", "-c", "docker top clab-"+r+"; docker logs --tail 50 clab-"+r)
+				t.Logf("%s: %v\n%s", r, err, out)
 			}
 		}
 		p.shell(p.block("Restart and remove a lab", 0))
@@ -132,17 +160,22 @@ func TestPage(t *testing.T) {
 
 	// Starts the ping of the page, and returns what it has printed in the end.
 	ping := func() (stop func() string, done chan struct{}) {
-		command := strings.TrimSpace(p.block("3. Disconnect a link", 0))
-		var out strings.Builder
-		c := exec.Command("docker", "exec", "clab-axion-r1", "axion", command+" count 100")
-		c.Stdout, c.Stderr = &out, &out
-		if err := c.Start(); err != nil {
-			t.Fatal(err)
-		}
+		command := strings.TrimSpace(p.block("3. Disconnect a link", 0)) + " count 100"
+		var out string
+		var err error
 		done = make(chan struct{})
-		go func() { _ = c.Wait(); close(done) }()
+		go func() {
+			defer close(done)
+			out, err = run(patience, "", "", "docker", "exec", "clab-axion-r1", "axion", command)
+		}()
 		time.Sleep(2 * time.Second)
-		return func() string { <-done; return out.String() }, done
+		return func() string {
+			<-done
+			if err != nil {
+				t.Errorf("%s: %v", command, err)
+			}
+			return out
+		}, done
 	}
 	disconnect := p.block("3. Disconnect a link", 1)
 	stop, _ := ping()
