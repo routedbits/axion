@@ -34,7 +34,7 @@ func speedTest(s *Shell, ctx context.Context, args []string) error {
 		return errors.New("usage: request speed-test <host> [<option> [<value>]]")
 	}
 	r := api.SpeedTestRequest{
-		Target: target[0], Family: v["family"], Source: v["source"], Instance: v["vrf"],
+		Target: target[0], Family: v["family"], Source: v["source"], Instance: v["instance"],
 		Reverse: v["reverse"] != "", Bidirectional: v["bidirectional"] != "", UDP: v["udp"] != "",
 	}
 	var errs [4]error

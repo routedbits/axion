@@ -60,12 +60,17 @@ long descriptions are shortened and less important columns are left out:
 
 ```
 admin@edge1> show bgp
-Neighbor        AS  State        For   Family  Received  Active  Description
-192.0.2.2    65001  Established  1d3h  inet         120     118  Transit A
-                                       inet6         40      40
-2001:db8::3  65002  Active       3m0s                            Peering B
-2001:db8::3: last error: Connection refused
+Neighbor        AS  State        For   Description
+192.0.2.2    65001  Established  1d3h  Transit A, circuit 4711-ABC
+192.0.2.6    65003  Disabled     2h    Exchange, route server 2
+2001:db8::3  65002  Active       3m    Peering B
 ```
+
+`show bgp`, `show interfaces`, `show route` and `show vrrp` have one line for each entry, so that `| match`
+finds all of it. Addresses, names, AS numbers and states are never cut: if they do not
+fit, the line is longer than the terminal. `-` is what is unknown or does not apply. The
+instance has a column if an entry is not in the default one. Errors and everything else are
+in `show bgp neighbor 2001:db8::3` and `show interfaces eth0`.
 
 A wider terminal, `| display json` and `| match` have everything, and so do commands without
 a terminal.

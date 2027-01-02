@@ -160,7 +160,7 @@ func TestWidth(t *testing.T) {
 			t.Logf("%s\n%s", line, got)
 		}
 		for _, l := range strings.Split(got, "\n") {
-			if width(l) > 80 {
+			if width(l) > 80 && (width(l) > 98 || !strings.Contains(l, longAddress+"/128  BGP       "+longAddress)) { // two addresses are never cut
 				t.Errorf("%s: %d columns: %s", line, width(l), l)
 			}
 		}
@@ -168,7 +168,7 @@ func TestWidth(t *testing.T) {
 			t.Errorf("%s: something is missing on a wide terminal:\n%s", line, wide)
 		}
 	}
-	for line, last := range map[string]string{"show route": "  Age  ", "show bgp": "  Updates out  ", "show interfaces": "  Changed  ", "monitor interfaces": "  pps out  ", "show dhcp": "  Server  "} {
+	for line, last := range map[string]string{"show route": "  Age  ", "show bgp": "  IPv6  ", "show interfaces": "  MTU\n", "monitor interfaces": "  pps out  ", "show dhcp": "  Server  "} {
 		if !strings.Contains(run(400, line), last) || strings.Contains(run(80, line), last) {
 			t.Errorf("%s: column %q must be there if there is room, and only then", line, last)
 		}
@@ -179,7 +179,7 @@ func TestWidth(t *testing.T) {
 		}
 	}
 	// Each line behind a match says what it is about.
-	for line, want := range map[string]string{"show route | match fe80::1": longAddress + "/128", "show bgp | match inet6": longAddress, "show nat translations | match tcp": " as ["} {
+	for line, want := range map[string]string{"show route | match fe80::1": longAddress + "/128", "show nat translations | match tcp": " as ["} {
 		if got := run(80, line); !strings.Contains(got, want) {
 			t.Errorf("%s: no %s in:\n%s", line, want, got)
 		}
@@ -193,8 +193,9 @@ func TestHop(t *testing.T) {
 	for text, want := range map[string][2]string{
 		"192.0.2.1 on eth0":          {"192.0.2.1", "eth0"},
 		"192.0.2.1 on eth0 weight 2": {"192.0.2.1 weight 2", "eth0"},
+		"192.0.2.1 on eth0 weight 1": {"192.0.2.1", "eth0"},
 		"fe80::1 on eth0 onlink":     {"fe80::1%eth0 onlink", "eth0"},
-		"dev wg0":                    {"on wg0", "wg0"},
+		"dev wg0":                    {"direct", "wg0"},
 		"blackhole":                  {"blackhole", ""},
 	} {
 		if gateway, device := hop(text); gateway != want[0] || device != want[1] {

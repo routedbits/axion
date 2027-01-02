@@ -20,10 +20,10 @@ func TestRPKIColumn(t *testing.T) {
 		return strings.Split(strings.TrimSpace(b.String()), "\n")
 	}
 	with := list("valid", "invalid", "")
-	if len(with) != 4 || !strings.Contains(with[0], "RPKI     AS path") || !strings.Contains(with[1], "valid    65001 IGP") || !strings.Contains(with[2], "invalid  65001 IGP") || !strings.HasSuffix(with[3], " 65001 IGP") {
+	if len(with) != 4 || !strings.Contains(with[0], "RPKI     AS path") || !strings.Contains(with[1], "valid    65001") || !strings.Contains(with[2], "invalid  65001") || !strings.HasSuffix(with[3], " 65001") {
 		t.Errorf("%s", strings.Join(with, "\n"))
 	}
-	if without := list("", ""); len(without) != 3 || strings.Contains(without[0], "RPKI") || !strings.HasSuffix(without[1], " 65001 IGP") {
+	if without := list("", ""); len(without) != 3 || strings.Contains(without[0], "RPKI") || !strings.HasSuffix(without[1], " 65001") {
 		t.Errorf("%s", strings.Join(without, "\n"))
 	}
 }

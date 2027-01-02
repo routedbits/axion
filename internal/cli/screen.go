@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/routedbits/axion/internal/client"
@@ -39,15 +40,43 @@ func width(text string) int {
 	for {
 		i := strings.IndexByte(text, 0x1b)
 		if i < 0 {
-			return n + utf8.RuneCountInString(text)
+			return n + characters(text)
 		}
-		n += utf8.RuneCountInString(text[:i])
+		n += characters(text[:i])
 		end := strings.IndexByte(text[i:], 'm')
 		if end < 0 {
 			return n
 		}
 		text = text[i+end+1:]
 	}
+}
+
+func characters(text string) (n int) {
+	for _, r := range text {
+		n += columnsOf(r)
+	}
+	return n
+}
+
+// wideBlocks are the main blocks of characters that take two columns: those of East Asia, and
+// pictures.
+var wideBlocks = [][2]rune{{0x1100, 0x115f}, {0x2e80, 0x303e}, {0x3041, 0xa4cf}, {0xa960, 0xa97f}, {0xac00, 0xd7a3}, {0xf900, 0xfaff}, {0xfe30, 0xfe6f},
+	{0xff00, 0xff60}, {0xffe0, 0xffe6}, {0x1f300, 0x1f64f}, {0x1f680, 0x1f6ff}, {0x1f900, 0x1f9ff}, {0x20000, 0x3fffd}}
+
+// columnsOf returns how many columns a terminal needs for a character.
+func columnsOf(r rune) int {
+	switch {
+	case r < 0x300:
+		return 1
+	case unicode.In(r, unicode.Mn, unicode.Me), r >= 0x200b && r <= 0x200f: // they go with the one before
+		return 0
+	}
+	for _, block := range wideBlocks {
+		if r >= block[0] && r <= block[1] {
+			return 2
+		}
+	}
+	return 1
 }
 
 // clip cuts a line to a number of columns and keeps its colors.
@@ -59,20 +88,24 @@ func window(line string, first, columns int) string {
 		return line
 	}
 	var b strings.Builder
-	n, escape := -first, false
+	n, escape, full := -first, false, columns <= 0
 	for _, r := range line {
+		w := columnsOf(r)
 		switch {
 		case r == 0x1b:
 			escape = true
 		case escape:
 			escape = r != 'm'
 		case n < 0:
-			n++
+			if n += w; n > 0 { // half of a wide one
+				b.WriteByte(' ')
+			}
 			continue
-		case n == columns:
+		case full || n+w > columns:
+			full = true
 			continue
 		default:
-			n++
+			n += w
 		}
 		b.WriteRune(r)
 	}

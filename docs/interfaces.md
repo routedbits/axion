@@ -228,7 +228,7 @@ sends nothing.
 ## State
 
 ```
-show interfaces                  all: rates, errors and drops (in/out), description
+show interfaces                  all: state, description, rates, errors and drops
 show interfaces addresses        one line for each address
 show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed

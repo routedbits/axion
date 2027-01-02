@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 // pluggables are SFP modules and the like, with light or without.
@@ -94,29 +96,36 @@ func addresses(l netif.Link) string {
 	return strings.Join(out, " ")
 }
 
-// interfaceTable prints errors and drops like the rates: input first.
+// interfaceFields are the columns of the list of interfaces.
+var interfaceFields = []field{
+	{name: "Interface"}, {name: "Instance", usual: vrf.Default}, {name: "State"}, description, lasting,
+	{name: "Input", right: true, rank: 5}, {name: "Output", right: true, rank: 5}, {name: "Errors", right: true, rank: 4}, {name: "Drops", right: true, rank: 4},
+	{name: "Speed", right: true, rank: 6}, {name: "MTU", right: true, rank: 7},
+}
+
+// interfaceTable has the errors and drops of both directions in one number.
 func (s *Shell) interfaceTable(l []api.Interface) {
-	s.table(func(row func(...any)) {
-		row("Interface", "Link", optional(4, "Speed"), optional(5, "MTU"), "Input", "Output", "Errors", "Drops", optional(3, "Instance"), optional(6, "Changed"), freeText(2, "Description"))
-		for _, i := range l {
-			speed, in, out := "-", "-", "-"
-			if h := i.Hardware; h != nil && h.Speed > 0 {
-				speed = speedName(h.Speed) + "/" + h.Duplex
-			}
-			if r := i.Rates; r != nil {
-				in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
-			}
-			link, changed := upDown(i.Carrier), "-"
-			if !i.Up {
-				link = "disabled"
-			}
-			if !i.LastChange.IsZero() {
-				changed = duration(time.Since(i.LastChange)) + " ago"
-			}
-			both := func(in, out uint64) amounts { return amounts(fmt.Sprintf("%d/%d", in, out)) }
-			row(i.Name, link, speed, i.MTU, in, out, both(i.RxErrors, i.TxErrors), both(i.RxDropped, i.TxDropped), cmp.Or(i.Instance, "default"), changed, i.Description)
+	rows := make([][]string, len(l))
+	for n, i := range l {
+		state, since, in, out, speed := upDown(i.Carrier), none, none, none, none
+		if !i.Up {
+			state = "disabled" // since when is not known, only when the link was lost
+		} else if !i.LastChange.IsZero() {
+			since = duration(time.Since(i.LastChange))
 		}
-	})
+		if r := i.Rates; r != nil {
+			in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
+		}
+		if h := i.Hardware; h != nil && h.Speed > 0 {
+			speed = speedName(h.Speed)
+			if h.Duplex == "half" {
+				speed += " half"
+			}
+		}
+		rows[n] = []string{i.Name, cmp.Or(i.Instance, vrf.Default), state, cmp.Or(i.Description, none), since, in, out,
+			count(i.RxErrors + i.TxErrors), count(i.RxDropped + i.TxDropped), speed, strconv.Itoa(i.MTU)}
+	}
+	s.list(interfaceFields, rows)
 }
 
 // showAddresses has a line per address, so that many of them stay readable.
@@ -168,6 +177,9 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 	s.table(func(row func(...any)) {
 		if i.Description != "" {
 			row("  Description:", i.Description)
+		}
+		if i.Instance != "" {
+			row("  Instance:", i.Instance)
 		}
 		row("  Type:", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
 		if b := i.Bundled; b != nil {
@@ -289,13 +301,14 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 			row("    Packets", si(r.RxPackets, "pps"), si(r.TxPackets, "pps"))
 		}
 		row("  Total", "Input", "Output")
-		row("    Bytes", i.RxBytes, i.TxBytes)
-		row("    Packets", i.RxPackets, i.TxPackets)
-		row("    Errors", i.RxErrors, i.TxErrors)
-		row("    Drops", i.RxDropped, i.TxDropped)
+		both := func(name string, in, out uint64) { row("    "+name, amounts(count(in)), amounts(count(out))) }
+		both("Bytes", i.RxBytes, i.TxBytes)
+		both("Packets", i.RxPackets, i.TxPackets)
+		both("Errors", i.RxErrors, i.TxErrors)
+		both("Drops", i.RxDropped, i.TxDropped)
 	})
-	s.paragraph(fmt.Sprintf("  Input errors: crc %d, frame %d, length %d, overrun %d; multicast %d", i.RxCRC, i.RxFrame, i.RxLength, i.RxOverrun, i.Multicast))
-	s.paragraph(fmt.Sprintf("  Output errors: carrier %d, aborted %d, overrun %d; collisions %d", i.TxCarrier, i.TxAborted, i.TxOverrun, i.Collisions))
+	s.paragraph(fmt.Sprintf("  Input errors: crc %s, frame %s, length %s, overrun %s; multicast %s", count(i.RxCRC), count(i.RxFrame), count(i.RxLength), count(i.RxOverrun), count(i.Multicast)))
+	s.paragraph(fmt.Sprintf("  Output errors: carrier %s, aborted %s, overrun %s; collisions %s", count(i.TxCarrier), count(i.TxAborted), count(i.TxOverrun), count(i.Collisions)))
 }
 
 // bandwidth writes bits per second as in the configuration.

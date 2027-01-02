@@ -75,7 +75,7 @@ func TestIdentityIsComplete(t *testing.T) {
 			"show vrrp":                        {"192.0.2.1", "192.0.2.2"},
 			"monitor bgp":                      {"Instance", "CUSTOMER-AB", "default"},
 			"monitor":                          {"CUSTOMER-AB  4200000001", "BGP " + longAddress + " in CUSTOMER-AB (AS"},
-			"show bgp":                         {longAddress + " in CUSTOMER-AB: last error"},
+			"show bgp":                         {longAddress + " CUSTOMER-AB", longAddress + " default"},
 			"show maintenance":                 {"CUSTOMER-AB", established},
 		} {
 			got := run(line)

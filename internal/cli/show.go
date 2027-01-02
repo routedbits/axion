@@ -43,14 +43,24 @@ func duration(d time.Duration) string {
 	s := int(max(d, 0).Seconds())
 	switch {
 	case s >= 86400:
-		return fmt.Sprintf("%dd%dh", s/86400, s%86400/3600)
+		return units(s/86400, "d", s%86400/3600, "h")
 	case s >= 3600:
-		return fmt.Sprintf("%dh%dm", s/3600, s%3600/60)
+		return units(s/3600, "h", s%3600/60, "m")
 	case s >= 60:
-		return fmt.Sprintf("%dm%ds", s/60, s%60)
+		return units(s/60, "m", s%60, "s")
 	}
 	return fmt.Sprintf("%ds", s)
 }
+
+func units(n int, unit string, more int, smaller string) string {
+	if more == 0 {
+		return fmt.Sprintf("%d%s", n, unit)
+	}
+	return fmt.Sprintf("%d%s%d%s", n, unit, more, smaller)
+}
+
+// utc writes a point in time, whatever the time zone of the router or its user.
+func utc(t time.Time) string { return t.UTC().Format(time.DateTime) + " UTC" }
 
 // count writes a large number with separators.
 func count(n uint64) string {
@@ -64,16 +74,20 @@ func count(n uint64) string {
 func mebibytes(n int64) string { return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20)) }
 
 func (s *Shell) state(b *bird.Session) string {
-	switch b.State {
-	case established:
-		return s.paint(green, "Established")
-	case "Passive":
+	switch {
+	case b.Disabled:
+		return s.paint(dim, "Disabled")
+	case b.State == established:
+		return s.paint(green, b.State)
+	case b.State == "Passive":
 		return s.paint(cyan, b.State)
-	case "Down":
-		return s.paint(dim, b.State)
 	}
 	return s.paint(red, b.State)
 }
+
+// rests tells whether it is fine that a session is not up: it waits for others, or somebody
+// has switched it off.
+func rests(b *bird.Session) bool { return b.State == "Passive" || b.Disabled }
 
 func (s *Shell) sessions(ctx context.Context) ([]*bird.Session, error) {
 	return client.Get[[]*bird.Session](ctx, s.Client, "/v1/bgp/sessions", nil)
@@ -128,7 +142,7 @@ func showBGPSummary(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	x := bgpSummary{Memory: tables.Memory, Tables: []*bird.Table{}, Neighbors: []*bird.Session{}}
-	instance, limited := o["vrf"]
+	instance, limited := o["instance"]
 	for _, t := range tables.Tables {
 		if !limited || t.Instance == instance {
 			x.Tables = append(x.Tables, t)
@@ -215,7 +229,7 @@ func (s *Shell) bgp(ctx context.Context, o map[string]string, neighbor []string,
 	}
 	l := []*bird.Session{}
 	for _, b := range all {
-		if _, limited := o["vrf"]; (!limited || b.Instance == o["vrf"]) && (len(neighbor) == 0 || sameAddress(b.Neighbor, neighbor[0])) {
+		if _, limited := o["instance"]; (!limited || b.Instance == o["instance"]) && (len(neighbor) == 0 || sameAddress(b.Neighbor, neighbor[0])) {
 			l = append(l, b)
 		}
 	}
@@ -230,13 +244,15 @@ func sameAddress(neighbor, address string) bool {
 	return neighbor == address || err == nil && bird.SameNeighbor(neighbor, a)
 }
 
+// bgpFields are the columns of lists of sessions.
+var bgpFields = []field{
+	{name: "Neighbor"}, {name: "Instance", usual: vrf.Default}, {name: "AS", right: true}, {name: "State"}, lasting,
+	{name: "IPv4", right: true, rank: 4}, {name: "IPv6", right: true, rank: 4},
+	description,
+}
+
 func instances(l []*bird.Session) bool {
-	for _, b := range l {
-		if b.Instance != "" {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(l, func(b *bird.Session) bool { return b.Instance != "" })
 }
 
 // neighborName is for text, where the instance has no column.
@@ -247,37 +263,37 @@ func neighborName(b *bird.Session) string {
 	return b.Neighbor + " in " + b.Instance
 }
 
+// bgpTable counts the routes that the import policy has accepted: BIRD only knows how many
+// were sent if the rejected ones are kept.
 func (s *Shell) bgpTable(l []*bird.Session) {
-	withInstance := instances(l)
-	s.table(func(row func(...any)) {
-		line := func(neighbor, instance any, cells ...any) {
-			if withInstance {
-				cells = append([]any{instance}, cells...)
-			}
-			row(append([]any{neighbor}, cells...)...)
-		}
-		line("Neighbor", "Instance", "AS", "State", optional(2, "For"), "Family", "Received", "Active", optional(4, "Advertised"),
-			optional(5, "Updates in"), optional(6, "Updates out"), freeText(3, "Description"))
-		for _, b := range l {
-			head := []any{b.PeerAS, s.state(b), age(b.Since)}
-			if len(b.Families) == 0 {
-				line(b.Neighbor, cmp.Or(b.Instance, vrf.Default), append(head, "", "", "", "", "", "", b.Description)...)
-			}
-			for i, f := range b.Families {
-				numbers := []any{f.Name, f.Imported + f.Filtered, f.Active, f.Exported, f.UpdatesReceived + f.WithdrawsReceived, f.UpdatesSent + f.WithdrawsSent}
-				if i > 0 && s.columns() > 0 { // programs and "| match" look at single lines
-					line("", "", append([]any{"", "", ""}, numbers...)...)
-					continue
-				}
-				line(b.Neighbor, cmp.Or(b.Instance, vrf.Default), append(append(slices.Clone(head), numbers...), b.Description)...)
-			}
-		}
+	l = slices.SortedStableFunc(slices.Values(l), func(a, b *bird.Session) int {
+		return cmp.Or(compareNeighbors(a.Neighbor, b.Neighbor), cmp.Compare(a.Instance, b.Instance))
 	})
-	for _, b := range l {
-		if b.LastError != "" && b.State != established {
-			s.paragraph(fmt.Sprintf("%s: last error: %s", neighborName(b), s.paint(yellow, b.LastError)))
+	rows := make([][]string, len(l))
+	for i, b := range l {
+		as, accepted := none, map[string]string{}
+		if b.PeerAS != 0 { // one that waits for any neighbor
+			as = strconv.FormatUint(uint64(b.PeerAS), 10)
 		}
+		for _, f := range b.Families {
+			if b.State == established || f.Imported > 0 { // graceful restart keeps them for a while
+				accepted[f.Name] = count(f.Imported)
+			}
+		}
+		rows[i] = []string{b.Neighbor, cmp.Or(b.Instance, vrf.Default), as, s.state(b), cmp.Or(age(b.Since), none),
+			cmp.Or(accepted[bird.Inet], none), cmp.Or(accepted[bird.Inet6], none), cmp.Or(b.Description, none)}
 	}
+	s.list(bgpFields, rows)
+}
+
+// compareNeighbors orders addresses, and the ranges of neighbors that are not known yet.
+func compareNeighbors(a, b string) int {
+	address := func(s string) netip.Addr {
+		s, _, _ = strings.Cut(s, "/")
+		a, _ := netip.ParseAddr(s)
+		return a
+	}
+	return cmp.Or(address(a).Compare(address(b)), cmp.Compare(a, b))
 }
 
 func (s *Shell) bgpDetail(b *bird.Session, all bool) {
@@ -289,7 +305,7 @@ func (s *Shell) bgpDetail(b *bird.Session, all bool) {
 	if all {
 		since := b.Since
 		if t, err := time.Parse(time.RFC3339, since); err == nil {
-			since = t.Local().Format(time.DateTime)
+			since = utc(t)
 		}
 		facts = append(facts, [][2]string{{"Send hold timer", b.SendHoldTimer}, {"Next attempt", b.ConnectDelay}, {"Waiting to be sent", b.Pending},
 			{"In this state since", since}, {"Also", strings.Join(b.Other, "; ")}}...)
@@ -308,7 +324,8 @@ func (s *Shell) bgpDetail(b *bird.Session, all bool) {
 			if f.Limit > 0 {
 				limit = count(f.Limit)
 			}
-			row("  "+f.Name, f.Imported, f.Filtered, f.Active, f.Exported, limit, f.UpdatesReceived, f.WithdrawsReceived, f.UpdatesSent, f.WithdrawsSent)
+			n := func(n uint64) amounts { return amounts(count(n)) }
+			row("  "+f.Name, n(f.Imported), n(f.Filtered), n(f.Active), n(f.Exported), amounts(limit), n(f.UpdatesReceived), n(f.WithdrawsReceived), n(f.UpdatesSent), n(f.WithdrawsSent))
 		}
 	})
 	if !all {
@@ -370,14 +387,15 @@ func (s *Shell) familyDetail(f *bird.Family) {
 		preference = strconv.FormatUint(f.Preference, 10)
 	}
 	s.facts([][2]string{{"State", f.State}, {"Import", f.ImportState}, {"Export", f.ExportState}, {"Announced next hop", f.NextHop},
-		{"Preference", preference}, {"Limits", strings.Join(limits, "; ")}, {"Prefixes to be sent", strconv.FormatUint(f.Pending, 10)}})
+		{"Preference", preference}, {"Limits", strings.Join(limits, "; ")}, {"Prefixes to be sent", count(f.Pending)}})
 	if len(f.Changes) == 0 {
 		return
 	}
 	s.table(func(row func(...any)) {
 		row("  Changes", "Received", "Rejected", "Filtered", optional(2, "Ignored"), optional(1, "Over limit"), "Accepted")
 		for _, c := range f.Changes {
-			row("  "+c.Name, c.Received, c.Rejected, c.Filtered, c.Ignored, c.Limited, c.Accepted)
+			n := func(n uint64) amounts { return amounts(count(n)) }
+			row("  "+c.Name, n(c.Received), n(c.Rejected), n(c.Filtered), n(c.Ignored), n(c.Limited), n(c.Accepted))
 		}
 	})
 }
@@ -390,13 +408,13 @@ func clearBGP(s *Shell, ctx context.Context, args []string) error {
 		return err
 	}
 	if len(neighbor) != 1 {
-		return errors.New("usage: clear bgp neighbor <address> [soft] [vrf <instance>]")
+		return errors.New("usage: clear bgp neighbor <address> [soft] [instance <instance>]")
 	}
 	soft := o["soft"] != ""
 	if !soft && !s.Confirm("This interrupts the session. Continue?") {
 		return nil
 	}
-	return s.Client.Do(ctx, "POST", "/v1/bgp/clear", nil, api.ClearRequest{Instance: o["vrf"], Neighbor: neighbor[0], Soft: soft}, nil)
+	return s.Client.Do(ctx, "POST", "/v1/bgp/clear", nil, api.ClearRequest{Instance: o["instance"], Neighbor: neighbor[0], Soft: soft}, nil)
 }
 
 // anyRoute are options for routes of all protocols, behind those for the family.
@@ -437,7 +455,7 @@ func showRoute(view, protocol string, known options) func(*Shell, context.Contex
 			return err
 		}
 		if (view == bird.Advertised || view == bird.Received) && o["neighbor"] == "" {
-			return fmt.Errorf("usage: show route %s [<address|prefix|name>] neighbor <address> [vrf <instance>]", view)
+			return fmt.Errorf("usage: show route %s [<address|prefix|name>] neighbor <address> [instance <instance>]", view)
 		}
 		if o[bird.Inet]+o[bird.Inet6]+o["neighbor"] == "" && len(dest) == 0 {
 			family := map[bool]string{true: bird.Inet6, false: bird.Inet}[strings.Contains(o["after"], ":")]
@@ -452,7 +470,7 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 	if o[bird.Inet] != "" && o[bird.Inet6] != "" {
 		return errors.New("inet and inet6 exclude each other")
 	}
-	q := bird.RouteQuery{View: view, Family: o[bird.Inet] + o[bird.Inet6], Instance: o["vrf"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != "", After: o["after"], Protocol: o["protocol"],
+	q := bird.RouteQuery{View: view, Family: o[bird.Inet] + o[bird.Inet6], Instance: o["instance"], For: strings.Join(dest, ""), Neighbor: o["neighbor"], Active: o["active"] != "", After: o["after"], Protocol: o["protocol"],
 		OrLonger: o["orlonger"] != "", Count: o["count"] != "", OriginAS: o["origin-as"], NeighborAS: o["neighbor-as"], ThroughAS: o["through-as"],
 		ASPath: o["as-path"], PathLength: o["as-path-length"], Community: o["community"], RPKI: o["rpki"]}
 	r, err := s.Client.Routes(ctx, q)
@@ -460,7 +478,7 @@ func (s *Shell) routesOf(ctx context.Context, view string, o map[string]string, 
 		return err
 	}
 	if q.Count && !s.json {
-		s.printf("%d\n", r.Total)
+		s.printf("%s\n", count(uint64(r.Total)))
 		return nil
 	}
 	if view == bird.Filtered && r.Lookup == nil && len(r.Routes) == 0 && q.After == "" && !q.Filters() && !s.json {
@@ -586,8 +604,6 @@ func (s *Shell) routeDetail(r *bird.Route) {
 	})
 }
 
-const rpkiColumn = 8
-
 // validity colors a state of RPKI.
 func (s *Shell) validity(state string) string {
 	switch state {
@@ -599,53 +615,46 @@ func (s *Shell) validity(state string) string {
 	return state
 }
 
+// routeFields are the columns of lists of routes. Without RPKI servers, there is no state.
+var routeFields = []field{
+	{name: "  Prefix"}, {name: "Protocol"}, {name: "Next hop"}, {name: "Interface", rank: 1}, {name: "Age", rank: 2},
+	{name: "RPKI", rank: 4, usual: none}, {name: "AS path", rank: 3, shorten: cutWords, least: map[int]int{5: 30}},
+}
+
+// routes has a line for each next hop of each path.
 func (s *Shell) routes(l []*bird.Route) {
-	validated := slices.ContainsFunc(l, func(r *bird.Route) bool { return r.RPKI != "" })
-	s.table(func(out func(...any)) {
-		row := func(cells ...any) { // without servers, there is no column for RPKI
-			if !validated && len(cells) > rpkiColumn {
-				cells = slices.Delete(cells, rpkiColumn, rpkiColumn+1)
-			}
-			out(cells...)
+	rows := make([][]string, 0, len(l))
+	for _, x := range l {
+		prefix := "  " + x.Prefix
+		if x.Active {
+			prefix = s.paint(green, "*") + " " + x.Prefix
 		}
-		row("  Prefix", "Protocol", optional(5, "Pref"), "Next hop", optional(6, "Interface"), optional(7, "Age"), optional(2, "LocPref"), optional(3, "MED"), optional(4, "RPKI"), "AS path")
-		for _, x := range l {
-			prefix := "  " + x.Prefix
-			if x.Active {
-				prefix = s.paint(green, "*") + " " + x.Prefix
-			}
-			hops := x.NextHops
-			if x.Type != "unicast" || len(hops) == 0 {
-				hops = []string{x.Type}
-			}
-			for i, h := range hops {
-				gateway, device := hop(h)
-				if i > 0 && s.columns() > 0 { // programs and "| match" look at single lines
-					row("", "", "", gateway, device)
-					continue
-				}
-				row(prefix, x.Protocol, x.Preference, gateway, device, age(x.Age), x.LocalPref, x.MED, s.validity(x.RPKI), strings.TrimSpace(x.ASPath+" "+x.Origin))
-			}
+		hops := x.NextHops
+		if x.Type != "unicast" || len(hops) == 0 {
+			hops = []string{x.Type}
 		}
-	})
+		for _, h := range hops {
+			gateway, device := hop(h)
+			rows = append(rows, []string{prefix, x.Protocol, gateway, cmp.Or(device, none), cmp.Or(age(x.Age), none), cmp.Or(s.validity(x.RPKI), none), cmp.Or(x.ASPath, none)})
+		}
+	}
+	s.list(routeFields, rows)
 }
 
 // hop splits a next hop, such as "192.0.2.1 on eth0 weight 2" or "dev wg0", into its
-// address and interface. The first says enough if there is no room for the interface.
+// address and interface. Link-local addresses mean nothing without their interface.
 func hop(text string) (gateway, device string) {
 	rest, direct := strings.CutPrefix(text, "dev ")
 	if direct {
-		gateway = "on"
+		gateway = "direct"
 	} else {
 		gateway, rest, _ = strings.Cut(text, " on ")
 	}
 	device, more, _ := strings.Cut(rest, " ")
-	if direct {
-		gateway += " " + device
-	} else if a, err := netip.ParseAddr(gateway); err == nil && a.Is6() && a.IsLinkLocalUnicast() && a.Zone() == "" && device != "" {
+	if a, err := netip.ParseAddr(gateway); err == nil && a.Is6() && a.IsLinkLocalUnicast() && a.Zone() == "" && device != "" {
 		gateway += "%" + device
 	}
-	if more != "" {
+	if more != "" && more != "weight 1" { // which BIRD adds to all equal paths
 		gateway += " " + more
 	}
 	return gateway, device
@@ -764,13 +773,13 @@ func clearNeighbors(s *Shell, ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	q := netif.NeighborQuery{Interface: o["interface"], Instance: o["vrf"]}
+	q := netif.NeighborQuery{Interface: o["interface"], Instance: o["instance"]}
 	if len(l) > 0 {
 		if q.Address, err = netip.ParseAddr(l[0]); err != nil {
 			return fmt.Errorf("%s is not an address", l[0])
 		}
 	} else if q.Interface == "" {
-		return errors.New("usage: clear neighbors [<address>] [interface <interface>] [vrf <instance>]")
+		return errors.New("usage: clear neighbors [<address>] [interface <interface>] [instance <instance>]")
 	}
 	r, err := client.Post[api.ClearNeighborsResult](ctx, s.Client, "/v1/neighbors/clear", q)
 	if err != nil {

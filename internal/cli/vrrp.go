@@ -9,8 +9,16 @@ import (
 	"time"
 
 	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/vrf"
 	"github.com/routedbits/axion/internal/vrrp"
 )
+
+// vrrpFields are the columns of the list of groups. All addresses stay: they tell what is
+// at stake.
+var vrrpFields = []field{
+	{name: "Interface"}, {name: "Group", right: true}, {name: "Instance", usual: vrf.Default}, {name: "State"}, lasting,
+	{name: "Priority", right: true, rank: 5}, {name: "Active router", rank: 4}, {name: "Addresses"},
+}
 
 func showVRRP(detail bool) func(*Shell, context.Context) error {
 	return func(s *Shell, ctx context.Context) error {
@@ -41,16 +49,15 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 			}
 			since := func(g vrrp.Status) string { return age(g.Since.UTC().Format(time.RFC3339)) }
 			if !detail {
-				s.table(func(row func(...any)) {
-					row("Interface", "Group", "State", "For", optional(2, "Priority"), optional(1, "Active router"), onOneLine("Addresses"))
-					for _, g := range l {
-						addresses := g.Addresses
-						if g.Family == "inet6" && len(addresses) > 1 {
-							addresses = addresses[1:] // the first one is link-local
-						}
-						row(g.Interface, g.Group, state(g), since(g), g.Priority, cmp.Or(g.Router, "-"), join(addresses))
+				rows := make([][]string, len(l))
+				for i, g := range l {
+					addresses := g.Addresses
+					if g.Family == "inet6" && len(addresses) > 1 {
+						addresses = addresses[1:] // the first one is link-local
 					}
-				})
+					rows[i] = []string{g.Interface, strconv.Itoa(g.Group), cmp.Or(g.Instance, vrf.Default), state(g), since(g), strconv.Itoa(g.Priority), cmp.Or(g.Router, none), join(addresses)}
+				}
+				s.list(vrrpFields, rows)
 				return
 			}
 			for i, g := range l {

@@ -540,7 +540,7 @@ routing-options {
 
 ```
 show bgp summary               all sessions, and totals
-show bgp                       all sessions, by address family
+show bgp                       all sessions, and their accepted routes
 show bgp neighbor 192.0.2.1    one of them, with timers and counters
 show bgp neighbor 192.0.2.1 detail
                                also what both sides can do, limits, and what
@@ -552,6 +552,16 @@ show route summary             size of the tables, memory of BIRD
 show route after 10.0.0.0/8    routes behind a prefix
 monitor bgp                    sessions and update rates, live
 ```
+
+`IPv4` and `IPv6` count the routes of a neighbor that the import policy has accepted. Those
+that were rejected or advertised are in `show bgp neighbor 192.0.2.1`.
+
+`Passive` is a session that waits for the neighbor, such as a range of addresses for dynamic
+neighbors. `Disabled` is one that is switched off: by `disable`, for maintenance, or
+[for want of memory](operations.md#when-the-memory-does-not-suffice). `Down` is one
+that the router has stopped because of an error, such as more routes than `prefix-limit`.
+`show bgp neighbor` has the error. In the API and JSON, `state` is `Down` for both, and
+`disabled` tells them apart.
 
 ### Why a route is not the active one
 

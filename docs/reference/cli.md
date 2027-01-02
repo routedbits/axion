@@ -162,14 +162,14 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 
 | Command | Option | Purpose |
 |---|---|---|
-| `show bgp, show bgp summary` | `vrf <instance>` | Routing instance (VRF) |
+| `show bgp, show bgp summary` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `show bgp neighbor` | `detail` | Everything that is known about the session |
-| `show bgp neighbor` | `vrf <instance>` | Routing instance (VRF) |
+| `show bgp neighbor` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `inet` | Only IPv4 |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `inet6` | Only IPv6 |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `detail` | Everything that is known about each route |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `active` | Only routes that are used, the best of each prefix |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `vrf <instance>` | Routing instance (VRF) |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `after <prefix>` | Continue behind this prefix |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `orlonger` | Also the routes inside of the prefix |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `count` | Only the number of routes |
@@ -192,7 +192,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `active` | Only routes that are used, the best of each prefix |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `vrf <instance>` | Routing instance (VRF) |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `after <prefix>` | Continue behind this prefix |
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `orlonger` | Also the routes inside of the prefix |
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `count` | Only the number of routes |
@@ -212,7 +212,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `ping` | `interval <seconds>` | Time between probes |
 | `ping` | `family <family>` | Address family for names |
 | `ping` | `do-not-fragment` | Find out what fits through the path |
-| `ping` | `vrf <instance>` | Routing instance (VRF) |
+| `ping` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `traceroute, mtr` | `count <count>` | Probes per hop |
 | `traceroute, mtr` | `hops <count>` | Largest distance (default: 30) |
 | `traceroute, mtr` | `source <address>` | Address of this router to use |
@@ -220,15 +220,15 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `traceroute, mtr` | `interval <seconds>` | Time between probes |
 | `traceroute, mtr` | `family <family>` | Address family for names |
 | `traceroute, mtr` | `do-not-fragment` | Find out what fits through the path |
-| `traceroute, mtr` | `vrf <instance>` | Routing instance (VRF) |
+| `traceroute, mtr` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `clear bgp neighbor` | `soft` | Keep the session and only exchange the routes again |
-| `clear bgp neighbor` | `vrf <instance>` | Routing instance (VRF) |
+| `clear bgp neighbor` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `request maintenance start` | `minutes <number>` | End by itself after this time |
 | `request maintenance start` | `text <text>` | Reason for the log, and for the neighbors when their sessions are closed |
 | `request maintenance start` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
-| `request maintenance start` | `vrf <instance>` | Routing instance (VRF) |
+| `request maintenance start` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `request maintenance shutdown, request maintenance stop` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
-| `request maintenance shutdown, request maintenance stop` | `vrf <instance>` | Routing instance (VRF) |
+| `request maintenance shutdown, request maintenance stop` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `request speed-test` | `reverse` | The other side sends |
 | `request speed-test` | `bidirectional` | Both sides send at the same time |
 | `request speed-test` | `duration <seconds>` | How long to measure (default: 10) |
@@ -238,7 +238,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request speed-test` | `port <port>` | Port of the server (default: 5201) |
 | `request speed-test` | `source <address>` | Address of this router to use |
 | `request speed-test` | `family <family>` | Address family for names |
-| `request speed-test` | `vrf <instance>` | Routing instance (VRF) |
+| `request speed-test` | `instance <instance>` | Routing instance, or "vrf" for short |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
 | `request system software add` | `stage` | Only install the image, do not boot it at the next start |
 | `load merge <url>, load replace <url>, load set <url>` | `sha256 <checksum>` | Expected checksum of the file; required for http |
