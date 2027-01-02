@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/apitest"
 	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/collector"
+	"github.com/routedbits/axion/internal/features/routing"
+	"github.com/routedbits/axion/internal/memguard"
 )
 
 func text(t *testing.T, s collector.Sources) string {
@@ -27,7 +30,7 @@ func text(t *testing.T, s collector.Sources) string {
 
 func sources(t *testing.T) (collector.Sources, *apitest.Machine) {
 	_, m := apitest.New(t)
-	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, DHCPRelay: apitest.DHCPRelay{}, Maintenance: apitest.Maintenance{M: m}, LLDP: apitest.LLDP{}, VRRP: apitest.VRRP{}, DNS: apitest.DNS{M: m}, SFlow: apitest.SFlow{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Authorities: apitest.Authorities, Backups: apitest.Backups{M: m}, DynamicDNS: apitest.DynamicDNS{}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
+	return collector.Sources{Status: m, Routing: m, Firewall: m, NAT: apitest.NAT{}, Gateways: apitest.Gateways{}, DHCPRelay: apitest.DHCPRelay{}, Maintenance: apitest.Maintenance{M: m}, Places: apitest.Places, LLDP: apitest.LLDP{}, VRRP: apitest.VRRP{}, DNS: apitest.DNS{M: m}, SFlow: apitest.SFlow{}, Platform: m, Health: m, Logs: m.Log, Certificates: m, Authorities: apitest.Authorities, Backups: apitest.Backups{M: m}, DynamicDNS: apitest.DynamicDNS{}, Memory: apitest.Memory{M: m}, Clock: apitest.Clock{}, CPU: apitest.CPU{}, Sources: func() ([]auth.Source, uint64) {
 		return []auth.Source{{Source: "192.0.2.1", Failures: 9, LockedUntil: time.Now()}, {Source: "192.0.2.2", Failures: 1}}, 12
 	}, Log: slog.New(slog.DiscardHandler)}, m
 }
@@ -50,6 +53,10 @@ func TestCollect(t *testing.T) {
 		`axion_pluggable_rx_power_dbm{interface="eth0",lane="1"} -19`,
 		`axion_bgp_session_up{neighbor="192.0.2.3",as="65002",routing_instance="default"} 0`,
 		`axion_bgp_routes_accepted{neighbor="192.0.2.2",as="65001",routing_instance="default",family="inet"} 3`,
+		`axion_bgp_session_state{neighbor="192.0.2.2",as="65001",routing_instance="default"} 6`, `axion_bgp_session_state{neighbor="192.0.2.3",as="65002",routing_instance="default"} 3`,
+		`axion_bgp_session_info{neighbor="192.0.2.2",as="65001",routing_instance="default",group="transit",type="external",interface="eth0"} 1`,
+		`axion_bgp_session_down_info{neighbor="192.0.2.3",as="65002",routing_instance="default",reason="connection_refused"} 1`,
+		`axion_bgp_updates_rejected_total{neighbor="192.0.2.2",as="65001",routing_instance="default",family="inet",reason="policy"} 1`,
 		`axion_routing_connection_up{kind="bmp",name="collector"} 0`,
 		`axion_certificate_valid{certificate="new"} 0`, `axion_certificate_authority_expiry_timestamp_seconds{authority="internal"} `, `axion_certificate_authority_expiry_timestamp_seconds{authority="lab"} `, `axion_backup_success{backup="repo"} 0`, `axion_dynamic_dns_success{name="edge1.example.net"} 1`, `axion_dynamic_dns_success{name="lab.example.net"} 0`, `axion_login_failures_total 12`, `axion_bgp_held 1`, `axion_clock_synchronized 1`, `axion_gateway_up{address="192.0.2.1",routing_instance="default"} 1`, `axion_gateway_up{address="fe80::1",interface="eth1",routing_instance="red"} 0`, `axion_clock_offset_seconds 0.0015`, `axion_memory_stalled_ratio 0.015`, `axion_login_locked_sources 1`, `axion_backup_waiting_commits{backup="repo"} 2`, `axion_certificate_expiry_timestamp_seconds{certificate="web"} `,
 		`axion_routes_destinations{routing_instance="red",family="inet6"} 1`,
@@ -76,6 +83,54 @@ func TestCollect(t *testing.T) {
 	// These say which router it is, and come from the one who sends or collects.
 	if l := regexp.MustCompile(`.*[{,](instance|job)=.*`).FindString(out); l != "" {
 		t.Errorf("a label of Prometheus is taken: %s", l)
+	}
+}
+
+// off has sessions that are down for reasons of this router.
+type off struct{ *apitest.Machine }
+
+func (off) Sessions(context.Context) ([]*bird.Session, error) {
+	return []*bird.Session{
+		{Neighbor: "fe80::1%eth0", PeerAS: 65000, LocalAS: 65000, State: "Down", Disabled: true},
+		{Neighbor: "198.51.100.77", PeerAS: 65001, LocalAS: 65000, State: "Down", Disabled: true},
+		{Neighbor: "203.0.113.1", PeerAS: 65002, LocalAS: 65000, State: "Down", LastError: "Automatic shutdown: Route limit exceeded"},
+		{Neighbor: "203.0.113.0/24", State: "Passive"},
+	}, nil
+}
+
+// calm is a router with enough memory.
+type calm struct{ apitest.Memory }
+
+func (calm) Status() memguard.Status { return memguard.Status{} }
+
+func TestSessionsThatAreOff(t *testing.T) {
+	s, m := sources(t)
+	s.Routing = off{m}
+	s.Places = func() func(*bird.Session) routing.Place {
+		return func(s *bird.Session) routing.Place {
+			return map[string]routing.Place{"fe80::1%eth0": {Group: "peers", Disabled: true}}[s.Neighbor]
+		}
+	}
+	for _, x := range []struct {
+		memory api.Memory
+		want   string
+	}{{s.Memory, "memory"}, {calm{}, "maintenance"}} {
+		s.Memory = x.memory
+		out := text(t, s)
+		for _, want := range []string{
+			`axion_bgp_session_info{neighbor="fe80::1%eth0",as="65000",routing_instance="default",group="peers",type="internal",interface="eth0"} 1`,
+			`axion_bgp_session_info{neighbor="203.0.113.1",as="65002",routing_instance="default",type="external"} 1`,
+			`axion_bgp_session_down_info{neighbor="fe80::1%eth0",as="65000",routing_instance="default",reason="disabled"} 1`,
+			`axion_bgp_session_down_info{neighbor="198.51.100.77",as="65001",routing_instance="default",reason="` + x.want + `"} 1`,
+			`axion_bgp_session_down_info{neighbor="203.0.113.1",as="65002",routing_instance="default",reason="prefix_limit"} 1`,
+		} {
+			if !strings.Contains(out, want+"\n") {
+				t.Errorf("missing %s", want)
+			}
+		}
+		if strings.Contains(out, "203.0.113.0/24") {
+			t.Error("a range counts as a session")
+		}
 	}
 }
 
@@ -106,5 +161,30 @@ func TestOneFailureDoesNotHideTheRest(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s", want)
 		}
+	}
+}
+
+// forgetful does not keep what import policies reject, as without keep-received.
+type forgetful struct{ *apitest.Machine }
+
+func (f forgetful) Sessions(ctx context.Context) ([]*bird.Session, error) {
+	l, err := f.Machine.Sessions(ctx)
+	for _, s := range l {
+		for _, x := range s.Families {
+			x.Kept = false
+		}
+	}
+	return l, err
+}
+
+func TestUnknownRejectedRoutes(t *testing.T) {
+	s, m := sources(t)
+	const metric = "axion_bgp_routes_rejected{"
+	if !strings.Contains(text(t, s), metric) {
+		t.Error("rejected routes are missing although they are kept")
+	}
+	s.Routing = forgetful{m}
+	if strings.Contains(text(t, s), metric) {
+		t.Error("the number of rejected routes is unknown, but there is one")
 	}
 }

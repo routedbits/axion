@@ -348,6 +348,7 @@ func (p *parts) sources() collector.Sources {
 		CPU:          p.cpu,
 		Gateways:     p.gateways,
 		Maintenance:  p.maintenance,
+		Places:       func() func(*bird.Session) routing.Place { return routing.Places(p.engine.Running()) },
 		DHCPRelay:    p.dhcp,
 		LLDP:         p.lldp,
 		DNS:          p.dns,

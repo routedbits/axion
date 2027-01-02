@@ -277,3 +277,30 @@ type Backend interface {
 	// Offloading returns the state of it, for all cards without a name.
 	Offloading(name string) ([]Offloading, error)
 }
+
+// Connected returns the interface that a neighbor is directly connected to, or nil if there is
+// none. The neighbor is an address, with an interface if it is link-local.
+func Connected(links []Link, instance, neighbor string) (found *Link) {
+	a, err := netip.ParseAddr(neighbor)
+	if err != nil {
+		return nil
+	}
+	longest := -1
+	for n, l := range links {
+		if l.Instance != instance {
+			continue
+		}
+		if a.Zone() != "" {
+			if l.Name == a.Zone() {
+				return &links[n]
+			}
+			continue
+		}
+		for _, p := range l.Addresses { // as the kernel does, the smallest network wins
+			if p.Contains(a) && p.Bits() > longest {
+				found, longest = &links[n], p.Bits()
+			}
+		}
+	}
+	return found
+}

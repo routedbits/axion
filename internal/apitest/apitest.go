@@ -138,11 +138,18 @@ func (*Machine) Tunnels() ([]netif.TunnelStatus, error) {
 // Sessions implements api.Routing.
 func (*Machine) Sessions(context.Context) ([]*bird.Session, error) {
 	return []*bird.Session{
-		{Neighbor: "192.0.2.2", PeerAS: 65001, State: "Established", Families: []*bird.Family{{Name: "inet", Imported: 3, Filtered: 1, Exported: 2, Active: 3, ImportState: "UP",
-			Limits: []*bird.Limit{{Name: "import", Routes: 1000, Action: "restart", Hit: true}}, Changes: []*bird.Changes{{Name: "import updates", Received: 9, Accepted: 8}}}},
+		{Neighbor: "192.0.2.2", PeerAS: 65001, State: "Established", Families: []*bird.Family{{Name: "inet", Imported: 3, Filtered: 1, Kept: true, Exported: 2, Active: 3, ImportState: "UP",
+			Limits: []*bird.Limit{{Name: "import", Routes: 1000, Action: "restart", Hit: true}}, Changes: []*bird.Changes{{Name: "import updates", Received: 9, Filtered: 1, Accepted: 8}}}},
 			LocalCapabilities: []*bird.Capability{{Name: "Route refresh"}, {Name: "Extended message"}}, Capabilities: []*bird.Capability{{Name: "Route refresh"}, {Name: "Hostname", Details: []string{"r2"}}}},
 		{Neighbor: "192.0.2.3", PeerAS: 65002, State: "Active", LastError: "Connection refused"},
 	}, nil
+}
+
+// Places implements collector.Sources: the groups of the neighbors.
+func Places() func(*bird.Session) routing.Place {
+	return func(s *bird.Session) routing.Place {
+		return map[string]routing.Place{"192.0.2.2": {Group: "transit"}, "192.0.2.3": {Group: "peers"}}[s.Neighbor]
+	}
 }
 
 // Routes implements api.Routing.
@@ -614,7 +621,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	a.FailDelay = 0
 	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, SearchMTU: m.searchMTU, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, Places: Places, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 

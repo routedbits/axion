@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
@@ -594,6 +595,50 @@ func validateCheck(c, r *config.Node, v4 bool, where string, fail func(string, .
 // members returns the neighbors and listening ranges of a group.
 func members(group *config.Node) []*config.Node {
 	return append(group.Entries("neighbor"), group.Entries("listen-range")...)
+}
+
+// Place is where a BGP session is in the configuration.
+type Place struct {
+	Group    string // empty if the configuration does not have the session any more
+	Disabled bool
+}
+
+// Places returns a function that finds sessions in a configuration. It is for all of them: the
+// configuration is read only once.
+func Places(c *config.Node) func(*bird.Session) Place {
+	type address struct {
+		instance string
+		netip.Addr
+	}
+	type listening struct {
+		instance, prefix string
+		Place
+	}
+	known, ranges := map[address]Place{}, []listening{}
+	for _, i := range vrf.All(c) {
+		for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
+			for _, n := range members(g) {
+				p, s := Place{g.Key, n.Has("disable")}, session{group: g, neighbor: n}
+				if s.ranged() {
+					ranges = append(ranges, listening{i.Name, n.Key, p})
+				} else {
+					known[address{i.Name, s.zoned()}] = p
+				}
+			}
+		}
+	}
+	return func(s *bird.Session) Place {
+		a, _ := netip.ParseAddr(s.Neighbor)
+		if p, ok := known[address{s.Instance, a}]; ok {
+			return p
+		}
+		for _, r := range ranges {
+			if s.Of(r.instance, r.prefix) {
+				return r.Place
+			}
+		}
+		return Place{}
+	}
 }
 
 // Peers returns where the BGP neighbors of an instance connect from.

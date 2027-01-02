@@ -324,6 +324,8 @@ type Family struct {
 	Name     string `json:"name"` // inet or inet6
 	Imported uint64 `json:"imported"`
 	Filtered uint64 `json:"filtered"`
+	// Kept is whether BIRD counts the routes in Filtered. It does with keep-received and for BMP.
+	Kept     bool   `json:"-"`
 	Exported uint64 `json:"exported"`
 	Active   uint64 `json:"active"`
 
@@ -502,7 +504,7 @@ func (f *Family) detail(key, val string) {
 			case "imported":
 				f.Imported = n
 			case "filtered":
-				f.Filtered = n
+				f.Filtered, f.Kept = n, true
 			case "exported":
 				f.Exported = n
 			case "preferred":
