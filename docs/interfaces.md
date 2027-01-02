@@ -236,6 +236,8 @@ show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
+clear neighbors 192.0.2.10       forget a host, for example after it was replaced
+clear neighbors interface eth1   forget all hosts on an interface
 show mac-addresses [bridge1]     Hosts behind members of bridges and ends of VXLAN
 show lldp neighbors              the other ends of cables
 monitor interfaces [eth0]        live bandwidth

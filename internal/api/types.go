@@ -103,6 +103,11 @@ type ClearCacheRequest struct {
 	Server string `json:"server"`
 }
 
+// ClearNeighborsResult has the number of neighbors that were forgotten.
+type ClearNeighborsResult struct {
+	Cleared int `json:"cleared"`
+}
+
 // ClearStationRequest restarts the connection to a BMP station.
 type ClearStationRequest struct {
 	Station string `json:"station"`
@@ -325,6 +330,7 @@ type Status interface {
 	Links() ([]netif.Link, error)
 	Tunnels() ([]netif.TunnelStatus, error)
 	Neighbors() ([]netif.Neighbor, error)
+	ClearNeighbors(q netif.NeighborQuery) (int, error)
 	MACs() ([]netif.LearnedMAC, error)
 	Offloading(name string) ([]netif.Offloading, error)
 	// Pluggables may know of more modules soon after somebody looks.

@@ -336,6 +336,7 @@ func TestDisplayRequest(t *testing.T) {
 		"show route vrf default inet6 2001:db8::/32":                        "GET /v1/routes?family=inet6&for=2001%3Adb8%3A%3A%2F32\n",
 		"clear bgp neighbor 192.0.2.2":                                      "POST /v1/bgp/clear\n{\n",
 		"clear bmp station collector":                                       "POST /v1/bmp/clear\n{\n",
+		"clear neighbors 192.0.2.2 vrf red":                                 "POST /v1/neighbors/clear\n{\n",
 		"clear rpki server cache":                                           "POST /v1/rpki/clear\n{\n",
 		"request system reboot":                                             "POST /v1/system/reboot\n",
 		"request system software boot b":                                    "POST /v1/system/software/boot\n{\n  \"slot\": \"b\"\n}\n",

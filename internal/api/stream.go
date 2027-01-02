@@ -536,6 +536,26 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 		}
 		return nil, err
 	})
+	s.route(mux, "POST /v1/neighbors/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[netif.NeighborQuery](w, r)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.instance(req.Instance); err != nil {
+			return nil, badRequest(err)
+		}
+		n, err := s.Status.ClearNeighbors(req)
+		var nothing netif.NeighborError
+		switch {
+		case errors.As(err, &nothing) && nothing.Missing:
+			return nil, failure{http.StatusNotFound, err}
+		case errors.As(err, &nothing):
+			return nil, badRequest(err)
+		case err != nil:
+			return nil, err
+		}
+		return ClearNeighborsResult{n}, nil
+	})
 	s.route(mux, "POST /v1/rpki/clear", auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		req, err := body[ClearCacheRequest](w, r)
 		if err != nil {

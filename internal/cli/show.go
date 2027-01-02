@@ -747,6 +747,44 @@ func showNeighbors(s *Shell, ctx context.Context) error {
 	})
 }
 
+var hostOptions = options{{name: "interface", value: "<interface>", help: "Only on this interface, or all of it without an address", dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
+	return slices.DeleteFunc(completeInterface(s, ctx, nil), func(c config.Candidate) bool { return c.Word == "detail" })
+}}, instanceOption}
+
+func clearNeighbors(s *Shell, ctx context.Context, args []string) error {
+	o, l, err := hostOptions.parse(args, 1)
+	if err != nil {
+		return err
+	}
+	q := netif.NeighborQuery{Interface: o["interface"], Instance: o["vrf"]}
+	if len(l) > 0 {
+		if q.Address, err = netip.ParseAddr(l[0]); err != nil {
+			return fmt.Errorf("%s is not an address", l[0])
+		}
+	} else if q.Interface == "" {
+		return errors.New("usage: clear neighbors [<address>] [interface <interface>] [vrf <instance>]")
+	}
+	r, err := client.Post[api.ClearNeighborsResult](ctx, s.Client, "/v1/neighbors/clear", q)
+	if err != nil {
+		return err
+	}
+	s.printf("Neighbors cleared: %d\n", r.Cleared)
+	return nil
+}
+
+func completeHost(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
+	if len(args) > 0 {
+		return nil
+	}
+	l, _ := client.Get[[]netif.Neighbor](ctx, s.Client, "/v1/neighbors", nil)
+	for _, n := range l {
+		if n.State != netif.Permanent {
+			out = append(out, config.Candidate{Word: n.Address.String(), Help: strings.Join(strings.Fields(n.Interface+" "+n.MAC+" "+n.Instance), ", ")})
+		}
+	}
+	return out
+}
+
 func showMACs(s *Shell, ctx context.Context, args []string) error {
 	q := url.Values{}
 	switch {

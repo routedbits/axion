@@ -132,6 +132,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "bmp", help: "Connections to BMP collectors", sub: []*command{
 				{name: "station", help: "Connect to a collector anew and send it all routes again", run: clearStation, ready: atLeast(1), complete: completeStation},
 			}},
+			{name: "neighbors", help: "Forget hosts on connected networks (ARP, ND), until they are needed again", run: clearNeighbors, ready: atLeast(1), options: hostOptions, complete: hostOptions.completer(completeHost)},
 			{name: "rpki", help: "Connections to RPKI caches", sub: []*command{
 				{name: "server", help: "Connect to a cache anew and load its data again", run: clearCache, ready: atLeast(1), complete: completeCache},
 			}},
