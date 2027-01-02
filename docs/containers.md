@@ -18,7 +18,8 @@ docker exec -it r1 axion
 | The file of a release | `docker load < axion-1.2.3-container.tar.gz` for machines that cannot reach the registry. The image is then called `axion:1.2.3` |
 | The source | `make container` builds `axion:latest` |
 
-The images in the registry are not signed. Files of a release have checksums next to them.
+Files of a release have checksums next to them. For these and for the images in the registry, you
+can [check where they were built](operations.md#check-where-a-file-was-built).
 
 ## Good to know
 
