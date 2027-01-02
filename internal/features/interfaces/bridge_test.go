@@ -129,12 +129,12 @@ func TestBridgeMAC(t *testing.T) {
 func TestValidateBridges(t *testing.T) {
 	const tunnel = "vxlan1 { vxlan { vni 7; remote-address 198.51.100.1; local-address 10.0.0.1; } } "
 	for text, want := range map[string][]string{
-		"bridge1 { bridge { member eth2.100; member bond0; } mtu 9000; unit 5 { vlan-id 5; } family inet { dhcp; } } eth2 { mtu 9000; unit 100 { vlan-id 100; } } bond0 { bundle { member eth1; } }": nil,
+		"bridge1 { bridge { member eth2.100; member bond0; } mtu 9000; unit 5 { vlan-id 5; } family inet { dhcp; } } eth2 { mtu 9000; unit 100 { vlan-id 100; } } bond0 { bond { member eth1; } }": nil,
 		"bridge1;":                         {"bridge1: the bridge needs members"},
 		"eth0 { bridge { member eth1; } }": {"only bridgeN"},
 		"bridge1 { bridge { member vxlan5; member eth2.7; } }":                                                                                                                                          {"member vxlan5 is not configured", "member eth2.7 is not configured"},
 		"bridge1 { bridge { member eth0; } } bridge2 { bridge { member eth0; } }":                                                                                                                       {"eth0 is already a member of bridge1"},
-		"bridge1 { bridge { member eth0; } } bond0 { bundle { member eth0; } }":                                                                                                                         {"eth0: eth0 is a member of bond0"},
+		"bridge1 { bridge { member eth0; } } bond0 { bond { member eth0; } }":                                                                                                                           {"eth0: eth0 is a member of bond0"},
 		"bridge1 { bridge { member eth0; } } eth0 { mtu 9000; family inet { dhcp; } unit 1 { vlan-id 1; } }":                                                                                            {"must not have family", "must not have unit", "must not have mtu"},
 		"bridge1 { mtu 9000; bridge { member eth2.100; } } eth2 { unit 100 { vlan-id 100; } }":                                                                                                          {"mtu 9000 is larger than that of eth2"},
 		"bridge1 { bridge { member vxlan1; } family inet { address 10.0.0.1/24; } } " + tunnel:                                                                                                          {"vxlan1 has its source address on bridge1"},

@@ -212,7 +212,7 @@ func showNeighbor(s *Shell, ctx context.Context, args []string) error {
 // neighborViews are the routes of a neighbor, by the word after its address.
 var neighborViews = options{
 	{name: "routes", help: "Show routes from the neighbor, after the import policy"},
-	{name: "received-routes", help: "Show routes as received, before the import policy, requires keep-filtered"},
+	{name: "received-routes", help: "Show routes as received, before the import policy, requires keep-received"},
 	{name: "advertised-routes", help: "Show routes advertised to the neighbor"},
 }
 

@@ -105,7 +105,7 @@ func validateBridges(c *config.Node, owner map[string]string) (errs []error) {
 		for _, x := range list {
 			m := x.Key
 			if o := owner[m]; o != "" {
-				if kindOf(o) == netif.Bridge { // for bundles, see checkReferences
+				if kindOf(o) == netif.Bridge { // for bonds, see checkReferences
 					fail("%s is already a member of %s", m, o)
 				}
 				continue

@@ -147,7 +147,7 @@ immediately, while an alert waits for a period first.
 | `AxionRoutingConnectionDown` | The connection to an RPKI cache or BMP collector is down |
 | `AxionLinkDown` | An interface that carried traffic in the last day is down, and not in [maintenance mode](maintenance-mode.md#drain-an-interface) |
 | `AxionLinkFlaps` | A link changed more than four times in half an hour |
-| `AxionBundleMemberDown` | A member of an aggregated interface carries no traffic |
+| `AxionBondMemberDown` | A member of an aggregated interface carries no traffic |
 | `AxionInterfaceErrors` | An interface receives damaged packets |
 | `AxionInterfaceFull` | More than 90 % of the speed of a link is used for ten minutes |
 | `AxionOpticsLimit` | Light level, bias current, temperature, or voltage of a module exceeds its limits. Interfaces that are down are excluded |

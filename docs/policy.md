@@ -334,7 +334,7 @@ protocols {
   community on to your providers.
 * **`prefixes`** accepts the normal announcements, no longer than /24 and /48.
 
-To verify, show the route. Its next hop is `blackhole`:
+To verify, show the route. Its next hop is `discard`:
 
 ```
 show route 198.19.0.66
@@ -453,13 +453,13 @@ routes, for example routes that another program deleted, and corrects different 
 changed routes are always installed immediately.
 
 With a full table, the comparison takes several seconds, and routes do not change during this time.
-`check-interval` sets the interval in seconds for each routing instance:
+`sync-interval` sets the interval in seconds for each routing instance:
 
 ```
-set routing-options forwarding-table check-interval 3600
+set routing-options forwarding-table sync-interval 3600
 ```
 
-* **A change of `check-interval` interrupts traffic**, because all routes of the instance are
+* **A change of `sync-interval` interrupts traffic**, because all routes of the instance are
   removed from the kernel and installed again. This takes about ten seconds for a million routes.
 * `show route summary` shows the number of routes, and how many of them are in the kernel.
 * `show log` contains the reason if the kernel refused a route.

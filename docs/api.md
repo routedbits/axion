@@ -193,7 +193,7 @@ The class is the minimum [class of the user](management.md#users).
 |---|---|---|
 | `GET /v1/maintenance` | read-only | Active maintenance, with state, active routes, and traffic for each session. `vrrp` contains the groups, for the whole router or an interface. `interface_rates` is present for an interface |
 | `POST /v1/maintenance/start` | operator | Move traffic away: `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, `{"interface": "eth0"}`, or `{}` for the router. Repeat the request to change the text or the time limit |
-| `POST /v1/maintenance/shutdown` | operator | Close the sessions, with the same `neighbor` and `instance`, or `interface` |
+| `POST /v1/maintenance/close-sessions` | operator | Close the sessions, with the same `neighbor` and `instance`, or `interface` |
 | `POST /v1/maintenance/restart` | operator | Move traffic away, restart, and return to service when the routes are back: `{"text": "new kernel", "minutes": 10}`, or `{}`. `minutes` limits each of the two waiting periods. After it is complete, `GET /v1/maintenance` no longer contains it |
 | `POST /v1/maintenance/stop` | operator | Return to service, with the same `neighbor` and `instance`, or `interface`. The response is sent when this is complete, which can take slightly more than a minute. Meanwhile, `GET /v1/maintenance` contains it with `ending` |
 
@@ -245,7 +245,7 @@ The class is the minimum [class of the user](management.md#users).
 | `GET /v1/system/software` | read-only | Image slots. `file_sha256` is the checksum of the image |
 | `PUT /v1/system/software` | super-user | Install the image in the body. `?sha256=` refuses any other image, and `?stage=true` does not select it for the next start |
 | `POST /v1/system/software/fetch` | super-user | Install an image from a URL: `url`, `sha256`, `stage` |
-| `POST /v1/system/software/boot` | super-user | Select the slot for the next start: `slot` is `a` or `b` |
+| `POST /v1/system/software/select` | super-user | Select the slot for the next start: `slot` is `a` or `b` |
 | `POST /v1/system/software/rollback` | super-user | Select the other slot for the next start |
 
 ## Query routes

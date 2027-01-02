@@ -220,7 +220,7 @@ func TestHop(t *testing.T) {
 		"192.0.2.1 on eth0 weight 1": {"192.0.2.1", "eth0"},
 		"fe80::1 on eth0 onlink":     {"fe80::1%eth0 onlink", "eth0"},
 		"dev wg0":                    {"direct", "wg0"},
-		"blackhole":                  {"blackhole", ""},
+		"discard":                    {"discard", ""},
 	} {
 		if gateway, device := hop(text); gateway != want[0] || device != want[1] {
 			t.Errorf("%s: %q, %q", text, gateway, device)

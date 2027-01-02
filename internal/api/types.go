@@ -167,8 +167,8 @@ type ConfigFetchRequest struct {
 	Mode   string `json:"mode,omitempty"`   // merge or replace
 }
 
-// BootRequest selects a slot, a or b.
-type BootRequest struct {
+// SelectRequest selects a slot, a or b.
+type SelectRequest struct {
 	Slot string `json:"slot"`
 }
 
@@ -372,7 +372,7 @@ type Maintenance interface {
 	Drained() maintenance.Scope
 	Status(ctx context.Context) ([]maintenance.Status, error)
 	Start(ctx context.Context, t maintenance.Target, text string, duration time.Duration) error
-	Shutdown(ctx context.Context, t maintenance.Target) error
+	CloseSessions(ctx context.Context, t maintenance.Target) error
 	Stop(ctx context.Context, t maintenance.Target) error
 	Restart(ctx context.Context, text string, longest time.Duration) error
 }

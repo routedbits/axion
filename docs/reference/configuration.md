@@ -141,12 +141,12 @@ Network interfaces. Explained in [Interfaces](../interfaces.md), [IP addressing]
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 address <address/length>` | IP address and prefix length |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 dhcp` | DHCP client, for the address and with inet also routes (not wgN, greN, ipipN, dumN) |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 autoconf` | Address and default route from router advertisements (inet6 only; not wgN, greN, ipipN, dumN) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle` | Link aggregation (bondN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle member [ <ethN> ]` | Member interface, without addresses or units of its own |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle no-lacp` | Static aggregation without LACP, uses all members with a link |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-rate fast \| slow` | Requested LACP interval: fast is 1 second, slow is 30 seconds (default: slow) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-passive` | Passive mode, send LACP only if the remote end does |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle minimum-members <1..16>` | Minimum number of active members, or the interface is down, with LACP only (default: 1) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bond` | Link aggregation (bondN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bond member [ <ethN> ]` | Member interface, without addresses or units of its own |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bond no-lacp` | Static aggregation without LACP, uses all members with a link |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bond lacp-rate fast \| slow` | Requested LACP interval: fast is 1 second, slow is 30 seconds (default: slow) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bond lacp-passive` | Passive mode, send LACP only if the remote end does |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bond minimum-members <1..16>` | Minimum number of active members, or the interface is down, with LACP only (default: 1) |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge` | Bridge of several interfaces on layer 2 (bridgeN only) |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]>` | Member interface, without addresses or units of its own |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]> mac-limit <1..65536>` | Maximum number of MAC addresses of this member; packets from others are dropped (default: no limit) |
@@ -206,7 +206,7 @@ Router ID, AS number, static routes, forwarding table, RPKI, and BMP. Explained 
 | `forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install in the kernel; routes that no term decides are installed |
 | `forwarding-table source-address [ <address> ]` | Source address of connections from this router, one per address family |
 | `forwarding-table multipath <2..64>` | Maximum number of equal-cost paths that share traffic |
-| `forwarding-table check-interval <60..86400>` | Seconds between consistency checks of the kernel routes (default: 900); a change reinstalls all routes |
+| `forwarding-table sync-interval <60..86400>` | Seconds between consistency checks of the kernel routes (default: 900); a change reinstalls all routes |
 | `static <prefix/length>` | Static route |
 | `static <prefix/length> next-hop [ <address> ]` | Gateway; traffic is shared between several |
 | `static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
@@ -277,7 +277,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> bfd` | Enable BFD for fast failure detection |
 | `bgp group <name> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
 | `bgp group <name> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
-| `bgp group <name> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `bgp group <name> graceful-restart enable \| helper \| disable` | Graceful restart; helper only supports restarts of the neighbor (default: helper) |
 | `bgp group <name> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
 | `bgp group <name> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
 | `bgp group <name> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
@@ -285,7 +285,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
 | `bgp group <name> route-server-client` | Advertise routes without prepending the local AS, as a route server |
 | `bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `bgp group <name> keep-received` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
 | `bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
 | `bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
 | `bgp group <name> maintenance` | Policies for maintenance mode, applied after import and export |
@@ -297,7 +297,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> route-reflector-client` | Neighbor is a route reflector client |
 | `bgp group <name> family inet \| inet6` | Address family (default: that of the neighbor address) |
 | `bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-received or BMP pre-policy |
 | `bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
 | `bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
 | `bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
@@ -323,7 +323,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> neighbor <address[%interface]> bfd` | Enable BFD for fast failure detection |
 | `bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
 | `bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
-| `bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `bgp group <name> neighbor <address[%interface]> graceful-restart enable \| helper \| disable` | Graceful restart; helper only supports restarts of the neighbor (default: helper) |
 | `bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
 | `bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
 | `bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
@@ -331,7 +331,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
 | `bgp group <name> neighbor <address[%interface]> route-server-client` | Advertise routes without prepending the local AS, as a route server |
 | `bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> neighbor <address[%interface]> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `bgp group <name> neighbor <address[%interface]> keep-received` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
 | `bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
 | `bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
 | `bgp group <name> neighbor <address[%interface]> maintenance` | Policies for maintenance mode, applied after import and export |
@@ -343,7 +343,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> neighbor <address[%interface]> route-reflector-client` | Neighbor is a route reflector client |
 | `bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family (default: that of the neighbor address) |
 | `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-received or BMP pre-policy |
 | `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
 | `bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
 | `bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
@@ -368,7 +368,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> listen-range <prefix/length> bfd` | Enable BFD for fast failure detection |
 | `bgp group <name> listen-range <prefix/length> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
 | `bgp group <name> listen-range <prefix/length> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
-| `bgp group <name> listen-range <prefix/length> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `bgp group <name> listen-range <prefix/length> graceful-restart enable \| helper \| disable` | Graceful restart; helper only supports restarts of the neighbor (default: helper) |
 | `bgp group <name> listen-range <prefix/length> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
 | `bgp group <name> listen-range <prefix/length> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
 | `bgp group <name> listen-range <prefix/length> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
@@ -376,7 +376,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
 | `bgp group <name> listen-range <prefix/length> route-server-client` | Advertise routes without prepending the local AS, as a route server |
 | `bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> listen-range <prefix/length> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `bgp group <name> listen-range <prefix/length> keep-received` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
 | `bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
 | `bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
 | `bgp group <name> listen-range <prefix/length> maintenance` | Policies for maintenance mode, applied after import and export |
@@ -388,7 +388,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addres
 | `bgp group <name> listen-range <prefix/length> route-reflector-client` | Neighbor is a route reflector client |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family (default: that of the neighbor address) |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-received or BMP pre-policy |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
@@ -516,7 +516,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> routing-options forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install in the kernel; routes that no term decides are installed |
 | `routing-instances <instance> routing-options forwarding-table source-address [ <address> ]` | Source address of connections from this router, one per address family |
 | `routing-instances <instance> routing-options forwarding-table multipath <2..64>` | Maximum number of equal-cost paths that share traffic |
-| `routing-instances <instance> routing-options forwarding-table check-interval <60..86400>` | Seconds between consistency checks of the kernel routes (default: 900); a change reinstalls all routes |
+| `routing-instances <instance> routing-options forwarding-table sync-interval <60..86400>` | Seconds between consistency checks of the kernel routes (default: 900); a change reinstalls all routes |
 | `routing-instances <instance> routing-options static <prefix/length>` | Static route |
 | `routing-instances <instance> routing-options static <prefix/length> next-hop [ <address> ]` | Gateway; traffic is shared between several |
 | `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
@@ -563,7 +563,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> bfd` | Enable BFD for fast failure detection |
 | `routing-instances <instance> protocols bgp group <name> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
 | `routing-instances <instance> protocols bgp group <name> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
-| `routing-instances <instance> protocols bgp group <name> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `routing-instances <instance> protocols bgp group <name> graceful-restart enable \| helper \| disable` | Graceful restart; helper only supports restarts of the neighbor (default: helper) |
 | `routing-instances <instance> protocols bgp group <name> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
 | `routing-instances <instance> protocols bgp group <name> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
 | `routing-instances <instance> protocols bgp group <name> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
@@ -571,7 +571,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
 | `routing-instances <instance> protocols bgp group <name> route-server-client` | Advertise routes without prepending the local AS, as a route server |
 | `routing-instances <instance> protocols bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `routing-instances <instance> protocols bgp group <name> keep-received` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
 | `routing-instances <instance> protocols bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
 | `routing-instances <instance> protocols bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
 | `routing-instances <instance> protocols bgp group <name> maintenance` | Policies for maintenance mode, applied after import and export |
@@ -583,7 +583,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> route-reflector-client` | Neighbor is a route reflector client |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6` | Address family (default: that of the neighbor address) |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-received or BMP pre-policy |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
 | `routing-instances <instance> protocols bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
@@ -609,7 +609,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd` | Enable BFD for fast failure detection |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart enable \| helper \| disable` | Graceful restart; helper only supports restarts of the neighbor (default: helper) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
@@ -617,7 +617,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-server-client` | Advertise routes without prepending the local AS, as a route server |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-received` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance` | Policies for maintenance mode, applied after import and export |
@@ -629,7 +629,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-reflector-client` | Neighbor is a route reflector client |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family (default: that of the neighbor address) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-received or BMP pre-policy |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
@@ -654,7 +654,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd` | Enable BFD for fast failure detection |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> graceful-restart enable \| helper \| disable` | Graceful restart; helper only supports restarts of the neighbor (default: helper) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
@@ -662,7 +662,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-server-client` | Advertise routes without prepending the local AS, as a route server |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keep-received` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance` | Policies for maintenance mode, applied after import and export |
@@ -674,7 +674,7 @@ Routing instances (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-reflector-client` | Neighbor is a route reflector client |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family (default: that of the neighbor address) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-received or BMP pre-policy |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
@@ -701,8 +701,9 @@ Firewall filters, control plane protection, and source address validation. Expla
 | `control-plane other-rate <1..10000000>` | Other packets per second to this router (default: 2000) |
 | `source-check` | Source address validation against the routing table (uRPF) |
 | `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Incoming interface, not including its units |
-| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet strict \| loose` | IPv4 mode; strict: best route uses this interface, loose: any route exists |
-| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet6 strict \| loose` | IPv6 mode; strict: best route uses this interface, loose: any route exists |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> family` | Address family |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> family inet strict \| loose` | IPv4 mode; strict: best route uses this interface, loose: any route exists |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> family inet6 strict \| loose` | IPv6 mode; strict: best route uses this interface, loose: any route exists |
 | `filter <name>` | Firewall filter, an ordered list of terms |
 | `filter <name> default-action accept \| discard \| reject` | Action for packets that no term decides (default: discard) |
 | `filter <name> term <name>` | Rule |
@@ -747,7 +748,7 @@ Network address translation. Explained in [NAT](../nat.md).
 | `source rule <name> then masquerade` | Translate to the address of the outgoing interface |
 | `source rule <name> then address <address>` | Translate to this address |
 | `source rule <name> then prefix <prefix/length>` | Translate the source prefix one-to-one to a prefix of the same length |
-| `source rule <name> then off` | Do not translate, and do not evaluate later rules |
+| `source rule <name> then no-translation` | Do not translate, and do not evaluate later rules |
 | `destination` | Destination NAT for incoming connections (port forwarding) |
 | `destination rule <name>` | Rule; the first matching rule applies |
 | `destination rule <name> from` | Match conditions, all must match |
@@ -760,7 +761,7 @@ Network address translation. Explained in [NAT](../nat.md).
 | `destination rule <name> then address <address>` | Translate to this address |
 | `destination rule <name> then port <1..65535>` | Translate to this port (default: unchanged) |
 | `destination rule <name> then prefix <prefix/length>` | Translate the destination prefix one-to-one to a prefix of the same length |
-| `destination rule <name> then off` | Do not translate, and do not evaluate later rules |
+| `destination rule <name> then no-translation` | Do not translate, and do not evaluate later rules |
 
 ## dns
 

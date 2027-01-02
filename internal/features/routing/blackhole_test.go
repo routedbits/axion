@@ -96,9 +96,9 @@ protocols { bgp { group core { type internal; local-address 127.0.0.4; import IN
 		return out
 	}
 	const want = `198.19.0.0/24 unicast 10.77.1.2 on eth90
-198.19.0.66/32 blackhole
+198.19.0.66/32 discard
 2001:db8:19::/48 unicast 2001:db8:77:1::2 on eth90
-2001:db8:19::66/128 blackhole
+2001:db8:19::66/128 discard
 203.0.113.0/24 unicast 10.77.1.2 on eth90
 203.0.113.9/32 unicast 10.77.1.2 on eth90
 2001:db8:30::9/128 unicast 2001:db8:77:1::2 on eth90
@@ -141,10 +141,10 @@ protocols { bgp { group core { type internal; local-address 127.0.0.4; import IN
 		first, _, _ := strings.Cut(sorted(routes(d, "")), "\n")
 		return first
 	})
-	if got, _ := route(t, d, "198.19.0.66/32"); got != "blackhole" {
+	if got, _ := route(t, d, "198.19.0.66/32"); got != "discard" {
 		t.Errorf("after the next hop has changed, the route is %s", got)
 	}
-	if got, _ := route(t, d, "2001:db8:19::66/128"); got != "blackhole" {
+	if got, _ := route(t, d, "2001:db8:19::66/128"); got != "discard" {
 		t.Errorf("after the next hop has changed, the route is %s", got)
 	}
 	// Other networks hear nothing of it.

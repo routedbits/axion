@@ -104,7 +104,7 @@ func (f *fakeNet) SetInstance(n, instance string) error {
 func (f *fakeNet) Delete(n string) error {
 	err := f.do("delete", n, func(*netif.Link) {})
 	for i := range f.links {
-		if l := &f.links[i]; l.Member != nil && l.Member.Bundle == n {
+		if l := &f.links[i]; l.Member != nil && l.Member.Bond == n {
 			l.Member, l.Up, l.MAC = nil, false, l.Hardware.PermanentMAC
 		} else if l.Port != nil && l.Port.Bridge == n {
 			l.Port = nil
@@ -151,23 +151,23 @@ func (f *fakeNet) SetIPv6(n string, on bool) error {
 		}
 	})
 }
-func (f *fakeNet) CreateBundle(n string, b netif.Bundling) error {
-	f.links = append(f.links, netif.Link{Name: n, Kind: netif.Bundle, MTU: 1500, Bundled: &netif.BundleState{Bundling: b}})
+func (f *fakeNet) CreateBond(n string, b netif.Bonding) error {
+	f.links = append(f.links, netif.Link{Name: n, Kind: netif.Bond, MTU: 1500, Bond: &netif.BondState{Bonding: b}})
 	return f.do(fmt.Sprintf("create %+v", b), n, func(*netif.Link) {})
 }
 func (f *fakeNet) SetMinimum(n string, m int) error {
-	return f.do(fmt.Sprintf("minimum %d", m), n, func(l *netif.Link) { l.Bundled = &netif.BundleState{Bundling: l.Bundled.Bundling, Minimum: m} })
+	return f.do(fmt.Sprintf("minimum %d", m), n, func(l *netif.Link) { l.Bond = &netif.BondState{Bonding: l.Bond.Bonding, Minimum: m} })
 }
-func (f *fakeNet) Join(n, bundle string) error {
-	b := find(f.links, bundle)
+func (f *fakeNet) Join(n, bond string) error {
+	b := find(f.links, bond)
 	if b == nil {
-		return errors.New("no bundle")
+		return errors.New("no bond")
 	}
-	return f.do("join "+bundle, n, func(l *netif.Link) {
+	return f.do("join "+bond, n, func(l *netif.Link) {
 		if b.MAC == "" {
 			b.MAC = l.MAC
 		}
-		l.Member, l.Up, l.MAC = &netif.Member{Bundle: bundle}, true, b.MAC
+		l.Member, l.Up, l.MAC = &netif.Member{Bond: bond}, true, b.MAC
 	})
 }
 func (f *fakeNet) Leave(n string) error {

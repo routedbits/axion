@@ -91,7 +91,7 @@ protocols { bgp { group g { type external; peer-as 65002; neighbor 10.0.2.77 { a
 	}
 
 	// The old version reads what the new one has written, and both ways work.
-	check(t, c.Do(ctx, "POST", "/v1/system/software/boot", nil, api.BootRequest{Slot: "a"}, nil))
+	check(t, c.Do(ctx, "POST", "/v1/system/software/select", nil, api.SelectRequest{Slot: "a"}, nil))
 	again()
 	back, version := look()
 	if version != first || !reflect.DeepEqual(back, changed) {

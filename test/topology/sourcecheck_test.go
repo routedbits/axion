@@ -47,7 +47,7 @@ routing-options { static { 0.0.0.0/0 { next-hop 10.91.%[1]d.1; } ::/0 { next-hop
 	}
 	middle += " }\n" + routes(12, 13, 50) + "routing-instances { red { interface [ eth3 eth4 ]; " + routes(14, 15, 60) + "} }\n"
 	check := func(mode string) string {
-		return fmt.Sprintf("firewall { source-check { interface eth1 { inet %[1]s; inet6 %[1]s; } interface eth3 { inet %[1]s; inet6 %[1]s; } } }", mode)
+		return fmt.Sprintf("firewall { source-check { interface eth1 { family { inet %[1]s; inet6 %[1]s; } } interface eth3 { family { inet %[1]s; inet6 %[1]s; } } } }", mode)
 	}
 	for _, x := range []struct {
 		mode               string

@@ -12,7 +12,7 @@ Use it between the router and one switch or another router. Both ends must be co
 ```axion
 interfaces {
     bond0 {
-        bundle {
+        bond {
             member [ eth1 eth2 ];
             lacp-rate fast;
         }
@@ -53,13 +53,13 @@ bond0
   Changes:   1, the last 2h ago
   Instance:  default
   Type:      bond, MTU 1500
-  Bundle:    LACP, fast, at least 1 working
+  Bond:      LACP, fast, at least 1 working
   Partner:   02:00:5e:00:53:01
     eth1:    active, 0 failures
     eth2:    no link, 1 failures
 ```
 
-The metric `axion_bundle_member_active` is 1 for members that carry traffic.
+The metric `axion_bond_member_active` is 1 for members that carry traffic.
 
 * **LACP (802.3ad) prevents the use of a wrong port.** A member that is connected to another
   device, or to a failed switch that still provides a link, is not used. If no member receives

@@ -151,7 +151,7 @@ func TestRenderSessionOptions(t *testing.T) {
 	const own = "routing-options { router-id 1.1.1.1; autonomous-system 65000; } policy-options { policy-statement P { term all { then accept; } } } "
 	got := Render(parse(t, own+`protocols { bgp {
   group transit { type external; peer-as 64500; import P; export P; role customer; role-strict; ttl-security; multihop 2; local-address 192.0.2.9; bfd; bfd-interval 100;
-    graceful-restart enable; graceful-restart-time 60; remove-private-as; enforce-first-as; extended-messages; keep-filtered; local-as 65100;
+    graceful-restart enable; graceful-restart-time 60; remove-private-as; enforce-first-as; extended-messages; keep-received; local-as 65100;
     neighbor 192.0.2.1 { port 1179; hold-time 9; keepalive-time 3; connect-retry-time 5; allow-own-as 2;
       family inet { prefix-limit 10; receive-limit 20; prefix-limit-action block; add-path both; extended-next-hop; } } }
   group rs { type external; route-server-client; peer-as 64501; graceful-restart disable; role rs-server; neighbor 192.0.2.2; }
@@ -272,7 +272,7 @@ func TestRenderKernelAndRPKI(t *testing.T) {
     term rest { from family inet; then reject; } }
   policy-statement SAFE { term invalid { from rpki invalid; then reject; } }
 }
-routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address [ 192.0.2.1 2001:db8::1 ]; multipath 4; check-interval 3600; }
+routing-options { forwarding-table { export [ FIB(max=22) SAFE ]; source-address [ 192.0.2.1 2001:db8::1 ]; multipath 4; sync-interval 3600; }
   rpki { server a-1 { address 192.0.2.9; port 3323; } server b { address 2001:db8::9; } } }`))
 	for _, want := range []string{
 		"protocol kernel kernel4 { merge paths on limit 4; scan time 3600; ipv4 { table master4; import none; export filter { if proto = \"direct1\" then reject; krt_prefsrc = 192.0.2.1; policy_FIB_1(); policy_SAFE_1(); accept; }; }; }",

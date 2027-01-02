@@ -116,7 +116,7 @@ func (b *box) state() string {
 	switch {
 	case len(w) == 0:
 		return "in service"
-	case w[0].Shutdown || w[0].Until.IsZero():
+	case w[0].CloseSessions || w[0].Until.IsZero():
 		return "without end"
 	case w[0].Restart.Returning:
 		return "returning, " + w[0].Restart.Outcome
@@ -213,7 +213,7 @@ func TestRestartIsCancelled(t *testing.T) {
 	b := start(t)
 	ctx := t.Context()
 	for what, err := range map[string]error{
-		"again": b.m.Restart(ctx, "", time.Minute), "start": b.m.Start(ctx, Target{}, "", 0), "shutdown": b.m.Shutdown(ctx, Target{}),
+		"again": b.m.Restart(ctx, "", time.Minute), "start": b.m.Start(ctx, Target{}, "", 0), "close-sessions": b.m.CloseSessions(ctx, Target{}),
 	} {
 		if !errors.Is(err, ErrRequest) {
 			t.Errorf("%s: %v", what, err)
@@ -326,7 +326,7 @@ func TestOlderSoftware(t *testing.T) {
 	b.file("maintenance.json", string(text))
 	b.now = time.Unix(0, 0) // and the clock is wrong
 	b.boot("older")
-	if w := b.m.Work(); len(w) != 1 || w[0].Shutdown {
+	if w := b.m.Work(); len(w) != 1 || w[0].CloseSessions {
 		t.Errorf("sessions are not up: %+v", w)
 	}
 	b.want("the time is over", b.pass(10*time.Minute), "apply")

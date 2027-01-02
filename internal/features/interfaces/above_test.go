@@ -31,7 +31,7 @@ func TestAbove(t *testing.T) {
   bridge2 { bridge { member eth4.6; member eth5; } }
   bridge3 { bridge { member eth4.7; member eth6; } }
   gre4 { tunnel { remote-address 192.0.2.2; local-address 198.51.100.9; } }
-  bond0 { bundle { member eth3; } }
+  bond0 { bond { member eth3; } }
 }
 routing-instances { red { interface eth1; } }`)
 	for name, want := range map[string]string{

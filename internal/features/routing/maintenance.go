@@ -88,7 +88,7 @@ func interfaceTarget(c *config.Node, t maintenance.Target) (maintenance.Target, 
 	case t.Neighbor != "":
 		return t, errors.New("give a neighbor or an interface, not both")
 	case owner != "":
-		// To take a card out of a bundle turns it off, without a warning for the other side.
+		// To take a card out of a bond turns it off, without a warning for the other side.
 		return t, fmt.Errorf("%s is a member of %s, which has to be used instead", t.Interface, owner)
 	case interfaces.Find(c, t.Interface) == nil:
 		return t, fmt.Errorf("the interface %q is not configured", t.Interface)
@@ -239,7 +239,7 @@ func drainedBy(c *config.Node, work []maintenance.Work) (all maintenance.Scope) 
 // maintained is what maintenance means for a session.
 type maintained struct {
 	router, neighbor bool // is taken out of service, the latter also with its interface
-	shutdown         bool
+	closed           bool
 	keep             bool // what is received
 }
 
@@ -257,7 +257,7 @@ func (c *compiler) maintained(s session, dir string) (m maintained) {
 		default:
 			continue
 		}
-		m.shutdown = m.shutdown || w.Shutdown
+		m.closed = m.closed || w.CloseSessions
 		for _, k := range w.Kept {
 			m.keep = m.keep || s.covers(k)
 		}

@@ -215,7 +215,7 @@ func TestLifeCycle(t *testing.T) {
 	reboot(t, v, c)
 	v, c = start()
 	wantSlots(t, c, "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
-	check(t, c.Do(ctx, "POST", "/v1/system/software/boot", nil, api.BootRequest{Slot: "a"}, nil))
+	check(t, c.Do(ctx, "POST", "/v1/system/software/select", nil, api.SelectRequest{Slot: "a"}, nil))
 	wantSlots(t, c, "a:ok running=false default=false next=true | b:ok running=true default=true next=false")
 	reboot(t, v, c)
 	_, c = start()
@@ -482,7 +482,7 @@ func sourceCheck(t *testing.T, r1, r2 *client.Client) {
   dum6 { family inet { address 10.60.0.1/24; } family inet6 { address 2001:db8:60::1/64; } }
 }
 routing-instances { red { interface [ eth1 dum5 ]; } }
-firewall { source-check { interface eth1 { inet %[1]s; inet6 %[1]s; } } }`, mode))
+firewall { source-check { interface eth1 { family { inet %[1]s; inet6 %[1]s; } } } }`, mode))
 		for _, f := range []struct{ name, target, own, other string }{
 			{"inet", "192.0.2.1", "192.0.2.2", "10.%s.0.2"}, {"inet6", "2001:db8::1", "2001:db8::2", "2001:db8:%s::2"},
 		} {

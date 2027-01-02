@@ -84,7 +84,7 @@ tests:
       - {series: 'axion_pluggable_state{instance="r2",interface="eth1",reading="rx_power",lane="1"}', values: '2x30'}
       - {series: 'axion_pluggable_state{instance="r2",interface="eth2",reading="rx_power",lane="1"}', values: '1x30'}
       - {series: 'axion_clock_synchronized{instance="r2"}', values: '0x30'}
-      - {series: 'axion_certificate_authority_expiry_seconds{instance="r2",authority="lab"}', values: '86400x90'}
+      - {series: 'axion_certificate_authority_expiry_timestamp_seconds{instance="r2",authority="lab"}', values: '86400x90'}
     promql_expr_test:
       - expr: count by (alertname, instance, interface) (ALERTS{alertstate="firing"})
         eval_time: 25m

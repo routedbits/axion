@@ -240,11 +240,11 @@ interfaces {
 firewall {
     source-check {
         interface eth1 {
-            inet strict;
-            inet6 strict;
+            family inet strict;
+            family inet6 strict;
         }
         interface eth2 {
-            inet loose;
+            family inet loose;
         }
     }
 }

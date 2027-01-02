@@ -22,7 +22,7 @@ func parse(t *testing.T, text string) *config.Node {
 
 const full = `nat {
   source {
-    rule VPN { from { out-interface eth0; source-address 10.0.0.0/8; destination-address 10.0.0.0/8; } then off; }
+    rule VPN { from { out-interface eth0; source-address 10.0.0.0/8; destination-address 10.0.0.0/8; } then no-translation; }
     rule LAN { from { out-interface [ eth0 eth0.5 ]; source-address [ 10.0.0.0/8 fd00::/8 ]; } then masquerade; }
     rule MAIL { from { out-interface eth1; source-address 10.0.0.25/32; protocol tcp; destination-port 25; } then address 203.0.113.25; }
     rule NPT { from { out-interface eth1; source-address fd00:1::/48; } then prefix 2001:db8:1::/48; }
@@ -100,7 +100,7 @@ interfaces { wg0 { wireguard { private-key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 		want []string
 	}{
 		"no action":            {source(lan, ""), []string{"nat source rule r: needs exactly one of masquerade"}},
-		"two actions":          {source(lan, "masquerade; off;"), []string{"needs exactly one of masquerade"}},
+		"two actions":          {source(lan, "masquerade; no-translation;"), []string{"needs exactly one of masquerade"}},
 		"everybody":            {source("", "masquerade;"), []string{"from needs out-interface", "from needs source-address"}},
 		"families":             {source(lan, "address 2001:db8::1;"), []string{"mixes IPv4 and IPv6"}},
 		"prefix length":        {source(lan, "prefix 192.0.2.0/24;"), []string{"needs exactly one source-address of the same length"}},

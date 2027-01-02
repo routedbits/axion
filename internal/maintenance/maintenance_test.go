@@ -80,10 +80,10 @@ func TestMaintenance(t *testing.T) {
 	check(m.Start(ctx, all, "new fans", time.Hour))
 	check(m.Start(ctx, red, "", 0))
 	now = now.Add(time.Minute)
-	check(m.Shutdown(ctx, red))
+	check(m.CloseSessions(ctx, red))
 	want := []Work{
 		{Target: all, Text: "new fans", Since: now.Add(-time.Minute), Until: now.Add(59 * time.Minute), Minutes: 60, Kept: []Target{red}},
-		{Target: red, Since: now.Add(-time.Minute), Shutdown: true, Kept: []Target{red}},
+		{Target: red, Since: now.Add(-time.Minute), CloseSessions: true, Kept: []Target{red}},
 	}
 	if got := m.Work(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -142,7 +142,7 @@ func TestRefusals(t *testing.T) {
 	for what, err := range map[string]error{
 		"unknown neighbor": m.Start(ctx, Target{Neighbor: "203.0.113.1"}, "", 0), "quotation marks": m.Start(ctx, Target{}, `"; down`, 0),
 		"line break": m.Start(ctx, Target{}, "a\nb", 0), "too long": m.Start(ctx, Target{}, strings.Repeat("a", 129), 0),
-		"in the past": m.Start(ctx, Target{}, "", -1), "stop": m.Stop(ctx, Target{}), "shutdown": m.Shutdown(ctx, Target{}),
+		"in the past": m.Start(ctx, Target{}, "", -1), "stop": m.Stop(ctx, Target{}), "close_sessions": m.CloseSessions(ctx, Target{}),
 	} {
 		if !errors.Is(err, ErrRequest) {
 			t.Errorf("%s: %v", what, err)
@@ -218,7 +218,7 @@ func TestInterface(t *testing.T) {
 	m := manager(file, r)
 	m.Groups = func() []vrrp.Status { return []vrrp.Status{{Interface: "eth0"}, {Interface: "eth1"}} }
 	eth1, red := Target{Interface: "eth1"}, Target{Instance: "red", Neighbor: "fe80::1%eth1"}
-	for _, err := range []error{m.Start(ctx, eth1, "", 0), m.Start(ctx, red, "", 0), m.Shutdown(ctx, eth1)} {
+	for _, err := range []error{m.Start(ctx, eth1, "", 0), m.Start(ctx, red, "", 0), m.CloseSessions(ctx, eth1)} {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -230,7 +230,7 @@ func TestInterface(t *testing.T) {
 	m.Groups = func() []vrrp.Status { return []vrrp.Status{{Interface: "eth0"}, {Interface: "eth1"}} }
 	m.Load()
 	w := m.Work()[0]
-	if w.Target != eth1 || !w.Shutdown || !reflect.DeepEqual(w.Kept, []Target{red}) ||
+	if w.Target != eth1 || !w.CloseSessions || !reflect.DeepEqual(w.Kept, []Target{red}) ||
 		!reflect.DeepEqual(w.Learned, []Network{{"gre1", netip.MustParsePrefix("198.51.100.2/24")}}) {
 		t.Errorf("%+v", w)
 	}
@@ -250,8 +250,8 @@ func TestInterface(t *testing.T) {
 // TestUnknownWork: what a newer version has stored must not take the whole router out of service.
 func TestUnknownWork(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "maintenance.json")
-	if err := os.WriteFile(file, []byte(`[{"rack":"a7","since":"2027-01-01T12:00:00Z","shutdown":true},
-{"interface":"eth1","since":"2027-01-01T12:00:00Z","shutdown":false},{"neighbor":7}]`), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(`[{"rack":"a7","since":"2027-01-01T12:00:00Z","close_sessions":true},
+{"interface":"eth1","since":"2027-01-01T12:00:00Z","close_sessions":false},{"neighbor":7}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m := manager(file, &router{})

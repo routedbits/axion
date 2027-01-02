@@ -36,7 +36,7 @@ func TestBackupRoutes(t *testing.T) {
 	ip("link set eth90far down")
 	active(t, d, "unicast 10.77.2.2 on eth91", "unicast dev eth91")
 	ip("link set eth91far down")
-	active(t, d, "blackhole", "unreachable")
+	active(t, d, "discard", "unreachable")
 	ip("link set eth91far up")
 	active(t, d, "unicast 10.77.2.2 on eth91", "unicast dev eth91")
 	ip("link set eth90far up")
@@ -282,7 +282,7 @@ protocols { bgp {
 	}{
 		{"the neighbor", "0", []maintenance.Work{{Target: up}}, provider + ", " + provider},
 		{"the router", "0", []maintenance.Work{{}}, provider + ", " + provider},
-		{"closed", "", []maintenance.Work{{Target: up, Shutdown: true}}, backup + ", " + backup},
+		{"closed", "", []maintenance.Work{{Target: up, CloseSessions: true}}, backup + ", " + backup},
 	} {
 		if err := (onlyBIRD{d}).Configure(t.Context(), render(c, false, unknown, answering, x.work, unknown)); err != nil {
 			t.Fatal(err)

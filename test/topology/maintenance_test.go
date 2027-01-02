@@ -13,7 +13,7 @@ import (
 	"github.com/routedbits/axion/internal/vrf"
 )
 
-// TestMaintenance: no packet is lost while the preferred one of two routers is drained, shut down,
+// TestMaintenance: no packet is lost while the preferred one of two routers is drained, with its sessions closed,
 // restarted and returned to service. Nor while only one neighbor of a router is taken out of
 // service, or one of its interfaces.
 //
@@ -92,11 +92,11 @@ policy-options {
 	via(3)
 	n.established("a", 4) // nothing was closed
 	n.shows("b", "show maintenance", "Router, draining", "fans", "Until", "10.91.12.1", "2001:db8:24::4")
-	n.request("b", "maintenance shutdown")
+	n.request("b", "maintenance close-sessions")
 	n.established("a", 2)
 	n.shows("a", "show bgp neighbor 10.91.12.2"+options+" detail", "fans")
 	docker(t, "restart", "-t", "5", prefix+"b")
-	n.shows("b", "show maintenance", "Router, shut down", "fans", "Down")
+	n.shows("b", "show maintenance", "Router, sessions closed", "fans", "Down")
 	lost("drained and restarted")
 
 	n.request("b", "maintenance stop")
@@ -143,7 +143,7 @@ policy-options {
 	}
 	via(3)
 	for _, neighbor := range []string{"10.91.24.2", "2001:db8:24::2"} {
-		n.request("d", "maintenance shutdown neighbor "+neighbor+options)
+		n.request("d", "maintenance close-sessions neighbor "+neighbor+options)
 	}
 	n.established("d", 2)
 	n.established("a", 4)
@@ -160,7 +160,7 @@ policy-options {
 	via(3)
 	n.established("d", 4)
 	n.shows("d", "show maintenance", "Interface eth1, draining", "Input:", "10.91.24.2", "2001:db8:24::2")
-	n.request("d", "maintenance shutdown interface eth1")
+	n.request("d", "maintenance close-sessions interface eth1")
 	n.established("d", 2)
 	lost("an interface is drained")
 	n.request("d", "maintenance stop interface eth1")

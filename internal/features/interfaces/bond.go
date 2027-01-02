@@ -15,8 +15,8 @@ const maxMembers = 16
 // cardType is a network card itself, without its units.
 var cardType = schema.Pointing(schema.Match("<ethN>", `eth`+number), Path, func(_ string, path []string) string { return path[1] })
 
-func bundleNode() *schema.Node {
-	return &schema.Node{Name: "bundle", Help: "Link aggregation (bondN only)", Children: []*schema.Node{
+func bondNode() *schema.Node {
+	return &schema.Node{Name: "bond", Help: "Link aggregation (bondN only)", Children: []*schema.Node{
 		{Name: "member", Help: "Member interface, without addresses or units of its own", Kind: schema.LeafList, Type: cardType},
 		{Name: "no-lacp", Help: "Static aggregation without LACP, uses all members with a link", Kind: schema.Flag},
 		{Name: "lacp-rate", Help: "Requested LACP interval: fast is 1 second, slow is 30 seconds (default: slow)", Kind: schema.Leaf, Type: schema.Enum("fast", "slow")},
@@ -25,11 +25,11 @@ func bundleNode() *schema.Node {
 	}}
 }
 
-// members returns the bundles by the names of their cards.
+// members returns the bonds by the names of their cards.
 func members(c *config.Node) map[string]string {
 	out := map[string]string{}
 	for _, i := range c.Entries("interfaces") {
-		for _, m := range i.Get("bundle").Strs("member") {
+		for _, m := range i.Get("bond").Strs("member") {
 			out[m] = i.Key
 		}
 	}
@@ -41,28 +41,28 @@ func Uses(c *config.Node, card string) bool {
 	return c.Entry("interfaces", card) != nil || members(c)[card] != "" || ports(c)[card] != ""
 }
 
-func bundling(b *config.Node) netif.Bundling {
+func bonding(b *config.Node) netif.Bonding {
 	if b.Has("no-lacp") {
-		return netif.Bundling{}
+		return netif.Bonding{}
 	}
-	return netif.Bundling{LACP: true, Fast: b.Str("lacp-rate") == "fast", Passive: b.Has("lacp-passive")}
+	return netif.Bonding{LACP: true, Fast: b.Str("lacp-rate") == "fast", Passive: b.Has("lacp-passive")}
 }
 
-func validateBundles(c *config.Node, owner map[string]string) (errs []error) {
+func validateBonds(c *config.Node, owner map[string]string) (errs []error) {
 	for _, i := range c.Entries("interfaces") {
 		fail := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("interfaces "+i.Key+": "+format, a...))
 		}
-		b := i.Get("bundle")
-		if bundle := kindOf(i.Key) == netif.Bundle; !bundle {
+		b := i.Get("bond")
+		if bond := kindOf(i.Key) == netif.Bond; !bond {
 			if b != nil {
-				fail("only bondN interfaces can have a bundle section")
+				fail("only bondN interfaces can have a bond section")
 			}
 			continue
 		}
 		list := b.Strs("member")
 		if len(list) == 0 || len(list) > maxMembers {
-			fail("bundle needs 1 to %d members", maxMembers)
+			fail("bond needs 1 to %d members", maxMembers)
 		}
 		if n := b.Int("minimum-members", 1); n > max(len(list), 1) {
 			fail("minimum-members is %d, but there are only %d members", n, len(list))
@@ -86,9 +86,9 @@ func validateBundles(c *config.Node, owner map[string]string) (errs []error) {
 	return errs
 }
 
-// adopt recognizes bundles and bridges that an earlier process has made in a container, by
+// adopt recognizes bonds and bridges that an earlier process has made in a container, by
 // cards that should be on their own now. Otherwise they would stay, with the address that now
-// belongs to the card. A bundle with other cards is that of somebody else. Bridges have names
+// belongs to the card. A bond with other cards is that of somebody else. Bridges have names
 // that nobody else uses.
 func (f Feature) adopt(links []netif.Link, wanted []Interface, member, port map[string]string) {
 	if f.Shared == nil {
@@ -101,25 +101,25 @@ func (f Feature) adopt(links []netif.Link, wanted []Interface, member, port map[
 			f.Shared[l.Name], f.Shared[l.Port.Bridge] = true, true
 		}
 		if l.Member != nil && (member[l.Name] != "" || !known) {
-			others[l.Member.Bundle] = true
+			others[l.Member.Bond] = true
 		}
 	}
 	for _, l := range links {
-		if l.Member != nil && !others[l.Member.Bundle] {
-			f.Shared[l.Name], f.Shared[l.Member.Bundle] = true, true
+		if l.Member != nil && !others[l.Member.Bond] {
+			f.Shared[l.Name], f.Shared[l.Member.Bond] = true, true
 		}
 	}
 }
 
-// leave takes interfaces out of bundles and bridges that they no longer belong to, before
-// those are deleted. Cards come back from bundles like new ones, so the links are read again.
+// leave takes interfaces out of bonds and bridges that they no longer belong to, before
+// those are deleted. Cards come back from bonds like new ones, so the links are read again.
 func (f Feature) leave(links []netif.Link, member, port map[string]string, note func(string, error)) []netif.Link {
 	left := false
 	for _, l := range links {
 		if f.Shared != nil && !f.Shared[l.Name] {
 			continue
 		}
-		if l.Member != nil && l.Member.Bundle != member[l.Name] {
+		if l.Member != nil && l.Member.Bond != member[l.Name] {
 			note(l.Name, f.Net.Leave(l.Name))
 			left = true
 		}
@@ -138,11 +138,11 @@ func (f Feature) leave(links []netif.Link, member, port map[string]string, note 
 	return links
 }
 
-// join brings the members into a bundle. One that is broken does not keep the others out.
-func (f Feature) join(links []netif.Link, bundle netif.Link, i Interface) error {
-	b := i.Get("bundle")
+// join brings the members into a bond. One that is broken does not keep the others out.
+func (f Feature) join(links []netif.Link, bond netif.Link, i Interface) error {
+	b := i.Get("bond")
 	var errs []error
-	if want := b.Int("minimum-members", 1); bundle.Bundled == nil || bundle.Bundled.Minimum != want {
+	if want := b.Int("minimum-members", 1); bond.Bond == nil || bond.Bond.Minimum != want {
 		if err := f.Net.SetMinimum(i.Name, want); err != nil {
 			errs = append(errs, fmt.Errorf("minimum-members: %w", err))
 		}
@@ -176,7 +176,7 @@ const withoutSpeed = "virtio_net"
 // usual is what they are told for LACP. Members with different speeds do not work together.
 var usual = netif.LinkMode{Speed: 10000, Duplex: "full"}
 
-func (f Feature) joinOne(links []netif.Link, name string, bundle Interface) error {
+func (f Feature) joinOne(links []netif.Link, name string, bond Interface) error {
 	l := find(links, name)
 	if l == nil {
 		return errors.New("does not exist")
@@ -184,15 +184,15 @@ func (f Feature) joinOne(links []netif.Link, name string, bundle Interface) erro
 	if f.Shared != nil {
 		f.Shared[name] = true
 	}
-	card := bundle.root.Entry("interfaces", name)
+	card := bond.root.Entry("interfaces", name)
 	// The kernel speaks LACP only with cards that know their speed, and looks when they join.
 	mode := f.setMode(*l, card.Str("speed"), card.Str("duplex"))
-	if h := l.Hardware; h != nil && h.Driver == withoutSpeed && h.LinkMode != usual && !card.Has("speed") && !bundle.Get("bundle").Has("no-lacp") {
+	if h := l.Hardware; h != nil && h.Driver == withoutSpeed && h.LinkMode != usual && !card.Has("speed") && !bond.Get("bond").Has("no-lacp") {
 		mode = errors.Join(mode, f.Net.SetLinkMode(name, usual))
 	}
 	// Before it joins, as some cards lose their signal for a moment.
 	mode = errors.Join(mode, f.Net.SetOffloads(name, offloads(Interface{Name: name, Node: card})))
-	if l.Member == nil || l.Member.Bundle != bundle.Name {
+	if l.Member == nil || l.Member.Bond != bond.Name {
 		errs := []error{f.shape(*l, ""), f.Net.SetAdvertised(name, false, false), f.syncAddresses(*l, nil)}
 		if l.Instance != "" {
 			errs = append(errs, f.Net.SetInstance(name, ""))
@@ -201,7 +201,7 @@ func (f Feature) joinOne(links []netif.Link, name string, bundle Interface) erro
 		if err := errors.Join(errs...); err != nil {
 			return errors.Join(mode, err)
 		}
-		if err := f.Net.Join(name, bundle.Name); err != nil {
+		if err := f.Net.Join(name, bond.Name); err != nil {
 			return errors.Join(mode, err)
 		}
 		l.Up = true // the kernel does that

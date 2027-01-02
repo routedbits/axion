@@ -368,12 +368,12 @@ policy-options {
 firewall {
     source-check {
         interface eth1.100 {
-            inet strict;
-            inet6 strict;
+            family inet strict;
+            family inet6 strict;
         }
         interface eth1.200 {
-            inet strict;
-            inet6 strict;
+            family inet strict;
+            family inet6 strict;
         }
     }
 }

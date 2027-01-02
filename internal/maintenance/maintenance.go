@@ -70,8 +70,8 @@ type Work struct {
 	Until time.Time `json:"until,omitzero"` // ends by itself
 	// Minutes is how long it was to last when that was set.
 	Minutes int `json:"minutes,omitempty"`
-	// Shutdown tells that the sessions are closed and not only without traffic.
-	Shutdown bool `json:"shutdown"`
+	// CloseSessions is set once the sessions are closed, and not only without traffic.
+	CloseSessions bool `json:"close_sessions"`
 	// Kept are the neighbors that cannot send their routes again. Another preference would need
 	// a new session, so they keep the one that they have.
 	Kept []Target `json:"import_unchanged,omitempty"`
@@ -375,8 +375,8 @@ func drained(work []Work, neighbors [][]Target, s *bird.Session) bool {
 	return found
 }
 
-// Shutdown ends the sessions of what is in maintenance.
-func (m *Manager) Shutdown(ctx context.Context, t Target) error {
+// CloseSessions closes the BGP sessions of a target that is in maintenance.
+func (m *Manager) CloseSessions(ctx context.Context, t Target) error {
 	t, n, unlock, err := m.existing(t)
 	if err != nil {
 		return err
@@ -387,10 +387,10 @@ func (m *Manager) Shutdown(ctx context.Context, t Target) error {
 	if work[n].Restart != nil {
 		return errRestart
 	}
-	if work[n].Shutdown {
+	if work[n].CloseSessions {
 		return nil
 	}
-	work[n].Shutdown = true
+	work[n].CloseSessions = true
 	// Only this way the neighbors get the text. The configuration then keeps the sessions down.
 	neighbors := m.neighbors(work[n])
 	if err := m.Routing.Shutdown(ctx, func(s *bird.Session) bool { return among(neighbors, s) }, work[n].Text); err != nil {
