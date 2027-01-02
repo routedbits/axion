@@ -149,7 +149,7 @@ On the router, `help` displays the same manual, and `help configuration` the sta
 | Monitoring | [Logging and metrics](docs/monitoring.md), [sFlow](docs/sflow.md), [BMP](docs/bmp.md), [Grafana dashboards](docs/grafana.md), [system health](docs/system-health.md) |
 | Troubleshooting | [Commands by symptom](docs/troubleshooting.md), [throughput tests](docs/speed-test.md) |
 | Software | [Upgrade and recovery](docs/upgrade.md), [release notes](docs/releases.md) |
-| Deployment | [Memory](docs/memory.md), [virtual machines](docs/virtual-machines.md), [containers](docs/containers.md) |
+| Deployment | [Memory](docs/memory.md), [performance](docs/performance.md), [virtual machines](docs/virtual-machines.md), [containers](docs/containers.md) |
 | Reference | [Configuration](docs/reference/configuration.md), [commands](docs/reference/cli.md), [API](docs/api.md) |
 | Development | [Architecture](docs/architecture.md), [building and releasing](docs/maintenance.md) |
 

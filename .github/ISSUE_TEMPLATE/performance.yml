@@ -1,0 +1,57 @@
+name: Performance results
+description: Send measurements of your hardware for the manual
+title: "Performance: <device>"
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The results are published in the manual, marked as sent in by a user. Measure as described in
+        [Performance](https://github.com/routedbits/axion/blob/main/docs/performance.md#measure-your-own-hardware).
+        Please leave out addresses, host names, AS numbers, and serial numbers.
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Manufacturer and model. For a virtual machine, the hypervisor and the number of its processors
+    validations:
+      required: true
+  - type: input
+    id: processor
+    attributes:
+      label: Processor and memory
+      description: Model, cores, threads, and memory, see `show system hardware`
+    validations:
+      required: true
+  - type: input
+    id: card
+    attributes:
+      label: Network card
+      description: Model, driver, and speed, see `show interfaces eth0`, and number of queues, see `show interfaces eth0 offload`
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `show system version`
+    validations:
+      required: true
+  - type: textarea
+    id: topology
+    attributes:
+      label: Topology and configuration
+      description: Generator, connections, VLANs, firewall, number of routes, and everything that differs from the defaults
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: One line for each test. Use the median of at least three runs
+      value: |
+        | Packet size | IPv4 or IPv6 | Flows | Seconds | Packets per second | Loss | CPU usage |
+        |---|---|---|---|---|---|---|
+        | 64 bytes | IPv4 | many | 10 | | | |
+    validations:
+      required: true

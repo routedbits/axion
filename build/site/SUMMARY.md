@@ -68,6 +68,7 @@
 # Deployment
 
 - [Memory](memory.md)
+- [Performance](performance.md)
 - [Virtual machines](virtual-machines.md)
 - [Containers](containers.md)
 
