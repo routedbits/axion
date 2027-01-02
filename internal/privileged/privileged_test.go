@@ -7,15 +7,18 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/platform"
+	"github.com/routedbits/axion/internal/speedtest"
 )
 
 // system records what it is asked for.
@@ -24,6 +27,8 @@ type system struct {
 	content string
 	options api.UpgradeOptions
 	err     error
+	ended   chan struct{}
+	silent  bool
 }
 
 var manifest = &image.Manifest{Version: "9.9", Size: 7}
@@ -65,6 +70,76 @@ func (s *system) Serials() (hardware.Serials, error) {
 func (s *system) PrepareDNS(n string) error     { return s.call("prepare " + n) }
 func (s *system) StopDNS(n string) error        { return s.call("stop " + n) }
 func (s *system) RunningDNS() ([]string, error) { return []string{"ns"}, s.call("running") }
+
+func (s *system) RunSpeedTest(ctx context.Context, o speedtest.Options, w io.Writer) error {
+	_ = s.call(fmt.Sprintf("test %s in %s", o.Target, o.Instance))
+	if s.err != nil {
+		return s.err
+	}
+	if s.silent {
+		_, err1 := io.WriteString(w, `{"event":"start"}`+"\n")
+		_, err2 := w.Write(speedtest.Failure("does not answer"))
+		return errors.Join(err1, err2)
+	}
+	if _, err := io.WriteString(w, "one\n"); err != nil {
+		return err
+	}
+	if o.Duration == 60 {
+		<-ctx.Done() // the daemon has gone away
+		s.ended <- struct{}{}
+		return nil
+	}
+	if o.Duration == 50 {
+		return errors.New("broken")
+	}
+	_, err := io.WriteString(w, "two\n")
+	return err
+}
+
+func TestSpeedTest(t *testing.T) {
+	c, s := newClient(t)
+	s.ended = make(chan struct{}, 1)
+	o := speedtest.Options{Target: netip.MustParseAddr("2001:db8::1"), Instance: "red"}
+	var b strings.Builder
+	if err := c.RunSpeedTest(t.Context(), o, &b); err != nil || b.String() != "one\ntwo\n" || s.calls[0] != "test 2001:db8::1 in red" {
+		t.Errorf("%q, %v, %v", b.String(), err, s.calls)
+	}
+	o.Duration = 50
+	if err := c.RunSpeedTest(t.Context(), o, io.Discard); err == nil {
+		t.Error("an incomplete answer looks like a complete one")
+	}
+	// What was written arrives at once, and nothing goes on without a reader.
+	o.Duration = 60
+	ctx, cancel := context.WithCancel(t.Context())
+	r, w := io.Pipe()
+	go func() { _ = c.RunSpeedTest(ctx, o, w) }()
+	if _, err := io.ReadFull(r, make([]byte, 4)); err != nil {
+		t.Error(err)
+	}
+	cancel()
+	select {
+	case <-s.ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the test goes on")
+	}
+	s.err = speedtest.ErrBusy
+	if err := c.RunSpeedTest(t.Context(), speedtest.Options{}, io.Discard); !errors.Is(err, speedtest.ErrBusy) {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestSpeedTestFailureArrives also after the beginning of an answer.
+func TestSpeedTestFailureArrives(t *testing.T) {
+	c, s := newClient(t)
+	s.silent = true
+	var all []speedtest.Result
+	r, w := io.Pipe()
+	go func() { _ = w.CloseWithError(c.RunSpeedTest(t.Context(), speedtest.Options{}, w)) }()
+	err := speedtest.Read(r, speedtest.Options{}, func(r speedtest.Result) error { all = append(all, r); return nil })
+	if err == nil || err.Error() != "does not answer" {
+		t.Errorf("%+v, %v", all, err)
+	}
+}
 
 func newClient(t *testing.T) (*Client, *system) {
 	t.Helper()

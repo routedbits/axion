@@ -46,6 +46,7 @@ import (
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sflow"
+	"github.com/routedbits/axion/internal/speedtest"
 	"github.com/routedbits/axion/internal/vrrp"
 )
 
@@ -61,6 +62,7 @@ type Machine struct {
 	mu             sync.Mutex
 	Live           bool
 	Probed         probe.Options
+	Tested         speedtest.Options
 	Log            *logs.Buffer
 	Files          map[string]string // by URL
 }
@@ -196,6 +198,37 @@ func (m *Machine) Hardware(serials bool) (hardware.Hardware, error) {
 // Fetch implements api.Platform.
 func (m *Machine) Fetch(_ context.Context, url string, o api.UpgradeOptions) (*image.Manifest, error) {
 	return manifest, m.call(strings.TrimSpace("fetch " + url + " " + o.SHA256 + map[bool]string{true: " staged"}[o.Stage]))
+}
+
+// SpeedTest implements api.Platform. It simulates a test of two seconds.
+func (m *Machine) SpeedTest(_ context.Context, o speedtest.Options, emit func(speedtest.Result) error) error {
+	m.Tested = o
+	if o.Target == Slow {
+		return speedtest.ErrBusy
+	}
+	again, lost, jitter := int64(3), int64(5), 0.25
+	for n := 1; n <= 3; n++ {
+		r := speedtest.Result{Start: float64(n - 1), End: float64(n), Summary: n == 3}
+		if r.Summary {
+			r.Start, r.End = 0, 2
+		}
+		t := &speedtest.Transfer{Bytes: 125_000_000, BitsPerSecond: 1e9}
+		if o.UDP {
+			t.Packets, t.Lost, t.JitterMS = 1000, &lost, &jitter
+		} else {
+			t.Retransmits = &again
+		}
+		if !o.Reverse {
+			r.Sent = t
+		}
+		if o.Reverse || o.Both {
+			r.Received = t
+		}
+		if err := emit(r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Capture implements api.Platform.

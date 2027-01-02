@@ -135,6 +135,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/logs` | read-only | `source`, `level`, `since`, `match`, `last`, `follow` |
 | `GET /v1/metrics` | read-only | Prometheus text format |
 | `POST /v1/probe` | operator | ping, traceroute, mtr; a line of JSON per event |
+| `POST /v1/speed-test` | operator | Measures the throughput to an iperf3 server, `target`; a line of JSON for each second and a summary at the end. Options as on the command line; `bitrate` is a number of bits per second |
 | `GET /v1/capture` | operator | `interface`, `filter`, `count`, `format=pcap` |
 | `GET /v1/services` | read-only | Processes and parts of the management daemon, and their health |
 | `POST /v1/services/{name}/restart` | operator | |

@@ -14,16 +14,19 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/platform"
+	"github.com/routedbits/axion/internal/speedtest"
 )
 
 const (
 	maxRequest = 4 << 10
 	maxImage   = 1 << 30
+	writeTime  = 10 * time.Second // for a part of an answer
 )
 
 type request struct {
@@ -41,7 +44,7 @@ type failure struct {
 }
 
 // known are the errors that a caller tells apart.
-var known = []error{image.ErrNoSlot, image.ErrNotInstalled, platform.ErrContainer, platform.ErrNoBinding}
+var known = []error{image.ErrNoSlot, image.ErrNotInstalled, platform.ErrContainer, platform.ErrNoBinding, speedtest.ErrBusy}
 
 // Handler serves the operations of a system. There are no others, whatever
 // the daemon asks for.
@@ -88,7 +91,40 @@ func Handler(s platform.System) http.Handler {
 		_, _ = io.Copy(io.Discard, body)
 		answer(w, m, err)
 	})
+	mux.HandleFunc("POST /speed-test", func(w http.ResponseWriter, r *http.Request) {
+		var o speedtest.Options
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&o); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		out := &live{w: w, c: http.NewResponseController(w)}
+		defer func() { _ = out.c.SetWriteDeadline(time.Time{}) }() // the connection is used again
+		// The context ends when the daemon closes the connection.
+		if err := s.RunSpeedTest(r.Context(), o, out); err != nil {
+			if out.written {
+				panic(http.ErrAbortHandler) // so that the daemon sees that the rest is missing
+			}
+			answer(w, nil, err)
+		}
+	})
 	return mux
+}
+
+// live is an answer that is sent while it is written.
+type live struct {
+	w       http.ResponseWriter
+	c       *http.ResponseController
+	written bool
+}
+
+func (l *live) Write(b []byte) (int, error) {
+	l.written = true
+	// A daemon that does not read must not keep the program.
+	if err := l.c.SetWriteDeadline(time.Now().Add(writeTime)); err != nil {
+		return 0, err
+	}
+	n, err := l.w.Write(b)
+	return n, errors.Join(err, l.c.Flush())
 }
 
 func answer(w http.ResponseWriter, v any, err error) {
@@ -118,7 +154,11 @@ func Dial(socket string) *Client {
 }
 
 func (c *Client) send(path string, body io.Reader, out any) error {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://root/"+path, body)
+	return c.ask(context.Background(), path, body, func(r io.Reader) error { return json.NewDecoder(r).Decode(out) })
+}
+
+func (c *Client) ask(ctx context.Context, path string, body io.Reader, read func(io.Reader) error) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://root/"+path, body)
 	if err != nil {
 		return err
 	}
@@ -131,12 +171,11 @@ func (c *Client) send(path string, body io.Reader, out any) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	d := json.NewDecoder(resp.Body)
 	if resp.StatusCode == http.StatusOK {
-		return d.Decode(out)
+		return read(resp.Body)
 	}
 	var f failure
-	if err := d.Decode(&f); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&f); err != nil {
 		return fmt.Errorf("the privileged process answers %s", resp.Status)
 	}
 	for _, k := range known {
@@ -225,6 +264,18 @@ func (c *Client) StopDNS(name string) error { return c.do("dns-stop", request{Na
 
 // RunningDNS implements platform.System.
 func (c *Client) RunningDNS() ([]string, error) { return call[[]string](c, "dns-running", request{}) }
+
+// RunSpeedTest implements platform.System.
+func (c *Client) RunSpeedTest(ctx context.Context, o speedtest.Options, w io.Writer) error {
+	b, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	return c.ask(ctx, "speed-test", bytes.NewReader(b), func(r io.Reader) error {
+		_, err := io.Copy(w, r)
+		return err
+	})
+}
 
 // Serials implements platform.System.
 func (c *Client) Serials() (hardware.Serials, error) {

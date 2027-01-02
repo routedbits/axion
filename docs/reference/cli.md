@@ -109,6 +109,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request maintenance start` | Move traffic away while all sessions stay up; again for another text or end |  |
 | `request maintenance shutdown` | Close the sessions of what is in maintenance |  |
 | `request maintenance stop` | Return to service |  |
+| `request speed-test` | Measure the throughput to a host that runs an iperf3 server | yes |
 | `request system backup push` | Push to a git repository now |  |
 | `request system certificate renew` | Obtain a certificate now |  |
 | `request system install` | Install the system to a disk |  |
@@ -221,6 +222,16 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request maintenance start` | `vrf <instance>` | Routing instance (VRF) |
 | `request maintenance shutdown, request maintenance stop` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
 | `request maintenance shutdown, request maintenance stop` | `vrf <instance>` | Routing instance (VRF) |
+| `request speed-test` | `reverse` | The other side sends |
+| `request speed-test` | `bidirectional` | Both sides send at the same time |
+| `request speed-test` | `duration <seconds>` | How long to measure (default: 10) |
+| `request speed-test` | `streams <count>` | Connections at the same time (default: 1) |
+| `request speed-test` | `udp` | Send UDP, and count what is lost; needs a bitrate |
+| `request speed-test` | `bitrate <bits per second>` | Largest rate, such as 500m (default: none) |
+| `request speed-test` | `port <port>` | Port of the server (default: 5201) |
+| `request speed-test` | `source <address>` | Address of this router to use |
+| `request speed-test` | `family <family>` | Address family for names |
+| `request speed-test` | `vrf <instance>` | Routing instance (VRF) |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
 | `request system software add` | `stage` | Only install the image, do not boot it at the next start |
 | `load merge <url>, load replace <url>, load set <url>` | `sha256 <checksum>` | Expected checksum of the file; required for http |

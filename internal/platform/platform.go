@@ -30,6 +30,7 @@ import (
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/outbound"
+	"github.com/routedbits/axion/internal/speedtest"
 )
 
 // Machine is the running system, as far as it takes no special rights. The
@@ -88,6 +89,8 @@ type System interface {
 	// StopDNS also removes the directory of the server.
 	StopDNS(name string) error
 	RunningDNS() ([]string, error)
+	// RunSpeedTest writes what iperf3 says about a test, until it is over or ctx ends.
+	RunSpeedTest(ctx context.Context, o speedtest.Options, w io.Writer) error
 	// Serials returns the serial numbers of the machine.
 	Serials() (hardware.Serials, error)
 }
@@ -109,6 +112,7 @@ type Root struct {
 	Owner   *syscall.Credential // who writes the files for DNS servers
 	Servers string              // directory with one of each DNS server, in one where only root can write
 	Groups  string              // where cgroups are mounted, "" in a container
+	Tester  *syscall.Credential // who runs speed tests, and nothing else
 	// Stop, if set, means that the system is a container. It ends it.
 	Stop func()
 
@@ -116,6 +120,7 @@ type Root struct {
 	started map[string]*knot
 	slots   map[string]int // which of Knots a DNS server has
 
+	testing    sync.Mutex // during a speed test
 	mounting   sync.Mutex // Work has one place for it
 	freezing   sync.Mutex
 	thaw       *time.Timer                         // while frozen

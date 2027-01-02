@@ -28,6 +28,7 @@ import (
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sflow"
+	"github.com/routedbits/axion/internal/speedtest"
 	"github.com/routedbits/axion/internal/vrrp"
 )
 
@@ -67,6 +68,8 @@ type Platform interface {
 	Fetch(ctx context.Context, url string, o UpgradeOptions) (*image.Manifest, error)
 	// BootSlot selects the slot for the next start.
 	BootSlot(slot string) (*image.Manifest, error)
+	// SpeedTest measures the throughput to another machine.
+	SpeedTest(ctx context.Context, o speedtest.Options, emit func(speedtest.Result) error) error
 	// Capture writes packets until ctx ends.
 	Capture(ctx context.Context, o CaptureOptions, w io.Writer) error
 	RollbackSoftware() (*image.Manifest, error)

@@ -89,7 +89,7 @@ func TestEveryRouteEnforcesItsClass(t *testing.T) {
 		"GET /v1/dns": ro, "GET /v1/dns/zones/ns1/example.net": ro, "PUT /v1/dns/zones/ns1/example.net": su, "DELETE /v1/dns/zones/ns1/example.net": su,
 		"GET /v1/dns/zones/ns1/example.net/history": ro, "POST /v1/dns/zones/ns1/example.net/rollback": su, "POST /v1/dns/zones/ns1/example.net/records": su,
 		"GET /v1/mac-addresses":  ro,
-		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/system/software/fetch": su, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
+		"GET /v1/firewall/rules": su, "POST /v1/probe": op, "GET /v1/capture": op, "POST /v1/speed-test": op, "POST /v1/system/software/fetch": su, "POST /v1/system/reboot": op, "POST /v1/system/poweroff": op,
 		"POST /v1/system/api-token": su, "GET /v1/system/disks": op, "GET /v1/system/hardware": ro, "POST /v1/system/install": su, "GET /v1/system/software": ro,
 		"PUT /v1/system/software": su, "POST /v1/system/software/rollback": su, "POST /v1/system/software/boot": su,
 	}

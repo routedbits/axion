@@ -184,6 +184,7 @@ func TestOperations(t *testing.T) {
 		"show interfaces eth1.2":                "outer 200 (802.1ad), inner 100 (802.1q) on eth1",
 		"ping 192.0.2.2 count 1":                "0 received", // not reachable from the default instance
 		"show neighbors":                        "192.0.2.2",
+		"request speed-test 10.0.2.2 port 9":    "unable to connect", // as a user without rights
 		"show users":                            "10.0.2.2",
 		"show system":                           "ACME Router 9",
 		"show system hardware":                  "S-1234", // only root can read it

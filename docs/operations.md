@@ -21,6 +21,7 @@ command can be run as it is.
 * [More than one administrator](#more-than-one-administrator): who changes what, and locks
 * [A look at the router](#a-look-at-the-router): `monitor` and other displays
 * [Troubleshooting](#troubleshooting): where to look first
+* [Measure the throughput](#measure-the-throughput): how much fits through a line
 * [Services](#services): what runs, and restarts
 * [When the router is busy](#when-the-router-is-busy): what uses the processor
 * [When the memory does not suffice](#when-the-memory-does-not-suffice): what stops, and what goes on
@@ -192,6 +193,7 @@ show system processes           all processes, the busiest first
 | Does the MTU fit? | `ping 192.0.2.1 size 1472 do-not-fragment` |
 | Which way does a packet go? | `show route 192.0.2.1`, or with a name: `show route www.example.com` |
 | Why is a session down? | `show bgp neighbor 192.0.2.1`, `show log source bird match 192.0.2.1` |
+| How much does the line carry? | `request speed-test 192.0.2.1`, see [below](#measure-the-throughput) |
 | Do packets arrive at all? | `monitor traffic eth0 filter "tcp port 179"` |
 | Why is a route missing? | `show route filtered neighbor 192.0.2.1`, needs `keep-filtered` |
 | Does the firewall drop it? | `show firewall`, see `control-plane` too |
@@ -204,6 +206,35 @@ Look at packets in Wireshark:
 ```sh
 ssh admin@edge1 monitor traffic eth0 pcap | wireshark -k -i -
 ```
+
+## Measure the throughput
+
+`request speed-test` measures how much fits through a line, a tunnel or a limit. The other
+side needs iperf3 as a server: `iperf3 -s`.
+
+```
+admin@edge1> request speed-test 192.0.2.10 bidirectional duration 2
+Testing 192.0.2.10 port 5201 with TCP for 2 seconds
+Seconds         Sent     Received  Retransmits
+0-1      941.20 Mb/s  938.70 Mb/s  0
+1-2      940.90 Mb/s  939.10 Mb/s  2
+Total    941.00 Mb/s  938.90 Mb/s  2
+```
+
+| Option | |
+|---|---|
+| `reverse` | The other side sends. Without it, the router does |
+| `bidirectional` | Both send at the same time |
+| `duration`, `streams` | Up to 60 seconds and 8 connections; 10 and 1 by default |
+| `udp bitrate 100m` | UDP at this rate, with the packets that were lost |
+| `bitrate` | Not faster than this, for all connections of a direction together |
+| `port`, `source`, `vrf`, `family` | Where to, and from where |
+
+* A test fills the line. Traffic of others loses packets meanwhile, and BGP sessions over a
+  slow line may end. Use `bitrate` on lines in use.
+* It measures the router as an end of connections, which is work for its processor. It can
+  forward much more than that. To measure forwarding, test between two machines behind it.
+* Only one test runs at a time. Ctrl-C ends it. Users need the class `operator`.
 
 ## Services
 

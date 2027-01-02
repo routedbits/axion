@@ -26,6 +26,7 @@ import (
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
+	"github.com/routedbits/axion/internal/speedtest"
 	"github.com/routedbits/axion/internal/supervise"
 	"github.com/routedbits/axion/internal/vrf"
 )
@@ -287,6 +288,56 @@ func (s *Server) runProbe(ctx context.Context, o probe.Options, instance string,
 	return ended
 }
 
+// SpeedTestRequest starts a measurement. Everything but the target is optional.
+type SpeedTestRequest struct {
+	Target        string `json:"target"` // name or address
+	Family        string `json:"family,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	Source        string `json:"source,omitempty"`
+	Instance      string `json:"instance,omitempty"`
+	Reverse       bool   `json:"reverse,omitempty"`
+	Bidirectional bool   `json:"bidirectional,omitempty"`
+	Duration      int    `json:"duration,omitempty"` // in seconds
+	Streams       int    `json:"streams,omitempty"`
+	UDP           bool   `json:"udp,omitempty"`
+	Bitrate       uint64 `json:"bitrate,omitempty"` // in bits per second
+}
+
+// SpeedTestEvent is a line of the answer. One of the fields is set.
+type SpeedTestEvent struct {
+	Options *speedtest.Options `json:"options,omitempty"` // with the defaults
+	Result  *speedtest.Result  `json:"result,omitempty"`
+}
+
+func (s *Server) speedTest(w http.ResponseWriter, r *http.Request) (any, error) {
+	req, err := body[SpeedTestRequest](w, r)
+	if err != nil {
+		return nil, err
+	}
+	target, err := s.resolve(r.Context(), ProbeRequest{Target: req.Target, Family: req.Family})
+	if err != nil {
+		return nil, badRequest(err)
+	}
+	o := speedtest.Options{
+		Target: target, Port: req.Port, Instance: req.Instance, Reverse: req.Reverse, Both: req.Bidirectional,
+		Duration: req.Duration, Streams: req.Streams, UDP: req.UDP, Bitrate: req.Bitrate,
+	}
+	if req.Source != "" {
+		if o.Source, err = netip.ParseAddr(req.Source); err != nil {
+			return nil, badRequest(err)
+		}
+	}
+	if err := errors.Join(o.Validate(), s.instance(req.Instance)); err != nil {
+		return nil, badRequest(err)
+	}
+	return lines(func(ctx context.Context, emit func(any) error) error {
+		if err := emit(SpeedTestEvent{Options: &o}); err != nil {
+			return err
+		}
+		return s.Platform.SpeedTest(ctx, o, func(r speedtest.Result) error { return emit(SpeedTestEvent{Result: &r}) })
+	}), nil
+}
+
 func (s *Server) resolve(ctx context.Context, req ProbeRequest) (netip.Addr, error) {
 	if a, err := netip.ParseAddr(req.Target); err == nil {
 		return a, nil
@@ -399,6 +450,7 @@ func visible(links []netif.Link) []netif.Link {
 func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /v1/logs", auth.ReadOnly, s.logs)
 	s.route(mux, "POST /v1/probe", auth.Operator, s.probe)
+	s.route(mux, "POST /v1/speed-test", auth.Operator, s.speedTest)
 	s.route(mux, "GET /v1/capture", auth.Operator, s.capture)
 	s.route(mux, "GET /v1/neighbors", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.Status.Neighbors() })
 	s.route(mux, "GET /v1/mac-addresses", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {

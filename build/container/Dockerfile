@@ -19,7 +19,8 @@ COPY build/install-packages.sh build/packages.lock /build/
 # free ones for theirs, and /config outlives an image.
 RUN addgroup -S -g 102 bird && adduser -S -D -H -h / -s /sbin/nologin -G bird -u 101 bird && \
 	addgroup -S -g 103 axion && adduser -S -D -H -h / -s /sbin/nologin -G axion -u 102 axion && \
-	for i in 1 2 3 4 5 6 7 8; do addgroup -S -g $((109 + i)) knot$i && adduser -S -D -H -h / -s /sbin/nologin -G knot$i -u $((109 + i)) knot$i; done
+	for i in 1 2 3 4 5 6 7 8; do addgroup -S -g $((109 + i)) knot$i && adduser -S -D -H -h / -s /sbin/nologin -G knot$i -u $((109 + i)) knot$i; done && \
+	addgroup -S -g 118 speedtest && adduser -S -D -H -h / -s /sbin/nologin -G speedtest -u 118 speedtest
 RUN --mount=type=bind,source=cache/apk,target=/cache CACHE=/cache /build/install-packages.sh "container" && rm -r /build && \
 	rm /usr/bin/kdig /usr/bin/khost /usr/bin/knsec3hash /usr/bin/knsupdate /usr/bin/kzonesign /usr/sbin/kcatalogprint /usr/sbin/kjournalprint
 # With our patches, see build/bird.

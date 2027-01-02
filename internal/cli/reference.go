@@ -49,6 +49,7 @@ func Reference() string {
 		{"clear bgp neighbor", clearOptions},
 		{"request maintenance start", startOptions},
 		{"request maintenance shutdown, request maintenance stop", maintenanceOptions},
+		{"request speed-test", speedOptions},
 		{"request system software add", softwareOptions},
 		{"load merge <url>, load replace <url>, load set <url>", loadOptions},
 	} {

@@ -117,11 +117,12 @@ to the parts whose failure must end the daemon says so in a comment that begins 
 | `axion unprivileged` | `axion` | API, SSH, command line, everything else. Network administration, raw sockets, low ports, signals, clock, kernel messages |
 | `bird` | `bird` | Its own few network rights |
 | `knotd`, one for each DNS server | `knot1` to `knot8` | Low ports |
+| `iperf3`, during a speed test | `speedtest` | None |
 | console | `axion` | None; it is a client of the API |
 
 The operations of root are in `internal/privileged`: write a system image, select a
 slot, install to a disk, restart, set the host name, stop writing to the disk for up to
-ten seconds, start and stop a DNS server. Root checks the signature of an
+ten seconds, start and stop a DNS server, run a speed test. Root checks the signature of an
 image itself. So a weakness in what strangers can reach does not lead to root, to
 another kernel, or to a system that is still infected after a restart. No process can
 gain rights with another program (`no_new_privs`).
@@ -150,6 +151,7 @@ asks for it with bad intentions.
 | `internal/sflow` | Sends samples of the traffic to collectors |
 | `internal/lldp` | Tells the other ends of cables who we are, and hears them |
 | `internal/dns` | Runs Knot for each DNS server: checks and keeps the contents of zones, asks the servers, and puts service addresses in place while they answer |
+| `internal/speedtest` | Options and results of iperf3 |
 | `internal/vrrp` | Shares addresses with other routers |
 | `internal/guest` | Power button, and the protocol of the QEMU guest agent without what is dangerous in it |
 | `internal/relay` | Connects BIRD to BMP stations, also in routing instances, which BIRD 3.4 cannot do itself, and knows the state of these connections |
