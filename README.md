@@ -11,15 +11,17 @@
 > would hurt. Help comes as time allows, without any promise. Bug reports and ideas are
 > welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-A small, immutable software router for virtual machines, real servers and
-containers, configured and operated through an API.
+A lightweight, immutable software router for virtual machines, physical servers,
+and containers. Manage it from a full command line, or automate it through its API.
 
 * **Routing:** [BIRD 3](https://bird.network.cz) with BGP for IPv4 and IPv6,
   routing instances (VRF), route policies with parameters and variables, RPKI,
   BFD, BMP, graceful restart, listen ranges, add-path.
 * **Configuration with a safety net:** hierarchical, with a candidate, `commit`,
   `commit confirmed`, `rollback` and `show | compare`.
-* **API first:** the command line is only a client of the HTTP API.
+* **Command line and API:** an interactive command line with completion, help, and
+  live displays. Everything it can do is also available through the HTTP API, with
+  JSON output for scripts and automation.
 * **Safe by default:** external BGP sessions exchange nothing without a policy.
   The router answers BGP only to configured neighbors and limits floods. SSH
   takes keys only and requires post-quantum key exchange.
