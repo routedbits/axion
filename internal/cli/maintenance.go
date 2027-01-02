@@ -29,7 +29,7 @@ func maintain(action string, o options) func(*Shell, context.Context, []string) 
 		if err != nil {
 			return err
 		}
-		req := api.MaintenanceRequest{Target: maintenance.Target{Instance: values["vrf"], Neighbor: values["neighbor"]}, Text: values["text"]}
+		req := api.MaintenanceRequest{Target: maintenance.Target{Instance: values["instance"], Neighbor: values["neighbor"]}, Text: values["text"]}
 		if _, given := values["minutes"]; given {
 			if req.Minutes, err = number(values, "minutes", 0, 1, api.MaxMaintenance); err != nil {
 				return err

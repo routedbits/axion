@@ -6,6 +6,150 @@ import (
 	"strings"
 )
 
+// field is a column of a list, which has one line for each entry. A command says in one
+// place what its columns are called, and what happens if the terminal is too narrow.
+type field struct {
+	name  string
+	right bool // for numbers
+	// rank decides what is left out first: the highest. Columns with 0 stay. Those of the
+	// same rank go together.
+	rank int
+	// shorten is for long texts. They are shortened before they are left out.
+	shorten func(text string, columns int) string
+	// least is how many columns of a text are kept until it is the turn of a rank.
+	least map[int]int
+	// usual leaves the column out, on any terminal, if no line has anything else.
+	usual string
+}
+
+// lasting and description are the same in all lists. Numbers have ranks from 4 to 8: a
+// description is first shortened to 40 columns, then they are left out, then it shrinks to
+// 20, and then the time goes.
+var (
+	lasting     = field{name: "For", rank: 2}
+	description = field{name: "Description", rank: 1, shorten: cutEnd, least: map[int]int{9: 40, 3: 20}}
+)
+
+const (
+	gap     = 2   // between columns
+	minText = 12  // columns that a shortened text needs to be of use
+	none    = "-" // what is unknown or does not apply
+)
+
+// list prints a line for each entry that says everything about it, so that "| match" and
+// people find it in one place. Nothing is wrapped. What may neither be shortened nor left
+// out makes the lines longer than the terminal.
+func (s *Shell) list(fields []field, rows [][]string) {
+	widths := fit(fields, rows, s.columns())
+	line := func(cell func(i int) string) {
+		var b strings.Builder
+		for i, f := range fields {
+			w, c := widths[i], cell(i)
+			if w == 0 {
+				continue
+			}
+			if width(c) > w { // only if it can be shortened
+				c = f.shorten(c, w)
+			}
+			fill := strings.Repeat(" ", w-width(c))
+			if b.Len() > 0 {
+				b.WriteString(strings.Repeat(" ", gap))
+			}
+			if f.right {
+				c, fill = fill, c
+			}
+			b.WriteString(c)
+			b.WriteString(fill)
+		}
+		s.printf("%s\n", strings.TrimRight(b.String(), " "))
+	}
+	line(func(i int) string { return fields[i].name })
+	for _, r := range rows {
+		line(func(i int) string { return r[i] })
+	}
+}
+
+// fit returns how wide the columns are, and 0 for those that are left out.
+func fit(fields []field, rows [][]string, limit int) []int {
+	widths := make([]int, len(fields))
+	highest := 0
+	for i, f := range fields {
+		if f.usual != "" && !slices.ContainsFunc(rows, func(r []string) bool { return r[i] != f.usual }) {
+			continue
+		}
+		widths[i] = width(f.name)
+		for _, r := range rows {
+			widths[i] = max(widths[i], width(r[i]))
+		}
+		highest = max(highest, f.rank)
+		for rank := range f.least {
+			highest = max(highest, rank)
+		}
+	}
+	if limit == 0 {
+		return widths
+	}
+	whole := slices.Clone(widths)
+	left := func(widths []int) int {
+		n := limit + gap
+		for _, w := range widths {
+			if w > 0 {
+				n -= w + gap
+			}
+		}
+		return n
+	}
+	spare := func() int { return left(widths) }
+	for rank := highest; rank > 0 && spare() < 0; rank-- {
+		for i, f := range fields {
+			w, least := widths[i], f.least[rank]
+			switch {
+			case w == 0:
+			case least > 0:
+				widths[i] = max(w+min(0, spare()), min(w, least))
+			case f.rank != rank:
+			case f.shorten != nil && w+min(0, spare()) >= minText:
+				widths[i] = w + min(0, spare())
+			default:
+				widths[i] = 0
+			}
+		}
+	}
+	// What was left out last may have made room for what went before it.
+	for rank := 1; rank <= highest; rank++ {
+		more := slices.Clone(widths)
+		for i, f := range fields {
+			if f.rank == rank && widths[i] == 0 && whole[i] > 0 {
+				more[i] = whole[i]
+				if f.shorten != nil {
+					more[i] = min(whole[i], minText)
+				}
+			}
+		}
+		if left(more) >= 0 {
+			widths = more
+		}
+	}
+	for i, f := range fields {
+		if f.shorten != nil && widths[i] > 0 {
+			widths[i] = min(whole[i], widths[i]+max(0, spare()))
+		}
+	}
+	return widths
+}
+
+// cutEnd shortens a text.
+func cutEnd(text string, columns int) string {
+	return strings.TrimRight(clip(text, columns-1), " ") + "…"
+}
+
+// cutWords shortens a list without leaving a part of a number, which would look like
+// another one.
+func cutWords(text string, columns int) string {
+	text = clip(text, columns-1)
+	return text[:strings.LastIndexByte(text, ' ')+1] + "…"
+}
+
 // column is a heading, with what may happen to its column if the terminal is too
 // narrow. Headings that are plain text always stay.
 type column struct {
@@ -15,8 +159,6 @@ type column struct {
 	rank int
 	// cut is for free text, which may lose its end.
 	cut bool
-	// long is for a last column that may go beyond the terminal. Only its longest word has to fit.
-	long bool
 }
 
 func optional(rank int, name string) column { return column{name: name, rank: rank} }
@@ -24,11 +166,7 @@ func optional(rank int, name string) column { return column{name: name, rank: ra
 // freeText is a column that is shortened first, and left out if that is not enough.
 func freeText(rank int, name string) column { return column{name: name, rank: rank, cut: true} }
 
-// onOneLine is a last column that is neither shortened nor continued.
-func onOneLine(name string) column { return column{name: name, long: true} }
-
 const (
-	gap     = 2  // between columns
 	minCut  = 16 // columns that free text needs to be of use
 	minWrap = 20 // columns that the last one needs to be continued on the next line
 	indent  = 4  // of a line that continues the one before
@@ -74,14 +212,7 @@ func (s *Shell) table(f func(row func(cells ...any))) {
 			default:
 				line[i] = fmt.Sprint(c)
 			}
-			w := width(line[i])
-			if g.spec[i].long {
-				w = 0
-				for _, word := range strings.Fields(line[i]) {
-					w = max(w, width(word))
-				}
-			}
-			g.widths[i] = max(g.widths[i], w)
+			g.widths[i] = max(g.widths[i], width(line[i]))
 		}
 		g.rows = append(g.rows, line)
 	})
@@ -198,7 +329,7 @@ func (g *grid) line(r []string) []string {
 	for i, c := range r {
 		w := g.widths[i]
 		if width(c) > w {
-			if i == len(g.spec)-1 && !g.spec[i].cut && !g.spec[i].long {
+			if i == len(g.spec)-1 && !g.spec[i].cut {
 				l := wrapWords(c, w)
 				c, more = l[0], l[1:]
 			} else if g.spec[i].cut {

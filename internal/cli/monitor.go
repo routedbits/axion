@@ -180,10 +180,10 @@ func graph(values []float64, columns, height int) []string {
 func order(l []*bird.Session) []*bird.Session {
 	out := slices.Clone(l)
 	rank := func(b *bird.Session) int {
-		switch b.State {
-		case established:
+		switch {
+		case b.State == established:
 			return 1
-		case "Passive", "Down":
+		case rests(b):
 			return 2
 		}
 		return 0
@@ -352,7 +352,7 @@ func (d dashboard) problems() (out []string) {
 		}
 	}
 	for _, b := range d.sessions {
-		if b.State != established && b.State != "Passive" && b.State != "Down" {
+		if b.State != established && !rests(b) {
 			out = append(out, strings.TrimSuffix(fmt.Sprintf("BGP %s (AS %d) is in state %s for %s: %s", neighborName(b), b.PeerAS, b.State, age(b.Since), b.LastError), ": "))
 		}
 	}
@@ -404,8 +404,8 @@ func (d dashboard) counts() (linksUp, links, sessionsUp, sessions int) {
 		}
 	}
 	for _, b := range d.sessions {
-		if b.State == "Passive" || b.State == "Down" {
-			continue // waits for others or is disabled
+		if rests(b) {
+			continue
 		}
 		sessions++
 		if b.State == established {

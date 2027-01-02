@@ -195,15 +195,18 @@ func (d Daemon) Configure(ctx context.Context, conf string) error {
 
 // Session is the state of a BGP session.
 type Session struct {
-	Instance    string    `json:"instance,omitempty"`
-	Neighbor    string    `json:"neighbor"`
-	PeerAS      uint32    `json:"peer_as"`
-	LocalAS     uint32    `json:"local_as"`
-	Description string    `json:"description,omitempty"`
-	State       string    `json:"state"`
-	Since       string    `json:"since"` // RFC 3339
-	LastError   string    `json:"last_error,omitempty"`
-	Families    []*Family `json:"families"`
+	Instance    string `json:"instance,omitempty"`
+	Neighbor    string `json:"neighbor"`
+	PeerAS      uint32 `json:"peer_as"`
+	LocalAS     uint32 `json:"local_as"`
+	Description string `json:"description,omitempty"`
+	State       string `json:"state"`
+	// Disabled is set if somebody has switched the session off. It is also Down if BIRD has
+	// stopped it itself, such as for too many routes, and then there is an error.
+	Disabled  bool      `json:"disabled"`
+	Since     string    `json:"since"` // RFC 3339
+	LastError string    `json:"last_error,omitempty"`
+	Families  []*Family `json:"families"`
 
 	// Known while the session is established.
 	PeerID            string        `json:"peer_id,omitempty"`
@@ -296,6 +299,9 @@ func (d Daemon) Sessions(ctx context.Context) ([]*Session, error) {
 		}
 		return true
 	})
+	for _, s := range out { // BIRD forgets errors when it is told to disable a session
+		s.Disabled = s.State == "Down" && s.LastError == ""
+	}
 	return out, err
 }
 

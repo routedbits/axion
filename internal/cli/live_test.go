@@ -42,7 +42,7 @@ func TestLogin(t *testing.T) {
 	c, leave := session(t)
 	defer leave()
 	for _, want := range []string{"up 1m1s", "cpu ", " 42%", "of 128 MiB", "BGP sessions", "1,000,000 IPv4, 1 IPv6 routes",
-		"! service axion: no answer", "Maintenance: Router, draining for 1h0m, new power supply; and 1 more", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
+		"! service axion: no answer", "Maintenance: Router, draining for 1h, new power supply; and 1 more", "! BGP 192.0.2.3 (AS ", "! eth0: received light at -19 dBm (warning)"} {
 		if !strings.Contains(c.text(), want) {
 			t.Errorf("missing %q in %s", want, c.text())
 		}
@@ -235,16 +235,16 @@ func TestShowState(t *testing.T) {
 		"show system certificate-authorities":                     {"internal   expired        20", "everywhere   CN=Example Root CA 1,O=Example", "internal   valid", "lab        not yet valid  20", "where named  CN=Lab"},
 		"request system certificate renew web":                    {"Started"},
 		"show rpki":                                               {"cache  up Established", "192.0.2.9", "400,000", "lost", "Stopped until", "for want of memory"},
-		"show rpki server cache":                                  {"cache, up Established", "192.0.2.9, port 3323, instance mgmt", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h0m", "in 1h58m, of 2h0m"},
+		"show rpki server cache":                                  {"cache, up Established", "192.0.2.9, port 3323, instance mgmt", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h", "in 1h58m, of 2h"},
 		"show rpki server":                                        {"lost, down", "Stopped until", "never found in DNS"},
 		"show rpki prefixes 192.0.2.0/24 as AS65001 server cache": {"192.0.2.0/24  /25    65001  cache"},
 		"show rpki prefixes as 0":                                 {"None.", "Stopped until"},
 		"show bmp":                                                {"collector  connected", "lost       waiting", "unknown    unresolved"},
-		"show bmp station collector":                              {"collector, connected for 1h0m", "bmp.example.net (192.0.2.60), port 11019, instance mgmt", "pre-policy, post-policy", "192.0.2.10:40112 to 192.0.2.60:11019", "1,234,567 bytes, the last 3s ago", "2,000 bytes, limit 64 MiB", "closed by the station, 1m"},
+		"show bmp station collector":                              {"collector, connected for 1h", "bmp.example.net (192.0.2.60), port 11019, instance mgmt", "pre-policy, post-policy", "192.0.2.10:40112 to 192.0.2.60:11019", "1,234,567 bytes, the last 3s ago", "2,000 bytes, limit 64 MiB", "closed by the station, 1m"},
 		"show bmp station":                                        {"lost, waiting for 1m", "Failed attempts:  4", "in 20s", "connection refused, 1m", "unknown, unresolved", "nowhere.example.net, port 11019, instance default"},
-		"show interfaces router-advertisement":                    {"eth1       30m0s", "3m25s", "eth1.30    -                   -"},
+		"show interfaces router-advertisement":                    {"eth1       30m ", "3m25s", "eth1.30    -                   -"},
 		"show dhcp relay":                                         {"eth1       192.0.2.67", "12", "red", "192.0.2.68"},
-		"show dhcp":                                               {"eth0       default   192.0.2.1/24  192.0.2.254  192.0.2.53    192.0.2.254  1h0m"},
+		"show dhcp":                                               {"eth0       default   192.0.2.1/24  192.0.2.254  192.0.2.53    192.0.2.254  1h\n"},
 		"show route summary":                                      {"default   inet    1,000,000     2,000,000  5", "red       inet6", "100.0 MiB"},
 		"show system services":                                    {"bird     healthy    bird    7  1h1m", "axion    no answer", "ntp      healthy"},
 		"show system services ntp":                                {"Sets the clock", "panic: broken", "A restart interrupts  nothing"},
@@ -268,7 +268,7 @@ func TestShowState(t *testing.T) {
 		"show bgp neighbor 192.0.2.2":                             {"192.0.2.2, AS 65001, Established", "Accepted"},
 		"show bgp neighbor 192.0.2.2 detail":                      {"Extended message  yes          -", "Hostname          -            r2", "import 1,000, then restart (reached)", "import updates         9"},
 		"show system version":                                     {"Axion:    1.0", "BIRD:     3.4.1-r0", "Slot:     a", "SHA-256:  c0ffee"},
-		"show bgp summary":                                        {"Neighbors: 2, 1 established", "destinations", "192.0.2.2  65001  Established", "inet           4       3           2", "192.0.2.3  65002  Active"},
+		"show bgp summary":                                        {"Neighbors: 2, 1 established", "destinations", "192.0.2.2  65001  Established  -       3     -  -\n", "192.0.2.3  65002  Active"},
 		"show bgp neighbor":                                       {"192.0.2.2, AS 65001", "192.0.2.3, AS 65002"},
 		"show route 10.1.1.1 detail":                              {"10.0.0.0/8, active, BGP", "Next hop:              192.0.2.2 on eth0", "65001 (length 1)", "65535:65281 (no-export), 65001:1:2", "rt:65001:5", "Atomic aggregate:      yes", "RPKI:                  valid", "10.0.0.0/8, not active, static", "Inactive reason:  lower preference", "2 of 3 routes are shown."},
 		"clear bgp neighbor 192.0.2.2 soft":                       {""},
@@ -349,7 +349,7 @@ func TestRates(t *testing.T) {
 }
 
 func TestReadableNumbers(t *testing.T) {
-	for d, want := range map[time.Duration]string{-time.Second: "0s", 61 * time.Second: "1m1s", 3 * time.Hour: "3h0m", 51 * time.Hour: "2d3h"} {
+	for d, want := range map[time.Duration]string{-time.Second: "0s", 61 * time.Second: "1m1s", 3 * time.Hour: "3h", 25 * time.Minute: "25m", 51 * time.Hour: "2d3h"} {
 		if got := duration(d); got != want {
 			t.Errorf("%v: %s, want %s", d, got, want)
 		}

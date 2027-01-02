@@ -213,7 +213,7 @@ func TestInterfaceTables(t *testing.T) {
 	r := newRig(t)
 	l := api.Interface{Link: netif.Link{Name: "eth0", Up: true, Carrier: true, MTU: 9000, Addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}}, Description: "Uplink to A"}
 	r.interfaceTable([]api.Interface{l})
-	if out := r.out.String(); !strings.Contains(out, "Description\n") || !strings.Contains(out, "  Uplink to A\n") || strings.Contains(out, "192.0.2.1") {
+	if out := r.out.String(); !strings.Contains(out, "up     Uplink to A  ") || strings.Contains(out, "192.0.2.1") {
 		t.Errorf("table:\n%s", out)
 	}
 	r.contains(r.run("show interfaces addresses"),
@@ -226,16 +226,19 @@ func TestInterfaceTables(t *testing.T) {
 func TestShowCommands(t *testing.T) {
 	r := newRig(t)
 	for line, want := range map[string][]string{
-		"show interfaces":          {"eth0       up        1g/full  1500  1.50 Gbps  12.35 kbps     5/0    0/9", "dum0       disabled  -"},
+		"show interfaces":          {"1.50 Gbps  12.35 kbps       5      9     1g  1500", "dum0       disabled  -"},
+		"show bgp v red":           {"Neighbor"},
+		"ping 192.0.2.1 i 1 c 1":   {"192.0.2.1"},
 		"show interfaces eth0.200": {"Class      Rate ", "    server   30m-95m "},
 		"show interfaces bridge1":  {"eth5:     blocked", "vxlan10:  forwarding, isolated from other tunnels"},
 		"show interfaces eth5":     {"Member of:", "bridge1"},
 		"show interfaces vxlan10":  {"10010", "192.0.2.1 port 4789", "Remote:      198.51.100.1", "Remote:      203.0.113.1", "routing instance red"},
 		"show interfaces l2tp1":    {"192.0.2.1 port 1701 to 198.51.100.1 port 1702 over UDP", "Tunnel ID:", "10, remote 20", "100, remote 200", "routing instance red"},
 		"show interfaces eth0": {"eth0: enabled, link is up", "last change 1m3", "3 changes", "02:00:00:00:00:01 (card: 52:54:00:00:00:01)",
-			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4242", "crc 4", "collisions 11"},
+			"1g, full duplex, negotiated", "0000:00:03.0, driver e1000", "1.50 Gbps", "250.00 kpps", "4,242", "crc 4", "collisions 11"},
 		"show interfaces detail":                 {"eth0: enabled", "dum0: disabled, link is down"},
-		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3: last error: Connection refused"},
+		"show bgp neighbor 192.0.2.3":            {"Last error:", "Connection refused"},
+		"show bgp":                               {"192.0.2.2  65001  Established", "192.0.2.3  65002  Active "},
 		"show wireguard":                         {"wg0: port 51820, public key PUB", "Last handshake:  1970", "never", "wg1: ", "  Routing instance: red\n  Source: 192.0.2.1\n  Source: 2001:db8::9, no interface has this address\n"},
 		"show firewall":                          {"control-plane (before input)", "discard over 20/s per source", "F (input, output)", "T                   accept up to 7/s, log", "    over 100.00 Mbps  discard                    4,711  6.0 MiB", "(default)           discard                1,204,331  5.0 GiB", "SPARE (not in use)"},
 		"show firewall input":                    {"F (input, output)"},
@@ -243,7 +246,7 @@ func TestShowCommands(t *testing.T) {
 		"show firewall control-plane":            {"management"},
 		"show firewall source-check":             {"source-check (before all others)", "eth1/inet6"},
 		"show firewall filter SPARE":             {"(default)"},
-		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "65001 IGP", "blackhole", "2 of 3 routes are shown."},
+		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "valid  65001\n", "blackhole", "2 of 3 routes are shown."},
 		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show users":                             {"* -   root  super-user  console  -"},
 		"show system disks":                      {"vda", "1024 MiB"},
@@ -343,13 +346,13 @@ func TestCompletion(t *testing.T) {
 	tab("request system in", "request system install ")
 	tab("request system install ", "request system install vda ")
 	tab("request system reb", "request system reboot ")
-	tab("show route ", "show route ", "<enter>", "advertised", "bgp", "checks", "filtered", "received", "summary", "<address|prefix|name>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "|")
-	tab("show route bgp ", "show route bgp ", "<enter>", "<address|prefix|name>", "inet", "inet6", "neighbor", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
-	tab("show bgp neighbor 192.0.2.2 ", "show bgp neighbor 192.0.2.2 ", "<enter>", "detail", "vrf", "routes", "received-routes", "advertised-routes", "|")
+	tab("show route ", "show route ", "<enter>", "advertised", "bgp", "checks", "filtered", "received", "summary", "<address|prefix|name>", "inet", "inet6", "neighbor", "detail", "active", "instance", "after", "orlonger", "count", "|")
+	tab("show route bgp ", "show route bgp ", "<enter>", "<address|prefix|name>", "inet", "inet6", "neighbor", "detail", "active", "instance", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
+	tab("show bgp neighbor 192.0.2.2 ", "show bgp neighbor 192.0.2.2 ", "<enter>", "detail", "instance", "routes", "received-routes", "advertised-routes", "|")
 	tab("show bgp neighbor 192.0.2.2 rec", "show bgp neighbor 192.0.2.2 received-routes ")
-	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix|name>", "inet", "inet6", "detail", "active", "vrf", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
+	tab("show bgp neighbor 192.0.2.2 routes ", "show bgp neighbor 192.0.2.2 routes ", "<enter>", "<address|prefix|name>", "inet", "inet6", "detail", "active", "instance", "after", "orlonger", "count", "origin-as", "through-as", "neighbor-as", "as-path", "as-path-length", "community", "rpki", "|")
 	tab("show route neighbor ", "show route neighbor 192.0.2.")
-	tab("show route 10.0.0.0/8 v", "show route 10.0.0.0/8 vrf ")
+	tab("show route 10.0.0.0/8 ins", "show route 10.0.0.0/8 instance ")
 	tab("request system software add ", "request system software add ", "<url|file|->")
 	tab("request system software add x ", "request system software add x ", "<enter>", "sha256", "stage")
 	tab("request system software add x st", "request system software add x stage ")

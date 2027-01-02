@@ -187,6 +187,6 @@ The router itself and everybody behind it then reach 1.1.1.1 only through this g
 show route                      IPv4
 show route inet6                IPv6
 show route checks               whether the gateways answer
-show route vrf customers        a routing instance
+show route instance customers   a routing instance
 show route 10.20.1.1 detail     which route is used for an address
 ```

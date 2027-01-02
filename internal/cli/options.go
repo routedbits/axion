@@ -30,9 +30,12 @@ func (o options) find(word string) (option, error) {
 		if x.name == word || x.alias == word && word != "" {
 			return x, nil
 		}
-		if strings.HasPrefix(x.name, word) {
+		if strings.HasPrefix(x.name, word) || strings.HasPrefix(x.alias, word) {
 			found = append(found, x)
 		}
+	}
+	if len(found) > 1 { // who has another word for it can be shortened with that
+		found = slices.DeleteFunc(found, func(x option) bool { return x.alias != "" })
 	}
 	if len(found) != 1 {
 		return option{}, fmt.Errorf("unexpected argument: %s", word)
@@ -151,7 +154,7 @@ func (x option) values(s *Shell, ctx context.Context) (out []config.Candidate) {
 	return out
 }
 
-// The configuration calls them routing instances, but nobody types that often.
-var instanceOption = option{name: "vrf", alias: "instance", value: "<instance>", help: "Routing instance (VRF)", dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
+// "vrf" is shorter to type, and what many are used to.
+var instanceOption = option{name: "instance", alias: "vrf", value: "<instance>", help: `Routing instance, or "vrf" for short`, dynamic: func(s *Shell, ctx context.Context, _ []string) []config.Candidate {
 	return s.completePath(ctx, []string{"routing-instances"}, nil)
 }}
