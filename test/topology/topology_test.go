@@ -106,18 +106,18 @@ func TestTwoProviders(t *testing.T) {
 		}
 	}
 	// The first provider is preferred, also for networks of the second.
-	n.shows("r1", "show route 203.0.113.1 detail", "10.0.12.2 on eth1")
+	n.shows("r1", "show route 203.0.113.1 detail", "198.51.100.5 on eth1")
 	n.shows("r1", "show route 2001:db8:3::1 detail", "2001:db8:12::2 on eth1")
 	reachesBoth()
 
 	n.cut(between)
-	n.shows("r1", "show route 203.0.113.1 detail", "10.0.13.2 on eth2")
+	n.shows("r1", "show route 203.0.113.1 detail", "203.0.113.5 on eth2")
 	n.shows("r1", "show route 2001:db8:3::1 detail", "2001:db8:13::2 on eth2")
 	reachesBoth()
 	for _, x := range []struct{ provider, customer, ours, other string }{
-		{"r2", "10.0.12.1", "192.0.2.0/24", "203.0.113.0/24"},
+		{"r2", "198.51.100.6", "192.0.2.0/24", "203.0.113.0/24"},
 		{"r2", "2001:db8:12::1", "2001:db8:1::/48", "2001:db8:3::/48"},
-		{"r3", "10.0.13.1", "192.0.2.0/24", "198.51.100.0/24"},
+		{"r3", "203.0.113.6", "192.0.2.0/24", "198.51.100.0/24"},
 		{"r3", "2001:db8:13::1", "2001:db8:1::/48", "2001:db8:2::/48"},
 	} {
 		command := "show bgp neighbor " + x.customer + " routes"

@@ -2,6 +2,7 @@
 
 [Introduction](index.md)
 [Getting started](getting-started.md)
+[Try axion in a lab](containerlab.md)
 [Command line interface](command-line.md)
 [Configuration management](configuration-management.md)
 [Task index](tasks.md)
@@ -69,7 +70,6 @@
 - [Memory](memory.md)
 - [Virtual machines](virtual-machines.md)
 - [Containers](containers.md)
-- [containerlab](containerlab.md)
 
 # Reference
 

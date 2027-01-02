@@ -32,7 +32,7 @@ and containers. Manage it from a full command line, or automate it through its A
   Prometheus by remote write. [Dashboards and alerts for Grafana](docs/grafana.md) are
   included.
 * **Self-healing:** crashed or hanging services are restarted.
-* **Available as a container**, for example for [containerlab](docs/containerlab.md).
+* **Available as a container** for labs and tests.
 
 ```
 admin@edge1> show bgp
@@ -102,7 +102,23 @@ protocols {
 }
 ```
 
-## Start
+## Try it in a lab
+
+Three routers with BGP on one Linux machine, with Docker and
+[containerlab](https://containerlab.dev/install/):
+
+```sh
+curl -fsSL https://github.com/routedbits/axion/archive/refs/heads/main.tar.gz |
+  tar -xz --strip-components=2 axion-main/examples/containerlab
+cd containerlab
+sudo containerlab deploy -t axion.clab.yml
+docker exec -it clab-axion-r1 axion
+```
+
+[Try axion in a lab](docs/containerlab.md) has a guided tour: path selection, `commit confirmed`,
+a link failure, and maintenance without packet loss.
+
+## Build and install
 
 ```sh
 make image      # out/axion-<version>.iso, .qcow2 and .img
@@ -122,7 +138,7 @@ On the router, `help` displays the same manual, and `help configuration` the sta
 
 | Topic | Pages |
 |---|---|
-| Getting started | [Installation](docs/getting-started.md), [command line](docs/command-line.md), [configuration management](docs/configuration-management.md) |
+| Getting started | [Installation](docs/getting-started.md), [try axion in a lab](docs/containerlab.md), [command line](docs/command-line.md), [configuration management](docs/configuration-management.md) |
 | System management | [Users, SSH, API, time](docs/management.md), [TLS certificates](docs/certificates.md), [configuration backup](docs/backup.md) |
 | Interfaces | [Interfaces and VLANs](docs/interfaces.md), [IP addressing](docs/addresses.md), [link aggregation and bridging](docs/bridges.md), [tunnels](docs/tunnels.md) |
 | Routing | [Static routes](docs/static.md), [BGP](docs/bgp.md), [routing policy](docs/policy.md), [route lookup](docs/routes.md), [routing instances](docs/vrf.md) |
@@ -133,7 +149,7 @@ On the router, `help` displays the same manual, and `help configuration` the sta
 | Monitoring | [Logging and metrics](docs/monitoring.md), [sFlow](docs/sflow.md), [BMP](docs/bmp.md), [Grafana dashboards](docs/grafana.md), [system health](docs/system-health.md) |
 | Troubleshooting | [Commands by symptom](docs/troubleshooting.md), [throughput tests](docs/speed-test.md) |
 | Software | [Upgrade and recovery](docs/upgrade.md), [release notes](docs/releases.md) |
-| Deployment | [Memory](docs/memory.md), [virtual machines](docs/virtual-machines.md), [containers](docs/containers.md), [containerlab](docs/containerlab.md) |
+| Deployment | [Memory](docs/memory.md), [virtual machines](docs/virtual-machines.md), [containers](docs/containers.md) |
 | Reference | [Configuration](docs/reference/configuration.md), [commands](docs/reference/cli.md), [API](docs/api.md) |
 | Development | [Architecture](docs/architecture.md), [building and releasing](docs/maintenance.md) |
 

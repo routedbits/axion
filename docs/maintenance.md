@@ -28,6 +28,8 @@ A commit always builds from the same components:
 | Go libraries | `go.mod` and `go.sum` |
 | Go, and the images that builds run in | Digests in the `Dockerfile`s and the `Makefile` |
 | GitHub actions | Commits in `.github/workflows` |
+| containerlab, for the test of the [lab](containerlab.md) | `.github/workflows/checks.yml`: version and SHA-256. `make update` does not change it |
+| FRR, in the same lab | `examples/containerlab/frr.clab.yml`: version and digest. `make update` does not change it |
 
 `build/packages.txt` lists the required packages. `packages.lock` is generated from it. Builds
 install packages from `cache/apk` without network access, after they have verified the checksums
@@ -191,7 +193,7 @@ The firmware for network cards has no source. Alpine lists its license as `custo
 | Checks / Lint | `make lint` |
 | Checks / Tests | `make test`. Requires a coverage of at least 85 % |
 | Checks / Container | Builds and tests the container image |
-| Checks / Topology | Tests networks of several routers in containers |
+| Checks / Topology | Tests networks of several routers in containers, and runs the commands of [Try axion in a lab](containerlab.md) |
 | Checks / VM tests | Builds the images and boots them |
 | Checks / Coverage report | Adds the coverage of the changed files to the pull request |
 | Checks / All passed | Summary of the checks above, except for the report |
@@ -203,7 +205,9 @@ The firmware for network cards has no source. Alpine lists its license as `custo
   disks. After a merge and for a release, all tests run.
 * The memory requirement of a full table is only measured manually:
   `AXION_MEMORY=1024 make e2e E2E="-run TestFullTable"`.
-* If only the documentation changes, only its tests run, and the other checks pass immediately.
+* If only the documentation changes, only its tests run, and the other checks pass immediately. An
+  exception is `docs/containerlab.md`, because a test runs its commands. To run it on your computer,
+  install containerlab, and use `make container lab-test`. It requires `sudo` without a password.
 * All checks run on machines of GitHub. Pull requests can contain any code, so never run them on
   your own machines.
 
