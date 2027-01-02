@@ -431,3 +431,6 @@ stay available. Remove the static route when the attack is over.
 Only send the announcement to providers that offer this service. Other neighbors usually reject a
 `/32`, and if they accept it, they attract the traffic without discarding it. If the router has
 several providers, use the term in the export policy of those that support it.
+
+Your customers can send you the same request if your policy allows it, see [Honor blackhole requests
+from a neighbor](policy.md#honor-blackhole-requests-from-a-neighbor).

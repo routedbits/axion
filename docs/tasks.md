@@ -64,6 +64,7 @@ Common tasks, and the section that explains each of them. For complete configura
 | Lock out addresses after failed logins | [Failed logins](management.md#failed-logins) |
 | Protect a network from address scans | [Address scans](firewall.md#address-scans) |
 | Blackhole an address during a DDoS attack | [DDoS mitigation](firewall.md#ddos-mitigation) |
+| Honor blackhole requests from customers | [Honor blackhole requests from a neighbor](policy.md#honor-blackhole-requests-from-a-neighbor) |
 
 ## Services for hosts
 

@@ -11,7 +11,7 @@ table](#forwarding-table-policy). All statements are in the
 * [Match conditions](#match-conditions): prefix, AS path, community, RPKI state
 * [Communities](#communities): standard, large, extended
 * [Actions](#actions): preference, MED, communities, next hop
-* [Blackhole routes](#blackhole-routes): discard traffic at the providers
+* [Honor blackhole requests from a neighbor](#honor-blackhole-requests-from-a-neighbor): drop traffic to an address under attack
 * [Forwarding table policy](#forwarding-table-policy): which routes the kernel gets
 
 ## Structure
@@ -225,13 +225,192 @@ policy-options {
 | `community { set A; add B; delete C; }` | Modify communities. `delete` also accepts sets with `*` |
 | `as-path-prepend 2` | Prepend your own AS number |
 | `next-hop 192.0.2.9` | Change the BGP next hop |
+| `next-hop discard` | Drop the packets that follow the route, for import policies. It does not decide: `accept` is still required. A later `next-hop` with an address does not undo it |
 | `apply [ CLEAN OTHER(x=1) ]` | Evaluate other policies. If they do not decide, the term continues |
 | `accept`, `reject` | End the evaluation |
 
-## Blackhole routes
+## Honor blackhole requests from a neighbor
 
-An export policy can add the community `blackhole`, so that providers discard the traffic to an
-address under attack. [DDoS mitigation](firewall.md#ddos-mitigation) has a complete example.
+A customer whose address is under attack can ask you to drop the traffic to it, by announcing the
+address with the community `blackhole` (65535:666, RFC 7999). The router only honors this community
+if a policy does so.
+
+In this example, AS 64501 may request it for single addresses in its own prefixes:
+
+```axion
+routing-options {
+    router-id 192.0.2.1;
+    autonomous-system 64496;
+}
+policy-options {
+    community BLACKHOLE {
+        members blackhole;
+    }
+    community HONORED {
+        members 64496:666;
+    }
+    community NO-EXPORT {
+        members no-export;
+    }
+    policy-statement AS64501-IN {
+        term clean {
+            then {
+                community {
+                    delete HONORED;
+                }
+            }
+        }
+        term blackhole {
+            from {
+                community BLACKHOLE;
+                route-filter 198.19.0.0/16 {
+                    match longer;
+                }
+                route-filter 2001:db8:19::/48 {
+                    match longer;
+                }
+            }
+            except {
+                route-filter 0.0.0.0/0 {
+                    upto 31;
+                }
+                route-filter ::/0 {
+                    upto 127;
+                }
+            }
+            then {
+                next-hop discard;
+                community {
+                    add [ HONORED NO-EXPORT ];
+                }
+                accept;
+            }
+        }
+        term other-blackhole {
+            from community BLACKHOLE;
+            then reject;
+        }
+        term prefixes {
+            from {
+                route-filter 198.19.0.0/16 {
+                    upto 24;
+                }
+                route-filter 2001:db8:19::/48;
+            }
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group customers {
+            type external;
+            import AS64501-IN;
+            neighbor 192.0.2.12 {
+                peer-as 64501;
+                family inet {
+                    prefix-limit 50;
+                    prefix-limit-action block;
+                }
+            }
+            neighbor 2001:db8::12 {
+                peer-as 64501;
+                family inet6 {
+                    prefix-limit 50;
+                    prefix-limit-action block;
+                }
+            }
+        }
+    }
+}
+```
+
+* **`clean`** removes the community `HONORED`, which only your own network may set.
+* **`blackhole`** only accepts /32 and /128 routes, because `except` excludes all shorter prefixes.
+  The more specific route takes precedence over the prefix that contains it, so only the traffic to
+  this address is dropped. `HONORED` marks the route for your other routers.
+* **`other-blackhole`** rejects every other request, such as one for a whole /24 or for an address
+  of another network. Otherwise, the next term could accept it as a normal route and pass the
+  community on to your providers.
+* **`prefixes`** accepts the normal announcements, no longer than /24 and /48.
+
+To verify, show the route. Its next hop is `blackhole`:
+
+```
+show route 198.19.0.66
+show route 198.19.0.66 detail
+show bgp neighbor 192.0.2.12 routes
+```
+
+* **Always limit requests to the prefixes of the neighbor.** Without the route filters, a neighbor
+  can drop your traffic to any address on the internet.
+* **With RPKI**, a /32 is usually `invalid`, because the ROA does not allow this length. Place the
+  term `blackhole` before a term that rejects [invalid](rpki.md) routes.
+* **Exclude your BGP neighbors and next hops** if their addresses are in the prefixes of the
+  neighbor. For example, add `route-filter 198.19.255.0/24 { match orlonger; }` to `except`. A
+  request for a next hop also drops the traffic of all routes that resolve through it.
+* `no-export` keeps the route in your AS. With `no-advertise` instead, no neighbor receives it.
+* `prefix-limit` counts the routes that the policy accepts, requests and normal prefixes together.
+  `block` ignores routes above the limit. The default closes the session.
+* The traffic is dropped in both directions on interfaces with [source address
+  validation](firewall.md#source-address-validation), because there is no route back to the
+  address.
+* The address is unreachable until the neighbor withdraws the route.
+
+### Drop the traffic on all routers
+
+Your other routers receive the request over internal sessions as a normal route, and forward the
+traffic to the router that accepted it. To drop the traffic where it enters your network, use this
+import policy on the internal sessions of each router:
+
+```axion
+routing-options {
+    router-id 192.0.2.2;
+    autonomous-system 64496;
+}
+policy-options {
+    community HONORED {
+        members 64496:666;
+    }
+    policy-statement INTERNAL-IN {
+        term blackhole {
+            from community HONORED;
+            except {
+                route-filter 0.0.0.0/0 {
+                    upto 31;
+                }
+                route-filter ::/0 {
+                    upto 127;
+                }
+            }
+            then {
+                next-hop discard;
+                accept;
+            }
+        }
+        term rest {
+            then accept;
+        }
+    }
+}
+protocols {
+    bgp {
+        group internal {
+            type internal;
+            import INTERNAL-IN;
+            neighbor 192.0.2.1;
+        }
+    }
+}
+```
+
+* **Match your own community, and not `blackhole`.** Any network can add `blackhole` to its routes,
+  and your other import policies may accept them as normal routes.
+* **Delete your own community in the import policies of all external neighbors**, as the term
+  `clean` does. Otherwise, a neighbor can set it and have traffic dropped.
+* The term `rest` is required, because a route that no term accepts is rejected.
+
+To send such a request to your own provider, see [DDoS mitigation](firewall.md#ddos-mitigation).
 
 ## Forwarding table policy
 

@@ -408,7 +408,9 @@ How it works:
 
 To send a neighbor a default route, configure a static default route with `discard` or a next hop,
 and accept it in the export policy. To discard the traffic to an address under attack at your
-providers, see [DDoS mitigation](firewall.md#ddos-mitigation).
+providers, see [DDoS mitigation](firewall.md#ddos-mitigation). To accept such requests from a
+customer, see [Honor blackhole requests from a
+neighbor](policy.md#honor-blackhole-requests-from-a-neighbor).
 
 Verify the sessions, and what is advertised to a provider:
 
