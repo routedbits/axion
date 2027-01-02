@@ -236,6 +236,35 @@ Total    941.00 Mb/s  938.90 Mb/s  2
   forward much more than that. To measure forwarding, test between two machines behind it.
 * Only one test runs at a time. Ctrl-C ends it. Users need the class `operator`.
 
+### Let others measure
+
+The router can be the other side itself, for machines with iperf3 or for other routers:
+
+```axion
+system {
+    services {
+        speed-test {
+            allow [ 192.0.2.0/24 2001:db8::/32 ];
+        }
+    }
+}
+```
+
+They run `iperf3 -c <address of the router>` or `request speed-test`. `show speed-test`
+has the last ten tests.
+
+| Statement | |
+|---|---|
+| `allow` | Networks that may use it. Nobody else can, also if a filter or a disabled `control-plane` protection would let them. Needed, as anybody could fill the line otherwise |
+| `port` | TCP and UDP port, 5201 by default. An `input` filter must let it pass, too |
+| `max-duration` | Longer tests are refused. 60 seconds by default. Somebody who asks for less and does not stop is cut off up to half a minute later |
+| `bitrate-limit` | Tests that ask for more are refused. One without a limit of its own ends after a few seconds if it is faster, so clients need `iperf3 -b` or `bitrate` |
+| `routing-instance` | Where it can be reached. The default instance without it |
+
+* Names and passwords of iperf3 are not supported.
+* One test runs at a time. Others are told that the server is busy.
+* Without the statement nothing runs.
+
 ## Services
 
 A watchdog checks the management daemon and BIRD. A process that ends is

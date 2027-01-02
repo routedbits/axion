@@ -91,6 +91,10 @@ type System interface {
 	RunningDNS() ([]string, error)
 	// RunSpeedTest writes what iperf3 says about a test, until it is over or ctx ends.
 	RunSpeedTest(ctx context.Context, o speedtest.Options, w io.Writer) error
+	// RunSpeedServer does the same for the server against which others measure.
+	RunSpeedServer(ctx context.Context, o speedtest.ServerOptions, w io.Writer) error
+	// AwaitSpeedServer returns when a server that was cancelled has ended.
+	AwaitSpeedServer() error
 	// Serials returns the serial numbers of the machine.
 	Serials() (hardware.Serials, error)
 }
@@ -121,6 +125,7 @@ type Root struct {
 	slots   map[string]int // which of Knots a DNS server has
 
 	testing    sync.Mutex // during a speed test
+	serving    sync.Mutex // while the server for them runs
 	mounting   sync.Mutex // Work has one place for it
 	freezing   sync.Mutex
 	thaw       *time.Timer                         // while frozen

@@ -373,6 +373,9 @@ type BMP interface {
 // VRRP shares addresses with other routers.
 type VRRP interface{ Status() []vrrp.Status }
 
+// SpeedServer lets others measure their throughput to this router.
+type SpeedServer interface{ Status() speedtest.ServerStatus }
+
 // SFlow samples the traffic.
 type SFlow interface{ Status() sflow.Status }
 

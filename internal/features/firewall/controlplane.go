@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
 	"github.com/routedbits/axion/internal/features/routing"
+	"github.com/routedbits/axion/internal/features/speedtest"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/schema"
@@ -29,6 +30,9 @@ import (
 
 // ControlPlane is the filter name under which the counters appear.
 const ControlPlane = "control-plane"
+
+// SpeedTest is the same for the server for speed tests.
+const SpeedTest = "speed-test"
 
 // bfdPorts are those for one hop, echo and several hops.
 const bfdPorts = "udp dport { 3784, 3785, 4784 }"
@@ -100,6 +104,11 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 				rule("%s tcp dport 179 accept", from)
 				rule("%s %s accept", from, bfdPorts)
 			}
+		}
+	}
+	if allowed, _ := speedServer(root); len(allowed) > 0 {
+		for _, match := range allowed { // at full speed
+			rule("%s accept", match)
 		}
 	}
 	// Before connections, as those over TCP count, too.
@@ -198,6 +207,46 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	police("", "other", cp.Int("other-rate", otherRate))
 	chains.WriteString("\t}\n")
 	return terms
+}
+
+// speedServer returns conditions for packets to the server for speed tests from those who
+// may use it, and for all packets to it.
+func speedServer(root *config.Node) (allowed []string, all string) {
+	o := speedtest.Options(root)
+	if o == nil {
+		return nil, ""
+	}
+	all = fmt.Sprintf("meta l4proto { tcp, udp } th dport %d", o.Port)
+	in := fmt.Sprintf("iifname != %q ", vrf.Pattern)
+	if o.Instance != "" {
+		in = fmt.Sprintf("iifname %q ", vrf.Device(o.Instance))
+	}
+	for _, v4 := range []bool{true, false} {
+		if nets := prefixlist.Family(speedtest.Allowed(root), v4); len(nets) > 0 {
+			family := map[bool]string{true: "ip", false: "ip6"}[v4]
+			allowed = append(allowed, fmt.Sprintf("%s%s saddr %s %s", in, family, nft.Prefixes(nets), all))
+		}
+	}
+	return allowed, all
+}
+
+// renderSpeedServer keeps everybody else away from the server, also without the control
+// plane protection. What it accepts still passes the chains that follow.
+func renderSpeedServer(counters, chains *strings.Builder, root *config.Node) []Term {
+	allowed, all := speedServer(root)
+	if all == "" {
+		return nil
+	}
+	const name = "not-allowed"
+	fmt.Fprintf(counters, "\tcounter %s { }\n", counterName(SpeedTest, name))
+	fmt.Fprintf(chains, "\tchain speed_test {\n\t\ttype filter hook input priority filter - 11; policy accept;\n\t\tiif lo accept\n"+
+		// See renderTunnels: the protocol could hide behind more headers.
+		"\t\tfrag nexthdr { 0, 43, 44, 51, 60, 135 } drop\n")
+	for _, match := range allowed {
+		fmt.Fprintf(chains, "\t\t%s accept\n", match)
+	}
+	fmt.Fprintf(chains, "\t\t%s counter name %s drop\n\t}\n", all, counterName(SpeedTest, name))
+	return []Term{{Name: name, Action: "discard"}}
 }
 
 // questions returns conditions, one for each address family, for packets to the DNS

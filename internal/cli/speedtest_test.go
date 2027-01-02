@@ -6,6 +6,12 @@ import (
 	"github.com/routedbits/axion/internal/apitest"
 )
 
+func TestShowSpeedTest(t *testing.T) {
+	r := newRig(t)
+	r.contains(r.run("show speed-test"), "State:            waiting for tests\nPort:             5201\nRouting instance: red\nMaximum duration: 60 seconds\nBitrate limit:    1.00 Gb/s\n",
+		" from 2001:db8::9\n  UDP, 10 seconds, received 938.00 Mb/s, sent 941.00 Mb/s\n", "Error: total required bandwidth is larger than server limit", "from an unknown address\n  Error: client's")
+}
+
 func TestSpeedTest(t *testing.T) {
 	r := newRig(t)
 	r.contains(r.run("request speed-test 192.0.2.9"), "Testing 192.0.2.9 port 5201 with TCP for 10 seconds\n",

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,9 +15,11 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/prefixlist"
+	"github.com/routedbits/axion/internal/features/speedtest"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/schema"
+	speedserver "github.com/routedbits/axion/internal/speedtest"
 	"github.com/routedbits/axion/internal/vrf"
 )
 
@@ -28,8 +31,13 @@ type Feature struct {
 	bridges nft.Table // what passes between the members of a bridge
 	arp     nft.Table
 
+	// HoldSpeedTest stops the server for speed tests if it works in another way. It must not
+	// run without the rules for it.
+	HoldSpeedTest func(*speedserver.ServerOptions)
+
 	mu      sync.Mutex
 	filters []Filter // as loaded, without the counters
+	speed   *speedserver.ServerOptions
 }
 
 // New returns the feature for the nft program that run reaches.
@@ -94,7 +102,7 @@ func (*Feature) Schema() []*schema.Node {
 func (*Feature) Validate(c *config.Node) []error {
 	errs := validateSourceCheck(c)
 	for _, f := range c.Get("firewall").Entries("filter") {
-		if f.Key == ControlPlane || f.Key == SourceCheck {
+		if f.Key == ControlPlane || f.Key == SourceCheck || f.Key == SpeedTest {
 			errs = append(errs, fmt.Errorf("firewall filter %s: this name is reserved", f.Key))
 		}
 		for _, t := range f.Entries("term") {
@@ -162,13 +170,27 @@ func (f *Feature) Apply(ctx context.Context, c *config.Node) error {
 		filters[i].Terms = append(filters[i].Terms, Term{Name: arpTerm, Action: "discard", Limit: arpRate},
 			Term{Name: queryTerm, Action: "discard", Limit: c.Get("firewall", ControlPlane).Int("arp-query-rate", queryRate)})
 	}
+	speed := speedtest.Options(c)
+	f.mu.Lock()
+	f.speed = nil // nobody knows what is loaded if this fails
+	f.mu.Unlock()
+	if f.HoldSpeedTest != nil {
+		f.HoldSpeedTest(speed)
+	}
 	err := f.table.Load(ctx, text)
 	if err == nil {
 		f.mu.Lock()
-		f.filters = filters
+		f.filters, f.speed = filters, speed
 		f.mu.Unlock()
 	}
 	return errors.Join(err, errARP, f.applyBridges(ctx, c))
+}
+
+// Protects tells whether the rules for this server for speed tests are loaded.
+func (f *Feature) Protects(o *speedserver.ServerOptions) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return reflect.DeepEqual(f.speed, o)
 }
 
 // Render writes the content of the table.
@@ -185,6 +207,9 @@ func render(c *config.Node) (string, []Filter) {
 	renderOuterDevices(&chains, c)
 	if terms := renderSourceCheck(&b, &chains, c); len(terms) > 0 {
 		filters = append(filters, Filter{Name: SourceCheck, Terms: terms})
+	}
+	if terms := renderSpeedServer(&b, &chains, c); len(terms) > 0 {
+		filters = append(filters, Filter{Name: SpeedTest, Terms: terms})
 	}
 	if terms := renderControlPlane(&b, &chains, c); len(terms) > 0 {
 		filters = append(filters, Filter{Name: ControlPlane, Terms: terms})

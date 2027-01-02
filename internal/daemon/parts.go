@@ -36,6 +36,7 @@ import (
 	"github.com/routedbits/axion/internal/features/qos"
 	"github.com/routedbits/axion/internal/features/routing"
 	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
+	speedfeature "github.com/routedbits/axion/internal/features/speedtest"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
 	"github.com/routedbits/axion/internal/gateway"
@@ -54,6 +55,7 @@ import (
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
 	"github.com/routedbits/axion/internal/sflow"
+	"github.com/routedbits/axion/internal/speedtest"
 	"github.com/routedbits/axion/internal/sshd"
 	"github.com/routedbits/axion/internal/supervise"
 	export "github.com/routedbits/axion/internal/telemetry"
@@ -91,6 +93,7 @@ type parts struct {
 	dns         *dns.Manager
 	vrrp        *vrrp.Agent
 	sflow       *sflow.Agent
+	speed       *speedtest.Server
 	names       *names.Cache
 
 	// Management.
@@ -270,6 +273,7 @@ func (p *parts) buildMachine(exit func()) {
 			Thaw:     p.machine.Thaw,
 		},
 	}
+	p.speed = &speedtest.Server{Start: p.machine.ServeSpeedTests, Log: p.logOf("speed-test")}
 	p.dns = &dns.Manager{
 		Dir:          dnsDir,
 		Contents:     filepath.Join(configDir, "dns"),
@@ -344,6 +348,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		DNS:            p.dns,
 		VRRP:           p.vrrp,
 		BMP:            p.bmp,
+		SpeedServer:    p.speed,
 		SFlow:          p.sflow,
 		Guest:          p.guest,
 		DHCP:           p.leases,
@@ -403,6 +408,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Classes:     qos.New(netif.Kernel{}, nft.Exec, p.links.NameClasses),
 		DNS:         dnsfeature.Feature{Configure: p.dns.Configure, Fits: p.dns.Fits, Unbound: unbound},
 		VRRP:        p.vrrp.Configure,
+		SpeedTest:   speedfeature.Feature{Configure: p.speed.Configure, Hold: p.speed.Hold},
 		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
 	}, p.firewall, p.nat)
 }

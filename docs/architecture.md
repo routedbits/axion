@@ -117,7 +117,7 @@ to the parts whose failure must end the daemon says so in a comment that begins 
 | `axion unprivileged` | `axion` | API, SSH, command line, everything else. Network administration, raw sockets, low ports, signals, clock, kernel messages |
 | `bird` | `bird` | Its own few network rights |
 | `knotd`, one for each DNS server | `knot1` to `knot8` | Low ports |
-| `iperf3`, during a speed test | `speedtest` | None |
+| `iperf3`, during a speed test, or as a server for them | `speedtest` | None |
 | console | `axion` | None; it is a client of the API |
 
 The operations of root are in `internal/privileged`: write a system image, select a

@@ -737,6 +737,12 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 | `services api token <name>` | Token for automation (see: request api-token) |
 | `services api token <name> class read-only \| operator \| super-user` **!** | Permissions |
 | `services api token <name> hash <sha256>` **!** | SHA-256 of the token |
+| `services speed-test` | Server for iperf3, against which others measure their throughput |
+| `services speed-test allow [ <prefix/length> ]` | Networks that may use it, over IPv4 and IPv6; nobody else can |
+| `services speed-test port <1024..32767>` | TCP and UDP port (default: 5201) |
+| `services speed-test max-duration <1..3600>` | Seconds that a test may take (default: 60) |
+| `services speed-test bitrate-limit <bits per second, such as 500m or 1g>` | Refuse tests that ask for more, and end those that are faster (default: no limit) |
+| `services speed-test routing-instance <instance>` | Routing instance in which it is reachable (default: default) |
 | `backup <name>` | Git repository that gets each saved configuration, in a directory named like the host |
 | `backup <name> url <url>` **!** | Repository, https:// or git@host:path |
 | `backup <name> branch <branch>` | Branch, which other routers may use too (default: main) |

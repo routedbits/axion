@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/features/qos"
 	"github.com/routedbits/axion/internal/features/routing"
 	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
+	speedfeature "github.com/routedbits/axion/internal/features/speedtest"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
 	vrrpfeature "github.com/routedbits/axion/internal/features/vrrp"
@@ -63,6 +64,8 @@ type Backends struct {
 	DNS dnsfeature.Feature
 	// VRRP shares addresses with other routers.
 	VRRP func([]vrrp.Group)
+	// SpeedTest runs the server against which others measure.
+	SpeedTest speedfeature.Feature
 	// SFlow samples the traffic.
 	SFlow *sflowfeature.Feature
 }
@@ -76,6 +79,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 	}
 	ifs.SetDHCP, ifs.StopDHCP = b.DHCP.Set, b.DHCP.Stop
 	b.System.LearnedDNS = b.DHCP.DNS
+	fw.HoldSpeedTest, b.SpeedTest.Protected = b.SpeedTest.Hold, fw.Protects
 	return []engine.Feature{
 		fw,
 		translation,
@@ -90,6 +94,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		lldpfeature.Feature{Configure: b.LLDP},
 		b.DNS,
 		vrrpfeature.Feature{Configure: b.VRRP},
+		b.SpeedTest,
 		b.SFlow,
 	}
 }
