@@ -38,6 +38,8 @@ const (
 	defaultTimeout = 30 * time.Second
 	// Configuring has to wait while the daemon digests a full table.
 	configureTimeout = 100 * time.Second
+	// What a commit may have to wait for while a session is started again.
+	exclusiveTimeout = 5 * time.Second
 )
 
 // line is one line of a reply. Codes 8000 and up are errors.
@@ -147,7 +149,12 @@ const (
 	codeQueued     = 5 // and another one waits
 	codeProtocol   = 1002
 	codeNotFound   = 8001
+
+	codeNotReloading = 8006 // the session is not up, or the neighbor cannot send its routes again
 )
+
+// alreadyDisabled is what BIRD says about what somebody has switched off, and what it has stopped itself.
+const alreadyDisabled = "already disabled"
 
 // Ping reports whether the daemon answers.
 func (d Daemon) Ping(ctx context.Context) error {
@@ -186,7 +193,8 @@ func (d Daemon) Configure(ctx context.Context, conf string) error {
 			if err := settled(ctx, ask); err != nil {
 				return err
 			}
-			return ask("configure", func(line) bool { return true })
+			// Only the change itself is exclusive: others must not wait while sessions end.
+			return exclusive(ctx, func() error { return ask("configure", func(line) bool { return true }) })
 		})
 		var refused *Error
 		if err == nil || errors.As(err, &refused) || time.Now().After(giveUp) {
@@ -205,20 +213,50 @@ func (d Daemon) Configure(ctx context.Context, conf string) error {
 // The next configuration waits here, not in BIRD.
 func settled(ctx context.Context, ask asker) error {
 	for {
-		busy := false
-		err := ask("configure status", func(l line) bool {
-			busy = busy || l.code == codeInProgress || l.code == codeQueued
-			return true
-		})
+		busy, err := reconfiguring(ask)
+		if timedOut(err) {
+			return stillBusy(err)
+		}
 		if err != nil || !busy {
 			return err
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("routing daemon is still busy with the previous configuration: %w", ctx.Err())
+			return stillBusy(ctx.Err())
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+func reconfiguring(ask asker) (busy bool, err error) {
+	err = ask("configure status", func(l line) bool {
+		busy = busy || l.code == codeInProgress || l.code == codeQueued
+		return true
+	})
+	return busy, err
+}
+
+func stillBusy(err error) error {
+	return fmt.Errorf("routing daemon is still busy with the previous configuration: %w", err)
+}
+
+func timedOut(err error) bool {
+	return errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// changing is held by who changes what BIRD runs because of what it has just seen. Otherwise a commit in
+// between could disable a session that is then started. It is a channel, as waiting for a mutex cannot end
+// with a context. Nothing else is locked while it is held.
+var changing = make(chan struct{}, 1)
+
+func exclusive(ctx context.Context, f func() error) error {
+	select {
+	case changing <- struct{}{}:
+	case <-ctx.Done():
+		return stillBusy(ctx.Err())
+	}
+	defer func() { <-changing }()
+	return f()
 }
 
 // Session is the state of a BGP session.
@@ -632,8 +670,8 @@ func (d Daemon) Shutdown(ctx context.Context, which func(*Session) bool, text st
 	return err
 }
 
-// Clear restarts the session with a neighbor. If soft is set, both sides only
-// send their routes again and the session stays up.
+// Clear restarts the session with a neighbor, also one that BIRD has stopped because of an error, such
+// as too many routes. If soft is set, both sides only send their routes again and the session stays up.
 func (d Daemon) Clear(ctx context.Context, instance, neighbor string, soft bool) error {
 	a, err := parseNeighbor(neighbor)
 	if err := errors.Join(err, checkInstance(instance)); err != nil {
@@ -658,16 +696,70 @@ func (d Daemon) clear(ctx context.Context, name string, soft bool) error {
 	}
 	var refused []string
 	err := d.command(ctx, cmd+name, func(l line) bool {
-		if strings.Contains(l.text, ": not ") || strings.Contains(l.text, "is not") || strings.Contains(l.text, "already disabled") {
+		if strings.Contains(l.text, ": not ") || strings.Contains(l.text, "is not") || strings.Contains(l.text, alreadyDisabled) {
 			_, why, _ := strings.Cut(l.text, ": ")
 			refused = append(refused, why)
 		}
 		return true
 	})
-	if err == nil && len(refused) > 0 {
-		return fmt.Errorf("%w: %s", ErrQuery, strings.Join(refused, ", "))
+	var failed *Error
+	if errors.As(err, &failed) && failed.Code == codeNotReloading {
+		_, why, _ := strings.Cut(failed.Text, ": ")
+		refused, err = []string{why}, nil
 	}
-	return err
+	if err != nil || len(refused) == 0 {
+		return err
+	}
+	return d.startAgain(ctx, name, refused)
+}
+
+// startAgain starts a session that BIRD has stopped itself, or tells why refused was the answer.
+func (d Daemon) startAgain(ctx context.Context, name string, refused []string) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
+	defer cancel()
+	for {
+		// Until a commit is finished, BIRD shows sessions as they were before.
+		if err := d.session(ctx, func(ask asker) error { return settled(ctx, ask) }); err != nil {
+			return err
+		}
+		again := false
+		err := exclusive(ctx, func() (err error) {
+			// Commits wait for this, also those that protect the memory.
+			ctx, cancel := context.WithTimeout(ctx, exclusiveTimeout)
+			defer cancel()
+			err = d.session(ctx, func(ask asker) (err error) { again, err = reconfiguring(ask); return err })
+			if err == nil && !again {
+				err = d.startStopped(ctx, name, refused)
+			}
+			if timedOut(err) {
+				err = fmt.Errorf("routing daemon does not answer: %w", err)
+			}
+			return err
+		})
+		if err != nil || !again {
+			return err
+		}
+	}
+}
+
+func (d Daemon) startStopped(ctx context.Context, name string, refused []string) error {
+	l, err := d.Sessions(ctx)
+	if err != nil {
+		return err
+	}
+	stopped := slices.Contains(refused, alreadyDisabled)
+	if i := slices.IndexFunc(l, func(s *Session) bool { return s.protocol == name }); i >= 0 {
+		switch s := l[i]; {
+		case s.Disabled || stopped && s.LastError == "": // the latter while it is still closing
+			return queryError("the session is disabled in the configuration, for maintenance, or because of insufficient memory")
+		case stopped:
+			// BIRD restarts only what runs. If the reason still exists, it stops the session again.
+			return d.command(ctx, "enable "+name, func(line) bool { return true })
+		case s.State == "Down":
+			return queryError("the session is down: %s", s.LastError)
+		}
+	}
+	return queryError("%s", strings.Join(refused, ", "))
 }
 
 // Table is the size of a routing table.
