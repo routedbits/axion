@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os/exec"
 	"strings"
@@ -36,6 +37,30 @@ func TestBackupRoutes(t *testing.T) {
 	active(t, d, "unicast 10.77.2.2 on eth91", "unicast dev eth91")
 	ip("link set eth90far up")
 	active(t, d, "unicast 10.77.1.2 on eth90", "unicast fe80::1 on eth90")
+}
+
+// TestLinksAfterCommit: routes follow the links also after another commit, whether it changes
+// them or not.
+func TestLinksAfterCommit(t *testing.T) {
+	ip := cables(t)
+	const routes = `routing-options { static {
+  0.0.0.0/0 { next-hop 10.77.1.2; backup 1 { next-hop 10.77.2.2; } }
+  ::/0 { next-hop 2001:db8:77:1::2; backup 1 { interface eth91; } }
+  %s
+} }`
+	d := run(t, Render(parse(t, fmt.Sprintf(routes, ""))))
+	const first4, second4 = "unicast 10.77.1.2 on eth90", "unicast 10.77.2.2 on eth91"
+	const first6, second6 = "unicast 2001:db8:77:1::2 on eth90", "unicast dev eth91"
+	active(t, d, first4, first6)
+	for _, more := range []string{"", "203.0.113.0/24 { next-hop 10.77.1.2; } 192.0.2.0/24 { next-hop 10.77.2.2; }", "192.0.2.0/24 { next-hop 10.77.2.2; }"} {
+		if err := (onlyBIRD{d}).Configure(t.Context(), Render(parse(t, fmt.Sprintf(routes, more)))); err != nil {
+			t.Fatal(err)
+		}
+		ip("link set eth90far down")
+		active(t, d, second4, second6)
+		ip("link set eth90far up")
+		active(t, d, first4, first6)
+	}
 }
 
 // cables makes eth90 and eth91, whose far ends are eth90far and eth91far. It
