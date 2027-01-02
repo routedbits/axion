@@ -6,6 +6,7 @@ WORK=$(mktemp -d)
 cp -R build/site/book.toml build/site/theme "$WORK/"
 cp -R docs "$WORK/src"
 rm -f "$WORK/src/docs.go"
+cp -R /typefaces "$WORK/src/"
 cp build/site/SUMMARY.md build/site/index.md "$WORK/src/"
 # Files that are not part of the manual are on GitHub.
 sed -i 's|](\.\./|](https://github.com/routedbits/axion/blob/main/|g' "$WORK"/src/*.md

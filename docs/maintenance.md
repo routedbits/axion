@@ -265,8 +265,10 @@ Pages. This requires the setting *Pages*, *Source: GitHub Actions*.
 * Add new pages to `build/site/SUMMARY.md` and to the list in `docs/docs.go`.
 * If you move or rename a page or a section, add a redirect to `build/site/book.toml`, so that
   existing links continue to work.
-* The version of mdBook and its checksum are in `build/site/Dockerfile`. `make update` does not
-  change them.
+* The versions and checksums of mdBook and the typefaces are in `build/site/Dockerfile`. `make
+  update` does not change them.
+* The theme in `build/site/theme` depends on the HTML of mdBook. After an update of mdBook, run
+  `make site` and `go test ./test/docs`, and look at some pages.
 
 ## Release
 
