@@ -162,70 +162,86 @@ func run(ctx context.Context, o Options, t transport, emit func(Result) error) e
 	var seq uint16
 	round, hop := 1, min(1, o.Hops)
 	last := max(o.Hops, 0) // the farthest hop that is still of interest
-	started := time.Now()
+	var began time.Time    // the latest round
 	next := time.NewTimer(0)
 	defer next.Stop()
 	expire := time.NewTicker(20 * time.Millisecond)
 	defer expire.Stop()
 	finished, replied := false, false
+	take := func(a answer) error {
+		p, known := pending[a.seq]
+		if !known || a.at.Sub(p.at) > o.Timeout {
+			return nil // too late, or a duplicate
+		}
+		delete(pending, a.seq)
+		r := a.Result
+		r.Round, r.Hop, r.RTT = p.round, p.hop, float64(a.at.Sub(p.at).Microseconds())/1000
+		switch {
+		case p.hop == 0:
+		case r.isFrom(o.Target) && (!replied || p.hop < last):
+			last, replied = p.hop, true // nothing is behind it
+		case r.Kind == Unreachable && !replied:
+			last = min(last, p.hop)
+		case r.Kind == Exceeded && p.hop == last: // the path has changed and goes on
+			last, replied = o.Hops, false
+		}
+		return emit(r)
+	}
 
 	for !finished || len(pending) > 0 {
-		var r Result
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-next.C:
 			seq++
-			pending[seq] = sent{round, hop, time.Now()}
+			p := sent{round, hop, time.Now()}
+			pending[seq] = p
 			err := t.send(seq, hop, o.Size)
-			if err != nil {
-				r = Result{Round: round, Hop: hop, Kind: Failed, Detail: err.Error()}
-				delete(pending, seq)
+			if hop <= 1 {
+				began = p.at
 			}
 			if hop++; hop <= last {
 				next.Reset(probeGap)
 			} else {
 				round, hop = round+1, min(1, o.Hops)
 				if finished = o.Count > 0 && round > o.Count; !finished {
-					next.Reset(time.Until(started.Add(time.Duration(round-1) * o.Interval)))
+					// Not counted from the start: if nobody reads the results for a while,
+					// the rounds that were missed must not follow all at once.
+					next.Reset(time.Until(began.Add(o.Interval)))
 				}
 			}
-			if err == nil {
-				continue
+			if err != nil {
+				delete(pending, seq)
+				if err := emit(Result{Round: p.round, Hop: p.hop, Kind: Failed, Detail: err.Error()}); err != nil {
+					return err
+				}
 			}
 		case a, ok := <-t.answers():
 			if !ok {
 				return errors.New("the socket was closed")
 			}
-			p, known := pending[a.seq]
-			if !known {
-				continue // too late, or a duplicate
+			if err := take(a); err != nil {
+				return err
 			}
-			delete(pending, a.seq)
-			r = a.Result
-			r.Round, r.Hop, r.RTT = p.round, p.hop, float64(a.at.Sub(p.at).Microseconds())/1000
-			switch {
-			case p.hop == 0:
-			case r.isFrom(o.Target) && (!replied || p.hop < last):
-				last, replied = p.hop, true // nothing is behind it
-			case r.Kind == Unreachable && !replied:
-				last = min(last, p.hop)
-			case r.Kind == Exceeded && p.hop == last: // the path has changed and goes on
-				last, replied = o.Hops, false
-			}
-		case now := <-expire.C:
-			for s, p := range pending {
-				if now.Sub(p.at) > o.Timeout {
-					delete(pending, s)
-					if err := emit(Result{Round: p.round, Hop: p.hop, Kind: Timeout}); err != nil {
+		case <-expire.C:
+			for key, p := range pending {
+				if time.Since(p.at) <= o.Timeout {
+					continue
+				}
+				// Somebody was slow to read the results, and the answer waits since then.
+				for len(t.answers()) > 0 {
+					if err := take(<-t.answers()); err != nil {
 						return err
 					}
 				}
+				if _, still := pending[key]; !still {
+					continue
+				}
+				delete(pending, key)
+				if err := emit(Result{Round: p.round, Hop: p.hop, Kind: Timeout}); err != nil {
+					return err
+				}
 			}
-			continue
-		}
-		if err := emit(r); err != nil {
-			return err
 		}
 	}
 	return nil
