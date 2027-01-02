@@ -62,6 +62,17 @@ ip route replace default via 10.91.50.100; ip -6 route replace default via fe80:
 	n.configure("a", "delete interfaces eth1 disable")
 	reaches("the uplink is back", "a", "b")
 
+	// Maintenance moves the addresses and back, and nobody notices.
+	lost := n.pings("h", "", "10.92.3.1", "2001:db8:9203::1")
+	n.request("a", "maintenance start")
+	reaches("a is in maintenance", "b", "a")
+	n.shows("a", "show maintenance", "standby, draining")
+	lost("a gives way")
+	n.request("a", "maintenance stop")
+	reaches("a is back in service", "a", "b")
+	lost("a has the addresses again")
+	docker(t, "exec", prefix+"h", "sh", "-c", "kill $(pidof ping)")
+
 	docker(t, "pause", prefix+"a")
 	n.shows("b", "show vrrp", " active ")
 	n.until("h uses b", func() (bool, string) {

@@ -17,14 +17,19 @@ type action struct {
 	Why string
 }
 
+// drainingPriority is that of a router in maintenance. It is above the 1 of a router that has lost
+// its uplink, as this one works. All others are better, also those that do not preempt.
+const drainingPriority = 2
+
 // machine decides who has the address, as in RFC 9568 section 6.4. It does not know the
 // time, and does nothing by itself.
 type machine struct {
 	id       uint8
 	priority uint8
 	interval time.Duration
-	// preempt takes the address away from a router with a lower priority, but not before
-	// delay has passed since the start or since our priority has become higher.
+	// preempt takes the address away from any router with a lower priority, and not only from
+	// one in maintenance. Neither happens before delay has passed since the start or since our
+	// priority has become higher.
 	preempt bool
 	delay   time.Duration
 	local   netip.Addr // of this router in the network
@@ -97,7 +102,7 @@ func (m *machine) hear(now time.Time, a advertisement, from netip.Addr) action {
 		switch {
 		case a.priority == 0:
 			m.next = now.Add(m.skew())
-		case !m.preempt || a.priority >= m.priority || now.Before(m.patient):
+		case !m.preempt && a.priority != drainingPriority || a.priority >= m.priority || now.Before(m.patient):
 			m.peerInterval = a.interval
 			m.next = now.Add(m.down())
 		}

@@ -153,7 +153,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/system/processes` | read-only | All processes; the answer takes a second, in which they are measured |
 | `GET /v1/system/memory` | read-only | State of the memory protection |
 | `POST /v1/system/memory/resume` | operator | Let BGP and RPKI start again now |
-| `GET /v1/maintenance` | read-only | What is out of service, and for each session its state, active routes and traffic |
+| `GET /v1/maintenance` | read-only | What is out of service, and for each session its state, active routes and traffic. `vrrp` has the groups, if it is the whole router |
 | `POST /v1/maintenance/start` | operator | `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, or `{}` for the router: move traffic away. Again for another text and end |
 | `POST /v1/maintenance/shutdown` | operator | The same `neighbor` and `instance`: close the sessions |
 | `POST /v1/maintenance/restart` | operator | `{"text": "new kernel", "minutes": 10}`, or `{}`: move traffic away, restart, and return to service with the routes. `minutes` is the longest time for each wait. `GET /v1/maintenance` has nothing of it once it is over |

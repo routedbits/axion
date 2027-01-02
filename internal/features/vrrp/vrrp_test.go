@@ -6,6 +6,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/testutil"
 	"github.com/routedbits/axion/internal/vrrp"
@@ -36,13 +37,13 @@ func TestGroups(t *testing.T) {
 	if s := apply(""); s != "[]" {
 		t.Error(s)
 	}
-	want := "[{Interface:eth1 ID:10 V6:false Instance: Addresses:[192.0.2.10] Priority:100 Interval:1s Preempt:true Delay:0s Track:[]}" +
-		" {Interface:eth1 ID:10 V6:true Instance: Addresses:[fe80::1 2001:db8::1] Priority:100 Interval:1s Preempt:true Delay:0s Track:[]}]"
+	want := "[{Interface:eth1 ID:10 V6:false Instance: Addresses:[192.0.2.10] Priority:100 Interval:1s Preempt:true Delay:0s Track:[] Draining:false}" +
+		" {Interface:eth1 ID:10 V6:true Instance: Addresses:[fe80::1 2001:db8::1] Priority:100 Interval:1s Preempt:true Delay:0s Track:[] Draining:false}]"
 	if s := apply("protocols { vrrp { interface eth1 { group 10 { virtual-address [ 2001:db8::1 fe80::1 192.0.2.10 ]; } } } }"); s != want {
 		t.Errorf("%s\nwant %s", s, want)
 	}
 	// The address of another interface in another instance is no problem.
-	want = "[{Interface:eth2 ID:255 V6:false Instance:red Addresses:[192.0.2.1] Priority:200 Interval:200ms Preempt:true Delay:1m0s Track:[interface eth0 route 0.0.0.0/0]}]"
+	want = "[{Interface:eth2 ID:255 V6:false Instance:red Addresses:[192.0.2.1] Priority:200 Interval:200ms Preempt:true Delay:1m0s Track:[interface eth0 route 0.0.0.0/0] Draining:false}]"
 	if s := apply("protocols { vrrp { interface eth2 { group 255 { virtual-address 192.0.2.1; priority 200; advertise-interval 200; preempt-delay 60; track { interface eth0; route 0.0.0.0/0 { priority-cost 20; } } } } } }"); s != want {
 		t.Errorf("%s\nwant %s", s, want)
 	}
@@ -51,6 +52,30 @@ func TestGroups(t *testing.T) {
 	}
 	if s := apply("protocols { vrrp { interface eth1.5 { group 1 { virtual-address 198.51.100.1; no-preempt; } } } }"); got[0].Preempt || got[0].Interface != "eth1.5" {
 		t.Error(s)
+	}
+}
+
+// TestMaintenance: only that of the whole router is about shared addresses.
+func TestMaintenance(t *testing.T) {
+	c := parse(t, "protocols { vrrp { interface eth1 { group 10 { virtual-address [ fe80::1 192.0.2.10 ]; } } interface eth2 { group 1 { virtual-address 192.0.2.1; } } } }")
+	for _, x := range []struct {
+		work []maintenance.Work
+		want bool
+	}{
+		{nil, false},
+		{[]maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.3"}}}, false},
+		{[]maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.3"}}, {Restart: &maintenance.Restart{Returning: true}}}, true},
+	} {
+		var got []vrrp.Group
+		f := Feature{Configure: func(l []vrrp.Group) { got = l }, Maintenance: func() []maintenance.Work { return x.work }}
+		if err := f.Apply(t.Context(), c); err != nil || len(got) != 3 {
+			t.Fatal(got, err)
+		}
+		for _, g := range got {
+			if g.Draining != x.want {
+				t.Errorf("%+v: %+v", x.work, g)
+			}
+		}
 	}
 }
 

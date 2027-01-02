@@ -666,7 +666,8 @@ func (m Maintenance) Status(context.Context) ([]maintenance.Status, error) {
 	w := m.Work()
 	w[0].Kept = []maintenance.Target{{Neighbor: "192.0.2.2"}}
 	return []maintenance.Status{
-		{Work: w[0], Sessions: []maintenance.Session{{Target: maintenance.Target{Neighbor: "192.0.2.2"}, State: "Established", Active: 12, Advertised: 3, Interface: "eth0", Rates: &netif.Rates{RxBits: 1500, TxBits: 20}}}},
+		{Work: w[0], Sessions: []maintenance.Session{{Target: maintenance.Target{Neighbor: "192.0.2.2"}, State: "Established", Active: 12, Advertised: 3, Interface: "eth0", Rates: &netif.Rates{RxBits: 1500, TxBits: 20}}},
+			Groups: []vrrp.Status{{Interface: "eth1", Group: 10, Family: "inet", Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1")}, State: vrrp.Standby, Priority: 2, Configured: 200, Router: "192.0.2.3", Since: time.Now().Add(-time.Minute), Reason: "192.0.2.3 has a higher priority", Draining: true}}},
 		{Work: w[1], Sessions: []maintenance.Session{{Target: w[1].Target, State: "Down"}}},
 	}, nil
 }

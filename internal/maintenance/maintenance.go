@@ -22,6 +22,7 @@ import (
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/supervise"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // interval is how often the time is compared with the end of the work.
@@ -87,6 +88,8 @@ type Status struct {
 	Work
 	Sessions []Session `json:"sessions"`
 	Progress *Progress `json:"progress,omitempty"` // of a restart
+	// Groups share addresses with other routers. They only give way if it is the whole router.
+	Groups []vrrp.Status `json:"vrrp,omitempty"`
 }
 
 // Routing is the part of BIRD that is needed.
@@ -102,6 +105,7 @@ type Manager struct {
 	Log     *slog.Logger
 	Routing Routing
 	Links   func() ([]netif.Link, error)
+	Groups  func() []vrrp.Status // optional
 	// Find returns the target that somebody means, or an error if there is none.
 	Find func(Target) (Target, error)
 	// Apply makes the features ask for Work.
@@ -451,6 +455,9 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 		if w.Restart != nil {
 			p := progress(w.Restart, l, links)
 			st.Progress = &p
+		}
+		if w.Target == (Target{}) && m.Groups != nil {
+			st.Groups = m.Groups()
 		}
 		for _, s := range l {
 			if !s.Of(w.Instance, w.Neighbor) || strings.Contains(s.Neighbor, "/") { // a range is no session

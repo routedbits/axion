@@ -281,7 +281,7 @@ func (s Sources) vrrp(_ context.Context, m *metrics.Set) error {
 			}
 			m.Add("axion_vrrp_state", metrics.Gauge, "1 for the state of this router in a group", v, append([]string{"state", state}, labels...)...)
 		}
-		m.Add("axion_vrrp_priority", metrics.Gauge, "Priority, lowered by what is missing", float64(g.Priority), labels...)
+		m.Add("axion_vrrp_priority", metrics.Gauge, "Priority, lowered by what is missing and by maintenance", float64(g.Priority), labels...)
 		m.Add("axion_vrrp_changes_total", metrics.Counter, "Changes of the state", float64(g.Changes), labels...)
 	}
 	return nil

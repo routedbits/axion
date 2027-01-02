@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/vrf"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 var (
@@ -150,6 +152,15 @@ func (s *Shell) maintenance(m maintenance.Status) {
 				in, out = si(r.RxBits, "bps"), si(r.TxBits, "bps")
 			}
 			return []string{"  " + x.Neighbor, cmp.Or(x.Instance, vrf.Default), x.State, count(x.Active), count(x.Advertised), in, out, cmp.Or(x.Interface, none)}
+		}))
+	}
+	if len(m.Groups) > 0 {
+		fields := slices.Clone(vrrpFields)
+		fields[0].name = "  " + fields[0].name
+		s.sorted(fields, each(m.Groups, func(g vrrp.Status) []string {
+			row := s.vrrpRow(g)
+			row[0] = "  " + row[0]
+			return row
 		}))
 	}
 	for _, k := range m.Kept {
