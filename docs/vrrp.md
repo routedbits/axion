@@ -58,7 +58,7 @@ and no `priority`, which means 100. Hosts use 192.0.2.1 or fe80::1 as their gate
   much the priority loses. Without it, 1 is left, so any other router is better.
 * A route is tracked by its exact prefix, in the routing instance of the interface.
 * A router with `no-preempt` does not take over from one that works, even if that has lost
-  its uplink.
+  its uplink. The exception is [maintenance](#maintenance).
 * `virtual-address` may be for IPv4, IPv6 or both. They are decided apart.
 * Bundles, bridges, L2TP sessions, VXLAN and units work like cards: `interface bond0.100`. In a
   [routing instance](vrf.md), the interface decides.
@@ -78,6 +78,37 @@ eth1          10  standby  5m          50  fe80::5054:ff:fe12:3456  2001:db8:10:
 `show vrrp detail` also tells why the state has changed, and what is missing. Each change
 is in the log, but not more than 10 a minute. The metrics are `axion_vrrp_state`, `axion_vrrp_priority` and
 `axion_vrrp_changes_total`.
+
+## Maintenance
+
+While the whole router is [in maintenance](operations.md#take-a-router-out-of-service), it
+leaves the addresses to any other router that is ready. Its priority is 2, and it works until
+another one takes over. That takes three to four intervals.
+
+* A router with `no-preempt` takes over as well: 2 means maintenance.
+* One that has lost what it tracks has the priority 1 and does not. With a `priority-cost`, it
+  is worse but usable, so it takes over if more than 2 is left.
+* One that still waits for its `preempt-delay` takes over after that.
+* A router that tracks nothing takes over even if its uplink is gone.
+* As long as there is no better router, this one keeps the addresses.
+
+Routers of others that do not preempt, and Axion before this version, do not know what 2
+means. They take over when this router restarts or turns off, as it then gives up the
+addresses.
+
+Once the router is back in service, its own priority counts again, also `preempt-delay` and
+`no-preempt`. Maintenance of a single neighbor changes nothing here.
+
+`show vrrp` and `show maintenance` show it:
+
+```
+axion> show vrrp
+Interface  Group  State              For  Priority  Active router  Addresses
+eth1          10  standby, draining  2m          2  192.0.2.3      192.0.2.1
+```
+
+Do not configure the priorities 1 and 2. A router with one of them does not take over from one
+in maintenance, and 2 gives the addresses to routers with `no-preempt` at any time.
 
 ## What to know
 

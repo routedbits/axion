@@ -132,6 +132,37 @@ func TestPreemption(t *testing.T) {
 	n.want(t, "but it helps out", a, c)
 }
 
+// TestPriority2: whoever has it gives way like in maintenance, as others cannot know why.
+func TestPriority2(t *testing.T) {
+	n := &network{now: time.Unix(0, 0), deaf: map[*machine]bool{}}
+	n.add(newMachine(2, 1))
+	n.wait(5 * time.Second)
+	b := newMachine(100, 2)
+	b.preempt = false
+	n.add(b)
+	n.wait(5 * time.Second)
+	n.want(t, "does not preempt", b)
+}
+
+// TestGivesUp: nobody waits for longer than the priority asks for, ready or not.
+func TestGivesUp(t *testing.T) {
+	for _, change := range []func(*machine){
+		func(*machine) {}, func(m *machine) { m.delay = time.Hour }, func(m *machine) { m.preempt = false }, func(m *machine) { m.priority = drainingPriority },
+	} {
+		n := &network{now: time.Unix(0, 0), deaf: map[*machine]bool{}}
+		a, b := newMachine(200, 1), newMachine(100, 2)
+		change(b)
+		n.add(a)
+		n.add(b)
+		n.wait(10 * time.Second)
+		n.want(t, "before", a)
+		n.do(a, a.stop())
+		n.machines = n.machines[1:]
+		n.wait(b.skew() + 2*centisecond)
+		n.want(t, "it has given up", b)
+	}
+}
+
 // TestIntervals: a router believes the interval of the one that it hears.
 func TestIntervals(t *testing.T) {
 	n := &network{now: time.Unix(0, 0), deaf: map[*machine]bool{}}

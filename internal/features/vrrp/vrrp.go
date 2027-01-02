@@ -10,6 +10,7 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/vrf"
 	"github.com/routedbits/axion/internal/vrrp"
@@ -18,6 +19,8 @@ import (
 // Feature implements engine.Feature.
 type Feature struct {
 	Configure func([]vrrp.Group)
+	// Maintenance, if set, tells what is being taken out of service.
+	Maintenance func() []maintenance.Work
 }
 
 const (
@@ -209,6 +212,12 @@ func (Feature) Check(context.Context, *config.Node) error { return nil }
 
 // Apply implements engine.Feature.
 func (f Feature) Apply(_ context.Context, c *config.Node) error {
-	f.Configure(Groups(c))
+	groups := Groups(c)
+	if f.Maintenance != nil && slices.ContainsFunc(f.Maintenance(), func(w maintenance.Work) bool { return w.Target == maintenance.Target{} }) {
+		for i := range groups {
+			groups[i].Draining = true
+		}
+	}
+	f.Configure(groups)
 	return nil
 }

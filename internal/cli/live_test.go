@@ -222,7 +222,7 @@ func TestShowState(t *testing.T) {
 		"show system guest-agent":                  {"QEMU Standard PC, virtual", "ready", "turn off and restart                     no", "run commands, read files, set passwords  no", "guest-exec  refused       1  2h ago"},
 		"show system memory":                       {"64 of 128 MiB", "BGP and RPKI are stopped until", "nothing could run", " UTC, ", "64 MiB         25%      1"},
 		"request system resume-bgp":                {},
-		"show maintenance":                         {"Router, draining", "new power supply", "192.0.2.2  Established      12           3  1.50 kbps  20 bps  eth0", "192.0.2.2 cannot send its routes again", "Neighbor 192.0.2.3 in red, shut down"},
+		"show maintenance":                         {"Router, draining", "new power supply", "192.0.2.2  Established      12           3  1.50 kbps  20 bps  eth0", "eth1          10  standby, draining  1m ", "192.0.2.2 cannot send its routes again", "Neighbor 192.0.2.3 in red, shut down"},
 		"show system lockout":                      {"None."},
 		"clear system lockout":                     {"Cleared"},
 		"show system backup":                       {"repo    failed"},

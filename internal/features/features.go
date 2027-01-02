@@ -98,7 +98,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		lldpfeature.Feature{Configure: b.LLDP},
 		b.DNS,
 		dyndnsfeature.Feature{Configure: b.DynamicDNS},
-		vrrpfeature.Feature{Configure: b.VRRP},
+		vrrpfeature.Feature{Configure: b.VRRP, Maintenance: b.Maintenance},
 		b.SpeedTest,
 		b.SFlow,
 	}

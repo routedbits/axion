@@ -331,6 +331,142 @@ func TestAgent(t *testing.T) {
 	})
 }
 
+// TestDraining: a router in maintenance leaves the addresses to any other one that is ready, and
+// keeps them while there is none.
+func TestDraining(t *testing.T) {
+	with := func(priority uint8, change func(*Group), track ...Track) []Group {
+		l := group(priority, track...)
+		for i := range l {
+			change(&l[i])
+		}
+		return l
+	}
+	same := func(*Group) {}
+	draining := func(g *Group) { g.Draining = true }
+	uplink := Track{Interface: "eth0"}
+	for _, x := range []struct {
+		name         string
+		other        []Group
+		during, then int // who has the addresses, at the end of the maintenance and after it
+	}{
+		{"a lower priority", group(100), 12, 11},
+		{"does not preempt", with(100, func(g *Group) { g.Preempt = false }), 12, 11},
+		{"has no uplink", group(100, uplink), 11, 11},
+		{"has no uplink and does not preempt", with(100, func(g *Group) { g.Preempt = false }, uplink), 11, 11},
+		{"is worse, but works", group(100, Track{Interface: "eth0", Cost: 50}), 12, 11},
+		{"is worse and does not preempt", with(100, func(g *Group) { g.Preempt = false }, Track{Interface: "eth0", Cost: 50}), 12, 11},
+		{"waits for its routes", with(100, func(g *Group) { g.Delay = time.Hour }), 11, 11},
+		{"has the priority 2", group(2), 11, 11},
+		{"is in maintenance too", with(250, draining), 11, 11},
+		{"nobody", nil, 11, 11},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := &segment{}
+				h1, h2 := s.host(11), s.host(12)
+				h2.down["eth0"] = true
+				a1, stop1 := daemon(t, h1, with(200, same))
+				time.Sleep(10 * time.Second)
+				_, stop2 := daemon(t, h2, x.other)
+				defer stop2()
+				time.Sleep(10 * time.Second)
+				want := func(when string, holder int) {
+					t.Helper()
+					for _, a := range []netip.Addr{gateway4, gateway6} {
+						if got := s.holders(a); !slices.Equal(got, []int{holder}) {
+							t.Errorf("%s: %v has %v, want %d", when, got, a, holder)
+						}
+					}
+				}
+				want("before", 11)
+				before := s.changes()
+				a1.Configure(with(200, draining))
+				for i := range 200 { // never without a router
+					s.mu.Lock()
+					h2.down["deaf"] = i >= 70 && i < 80 // it misses a message
+					s.mu.Unlock()
+					time.Sleep(100 * time.Millisecond)
+					if len(s.holders(gateway4)) == 0 {
+						t.Fatal("nobody has the address")
+					}
+				}
+				want("draining", x.during)
+				if x.during == 11 && s.changes() != before {
+					t.Errorf("%d changes of addresses without a reason", s.changes()-before)
+				}
+				if l := a1.Status(); !l[0].Draining || l[0].Priority != 2 || l[0].Configured != 200 {
+					t.Errorf("%+v", l[0])
+				}
+				stop1() // the daemon crashes, or the machine restarts
+				if x.during == 12 {
+					time.Sleep(time.Minute)
+				}
+				a1, stop1 = daemon(t, h1, with(200, draining))
+				defer func() { stop1() }()
+				time.Sleep(time.Minute)
+				want("still draining after a restart", x.during)
+				a1.Configure(with(200, same))
+				time.Sleep(10 * time.Second)
+				want("back in service", x.then)
+				if l := a1.Status(); l[0].Draining || l[0].Priority != 200 {
+					t.Errorf("%+v", l[0])
+				}
+			})
+		})
+	}
+}
+
+// TestReadyLate: a router that does not preempt takes over whenever it is ready.
+func TestReadyLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		h1, h2 := s.host(11), s.host(12)
+		mine, other := group(200), group(100, Track{Interface: "eth0"})
+		for i := range mine {
+			mine[i].Draining, other[i].Preempt = true, false
+		}
+		_, stop1 := daemon(t, h1, mine)
+		defer stop1()
+		time.Sleep(10 * time.Second)
+		h2.down["eth0"] = true
+		_, stop2 := daemon(t, h2, other)
+		defer stop2()
+		time.Sleep(10 * time.Minute)
+		if got := s.holders(gateway4); !slices.Equal(got, []int{11}) {
+			t.Errorf("%v has the address, but the other router is not ready", got)
+		}
+		s.mu.Lock()
+		h2.down["eth0"] = false
+		s.mu.Unlock()
+		time.Sleep(6 * time.Second)
+		if got := s.holders(gateway4); !slices.Equal(got, []int{12}) {
+			t.Errorf("%v has the address, and the other router is ready", got)
+		}
+	})
+}
+
+// TestDrainingHelpsOut: a router in maintenance is better than none.
+func TestDrainingHelpsOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &segment{}
+		l := group(200)
+		l[0].Draining, l[1].Draining = true, true
+		_, stop1 := daemon(t, s.host(11), l)
+		defer stop1()
+		a, stop2 := daemon(t, s.host(12), group(100))
+		defer stop2()
+		time.Sleep(20 * time.Second)
+		if got := s.holders(gateway4); !slices.Equal(got, []int{12}) {
+			t.Errorf("%v has the address", got)
+		}
+		a.GiveUp()
+		time.Sleep(3 * time.Second)
+		if got := s.holders(gateway4); !slices.Equal(got, []int{11}) {
+			t.Errorf("%v has the address, and the other router is gone", got)
+		}
+	})
+}
+
 // TestDeaf: who cannot hear the others does not take the address from them.
 func TestDeaf(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

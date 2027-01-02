@@ -516,6 +516,9 @@ router that match on the local preference go on with the one from before, so tha
 routes are advertised than usual. The other routers of the AS only see the 0: if their
 policies select routes by local preference, use communities for that instead.
 
+If the whole router is in maintenance, it also leaves its [shared addresses](vrrp.md#maintenance)
+to another router that is ready.
+
 If your neighbors expect
 something else, set [your own policies](bgp.md#maintenance) for it.
 
@@ -585,8 +588,8 @@ If the machine restarts for another reason meanwhile, such as a power failure, i
 service in the same way and does not restart again. If it cannot restart, or still runs
 after two minutes, it returns to service as well.
 
-Traffic that reaches the router over static routes or a [shared address](vrrp.md) is not
-moved before the restart. It counts for the 1 Mbit/s.
+Traffic that reaches the router over static routes, or a shared address that no other router
+takes, is not moved before the restart. It counts for the 1 Mbit/s.
 
 ## Upgrade
 

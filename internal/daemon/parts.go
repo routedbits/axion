@@ -40,6 +40,7 @@ import (
 	speedfeature "github.com/routedbits/axion/internal/features/speedtest"
 	"github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/features/telemetry"
+	vrrpfeature "github.com/routedbits/axion/internal/features/vrrp"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
 	"github.com/routedbits/axion/internal/health"
@@ -257,10 +258,19 @@ func (p *parts) buildMachine(exit func()) {
 		Log:     p.logOf("maintenance"),
 		Routing: p.router,
 		Links:   p.links.Links,
+		Groups:  p.vrrp.Status,
 		Find: func(t maintenance.Target) (maintenance.Target, error) {
 			return routing.MaintenanceTarget(p.engine.Running(), t)
 		},
-		Apply: func(ctx context.Context) error { return p.engine.ReapplyFeature(ctx, routing.Feature{}.Name()) },
+		Apply: func(ctx context.Context) error {
+			// In this order, the routes are there before the hosts return.
+			for _, f := range []engine.Feature{routing.Feature{}, vrrpfeature.Feature{}} {
+				if err := p.engine.ReapplyFeature(ctx, f.Name()); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 	}
 	p.clock = &clock.Client{
 		Log:    p.logOf("ntp"),

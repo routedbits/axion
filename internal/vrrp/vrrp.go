@@ -34,6 +34,9 @@ type Group struct {
 	Preempt   bool
 	Delay     time.Duration
 	Track     []Track
+	// Draining lets any other router that is ready have the addresses. This one only keeps them
+	// while there is none.
+	Draining bool
 }
 
 // Track is something without which another router is the better one.
@@ -84,6 +87,8 @@ type Status struct {
 	Changes uint64    `json:"changes"`
 	// Missing is what this router watches and does not have.
 	Missing []string `json:"missing,omitempty"`
+	// Draining tells that it gives way to others, for maintenance.
+	Draining bool `json:"draining,omitempty"`
 }
 
 // Link is an interface as the kernel has it.
@@ -218,7 +223,7 @@ func (a *Agent) Status() []Status {
 	out := []Status{}
 	for _, r := range a.routers {
 		s := Status{Interface: r.Interface, Group: int(r.ID), Family: map[bool]string{false: "inet", true: "inet6"}[r.V6], Instance: r.Instance, Addresses: slices.Clone(r.Addresses),
-			State: Down, Priority: int(r.m.priority), Configured: int(r.Priority), Since: r.since, Reason: r.reason, Changes: r.changes, Missing: slices.Clone(r.missing)}
+			State: Down, Priority: int(r.m.priority), Configured: int(r.Priority), Since: r.since, Reason: r.reason, Changes: r.changes, Missing: slices.Clone(r.missing), Draining: r.Draining}
 		switch {
 		case r.running && r.m.active:
 			s.State, s.Router = Active, r.m.local.String()
@@ -631,6 +636,9 @@ func (a *Agent) refresh(now time.Time) {
 				if priority -= t.Cost; t.Cost == 0 {
 					priority = 1
 				}
+			}
+			if g.Draining {
+				priority = min(priority, drainingPriority)
 			}
 			r.m.setPriority(now, uint8(max(priority, 1)))
 		} else if !r.running {

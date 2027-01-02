@@ -31,32 +31,8 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 				s.printf("None.\n")
 				return
 			}
-			state := func(g vrrp.Status) string {
-				switch g.State {
-				case vrrp.Active:
-					return s.paint(green, g.State)
-				case vrrp.Down:
-					return s.paint(red, g.State)
-				}
-				return g.State
-			}
-			join := func(l []netip.Addr) string {
-				var out []string
-				for _, a := range l {
-					out = append(out, a.String())
-				}
-				return strings.Join(out, ", ")
-			}
 			if !detail {
-				rows := make([][]string, len(l))
-				for i, g := range l {
-					addresses := g.Addresses
-					if g.Family == "inet6" && len(addresses) > 1 {
-						addresses = addresses[1:] // the first one is link-local
-					}
-					rows[i] = []string{g.Interface, strconv.Itoa(g.Group), cmp.Or(g.Instance, vrf.Default), state(g), since(g.Since), strconv.Itoa(g.Priority), cmp.Or(g.Router, none), join(addresses)}
-				}
-				s.sorted(vrrpFields, rows)
+				s.sorted(vrrpFields, each(l, func(g vrrp.Status) []string { return s.vrrpRow(g) }))
 				return
 			}
 			for i, g := range l {
@@ -68,9 +44,40 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 				if g.Priority != g.Configured {
 					priority += " instead of " + strconv.Itoa(g.Configured)
 				}
-				s.facts([][2]string{{"State", lasts(state(g), since(g.Since))}, {"Reason", g.Reason}, {"Changes", strconv.FormatUint(g.Changes, 10)}, {"Instance", cmp.Or(g.Instance, vrf.Default)}, {"Addresses", join(g.Addresses)}, {"Active router", g.Router},
+				s.facts([][2]string{{"State", lasts(s.vrrpState(g), since(g.Since))}, {"Reason", g.Reason}, {"Changes", strconv.FormatUint(g.Changes, 10)}, {"Instance", cmp.Or(g.Instance, vrf.Default)}, {"Addresses", shared(g.Addresses)}, {"Active router", g.Router},
 					{"Priority", priority}, {"Missing", strings.Join(g.Missing, ", ")}})
 			}
 		})
 	}
+}
+
+// vrrpState also says whether the router gives way to others for maintenance.
+func (s *Shell) vrrpState(g vrrp.Status) string {
+	out := g.State
+	switch g.State {
+	case vrrp.Active:
+		out = s.paint(green, out)
+	case vrrp.Down:
+		return s.paint(red, out)
+	}
+	if g.Draining {
+		out += ", draining"
+	}
+	return out
+}
+
+func (s *Shell) vrrpRow(g vrrp.Status) []string {
+	l := g.Addresses
+	if g.Family == "inet6" && len(l) > 1 {
+		l = l[1:] // the first one is link-local
+	}
+	return []string{g.Interface, strconv.Itoa(g.Group), cmp.Or(g.Instance, vrf.Default), s.vrrpState(g), since(g.Since), strconv.Itoa(g.Priority), cmp.Or(g.Router, none), shared(l)}
+}
+
+func shared(l []netip.Addr) string {
+	var out []string
+	for _, a := range l {
+		out = append(out, a.String())
+	}
+	return strings.Join(out, ", ")
 }
