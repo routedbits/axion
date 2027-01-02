@@ -33,6 +33,7 @@ import (
 	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/engine"
+	backupfeature "github.com/routedbits/axion/internal/features/backup"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/system"
@@ -515,7 +516,8 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	dir := t.TempDir()
 	e, err := engine.New(engine.DirStore{Dir: filepath.Join(dir, "commits"), Keep: 50}, log,
 		routing.Feature{Daemon: m, SetStations: func([]relay.Target) {}},
-		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: func(string) []string { return nil }})
+		system.Feature{SetHostname: func(string) error { return nil }, ResolvConf: filepath.Join(dir, "resolv.conf"), API: m, SSH: &SSH{}, SetCertificates: func([]certs.Request) {}, SetDevice: func(string) {}, LearnedDNS: func(string) []string { return nil }},
+		backupfeature.Feature{Configure: func([]backup.Destination) {}})
 	if err != nil {
 		t.Fatal(err)
 	}

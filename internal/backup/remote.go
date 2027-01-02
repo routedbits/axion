@@ -205,7 +205,7 @@ type sshSession struct {
 
 // openSSH starts a program of git on the server.
 func (m *Manager) openSSH(ctx context.Context, d *Destination, u *url.URL, service string) (*sshSession, error) {
-	key, err := m.Key()
+	key, err := m.keyFor(d)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +234,7 @@ func (m *Manager) openSSH(ctx context.Context, d *Destination, u *url.URL, servi
 	if err != nil {
 		_ = conn.Close()
 		if strings.Contains(err.Error(), "unable to authenticate") {
-			err = errors.New("the git server does not accept the key of this router for writing; it is shown by: show system backup")
+			err = errors.New("the git server does not accept the key of this backup for writing; it is shown by: show system backup")
 		}
 		return nil, err
 	}

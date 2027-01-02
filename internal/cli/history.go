@@ -162,7 +162,7 @@ func showBackup(s *Shell, ctx context.Context) error {
 		})
 		for _, b := range l {
 			if b.PublicKey != "" {
-				s.printf("\n%s: key of this router, allow it to write to the repository:\n%s\n", b.Name, b.PublicKey)
+				s.printf("\n%s: key of this backup, allow it to write to the repository:\n%s\n", b.Name, b.PublicKey)
 			}
 			if b.Error != "" {
 				s.printf("\n")

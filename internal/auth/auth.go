@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/pbkdf2"
 	"crypto/rand"
@@ -11,6 +12,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"maps"
@@ -323,16 +325,45 @@ func CheckKey(s string) (string, error) {
 	if err != nil || len(options) > 0 || len(rest) > 0 {
 		return "", errors.New(`not a public key, expected something like "ssh-ed25519 AAAA... name"`)
 	}
+	if err := strong(key); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + " " + comment), nil
+}
+
+// CheckPrivateKey validates a private key as ssh-keygen writes it.
+func CheckPrivateKey(s string) (string, error) {
+	block, rest := pem.Decode([]byte(strings.TrimSpace(s) + "\n"))
+	if block == nil || len(bytes.TrimSpace(rest)) > 0 {
+		return "", errors.New("not a private key, which starts with -----BEGIN OPENSSH PRIVATE KEY-----")
+	}
+	text := pem.EncodeToMemory(block)
+	key, err := ssh.ParsePrivateKey(text)
+	var locked *ssh.PassphraseMissingError
+	if errors.As(err, &locked) || block.Type == "ENCRYPTED PRIVATE KEY" {
+		return "", errors.New("the private key has a passphrase, which nobody could enter when it is used")
+	}
+	if err != nil {
+		return "", errors.New("the private key cannot be read: it is damaged or of an unknown kind")
+	}
+	if err := strong(key.PublicKey()); err != nil {
+		return "", err
+	}
+	return string(text), nil
+}
+
+// strong refuses kinds of keys that do not protect enough.
+func strong(key ssh.PublicKey) error {
 	switch key.Type() {
 	case ssh.KeyAlgoED25519, ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521:
 	case ssh.KeyAlgoRSA:
 		if k, ok := key.(ssh.CryptoPublicKey).CryptoPublicKey().(*rsa.PublicKey); !ok || k.N.BitLen() < minRSA {
-			return "", fmt.Errorf("RSA keys need at least %d bits; better use ed25519", minRSA)
+			return fmt.Errorf("RSA keys need at least %d bits; better use ed25519", minRSA)
 		}
 	default:
-		return "", fmt.Errorf("keys of type %s are not supported", key.Type())
+		return fmt.Errorf("keys of type %s are not supported", key.Type())
 	}
-	return strings.TrimSpace(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + " " + comment), nil
+	return nil
 }
 
 // KeyCredential is the credential of somebody who has a private key.

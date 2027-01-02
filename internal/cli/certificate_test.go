@@ -2,10 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/testutil"
 )
 
@@ -30,6 +32,29 @@ func TestLoadCertificate(t *testing.T) {
 	paste(leaf + expiredKey)
 	r.fails("load certificate web", "does not belong")
 	r.fails("load certificate", "usage")
+}
+
+func TestLoadBackupKey(t *testing.T) {
+	r := newRig(t)
+	private, public := testutil.SSHKey(t, "")
+	paste := func(text string) { r.ReadBlock = func() (string, error) { return text, nil } }
+	r.run("configure", "set system backup g url git@git.example.net:x.git")
+	paste(private)
+	if l, _ := r.Complete(t.Context(), "load backup-key "); !slices.ContainsFunc(l, func(c config.Candidate) bool { return c.Word == "g" }) {
+		t.Errorf("a backup that is not committed yet is not completed: %+v", l)
+	}
+	if l, _ := r.Complete(t.Context(), "load backup-key g "); len(l) != 1 || l[0].Word != "<enter>" {
+		t.Errorf("after the name: %+v", l)
+	}
+	r.contains(r.run("load backup-key g"), "Public key: "+public, "load complete")
+	r.contains(r.run("commit"), "commit complete")
+	if out := r.run("show system backup g"); !strings.Contains(out, "private-key") {
+		t.Errorf("candidate:\n%s", out)
+	}
+	paste(public)
+	r.fails("load backup-key g", "not a private key")
+	r.fails("load backup-key", "usage")
+	r.fails("load backup-key typo", "system backup typo")
 }
 
 // TestPastedKeyIsNotRecalled: the arrow keys must not bring back a private key.

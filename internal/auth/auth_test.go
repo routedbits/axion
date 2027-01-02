@@ -3,6 +3,7 @@ package auth
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"slices"
@@ -270,6 +271,33 @@ func TestCheckKey(t *testing.T) {
 	} {
 		if _, err := CheckKey(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err = %v", in, err)
+		}
+	}
+}
+
+func TestCheckPrivateKey(t *testing.T) {
+	good, public := testutil.SSHKey(t, "")
+	for _, in := range []string{good, "\n" + strings.TrimSpace(good) + "  ", strings.ReplaceAll(good, "\n", "\r\n")} {
+		if got, err := CheckPrivateKey(in); err != nil || got != good {
+			t.Errorf("%q: %v", got, err)
+		}
+	}
+	locked, _ := testutil.SSHKey(t, "hunter2")
+	weak, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(weak, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"": "not a private key", public: "not a private key", good + good: "not a private key", locked: "has a passphrase",
+		"-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----": "has a passphrase",
+		string(pem.EncodeToMemory(block)):                                                  "at least 3072 bits", "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----": "damaged",
+	} {
+		if _, err := CheckPrivateKey(in); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%.60q: err = %v", in, err)
 		}
 	}
 }
