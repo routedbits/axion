@@ -58,6 +58,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show system` | System information | yes |
 | `show system certificates` | Certificates and how long they are valid | yes |
 | `show system backup` | Copies of the configuration in git repositories | yes |
+| `show system dynamic-dns` | Names in DNS that follow the addresses of this router | yes |
 | `show system commit` | Commit history, or what one commit changed | yes |
 | `show system configuration-lock` | Who has locked the configuration | yes |
 | `show system lockout` | Failed logins, and which addresses may not try for a while | yes |
@@ -112,6 +113,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request maintenance stop` | Return to service |  |
 | `request speed-test` | Measure the throughput to a host that runs an iperf3 server | yes |
 | `request system backup push` | Push to a git repository now |  |
+| `request system dynamic-dns update` | Compare a name with its provider now |  |
 | `request system certificate renew` | Obtain a certificate now |  |
 | `request system install` | Install the system to a disk |  |
 | `request system logout session` | One login, by its ID in: show users |  |

@@ -758,6 +758,12 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 | `guest-agent no-addresses` | Do not tell interfaces and addresses |
 | `guest-agent no-shutdown` | Do not turn off or restart for the agent; the virtual power button still works |
 | `guest-agent no-freeze` | Do not stop writing to the disk for backups and snapshots |
+| `dynamic-dns <name>` | Name in DNS that follows the addresses of an interface |
+| `dynamic-dns <name> provider <name>` **!** | Where the domain is managed |
+| `dynamic-dns <name> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` **!** | Interface with the addresses, in any routing instance |
+| `dynamic-dns <name> family [ inet \| inet6 ]` | Only these addresses (default: both) |
+| `dynamic-dns <name> allow-private` | Also publish addresses that only work in a local network, such as 10.0.0.0/8 and fd00::/8 |
+| `dynamic-dns <name> ttl <60..86400>` | Seconds for which others remember an address (default: 60) |
 
 ## telemetry
 

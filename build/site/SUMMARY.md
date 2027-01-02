@@ -30,6 +30,7 @@
 
 - [Management](management.md)
 - [Certificates](certificates.md)
+- [Dynamic DNS](dynamic-dns.md)
 - [Backup to git](backup.md)
 - [Logs and metrics](monitoring.md)
 - [Operations](operations.md)

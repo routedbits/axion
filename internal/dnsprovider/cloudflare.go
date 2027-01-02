@@ -9,13 +9,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
 // CloudflareAPI is where Cloudflare manages domains.
 const CloudflareAPI = "https://api.cloudflare.com/client/v4"
 
-const maxAnswer = 1 << 20
+const (
+	maxAnswer = 1 << 20
+	maxError  = 1 << 10
+)
 
 // Cloudflare is a client for the domains that a token gives access to.
 type Cloudflare struct {
@@ -71,7 +75,8 @@ func (c Cloudflare) do(ctx context.Context, method, path string, in, out any) er
 	if len(why) == 0 {
 		why = []string{res.Status}
 	}
-	return fmt.Errorf("cloudflare: %s", strings.Join(why, ", "))
+	text := strings.Join(why, ", ")
+	return fmt.Errorf("cloudflare: %s", strings.ToValidUTF8(text[:min(len(text), maxError)], ""))
 }
 
 // Zone finds the zone that a name is in: the longest one that the token knows.
@@ -90,10 +95,16 @@ func (c Cloudflare) Zone(ctx context.Context, name string) (Zone, error) {
 
 // Record is an entry of a zone.
 type Record struct {
+	ID      string `json:"id,omitempty"`
 	Type    string `json:"type"`
 	Name    string `json:"name"`
 	Content string `json:"content"`
 	TTL     int    `json:"ttl"` // in seconds
+	// Comment is a note that is not in DNS.
+	Comment string `json:"comment,omitempty"`
+	// Proxied records lead to the provider, which passes the traffic on. Without a value, the
+	// provider decides or keeps what it has.
+	Proxied *bool `json:"proxied,omitempty"`
 }
 
 // Create adds a record and returns its ID.
@@ -103,6 +114,20 @@ func (c Cloudflare) Create(ctx context.Context, z Zone, r Record) (id string, er
 	}
 	err = c.do(ctx, http.MethodPost, "/zones/"+url.PathEscape(z.ID)+"/dns_records", r, &created)
 	return created.ID, err
+}
+
+// List returns the records of a name, of all types.
+func (c Cloudflare) List(ctx context.Context, z Zone, name string) (l []Record, err error) {
+	err = c.do(ctx, http.MethodGet, "/zones/"+url.PathEscape(z.ID)+"/dns_records?per_page=100&name="+url.QueryEscape(name), nil, &l)
+	// Whatever the filter does, records of other names are never touched.
+	return slices.DeleteFunc(l, func(r Record) bool { return !strings.EqualFold(r.Name, name) }), err
+}
+
+// Update replaces what a record says, and keeps its other settings.
+func (c Cloudflare) Update(ctx context.Context, z Zone, r Record) error {
+	id := r.ID
+	r.ID = ""
+	return c.do(ctx, http.MethodPatch, "/zones/"+url.PathEscape(z.ID)+"/dns_records/"+url.PathEscape(id), r, nil)
 }
 
 // Delete removes a record.

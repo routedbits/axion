@@ -32,6 +32,7 @@ import (
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/engine"
 	backupfeature "github.com/routedbits/axion/internal/features/backup"
 	"github.com/routedbits/axion/internal/features/firewall"
@@ -254,6 +255,25 @@ func (m *Machine) Restart(name string) error {
 
 // UseCertificate implements system.SecureListener.
 func (*Machine) UseCertificate(string) {}
+
+// DynamicDNS implements api.DynamicDNS.
+type DynamicDNS struct{ M *Machine }
+
+// Status implements api.DynamicDNS.
+func (DynamicDNS) Status() []dyndns.Status {
+	return []dyndns.Status{
+		{Name: "edge1.example.net", Provider: "home", Interface: "eth0", Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}, Updated: time.Now()},
+		{Name: "lab.example.net", Provider: "home", Interface: "eth1", Addresses: []netip.Addr{}, Error: "eth1 has no address for it", NextAttempt: time.Now().Add(time.Minute)},
+	}
+}
+
+// Update implements api.DynamicDNS.
+func (d DynamicDNS) Update(name string, adopt bool) error {
+	if name != "edge1.example.net" {
+		return fmt.Errorf("%w: %s", dyndns.ErrUnknown, name)
+	}
+	return d.M.call(fmt.Sprintf("update DNS %s %v", name, adopt))
+}
 
 // Backups implements api.Backups.
 type Backups struct{ M *Machine }
@@ -527,9 +547,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 

@@ -82,6 +82,7 @@ type Server struct {
 	Collect      func(ctx context.Context) *metrics.Set
 	Certificates Certificates
 	Backups      Backups
+	DynamicDNS   DynamicDNS
 	// Fingerprint identifies the TLS certificate.
 	Fingerprint string
 	// SSHFingerprint identifies the SSH host key.

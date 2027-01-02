@@ -41,6 +41,7 @@ type Sources struct {
 	Logs         *logs.Buffer
 	Certificates api.Certificates
 	Backups      api.Backups
+	DynamicDNS   api.DynamicDNS
 	// Sources lists failed logins, see auth.Authenticator.
 	Sources func() ([]auth.Source, uint64)
 	Log     *slog.Logger
@@ -73,7 +74,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 		f    func(context.Context, *metrics.Set) error
 	}{
 		{"system", s.system}, {"services", s.services}, {"interfaces", s.interfaces}, {"pluggables", s.pluggables},
-		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"dns", s.dns}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
+		{"wireguard", s.wireguard}, {"bgp", s.bgp}, {"routes", s.routes}, {"firewall", s.firewall}, {"nat", s.nat}, {"logs", s.logs}, {"certificates", s.certificates}, {"backup", s.backups}, {"dynamic-dns", s.dynamicDNS}, {"logins", s.logins}, {"memory", s.memory}, {"clock", s.clock}, {"cpu", s.cpu}, {"gateways", s.gateways}, {"dhcp-relay", s.dhcpRelay}, {"lldp", s.lldp}, {"maintenance", s.maintenance}, {"dns", s.dns}, {"vrrp", s.vrrp}, {"sflow", s.sflow},
 	} {
 		err := part.f(ctx, m)
 		if err != nil {
@@ -329,6 +330,13 @@ func (s Sources) logins(_ context.Context, m *metrics.Set) error {
 	}
 	m.Add("axion_login_failures_total", metrics.Counter, "Failed logins over SSH and the API", float64(total))
 	m.Add("axion_login_locked_sources", metrics.Gauge, "Addresses that may not try to log in for now", float64(locked))
+	return nil
+}
+
+func (s Sources) dynamicDNS(_ context.Context, m *metrics.Set) error {
+	for _, n := range s.DynamicDNS.Status() {
+		m.Add("axion_dynamic_dns_success", metrics.Gauge, "Whether a name in DNS has the addresses of its interface", boolean(n.Error == "" && len(n.Addresses) > 0), "name", n.Name)
+	}
 	return nil
 }
 

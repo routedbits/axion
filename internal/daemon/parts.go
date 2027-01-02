@@ -28,6 +28,7 @@ import (
 	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/dnsprovider"
+	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
 	dnsfeature "github.com/routedbits/axion/internal/features/dns"
@@ -106,6 +107,7 @@ type parts struct {
 	shell        *sshd.Server
 	certificates *certs.Manager
 	backups      *backup.Manager
+	dynamicDNS   *dyndns.Manager
 }
 
 // build creates all parts, but runs none of them. Some use p.engine and p.logins,
@@ -158,6 +160,14 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Files:   p.zoneFiles,
 	}
 	p.dns.Saved = p.backups.Saved
+	p.dynamicDNS = &dyndns.Manager{
+		Log:       p.logOf("dynamic-dns"),
+		Addresses: netif.LastingAddresses,
+		Watch:     netif.WatchAddresses,
+		Records: func(token string) dyndns.Records {
+			return dnsprovider.Cloudflare{Base: dnsprovider.CloudflareAPI, Token: token, HTTP: http.DefaultClient}
+		},
+	}
 	p.certificates = &certs.Manager{
 		Dir:        filepath.Join(configDir, "acme"),
 		Log:        p.logOf("certificates"),
@@ -324,6 +334,7 @@ func (p *parts) sources() collector.Sources {
 		Logs:         p.logs,
 		Certificates: p.certificates,
 		Backups:      p.backups,
+		DynamicDNS:   p.dynamicDNS,
 		Sources:      func() ([]auth.Source, uint64) { return p.logins.Sources() },
 		Log:          p.log,
 	}
@@ -360,6 +371,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Collect:        sources.Collect,
 		Certificates:   p.certificates,
 		Backups:        p.backups,
+		DynamicDNS:     p.dynamicDNS,
 		Fingerprint:    fingerprint,
 		SSHFingerprint: sshFingerprint,
 	}
@@ -409,6 +421,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		DNS:         dnsfeature.Feature{Configure: p.dns.Configure, Fits: p.dns.Fits, Unbound: unbound},
 		VRRP:        p.vrrp.Configure,
 		SpeedTest:   speedfeature.Feature{Configure: p.speed.Configure, Hold: p.speed.Hold},
+		DynamicDNS:  p.dynamicDNS.Configure,
 		SFlow:       sflowfeature.New(netif.Kernel{}.Links, nft.Exec, p.sflow.Configure),
 	}, p.firewall, p.nat)
 }

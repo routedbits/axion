@@ -21,6 +21,7 @@ import (
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/clock"
+	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
@@ -552,6 +553,14 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /v1/system/backup/{name}/push", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		err := s.Backups.Push(r.PathValue("name"), r.URL.Query().Get("adopt") == "true")
 		if errors.Is(err, backup.ErrUnknown) {
+			err = badRequest(err)
+		}
+		return nil, err
+	})
+	s.route(mux, "GET /v1/system/dynamic-dns", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.DynamicDNS.Status(), nil })
+	s.route(mux, "POST /v1/system/dynamic-dns/{name}/update", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
+		err := s.DynamicDNS.Update(r.PathValue("name"), r.URL.Query().Get("adopt") == "true")
+		if errors.Is(err, dyndns.ErrUnknown) {
 			err = badRequest(err)
 		}
 		return nil, err

@@ -146,6 +146,7 @@ asks for it with bad intentions.
 | `internal/health` | Watchdog |
 | `internal/cpu` | Load of the processors and processes |
 | `internal/supervise` | Runs the parts of the daemon, and starts those again that fail |
+| `internal/dyndns` | Lets names in DNS follow the addresses of interfaces |
 | `internal/dnsprovider` | Changes DNS records of domains that somebody else serves |
 | `internal/gateway` | Pings the gateways of static routes |
 | `internal/dhcprelay` | Passes messages between hosts and DHCP servers |
