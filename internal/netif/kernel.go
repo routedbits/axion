@@ -184,7 +184,7 @@ func (Kernel) Links() ([]Link, error) {
 				RxBytes: s.RxBytes, TxBytes: s.TxBytes, RxPackets: s.RxPackets, TxPackets: s.TxPackets,
 				RxErrors: s.RxErrors, TxErrors: s.TxErrors, RxDropped: s.RxDropped, TxDropped: s.TxDropped,
 				Multicast: s.Multicast, RxCRC: s.RxCrcErrors, RxFrame: s.RxFrameErrors, RxLength: s.RxLengthErrors,
-				RxOverrun: s.RxOverErrors + s.RxFifoErrors + s.RxMissedErrors,
+				RxOverrun: overruns(s),
 				TxCarrier: s.TxCarrierErrors, TxAborted: s.TxAbortedErrors, TxOverrun: s.TxFifoErrors, Collisions: s.Collisions,
 			}
 		}
@@ -593,4 +593,12 @@ func peerStatus(p wgtypes.Peer) PeerStatus {
 func GenerateKey() (private, public string, err error) {
 	k, err := wgtypes.GeneratePrivateKey()
 	return k.String(), k.PublicKey().String(), err
+}
+
+// overruns counts packets that a card has lost because it or its queue was full. Drivers use
+// different counters for them. igb and igc count those of the card in two: what is missed is
+// part of the other one. For a bond of such a card and one that only uses the counter of missed
+// packets, this is too low; the members are right.
+func overruns(s *netlink.LinkStatistics) uint64 {
+	return s.RxOverErrors + max(s.RxFifoErrors, s.RxMissedErrors)
 }
