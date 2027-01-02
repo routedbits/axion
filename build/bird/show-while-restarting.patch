@@ -1,0 +1,50 @@
+Show routes of a protocol that starts again
+
+"show route" looks up its protocols when it is called, and does its work in
+later tasks, each after its reader has taken the output of the last one.
+
+If a protocol of the command starts again because of a new configuration, or
+was made for a neighbor from a range, all of the work is now done at once, so
+that the answer is complete and does not hold up the next commit.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+--- a/nest/rt-show.c
++++ b/nest/rt-show.c
+@@ -486,6 +486,14 @@
+     cf_error("No valid tables");
+ }
+ 
++/* Whether to answer at once: for dynamic protocols, and those that start again, so
++ * that the answer is complete and does not hold up the next commit */
++static inline bool
++rt_show_needs_one_task(const struct proto *p)
++{
++  return p && (p->cf->parent || p->reconfiguring);
++}
++
+ void
+ rt_show(struct rt_show_data *d)
+ {
+@@ -509,5 +517,20 @@
+   this_cli->rover = d;
+   this_cli->cont = rt_show_cont;
+ 
++  bool at_once = rt_show_needs_one_task(d->show_protocol);
++  struct rt_show_data_rtable *tab;
++  WALK_LIST(tab, d->tables)
++    at_once |= rt_show_needs_one_task(tab->prefilter ? tab->prefilter->proto : NULL) ||
++      rt_show_needs_one_task(tab->export_channel ? tab->export_channel->proto : NULL) ||
++      rt_show_needs_one_task((struct proto *) tab->kernel);
++
++  if (at_once)
++  {
++    struct cli *c = this_cli;
++    while (c->cont && c->sock)
++      rt_show_cont(c);
++    return;
++  }
++
+   cli_write_trigger(this_cli);
+ }
