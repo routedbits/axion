@@ -23,6 +23,7 @@ type Monitor struct {
 	readModule func(name string, known *module) (*module, error)
 	plugged    chan struct{} // the link of a card has changed
 	asked      chan struct{} // for modules, and some cages are empty
+	fresh      chan refresh  // for one module, now
 
 	mu          sync.Mutex
 	samples     []sample // oldest first
@@ -39,7 +40,7 @@ type sample struct {
 
 // NewMonitor returns a Monitor. Run must be called to collect samples.
 func NewMonitor(b Backend) *Monitor {
-	return &Monitor{Backend: b, now: time.Now, readModule: readModule, plugged: make(chan struct{}, 1), asked: make(chan struct{}, 1), cages: map[string]cage{}, changed: map[string]time.Time{}}
+	return &Monitor{Backend: b, now: time.Now, readModule: readModule, plugged: make(chan struct{}, 1), asked: make(chan struct{}, 1), fresh: make(chan refresh), cages: map[string]cage{}, changed: map[string]time.Time{}}
 }
 
 // Run takes samples until the context ends.

@@ -3,6 +3,7 @@ package netif
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -23,6 +24,9 @@ const (
 	moduleRetries = 3
 	// changeInterval limits how often a link that comes and goes causes a reading.
 	changeInterval = 30 * time.Second
+	// refreshInterval limits how often a module is read because somebody wants to know
+	// now.
+	refreshInterval = time.Second
 	// rereadAll is after how many readings also what does not change is read again.
 	rereadAll = 30
 )
@@ -101,6 +105,54 @@ func (m *Monitor) Pluggables(name string, looks bool) ([]Pluggable, error) {
 	return out, nil
 }
 
+// refresh asks RunModules to read now, one module or all of them.
+type refresh struct {
+	name string // empty for all
+	done chan struct{}
+}
+
+// Refresh reads the module of the named interface now, or those of all interfaces, and
+// returns when Pluggables has the result. Empty cages are tried too. What was just read
+// is not read again.
+func (m *Monitor) Refresh(ctx context.Context, name string) error {
+	r := refresh{name, make(chan struct{})}
+	select {
+	case m.fresh <- r:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// refreshModules is for Refresh. It runs where the other readings do, so that there are
+// never two of one module.
+func (m *Monitor) refreshModules(ctx context.Context, name string) {
+	m.mu.Lock()
+	names := slices.Collect(maps.Keys(m.cages))
+	m.mu.Unlock()
+	slices.SortFunc(names, compareNames)
+	for _, n := range names {
+		if name != "" && name != n || ctx.Err() != nil {
+			continue
+		}
+		m.mu.Lock()
+		c := m.cages[n]
+		m.mu.Unlock()
+		if m.now().Sub(c.tried) < refreshInterval {
+			continue
+		}
+		c = m.readCage(n, c)
+		m.mu.Lock()
+		m.cages[n] = c
+		m.mu.Unlock()
+	}
+}
+
 func signal(c chan struct{}) {
 	select {
 	case c <- struct{}{}:
@@ -125,6 +177,11 @@ func (m *Monitor) RunModules(ctx context.Context) {
 		case <-due:
 		case <-m.plugged:
 		case <-m.asked:
+		case r := <-m.fresh:
+			done := supervise.Busy(ctx)
+			m.refreshModules(ctx, r.name)
+			done()
+			close(r.done)
 		}
 	}
 }

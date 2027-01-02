@@ -243,10 +243,12 @@ show lldp neighbors              the other ends of cables
 monitor interfaces [eth0]        live bandwidth
 ```
 
-Modules need real hardware whose driver can read them. As that is slow on some cards, they
-are read once a minute, and when the link changes. Everything shows the last reading, and
-how old it is. Empty cages are tried every ten minutes, when the link changes, and once a
-minute while somebody looks.
+Modules need real hardware whose driver can read them. `show interfaces ... pluggables`
+reads them when you ask, at most once a second, so that you see what a change to a link
+does. As that is slow on some cards, they are also read once a minute, and when the link
+changes. The greeting after the login, `monitor` and the metrics show that last reading.
+Empty cages are tried every ten minutes, when the link changes, when you show them, and
+once a minute while `monitor` or the greeting look.
 
 Metrics have the same:
 `axion_pluggable_rx_power_dbm`, `tx_power_dbm` and `bias_milliamperes` for each lane,

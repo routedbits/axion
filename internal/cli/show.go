@@ -1076,7 +1076,8 @@ func completeCard(s *Shell, ctx context.Context, args []string) (out []config.Ca
 // showPluggables describes the modules of all interfaces, or of one if there is
 // a name.
 func showPluggables(s *Shell, ctx context.Context, name string) error {
-	l, err := client.Get[[]netif.Pluggable](ctx, s.Client, "/v1/pluggables", url.Values{"interface": {name}})
+	// Whoever asks for a module wants to know how it is now, such as while working on it.
+	l, err := client.Get[[]netif.Pluggable](ctx, s.Client, "/v1/pluggables", url.Values{"interface": {name}, "refresh": {"true"}})
 	if err != nil {
 		return err
 	}

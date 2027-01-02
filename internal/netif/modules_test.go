@@ -235,6 +235,54 @@ func TestCollectedModules(t *testing.T) {
 	})
 }
 
+// TestRefresh: a module is read when somebody wants to know now, but not as often as
+// somebody can ask.
+func TestRefresh(t *testing.T) {
+	c := &cages{fakeBackend: fakeBackend{links: []Link{card("eth0"), card("eth1")}}, serials: map[string]string{"eth0": "A", "eth1": ""}}
+	with(t, c, func(m *Monitor, seen func() string, reads func() int) {
+		time.Sleep(30 * time.Second)
+		reads()
+		refresh := func(name string) {
+			t.Helper()
+			must(t, m.Refresh(context.Background(), name))
+		}
+		c.set(func() { c.serials["eth0"] = "B" })
+		refresh("eth0")
+		if got := seen(); got != "eth0=B " {
+			t.Errorf("after a refresh: %s", got)
+		}
+		for range 10 {
+			refresh("eth0")
+		}
+		if n := reads(); n != 1 {
+			t.Errorf("%d reads for a burst of requests", n)
+		}
+		time.Sleep(refreshInterval)
+		refresh("eth0")
+		if n := reads(); n != 1 {
+			t.Errorf("%d reads a second later", n)
+		}
+		c.set(func() { c.serials["eth1"] = "C" }) // inserted into the empty cage
+		refresh("eth1")
+		if got := seen(); got != "eth0=B eth1=C " {
+			t.Errorf("after a refresh of an empty cage: %s", got)
+		}
+		refresh("eth9") // no such card
+
+		time.Sleep(refreshInterval)
+		reads()
+		c.set(func() { c.serials["eth0"], c.serials["eth1"] = "D", "E" })
+		refresh("") // all of them
+		if got := seen(); got != "eth0=D eth1=E " {
+			t.Errorf("after a refresh of all: %s", got)
+		}
+		refresh("")
+		if n := reads(); n != 2 {
+			t.Errorf("%d reads for two requests for all", n)
+		}
+	})
+}
+
 func TestDoubtful(t *testing.T) {
 	good, missing := &Limits{-20, -18, 1, 3}, &Limits{noLight, noLight, noLight, noLight}
 	for want, rx := range map[bool]*Limits{false: good, true: missing} {
