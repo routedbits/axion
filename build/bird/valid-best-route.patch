@@ -1,0 +1,19 @@
+Announce only valid routes as best routes when a next hop changes
+
+BIRD never hands rejected routes that it keeps to the readers of best routes,
+but did not check for them here, which could stop it. The best route is
+rejected only if all routes are, and that is the same before and after.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/nest/rt-table.c
++++ b/nest/rt-table.c
+@@ -4839,5 +4839,5 @@
+ 
+   struct rt_pending_export *best_rpe =
+-    (new_best != old_best) ?
++    ((new_best != old_best) && rte_is_valid(&new_best->rte)) ?
+     rte_announce_to(&tab->export_best, &n->best, &new_best->rte, &old_best->rte)
+     : NULL;
