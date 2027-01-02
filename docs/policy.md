@@ -452,7 +452,11 @@ Every 15 minutes, the router compares the kernel with its routing table. It inst
 routes, for example routes that another program deleted, and corrects different ones. New and
 changed routes are always installed immediately.
 
-With a full table, the comparison takes several seconds, and routes do not change during this time.
+With a full table, the comparison takes several seconds. Routing continues normally during this
+time, with two exceptions, during which routes do not change for one to two seconds: the first
+comparison after the routing daemon starts, and comparisons of routing instances that learn IPv6
+routes, with `family inet6 dhcp` or `autoconf`.
+
 `sync-interval` sets the interval in seconds for each routing instance:
 
 ```

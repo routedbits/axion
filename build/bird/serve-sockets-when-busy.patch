@@ -1,0 +1,27 @@
+Serve sockets also while there is other work
+
+Each event and timer that the main loop schedules for itself wakes it up. It
+then went on without a look at the sockets. With work all the time, such as
+while all routes are compared with the kernel, clients got no answer until
+the end.
+
+https://github.com/routedbits/axion/issues/53
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/sysdep/unix/io.c
++++ b/sysdep/unix/io.c
+@@ -2719,7 +2719,11 @@
+ 	    /* IO loop reload requested */
+ 	    pipe_drain(&main_birdloop.thread->wakeup);
+ 	    atomic_fetch_and_explicit(&main_birdloop.thread_transition, ~LTT_PING, memory_order_acq_rel);
+-	    continue;
++
++	    /* Each scheduled event and timer does that. If there are some all the
++	     * time, sockets must still have their turn. */
++	    if (pout == 1)
++	      continue;
+ 	  }
+ 
+ 	  times_update();

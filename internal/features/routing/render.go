@@ -204,9 +204,11 @@ func learns(i instance, v4 bool) bool {
 func learned(family *config.Node) bool { return family.Has("dhcp") || family.Has("autoconf") }
 
 // kernelScan is how often BIRD compares the kernel with its own table, in
-// seconds, unless configured. That walks through all routes, during which BIRD
-// stands still, for seconds with a full table. It only repairs what somebody
-// else has broken or what the kernel refused.
+// seconds, unless configured. That walks through all routes, which takes more
+// than a second of a processor with a full table. It only repairs what somebody
+// else has broken or what the kernel refused. BIRD goes on with its work
+// meanwhile, thanks to our patch: only an instance that learns IPv6 routes is
+// compared in one go.
 const kernelScan = "900"
 
 func renderRPKI(w *writer, servers []*config.Node, address lookup) {
