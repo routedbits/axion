@@ -34,7 +34,7 @@ var groups = []struct {
 	{"Quality of service", []string{"qos"}},
 	{"Monitoring and troubleshooting", []string{"monitoring", "sflow", "bmp", "grafana", "system-health", "troubleshooting", "speed-test"}},
 	{"Software", []string{"upgrade", "releases"}},
-	{"Deployment", []string{"memory", "virtual-machines", "containers"}},
+	{"Deployment", []string{"memory", "performance", "virtual-machines", "containers"}},
 	{"Reference", []string{"api"}},
 	{"Development", []string{"architecture", "maintenance"}},
 }

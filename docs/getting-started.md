@@ -19,8 +19,9 @@ This page describes the installation, and how to configure the first interface, 
 ## Get the image
 
 Requirements: a 64-bit x86 processor, 256 MB of memory without a full routing table, and BIOS or
-UEFI firmware. See [Memory](memory.md) for sizing. The same images run in virtual machines and on
-physical servers with common network cards, and boot from SATA, NVMe, and eMMC.
+UEFI firmware. See [Memory](memory.md) and [Performance](performance.md) for sizing. The same images
+run in virtual machines and on physical servers with common network cards, and boot from SATA, NVMe,
+and eMMC.
 
 Download a [release](https://github.com/routedbits/axion/releases), or build the images from source
 with Docker and make:
