@@ -15,12 +15,17 @@ type column struct {
 	rank int
 	// cut is for free text, which may lose its end.
 	cut bool
+	// long is for a last column that may go beyond the terminal. Only its longest word has to fit.
+	long bool
 }
 
 func optional(rank int, name string) column { return column{name: name, rank: rank} }
 
 // freeText is a column that is shortened first, and left out if that is not enough.
 func freeText(rank int, name string) column { return column{name: name, rank: rank, cut: true} }
+
+// onOneLine is a last column that is neither shortened nor continued.
+func onOneLine(name string) column { return column{name: name, long: true} }
 
 const (
 	gap     = 2  // between columns
@@ -69,7 +74,14 @@ func (s *Shell) table(f func(row func(cells ...any))) {
 			default:
 				line[i] = fmt.Sprint(c)
 			}
-			g.widths[i] = max(g.widths[i], width(line[i]))
+			w := width(line[i])
+			if g.spec[i].long {
+				w = 0
+				for _, word := range strings.Fields(line[i]) {
+					w = max(w, width(word))
+				}
+			}
+			g.widths[i] = max(g.widths[i], w)
 		}
 		g.rows = append(g.rows, line)
 	})
@@ -186,7 +198,7 @@ func (g *grid) line(r []string) []string {
 	for i, c := range r {
 		w := g.widths[i]
 		if width(c) > w {
-			if i == len(g.spec)-1 && !g.spec[i].cut {
+			if i == len(g.spec)-1 && !g.spec[i].cut && !g.spec[i].long {
 				l := wrapWords(c, w)
 				c, more = l[0], l[1:]
 			} else if g.spec[i].cut {

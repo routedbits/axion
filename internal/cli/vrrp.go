@@ -42,13 +42,13 @@ func showVRRP(detail bool) func(*Shell, context.Context) error {
 			since := func(g vrrp.Status) string { return age(g.Since.UTC().Format(time.RFC3339)) }
 			if !detail {
 				s.table(func(row func(...any)) {
-					row("Interface", "Group", "Address", "State", "For", optional(1, "Priority"), optional(0, "Active router"))
+					row("Interface", "Group", "State", "For", optional(2, "Priority"), optional(1, "Active router"), onOneLine("Addresses"))
 					for _, g := range l {
-						address := g.Addresses[len(g.Addresses)-1].String() // with IPv6, a link-local one is the first
-						if n := len(g.Addresses); n > 1 && g.Family == "inet" || n > 2 {
-							address += ", ..."
+						addresses := g.Addresses
+						if g.Family == "inet6" && len(addresses) > 1 {
+							addresses = addresses[1:] // the first one is link-local
 						}
-						row(g.Interface, g.Group, address, state(g), since(g), g.Priority, cmp.Or(g.Router, "-"))
+						row(g.Interface, g.Group, state(g), since(g), g.Priority, cmp.Or(g.Router, "-"), join(addresses))
 					}
 				})
 				return

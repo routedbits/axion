@@ -70,9 +70,9 @@ them, and half of the hosts use the address of the other group.
 
 ```
 axion> show vrrp
-Interface  Group  Address         State    For  Priority  Active router
-eth1       10     192.0.2.1       active   3d   200       192.0.2.2
-eth1       10     2001:db8:10::1  standby  5m   50        fe80::5054:ff:fe12:3456
+Interface  Group  State    For   Priority  Active router            Addresses
+eth1          10  active   3d4h       200  192.0.2.2                192.0.2.1, 192.0.2.5
+eth1          10  standby  5m0s        50  fe80::5054:ff:fe12:3456  2001:db8:10::1
 ```
 
 `show vrrp detail` also tells why the state has changed, and what is missing. Each change

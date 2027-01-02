@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/supervise"
+	"github.com/routedbits/axion/internal/vrf"
 )
 
 const (
@@ -193,21 +194,28 @@ func order(l []*bird.Session) []*bird.Session {
 
 func (s *Shell) bgpRates(m *meter, l []*bird.Session) {
 	now := time.Now()
-	s.table(func(row func(...any)) {
-		row("Neighbor", "AS", "State", optional(3, "For"), "Family", optional(1, "Received"), "Active", optional(4, "Advertised"), "In/s", "Out/s", optional(5, "Activity"), freeText(6, "Description"))
+	withInstance := instances(l)
+	s.table(func(line func(...any)) {
+		row := func(neighbor, instance any, cells ...any) {
+			if withInstance {
+				cells = append([]any{instance}, cells...)
+			}
+			line(append([]any{neighbor}, cells...)...)
+		}
+		row("Neighbor", "Instance", "AS", "State", optional(3, "For"), "Family", optional(1, "Received"), "Active", optional(4, "Advertised"), "In/s", "Out/s", optional(5, "Activity"), freeText(6, "Description"))
 		for _, b := range order(l) {
 			if len(b.Families) == 0 {
-				row(b.Neighbor, b.PeerAS, s.state(b), age(b.Since), "", "", "", "", "", "", "", b.Description)
+				row(b.Neighbor, cmp.Or(b.Instance, vrf.Default), b.PeerAS, s.state(b), age(b.Since), "", "", "", "", "", "", "", b.Description)
 			}
 			for i, f := range b.Families {
 				key := b.Instance + " " + b.Neighbor + " " + f.Name
 				in := m.rate(key+" in", f.UpdatesReceived+f.WithdrawsReceived, now)
 				out := m.rate(key+" out", f.UpdatesSent+f.WithdrawsSent, now)
-				head := []any{b.Neighbor, b.PeerAS, s.state(b), age(b.Since)}
+				neighbor, instance, head := b.Neighbor, cmp.Or(b.Instance, vrf.Default), []any{b.PeerAS, s.state(b), age(b.Since)}
 				if i > 0 {
-					head = []any{"", "", "", ""}
+					neighbor, instance, head = "", "", []any{"", "", ""}
 				}
-				row(append(head, f.Name, count(f.Imported+f.Filtered), count(f.Active), count(f.Exported), fmt.Sprintf("%.0f", in), fmt.Sprintf("%.0f", out),
+				row(neighbor, instance, append(head, f.Name, count(f.Imported+f.Filtered), count(f.Active), count(f.Exported), fmt.Sprintf("%.0f", in), fmt.Sprintf("%.0f", out),
 					s.paint(blue, sparkline(m.history[key+" in"], 12)), b.Description)...)
 			}
 		}
@@ -345,7 +353,7 @@ func (d dashboard) problems() (out []string) {
 	}
 	for _, b := range d.sessions {
 		if b.State != established && b.State != "Passive" && b.State != "Down" {
-			out = append(out, strings.TrimSuffix(fmt.Sprintf("BGP %s (AS %d) is in state %s for %s: %s", b.Neighbor, b.PeerAS, b.State, age(b.Since), b.LastError), ": "))
+			out = append(out, strings.TrimSuffix(fmt.Sprintf("BGP %s (AS %d) is in state %s for %s: %s", neighborName(b), b.PeerAS, b.State, age(b.Since), b.LastError), ": "))
 		}
 	}
 	for _, o := range d.pluggables {

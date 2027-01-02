@@ -37,7 +37,7 @@ func showRPKI(s *Shell, ctx context.Context) error {
 			return
 		}
 		s.table(func(row func(...any)) {
-			row("Name", "State", optional(1, "For"), "IPv4 prefixes", "IPv6 prefixes", freeText(0, "Address"))
+			row("Name", "State", optional(3, "For"), optional(1, "IPv4 prefixes"), optional(2, "IPv6 prefixes"), "Address")
 			for _, x := range l {
 				c := cmp.Or(x.RPKI, &bird.Cache{})
 				row(x.Name, s.connectionState(x), age(x.Since), amounts(count(c.IPv4)), amounts(count(c.IPv6)), cmp.Or(c.Address, "-"))
