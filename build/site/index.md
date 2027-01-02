@@ -1,7 +1,7 @@
 # axion
 
-axion is a small, immutable software router for virtual machines, physical servers, and containers.
-It is configured and operated through an API.
+axion is a lightweight, immutable software router for virtual machines, physical servers, and
+containers. Manage it from a full command line, or automate it through its API.
 
 > **Pre-release, and an experimental hobby project.** There is no stable release yet. The
 > configuration, commands, and API can still change, and errors are likely. Test it in a lab first,

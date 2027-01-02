@@ -1,6 +1,6 @@
 [book]
 title = "axion"
-description = "Manual of axion, a small, immutable software router"
+description = "Manual of axion, a lightweight, immutable software router"
 language = "en"
 
 [output.html]
