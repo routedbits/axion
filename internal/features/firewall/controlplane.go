@@ -49,6 +49,7 @@ func controlPlaneSchema() *schema.Node {
 	}
 	return &schema.Node{Name: ControlPlane, Help: "Protection of the router itself against floods", Children: []*schema.Node{
 		{Name: "disable", Help: "Turn the protection off", Kind: schema.Flag},
+		rate("arp-query-rate", "ARP requests per second that this router sends into each network for hosts it has not heard of", queryRate),
 		rate("icmp-rate", "ICMP packets per second", icmpRate),
 		rate("management-rate", "New API connections per second and source", managementRate),
 		rate("dns-rate", "Packets per second to the DNS servers of this router", dnsRate),
@@ -151,9 +152,16 @@ func renderControlPlane(counters, chains *strings.Builder, root *config.Node) (t
 	// These only count from the same network, which nobody else can pretend: a
 	// router on the way would have lowered the hop limit. Others must not use
 	// up the rate.
-	const nd = "icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }"
+	const (
+		questions = "icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-redirect }"
+		answers   = "icmpv6 type { nd-router-advert, nd-neighbor-advert }"
+		nd        = "icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }"
+	)
 	drop(nd+" ip6 hoplimit != 255", "neighbor-discovery-from-afar", 0)
-	police(nd, "neighbor-discovery", neighborRate)
+	// A flood of questions must not use up the rate of the answers that the router waits for.
+	rule("%s limit rate %d/second burst %d packets accept", answers, neighborRate, neighborRate)
+	police(questions, "neighbor-discovery", neighborRate)
+	rule("%s counter name %s drop", answers, counterName(ControlPlane, "neighbor-discovery"))
 	police("meta l4proto { icmp, icmpv6 }", "icmp", cp.Int("icmp-rate", icmpRate))
 
 	var ports []string

@@ -124,6 +124,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		StartTimeout: 20 * time.Second,
 	}
 	p.firewall, p.nat = firewall.New(nft.Exec), nat.New(nft.Exec)
+	p.firewall.Container = container
 	p.gateways = gateway.New(p.logOf("gateway-checks"))
 	p.bmp = &relay.Relay{Log: p.log, Sessions: peers(p.router), Parts: p.tasks}
 	p.dhcp = &dhcprelay.Agent{Log: p.logOf("dhcp-relay"), Parts: p.tasks}

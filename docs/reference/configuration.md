@@ -16,6 +16,7 @@ Packet filters. Explained in [Firewall](../firewall.md).
 | `clamp-mss [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Limit TCP segments to the MTU of the path through these interfaces, for tunnels |
 | `control-plane` | Protection of the router itself against floods |
 | `control-plane disable` | Turn the protection off |
+| `control-plane arp-query-rate <1..10000000>` | ARP requests per second that this router sends into each network for hosts it has not heard of (default: 100) |
 | `control-plane icmp-rate <1..10000000>` | ICMP packets per second (default: 200) |
 | `control-plane management-rate <1..10000000>` | New API connections per second and source (default: 20) |
 | `control-plane dns-rate <1..10000000>` | Packets per second to the DNS servers of this router (default: 5000) |

@@ -10,6 +10,15 @@ mkdir -p /var/run /var/log /run/resolv
 # Before the network drivers, so that every interface starts with these values.
 sysctl -q -p /etc/sysctl.d/network.conf
 sysctl -q -p /etc/sysctl.conf
+# Whoever scans a network makes an entry for each address, for three seconds. In a full
+# table, hosts that exist are found late or not at all. Entries take memory only while
+# they exist: 4096 for 256 MB, and up to 65536. Less than an eighth is never cleaned up.
+# Of the packets that wait for an answer, 200 kB for each address would be too much.
+entries=$(awk '/^MemTotal/ { n = 4096; while (n < 65536 && n * 64 < $2 * 0.75) n *= 2; print n }' /proc/meminfo)
+for family in ipv4 ipv6; do
+	sysctl -q net.$family.neigh.default.gc_thresh3="$entries" net.$family.neigh.default.gc_thresh2=$((entries / 2)) \
+		net.$family.neigh.default.gc_thresh1=$((entries / 8)) net.$family.neigh.default.unres_qlen_bytes=4096
+done
 find /sys/devices -name modalias -exec cat {} + | sort -u | xargs modprobe -qa 2>/dev/null
 # A USB keyboard appears only after the drivers above have found its controller,
 # and nothing loads modules for what appears later. Without USB, save the memory.
