@@ -1,0 +1,142 @@
+# Proposes newer Alpine packages, which Dependabot does not know, as a pull request.
+# The job that downloads them has a token that can only read. The job that can write takes
+# nothing but two checked files from it and runs nothing of them. The new packages only run
+# in the tests of checks.yml, for the branch: they cannot write, and GitHub keeps their
+# caches away from main.
+name: Weekly update
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: weekly-update
+jobs:
+  update:
+    name: Look for updates
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Update
+        id: update
+        shell: bash # fails if any part of a pipe does
+        run: |
+          log=$RUNNER_TEMP/log
+          if ! make update-packages 2>&1 | tee "$log"; then
+            { echo 'The update has failed:'; echo; tail -n 20 "$log" | sed 's/^/    /'; } >>"$GITHUB_STEP_SUMMARY"
+            echo "::error::The update has failed: $(grep -vE '^(make|exit status)' "$log" | tail -n 1)"
+            exit 1
+          fi
+          other=$(git status --porcelain -- . ':!Makefile' ':!build/packages.lock')
+          if [ -n "$other" ]; then
+            echo "::error::The update has changed more than it should: ${other//$'\n'/, }"
+            exit 1
+          fi
+          if git diff --quiet; then
+            echo 'Nothing is newer.' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            mkdir "$RUNNER_TEMP/new"
+            cp Makefile build/packages.lock "$RUNNER_TEMP/new"
+            echo changed=true >>"$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.update.outputs.changed }}
+        with:
+          name: new
+          path: ${{ runner.temp }}/new
+          overwrite: true # if this is run again
+
+  propose:
+    name: Propose
+    needs: update
+    if: ${{ needs.update.outputs.changed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the branch
+      pull-requests: write
+      statuses: write
+      actions: write # to start the tests
+    env:
+      BRANCH: alpine-packages
+      EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      TITLE: "build: update Alpine packages"
+      TOKEN: ${{ github.token }}
+      API: ${{ github.api_url }}/repos/${{ github.repository }}
+      PAGE: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # to see who has changed the branch
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: new
+          path: ${{ runner.temp }}/new
+      - name: Check and push
+        id: push
+        run: |
+          if ! build/proposal.sh "$RUNNER_TEMP/new" >"$RUNNER_TEMP/text.md" 2>"$RUNNER_TEMP/error"; then
+            echo "::error::The update was refused: $(tail -n 1 "$RUNNER_TEMP/error")"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/text.md" >>"$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/new/Makefile" >Makefile
+          cat "$RUNNER_TEMP/new/packages.lock" >build/packages.lock
+          old=$(git rev-parse --quiet --verify "refs/remotes/origin/$BRANCH" || :)
+          if [ -n "$old" ] && git log --format='%ae%n%ce' "HEAD..$old" | grep -qvxF "$EMAIL"; then
+            # Somebody works on it, for example on the patches of BIRD. That must not get lost.
+            if ! git diff --quiet "$old" -- Makefile build/packages.lock; then
+              echo "::error::The branch $BRANCH is behind the newest packages, but has commits of people, so it stays as it is. Merge it, or delete it to get a new proposal."
+              exit 1
+            fi
+            commit=$old
+          elif [ -n "$old" ] && git diff --quiet "$old"; then
+            commit=$old
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email "$EMAIL"
+            git add Makefile build/packages.lock
+            git commit -q -m "$TITLE" -m "$(cat "$RUNNER_TEMP/text.md")"
+            git push --force-with-lease="refs/heads/$BRANCH:$old" origin "HEAD:refs/heads/$BRANCH"
+            commit=$(git rev-parse HEAD)
+          fi
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+      # This needs a setting of the repository. Without it, a person can do it.
+      - name: Open or update the pull request
+        shell: bash # fails if any part of a pipe does
+        run: |
+          jq -n --arg title "$TITLE" --arg head "$BRANCH" --rawfile body "$RUNNER_TEMP/text.md" \
+            '{title: $title, head: $head, base: "main", body: $body}' >"$RUNNER_TEMP/pull.json"
+          number=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$API/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" | jq -r '.[0].number // empty')
+          if [ -n "$number" ]; then
+            jq '{body}' "$RUNNER_TEMP/pull.json" >"$RUNNER_TEMP/body.json"
+            curl -fsS -X PATCH --json @"$RUNNER_TEMP/body.json" -H "Authorization: Bearer $TOKEN" "$API/pulls/$number" >/dev/null
+          elif ! answer=$(curl -sS --fail-with-body --json @"$RUNNER_TEMP/pull.json" -H "Authorization: Bearer $TOKEN" "$API/pulls"); then
+            echo "::error::GitHub did not let this workflow open a pull request: $(jq -c .message <<<"$answer"). Open it yourself: $PAGE/compare/main...$BRANCH?expand=1"
+            exit 1
+          fi
+      # Everything, on all disks, which the checks of a pull request leave out. Those also
+      # wait until a person approves them, as a workflow has opened it.
+      - name: Start the complete tests
+        if: ${{ !cancelled() && steps.push.outputs.commit }} # also without a pull request
+        env:
+          COMMIT: ${{ steps.push.outputs.commit }}
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $TOKEN" "$@"; }
+          passed=$(api "$API/commits/$COMMIT/status" | jq '[.statuses[] | select(.context == "Complete tests" and .state == "success")] | length')
+          if [ "$passed" -gt 0 ]; then
+            echo "This commit has passed them already."
+            exit
+          fi
+          jq -n --arg ref "$BRANCH" '{ref: $ref}' | api --json @- "$API/actions/workflows/checks.yml/dispatches" >/dev/null
+          # Until checks.yml writes the result.
+          jq -n --arg url "$PAGE/actions/workflows/checks.yml?query=branch:$BRANCH" '{state: "pending", context: "Complete tests", target_url: $url}' |
+            api --json @- "$API/statuses/$COMMIT" >/dev/null
