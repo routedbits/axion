@@ -27,6 +27,7 @@ func (d described) Sessions(ctx context.Context) ([]*bird.Session, error) {
 		s.Description, s.Since = "Transit", time.Now().Format(time.RFC3339)
 		for _, f := range s.Families {
 			f.Limit = 1000
+			f.Limits = append(f.Limits, &bird.Limit{Name: "receive", Routes: 2000}, &bird.Limit{Name: "export", Routes: 10})
 		}
 	}
 	return l, err

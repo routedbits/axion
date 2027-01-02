@@ -7,11 +7,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/auth"
+	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/maintenance"
@@ -24,17 +27,19 @@ import (
 
 // Sources is where the state comes from.
 type Sources struct {
-	Status       api.Status
-	Routing      api.Routing
-	Firewall     api.Firewall
-	NAT          api.NAT
-	Platform     api.Platform
-	Health       api.Health
-	Memory       api.Memory
-	Clock        api.Clock
-	CPU          api.CPU
-	Gateways     api.Gateways
-	Maintenance  api.Maintenance
+	Status      api.Status
+	Routing     api.Routing
+	Firewall    api.Firewall
+	NAT         api.NAT
+	Platform    api.Platform
+	Health      api.Health
+	Memory      api.Memory
+	Clock       api.Clock
+	CPU         api.CPU
+	Gateways    api.Gateways
+	Maintenance api.Maintenance
+	// Places returns a function that finds BGP sessions in the configuration, see routing.Places.
+	Places       func() func(*bird.Session) routing.Place
 	DHCPRelay    api.DHCPRelay
 	LLDP         api.LLDP
 	DNS          api.DNS
@@ -49,6 +54,8 @@ type Sources struct {
 	// Sources lists failed logins, see auth.Authenticator.
 	Sources func() ([]auth.Source, uint64)
 	Log     *slog.Logger
+
+	links func() ([]netif.Link, error) // asks the kernel only once for all parts
 }
 
 const timeout = 10 * time.Second
@@ -73,6 +80,7 @@ func (s Sources) Collect(ctx context.Context) *metrics.Set {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	m := &metrics.Set{}
+	s.links = sync.OnceValues(s.Status.Links)
 	for _, part := range []struct {
 		name string
 		f    func(context.Context, *metrics.Set) error
@@ -142,7 +150,7 @@ func (s Sources) services(_ context.Context, m *metrics.Set) error {
 }
 
 func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
-	l, err := s.Status.Links()
+	l, err := s.links()
 	for _, x := range l {
 		if x.Kind == netif.VRF {
 			continue
@@ -431,6 +439,12 @@ func (s Sources) wireguard(_ context.Context, m *metrics.Set) error {
 
 func (s Sources) bgp(ctx context.Context, m *metrics.Set) error {
 	l, err := s.Routing.Sessions(ctx)
+	if len(l) == 0 {
+		return err
+	}
+	place := s.Places()
+	links, _ := s.links() // the part for interfaces reports the error
+	held := !s.Memory.Status().HeldUntil.IsZero()
 	for _, x := range l {
 		if strings.Contains(x.Neighbor, "/") {
 			continue // waits for neighbors, which are listed on their own
@@ -440,17 +454,48 @@ func (s Sources) bgp(ctx context.Context, m *metrics.Set) error {
 		if t, err := time.Parse(time.RFC3339, x.Since); err == nil {
 			m.Add("axion_bgp_session_state_change_timestamp_seconds", metrics.Gauge, "Unix time of the last state change", float64(t.Unix()), labels...)
 		}
+		m.Add("axion_bgp_session_state", metrics.Gauge, "State of the session: 1 idle, 2 connect, 3 active, 4 open sent, 5 open confirm, 6 established", float64(x.StateNumber()), labels...)
+		at, kind, direct := place(x), "external", ""
+		if x.PeerAS == x.LocalAS {
+			kind = "internal"
+		}
+		if i := netif.Connected(links, x.Instance, x.Neighbor); i != nil {
+			direct = i.Name
+		}
+		m.Add("axion_bgp_session_info", metrics.Gauge, "Group and type of a session, and the interface if the neighbor is directly connected", 1, append(labels[:len(labels):len(labels)], "group", at.Group, "type", kind, "interface", direct)...)
+		if !x.Up() {
+			m.Add("axion_bgp_session_down_info", metrics.Gauge, "Why a session is down", 1, append(labels[:len(labels):len(labels)], "reason", downReason(x, at, held))...)
+		}
 		for _, f := range x.Families {
 			labels := append(labels[:len(labels):len(labels)], "family", f.Name)
 			gauge := func(name, help string, v uint64) {
 				m.Add("axion_bgp_routes_"+name, metrics.Gauge, help, float64(v), labels...)
 			}
 			gauge("accepted", "Routes that passed the import policy", f.Imported)
-			gauge("rejected", "Routes that the import policy rejected, if they are kept", f.Filtered)
+			if f.Kept {
+				gauge("rejected", "Routes that the import policy rejected, if they are kept", f.Filtered)
+			}
 			gauge("active", "Routes that are the best for their destination", f.Active)
 			gauge("advertised", "Routes sent to the neighbor", f.Exported)
 			if f.Limit > 0 {
 				gauge("limit", "Prefix limit", f.Limit)
+			}
+			for _, l := range f.Limits {
+				switch l.Name {
+				case "receive":
+					gauge("receive_limit", "Limit of received routes, with those that the import policy rejects", l.Routes)
+				case "export":
+					gauge("advertise_limit", "Limit of advertised routes", l.Routes)
+				}
+			}
+			if i := slices.IndexFunc(f.Changes, func(c *bird.Changes) bool { return c.Name == "import updates" }); i >= 0 {
+				rejected := func(reason string, v uint64) {
+					m.Add("axion_bgp_updates_rejected_total", metrics.Counter, "Received route updates that were rejected by the import policy or a limit", float64(v), append(labels, "reason", reason)...)
+				}
+				rejected("policy", f.Changes[i].Filtered)
+				if len(f.Limits) > 0 {
+					rejected("limit", f.Changes[i].Limited)
+				}
 			}
 			m.Add("axion_bgp_updates_total", metrics.Counter, "Route updates", float64(f.UpdatesReceived), append(labels, "direction", "in")...)
 			m.Add("axion_bgp_updates_total", metrics.Counter, "Route updates", float64(f.UpdatesSent), append(labels, "direction", "out")...)
@@ -459,6 +504,20 @@ func (s Sources) bgp(ctx context.Context, m *metrics.Set) error {
 		}
 	}
 	return err
+}
+
+// downReason returns one of a fixed list. Texts of errors are only in the log: they would be new
+// series without end, in part chosen by neighbors.
+func downReason(s *bird.Session, at routing.Place, held bool) string {
+	switch {
+	case !s.Disabled:
+		return s.Reason()
+	case at.Disabled:
+		return "disabled"
+	case held:
+		return "memory"
+	}
+	return "maintenance" // nothing else switches sessions off
 }
 
 func (s Sources) routes(ctx context.Context, m *metrics.Set) error {

@@ -122,7 +122,7 @@ func TestSessions(t *testing.T) {
 			Capabilities: []*Capability{{Name: "Multiprotocol", Details: []string{"AF announced: ipv4 ipv6"}},
 				{Name: "Graceful restart", Details: []string{"Restart time: 120"}}, {Name: "Hostname", Details: []string{"r1"}}},
 			Families: []*Family{{
-				Name: "inet", Imported: 5, Filtered: 1, Exported: 4, Active: 2, State: "UP", Limit: 1000,
+				Name: "inet", Imported: 5, Filtered: 1, Kept: true, Exported: 4, Active: 2, State: "UP", Limit: 1000,
 				UpdatesReceived: 11, WithdrawsReceived: 2, UpdatesSent: 7, WithdrawsSent: 1,
 				ImportState: "UP", ExportState: "READY", Preference: 100, NextHop: "127.0.0.1", Pending: 7,
 				Limits: []*Limit{{Name: "receive", Routes: 2000, Action: "disable", Hit: true}, {Name: "import", Routes: 1000, Action: "restart"}},

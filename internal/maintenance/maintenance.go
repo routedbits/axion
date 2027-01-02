@@ -653,7 +653,7 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 			for _, f := range s.Families {
 				x.Active, x.Advertised = x.Active+f.Active, x.Advertised+f.Exported
 			}
-			if i := connected(links, x.Target); i != nil {
+			if i := netif.Connected(links, x.Instance, x.Neighbor); i != nil {
 				x.Interface, x.Rates = i.Name, i.Rates
 			}
 			st.Sessions = append(st.Sessions, x)
@@ -661,21 +661,4 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 		out = append(out, st)
 	}
 	return out, nil
-}
-
-// connected returns the interface that a neighbor is on, or nil if there is none.
-func connected(links []netif.Link, t Target) *netif.Link {
-	a, err := netip.ParseAddr(t.Neighbor)
-	if err != nil {
-		return nil
-	}
-	for n, l := range links {
-		if l.Instance != t.Instance {
-			continue
-		}
-		if l.Name == a.Zone() || a.Zone() == "" && slices.ContainsFunc(l.Addresses, func(p netip.Prefix) bool { return p.Contains(a) }) {
-			return &links[n]
-		}
-	}
-	return nil
 }
