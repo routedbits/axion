@@ -1,8 +1,8 @@
 # Containers
 
 The container image contains the same router without the kernel, the boot loader, and the image
-slots. It is intended for labs and tests. For a lab with several routers, see
-[containerlab](containerlab.md).
+slots. It is intended for labs and tests. For a lab with several routers, see [Try axion in a
+lab](containerlab.md).
 
 * [Run a container](#run-a-container): start and log in
 * [Get the image](#get-the-image): registry, file, source
@@ -11,8 +11,6 @@ slots. It is intended for labs and tests. For a lab with several routers, see
 * [Limitations and notes](#limitations-and-notes): files, logs, upgrades
 
 ## Run a container
-
-The registry requires a login, see [Get the image](#get-the-image).
 
 ```sh
 docker run -d --name r1 --cap-add NET_ADMIN --cap-add NET_BROADCAST \

@@ -1,8 +1,9 @@
 # Your router (r1) with two upstreams, IPv4 and IPv6. See docs/containerlab.md.
-#   docker login ghcr.io
-#   sudo containerlab deploy -t examples/containerlab/axion.clab.yml
+#   sudo containerlab deploy -t axion.clab.yml
 #   docker exec -it clab-axion-r1 axion
 name: axion
+mgmt:
+  external-access: false # for other machines than this one
 topology:
   defaults:
     kind: linux

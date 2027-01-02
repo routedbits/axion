@@ -24,7 +24,7 @@ var groups = []struct {
 	title string
 	pages []string
 }{
-	{"Getting started", []string{"getting-started", "command-line", "configuration-management", "tasks", "examples"}},
+	{"Getting started", []string{"getting-started", "containerlab", "command-line", "configuration-management", "tasks", "examples"}},
 	{"System management", []string{"management", "certificates", "backup"}},
 	{"Interfaces", []string{"interfaces", "addresses", "bridges", "tunnels"}},
 	{"Routing", []string{"static", "bgp", "policy", "routes", "vrf"}},
@@ -34,7 +34,7 @@ var groups = []struct {
 	{"Quality of service", []string{"qos"}},
 	{"Monitoring and troubleshooting", []string{"monitoring", "sflow", "bmp", "grafana", "system-health", "troubleshooting", "speed-test"}},
 	{"Software", []string{"upgrade", "releases"}},
-	{"Deployment", []string{"memory", "virtual-machines", "containers", "containerlab"}},
+	{"Deployment", []string{"memory", "virtual-machines", "containers"}},
 	{"Reference", []string{"api"}},
 	{"Development", []string{"architecture", "maintenance"}},
 }

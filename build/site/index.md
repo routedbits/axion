@@ -7,6 +7,9 @@ containers. Manage it from a full command line, or automate it through its API.
 > configuration, commands, and API can still change, and errors are likely. Test it in a lab first,
 > and do not use it where an outage would cause damage.
 
+**[Try axion in a lab](containerlab.md):** three routers with BGP on one Linux machine, in a few
+minutes, with Docker and [containerlab](https://containerlab.dev).
+
 * [Getting started](getting-started.md): installation and initial configuration
 * [Configuration examples](examples.md): complete configurations for typical networks
 * [Task index](tasks.md): tasks, and where they are described

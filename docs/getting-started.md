@@ -1,7 +1,14 @@
 # Getting started
 
-Install axion on a virtual machine or a physical server, and bring up the first interface, a user,
-and SSH.
+Choose how to start:
+
+| | |
+|---|---|
+| [Try axion in a lab](containerlab.md) | Three routers with BGP on one Linux machine, with Docker and containerlab. Nothing is installed to a disk. Takes a few minutes |
+| Install on a virtual machine | Boot the ISO, or start the ready-made disk image. See [Install](#install) and [Virtual machines](virtual-machines.md) |
+| Install on a physical server | Boot from a USB drive, and install to disk. See [Install](#install) |
+
+This page describes the installation, and how to configure the first interface, a user, and SSH.
 
 * [Get the image](#get-the-image): download a release, or build it
 * [Install](#install): boot from the ISO, install to disk
@@ -31,7 +38,7 @@ point to the newest files:
 | `axion.qcow2` | Virtual disk with axion already installed |
 | `axion.img` | Signed image for [upgrades](upgrade.md) |
 
-To run axion as a container instead, see [Containers](containers.md).
+To run a single router as a container, see [Containers](containers.md).
 
 **If you build your own images:** the first build creates a signing key in `keys/`. Store a copy in
 a safe place. Routers with your images only accept upgrades that are signed with this key, or with

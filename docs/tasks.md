@@ -15,6 +15,7 @@ Common tasks, and the section that explains each of them. For complete configura
 
 | Task | Section |
 |---|---|
+| Try axion without installing it | [Try axion in a lab](containerlab.md) |
 | Install axion and enable SSH | [Getting started](getting-started.md) |
 | Commit with automatic rollback | [Commit and rollback](configuration-management.md#commit-and-rollback) |
 | Create users with limited rights | [Users](management.md#users) |
@@ -27,7 +28,7 @@ Common tasks, and the section that explains each of them. For complete configura
 | Save and restore the configuration | [Save and restore over SSH](backup.md#save-and-restore-over-ssh) |
 | Store every commit in git | [Back up to git](backup.md#back-up-to-git) |
 | Change the configuration from a program | [Change the configuration](api.md#change-the-configuration) |
-| Run axion in a container or a lab | [Containers](containers.md), [containerlab](containerlab.md) |
+| Run axion in a container | [Containers](containers.md) |
 
 ## Interfaces and connectivity
 

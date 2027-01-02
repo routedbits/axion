@@ -126,6 +126,17 @@ jobs:
         run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
       - run: make container topology-test
         if: ${{ steps.changes.outputs.need != 'docs' }}
+      - name: Install containerlab
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+        env:
+          CLAB_VERSION: 0.84.0
+          CLAB_SHA256: fcd01de1016e6505e0ccd8c1882df2b39abd532a825fd6a705b208ef02dc3209
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/clab.tar.gz" "https://github.com/srl-labs/containerlab/releases/download/v$CLAB_VERSION/containerlab_${CLAB_VERSION}_linux_amd64.tar.gz"
+          echo "$CLAB_SHA256  $RUNNER_TEMP/clab.tar.gz" | sha256sum -c -
+          sudo tar -C /usr/local/bin --no-same-owner -xzf "$RUNNER_TEMP/clab.tar.gz" containerlab
+      - run: make lab-test
+        if: ${{ steps.changes.outputs.need != 'docs' }}
 
   # A pull request boots the images in the tests that find most: installation and
   # upgrade, two routers, too little memory. If it changes the images or these tests,
