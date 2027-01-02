@@ -1,0 +1,29 @@
+Count active routes right when a next hop changes
+
+When the next hop of a route changes or is lost, another route may become the
+best one. BIRD counts the best routes of each neighbor, but not here: the one
+that lost kept its number, and the one that won got none. When the latter was
+withdrawn later, its number fell below zero and became 4294967295.
+
+Both numbers are changed with the table locked, as everywhere else.
+
+https://github.com/routedbits/axion/issues/163
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/nest/rt-table.c
++++ b/nest/rt-table.c
+@@ -4837,6 +4837,12 @@
+     }
+   ASSERT_DIE(~nbpos);
+ 
++  /* The best route may be from another sender now, count as rte_announce() does */
++  if (rte_is_valid(&new_best->rte))
++    new_best->rte.sender->stats.pref++;
++  if (rte_is_valid(&old_best->rte))
++    old_best->rte.sender->stats.pref--;
++
+   struct rt_pending_export *best_rpe =
+     (new_best != old_best) ?
+     rte_announce_to(&tab->export_best, &n->best, &new_best->rte, &old_best->rte)
