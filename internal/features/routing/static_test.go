@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/gateway"
@@ -360,4 +362,48 @@ func TestSeveralNextHops(t *testing.T) {
 } }`)))
 	active(t, d, "unicast 10.77.1.2 on eth90 weight 1 10.77.2.2 on eth91 weight 1 10.77.10.2 on eth91 weight 1",
 		"unicast fe80::b on eth90 weight 1 fe80::a:0 on eth90 weight 1")
+}
+
+// TestPolicyChangedAfterStart: a new policy for the routes of the kernel counts, also if it
+// comes before BIRD has looked at the kernel for the first time.
+func TestPolicyChangedAfterStart(t *testing.T) {
+	testutil.RequireNamespace(t)
+	conf := func(installed string) string {
+		return Render(parse(t, `policy-options { policy-statement FIB {
+  term some { from { route-filter `+installed+`; } then accept; }
+  term rest { then reject; }
+} }
+routing-options { forwarding-table { export FIB; }
+  static { 198.18.1.0/24 { discard; } 198.18.2.0/24 { discard; } 2001:db8:1::/48 { discard; } 2001:db8:2::/48 { discard; } } }`))
+	}
+	d := runAll(t, conf("198.18.1.0/24; route-filter 2001:db8:1::/48"))
+	d.StartTimeout = 10 * time.Second
+	configure := func(c string) {
+		t.Helper()
+		if err := d.Configure(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installed := func() string {
+		l, err := netlink.RouteListFiltered(netlink.FAMILY_ALL, &netlink.Route{Protocol: unix.RTPROT_BIRD}, netlink.RT_FILTER_PROTOCOL)
+		if err != nil {
+			return err.Error()
+		}
+		var out []string
+		for _, r := range l {
+			out = append(out, r.Dst.String())
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	eventually(t, "answer", "", func() string {
+		if _, err := d.Summary(t.Context()); err != nil {
+			return err.Error()
+		}
+		return ""
+	})
+	configure(conf("198.18.2.0/24; route-filter 2001:db8:2::/48"))
+	eventually(t, "routes in the kernel", "198.18.2.0/24 2001:db8:2::/48", installed)
+	configure(Render(parse(t, "")))
+	eventually(t, "routes in the kernel", "", installed)
 }
