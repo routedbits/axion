@@ -245,6 +245,24 @@ bird main readline-dev 8.3.3-r1 readline d581bd1bd3eb05f8601571731c5612158b8dd4c
 bird main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
 bird main zlib-dev 1.4-r0 zlib b970ed0aa0473cc5e1a73d6a9d79580704a5f646b0777e8764f0b2f0c633e860 Zlib
 bird main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
+nat64 main clang21 21.1.8-r3 clang21 dc19816a10fbf74a514cf492e390af9ee3e22d1c6751cee55f12451e6d53b79b Apache-2.0 WITH LLVM-exception
+nat64 main clang21-headers 21.1.8-r3 clang21 545eb5c984a0d6e96d4cfc1c678e7894a3330f1bc369d315cb7335ed24822cd3 Apache-2.0 WITH LLVM-exception
+nat64 main clang21-libs 21.1.8-r3 clang21 93f67582d4478703ace87edc4bb6b46af7169b4f0974e92775f3a4e3dd105ff9 Apache-2.0 WITH LLVM-exception
+nat64 main fortify-headers 3.0.2-r0 fortify-headers 27ad613c2e2dd3c4f69889c85ea77cd37b75986a24b6a2d9dbf80d57dc1d4c7c 0BSD
+nat64 main libffi 3.8.3-r0 libffi 85f6ea7727424c3f9102b5f5809c8b191e211471ff60c765877427c44f38ec36 MIT
+nat64 main libgcc 15.2.0-r9 gcc fa47fc50c5b1e8d99a4419203b64042d8c022e2d51d53c3770e3931a0ee68c16 GPL-2.0-or-later AND LGPL-2.1-or-later
+nat64 main libgcc-static 15.2.0-r9 gcc a1afacfc4b1c678f14a1597aa5dc9a68a934ccbcacfb2ec7789a5dffd8f29eae GPL-2.0-or-later AND LGPL-2.1-or-later
+nat64 main libstdc++ 15.2.0-r9 gcc f4929ec367086be137ccf13149faae1675e3a6d5affaa9ed3bb21d8202c3f37f GPL-2.0-or-later AND LGPL-2.1-or-later
+nat64 main libstdc++-dev 15.2.0-r9 gcc 08637b567639953254e8082f557113bf21b30490fb021fbfed17ec62fa69c83b GPL-2.0-or-later AND LGPL-2.1-or-later
+nat64 main libxml2 2.13.9-r5 libxml2 2d12b169bf6ad8f21c3c380feaffd2e9fdec76dbe1bb4afb392e832e0342a25c MIT
+nat64 main linux-headers 7.2.1-r0 linux-headers 45e0d4df3e4002122c953d0af6e208f1e8369fc6c88c67138400b87f871fd54b GPL-2.0-only
+nat64 main llvm21-libs 21.1.8-r1 llvm21 f6818ef097a12523084d0bbcefae1ef2bc386128298222de95886251ca802bd2 Apache-2.0
+nat64 main llvm21-linker-tools 21.1.8-r1 llvm21 a5b0b22b9f999a8c77a8cf70bc8b9e82ed949361949446dc06b8f4625fd6970e Apache-2.0
+nat64 main musl 1.2.6-r9 musl abd5638563409610d200098550575d482d8d8da2115052659beed0a4d905f688 MIT
+nat64 main musl-dev 1.2.6-r9 musl 30d0d96cc1bcd6f13e3efc13af867eb18506174e761f71d20254c51481a79a1b MIT
+nat64 main xz-libs 5.8.5-r0 xz b83186e63e847012ac95f2edd34e61ccf8a6e117079902d576df775846884d5b GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later
+nat64 main zlib 1.4-r0 zlib c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7 Zlib
+nat64 main zstd-libs 1.6.0-r1 zstd caf4a298cda1f30b9c538dc51cd6871993f4595d2e05c95d611dab305a713b7b BSD-3-Clause OR GPL-2.0-or-later
 test main bind-libs 9.20.30-r1 bind f722901ec12627465904684d5fd0d33e3015eb575b745e9c659825f6ebdcbf2a MPL-2.0
 test main bind-tools 9.20.30-r1 bind 38d6d5d1a5dce985a44c557a9dc7ae6849b3b613e8ad5db949da4d821c17d5ed MPL-2.0
 test main binutils 2.45.1-r1 binutils b654eb77cca70812ea7c4fe1797f6b3bbf1dbfa94f5496144afa1cd373b15f13 GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause

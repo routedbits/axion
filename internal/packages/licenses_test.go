@@ -48,7 +48,7 @@ func TestAllThatShipsHasALicense(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"axion 1.0: GPL-3.0-or-later; text: GPL-3.0\n", "\nbird ", "\nGo go", "Broadcom Corporation",
+		"axion 1.0: GPL-3.0-or-later; text: GPL-3.0\n", "axion programs for the kernel 1.0: GPL-2.0-or-later; text: GPL-2.0\n", "\nbird ", "\nGo go", "Broadcom Corporation",
 		"Realtek Semiconductor Corporation", "GNU GENERAL PUBLIC LICENSE", "Copyright 2009 The Go Authors",
 	} {
 		if !strings.Contains(string(b), want) {

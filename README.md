@@ -153,4 +153,4 @@ nftables: `show system packages` lists them. Their license texts are in
 [release](https://github.com/routedbits/axion/releases) as `axion-<version>.licenses.txt`. The
 matching source, with our changes, is there as well: `axion-<version>-sources.tar`, also for the
 container image. Our changes to BIRD in `build/bird` have the license of BIRD, GPL version 2 or
-later.
+later. So do our programs that run in the Linux kernel, in `internal/nat64/bpf`.

@@ -13,5 +13,7 @@ container: bird nftables tcpdump knot knot-utils iperf3
 build: squashfs-tools xorriso mtools dosfstools e2fsprogs kmod cpio xz qemu-img
 # To compile BIRD, see build/bird:
 bird: patch gcc musl-dev fortify-headers make bison flex ncurses-dev readline-dev linux-headers libssh-dev
+# To compile the programs of NAT64, see build/nat64:
+nat64: clang21 linux-headers
 test: sgdisk bird nftables tcpdump knot knot-utils iperf3 bind-tools busybox-extras make git git-daemon gcc musl-dev
 e2e: qemu-system-x86_64 qemu-img ovmf squashfs-tools openssh-client-default

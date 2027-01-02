@@ -5,7 +5,7 @@ PROMETHEUS_IMAGE = prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a608
 LINT_IMAGE = golangci/golangci-lint:v2.12-alpine@sha256:91b27804074a0bacea298707f016911e60cf0cdbc6c7bf5ccacb5f0606d18d60
 TOOL = docker run --rm -v $(CURDIR):/src -w /src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMAGE)
 ALPINE = v3.25
-RUN = docker run --rm --cap-add NET_ADMIN --sysctl net.ipv4.udp_l3mdev_accept=1 -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-test
+RUN = docker run --rm --cap-add NET_ADMIN --cap-add BPF --sysctl net.ipv4.udp_l3mdev_accept=1 -v $(CURDIR):/src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod axion-test
 
 .PHONY: bird
 bird: ## compile BIRD with the patches in build/bird, for the images and tests
@@ -13,6 +13,12 @@ bird: ## compile BIRD with the patches in build/bird, for the images and tests
 	$(TOOL) build/bird/fetch.sh
 	docker build -q -t axion-bird -f build/bird/Dockerfile . >/dev/null
 	docker run --rm --network none -v $(CURDIR)/cache:/cache axion-bird install -D -m 755 /bird /cache/bin/bird
+
+.PHONY: nat64
+nat64: ## compile the programs of NAT64, after a change of internal/nat64/bpf
+	$(TOOL) go run ./cmd/axtool fetch nat64
+	docker build -q -t axion-nat64 -f build/nat64/Dockerfile . >/dev/null
+	docker run --rm -v $(CURDIR):/src -w /src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false axion-nat64 build/nat64/build.sh internal/nat64/bpf
 
 .PHONY: test test-image
 test-image: bird

@@ -154,6 +154,7 @@ func (l *Licenses) Write(file, version string, p []Package, modules []Module) er
 		fmt.Fprintf(&list, "%s %s: %stext: %s\n", name, version, license, strings.Join(texts, ", "))
 	}
 	entry("axion", version, "GPL-3.0-or-later", []string{fromFile("GPL-3.0")})
+	entry("axion programs for the kernel", version, "GPL-2.0-or-later", []string{fromFile("GPL-2.0")})
 	p = slices.Clone(p)
 	slices.SortStableFunc(p, func(a, b Package) int { return strings.Compare(a.Name, b.Name) })
 	for _, p := range slices.CompactFunc(p, func(a, b Package) bool { return a.Name == b.Name && a.Version == b.Version }) {

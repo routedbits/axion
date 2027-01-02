@@ -57,6 +57,12 @@ jobs:
       - run: make site # the tests look at its links
       - run: make docs-test
         if: ${{ steps.changes.outputs.need == 'docs' }}
+      # What the kernel runs has to come from the source next to it.
+      - name: Compile the programs of NAT64
+        if: ${{ steps.changes.outputs.need != 'docs' }}
+        run: |
+          git diff --quiet HEAD^1 HEAD -- internal/nat64/bpf build/nat64 build/packages.lock cmd/axtool/bpf.go ||
+            { make nat64 && git diff --exit-code -- internal/nat64/bpf; }
       - run: make test
         if: ${{ steps.changes.outputs.need != 'docs' }}
       - name: Report the coverage
