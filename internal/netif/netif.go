@@ -20,6 +20,8 @@ const (
 	Bond = "bond"
 	// Bridge connects interfaces on layer 2.
 	Bridge = "bridge"
+	// NAT64 is one of the two interfaces between IPv6 and IPv4, see SetTranslation.
+	NAT64 = "nat64"
 )
 
 // Link is the state of an interface.

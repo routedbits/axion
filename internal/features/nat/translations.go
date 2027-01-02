@@ -63,8 +63,18 @@ const (
 //
 // The kernel leaves out all connections that are not translated, and only
 // what is returned is kept in memory.
-func (*Feature) Translations(within netip.Prefix, limit int) (out []Translation, more bool, err error) {
+func (f *Feature) Translations(within netip.Prefix, limit int) (out []Translation, more bool, err error) {
 	out = []Translation{}
+	clients := map[netip.Addr]netip.Addr{}
+	if f.Clients != nil {
+		l, err := f.Clients()
+		if err != nil {
+			return nil, false, err
+		}
+		for _, c := range l {
+			clients[c.Inside] = c.Address
+		}
+	}
 	// It can only compare all bits of a mask, so ask for one kind after the other.
 	for _, x := range []struct{ status, mask uint32 }{{srcNAT, srcNAT}, {dstNAT, srcNAT | dstNAT}} {
 		req := nl.NewNetlinkRequest(unix.NFNL_SUBSYS_CTNETLINK<<8|nl.IPCTNL_MSG_CT_GET, unix.NLM_F_DUMP)
@@ -74,6 +84,10 @@ func (*Feature) Translations(within netip.Prefix, limit int) (out []Translation,
 		var broken error
 		err := req.ExecuteIter(unix.NETLINK_NETFILTER, 0, func(msg []byte) bool {
 			t, status, err := parseConnection(msg)
+			// To its user, the client has its own address and not the one in between.
+			if a, ok := clients[t.Source.Address]; ok {
+				t.Source.Address = a
+			}
 			switch {
 			case err != nil:
 				broken = err

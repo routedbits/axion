@@ -83,6 +83,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "nat", help: "Show NAT rules and their connections", run: noArgs(showNAT), data: true, sub: []*command{
 				{name: "translations", help: "Show active translations, for all addresses or an address or prefix", run: showTranslations, data: true, complete: hint("<address|prefix>", "Address before or after translation")},
 			}},
+			{name: "nat64", help: "Show the NAT64 configuration, clients in use, and dropped packets", run: noArgs(showNAT64), data: true, sub: []*command{
+				{name: "clients", help: "Show NAT64 clients and their addresses in IPv4 filters", run: noArgs(showNAT64Clients), data: true},
+			}},
 			{name: "neighbors", help: "Show the neighbor table (ARP, ND)", run: noArgs(showNeighbors), data: true},
 			{name: "route", help: "Show the routing table", run: showRoute("", "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute), sub: []*command{
 				{name: "advertised", help: "Show routes advertised to a neighbor", run: showRoute(bird.Advertised, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},

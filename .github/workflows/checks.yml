@@ -51,7 +51,7 @@ jobs:
           echo "need=$need" | tee -a "$GITHUB_OUTPUT"
       # Containers cannot load them on their own.
       - name: Load kernel modules
-        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
+        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log sch_ingress cls_bpf nft_connlimit
       - run: make alerts-test
         if: ${{ steps.changes.outputs.need != 'docs' }}
       - run: make site # the tests look at its links
@@ -97,7 +97,7 @@ jobs:
           go-version-file: go.mod
       - name: Load kernel modules
         if: ${{ steps.changes.outputs.need != 'docs' }}
-        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
+        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log sch_ingress cls_bpf nft_connlimit
       - run: make container container-test
         if: ${{ steps.changes.outputs.need != 'docs' }}
 
@@ -123,7 +123,7 @@ jobs:
           go-version-file: go.mod
       - name: Load kernel modules
         if: ${{ steps.changes.outputs.need != 'docs' }}
-        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
+        run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log sch_ingress cls_bpf nft_connlimit
       - run: make container topology-test
         if: ${{ steps.changes.outputs.need != 'docs' }}
       - name: Install containerlab

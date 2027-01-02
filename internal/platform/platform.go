@@ -29,6 +29,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/speedtest"
 )
@@ -96,6 +97,8 @@ type System interface {
 	RunSpeedServer(ctx context.Context, o speedtest.ServerOptions, w io.Writer) error
 	// AwaitSpeedServer returns when a server that was cancelled has ended.
 	AwaitSpeedServer() error
+	// Translation between the two interfaces of NAT64, and nowhere else.
+	nat64.System
 	// Serials returns the serial numbers of the machine.
 	Serials() (hardware.Serials, error)
 }
@@ -124,6 +127,8 @@ type Root struct {
 	knots   sync.Mutex
 	started map[string]*knot
 	slots   map[string]int // which of Knots a DNS server has
+
+	programs nat64.Programs
 
 	testing    sync.Mutex // during a speed test
 	serving    sync.Mutex // while the server for them runs

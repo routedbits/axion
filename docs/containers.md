@@ -64,6 +64,7 @@ The router uses the kernel of the host. These functions require modules there:
 | L2TPv3 | `l2tp_eth`; without UDP also `l2tp_ip` or `l2tp_ip6` |
 | VXLAN | `vxlan` |
 | Bridges | `bridge` and `nft_meta_bridge` |
+| [NAT64](nat.md#nat64-in-containers) | `veth`, `sch_ingress`, `cls_bpf` and `nft_connlimit`. Also requires `--cap-add BPF` and Linux 5.12 or later |
 
 * `mac-limit` of a bridge requires Linux 6.7 or later on the host. Older kernels ignore it. The
   `mac-limit` of bridge members works on all versions.

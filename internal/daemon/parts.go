@@ -35,6 +35,7 @@ import (
 	dnsfeature "github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
+	nat64feature "github.com/routedbits/axion/internal/features/nat64"
 	"github.com/routedbits/axion/internal/features/qos"
 	"github.com/routedbits/axion/internal/features/routing"
 	sflowfeature "github.com/routedbits/axion/internal/features/sflow"
@@ -50,6 +51,7 @@ import (
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
 	"github.com/routedbits/axion/internal/names"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/outbound"
@@ -89,6 +91,8 @@ type parts struct {
 	router      bird.Daemon
 	firewall    *firewall.Feature
 	nat         *nat.Feature
+	nat64       *nat64feature.Feature
+	nat64s      *nat64.Manager
 	cpu         *cpu.Meter
 	gateways    *gateway.Tracker
 	dhcp        *dhcprelay.Agent
@@ -229,6 +233,9 @@ func (p *parts) buildMachine(exit func()) {
 		Assets:    filepath.Join(assetsDir, "boot"),
 		Trial:     filepath.Join(configDir, "failed-version.json"),
 	}
+	p.nat64s = &nat64.Manager{System: p.machine, Log: p.logOf("nat64"), Proc: "/proc"}
+	p.nat64 = nat64feature.New(nft.Exec, netif.Kernel{}.SetTranslation, p.nat64s)
+	p.nat.Clients = p.nat64s.Clients
 	p.watch = &health.Monitor{
 		Proc:     "/proc",
 		PIDFile:  filepath.Join(birdDir, "bird.pid"),
@@ -341,6 +348,7 @@ func (p *parts) sources() collector.Sources {
 		Routing:      p.router,
 		Firewall:     p.firewall,
 		NAT:          p.nat,
+		NAT64:        p.nat64,
 		Platform:     p.machine,
 		Health:       p.watch,
 		Memory:       p.guard,
@@ -371,6 +379,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Routing:        p.router,
 		Firewall:       p.firewall,
 		NAT:            p.nat,
+		NAT64:          p.nat64,
 		Platform:       p.machine,
 		Health:         p.watch,
 		Memory:         p.guard,
@@ -445,6 +454,7 @@ func (p *parts) features(exporter *export.Exporter) []engine.Feature {
 		Guest:       p.guest.Configure,
 		DHCPRelay:   p.dhcp.Configure,
 		LLDP:        p.lldp.Configure,
+		NAT64:       p.nat64,
 		Classes:     qos.New(netif.Kernel{}, nft.Exec, p.links.NameClasses),
 		DNS:         dnsfeature.Feature{Configure: p.dns.Configure, Fits: p.dns.Fits, Unbound: unbound},
 		VRRP:        p.vrrp.Configure,

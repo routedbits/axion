@@ -9,6 +9,7 @@ import (
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/cpu"
 	"github.com/routedbits/axion/internal/features/nat"
+	nat64feature "github.com/routedbits/axion/internal/features/nat64"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
@@ -44,6 +45,7 @@ import (
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/probe"
@@ -619,9 +621,9 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	m.Calls = nil
 	a := auth.New(e.Running)
 	a.FailDelay = 0
-	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Log: log, Fingerprint: "f1f2",
+	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, NAT64: NAT64{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Log: log, Fingerprint: "f1f2",
 		Logs: m.Log, Probe: m.probe, SearchMTU: m.searchMTU, Resolver: m.resolver(),
-		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, Places: Places, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
+		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, NAT64: NAT64{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, Places: Places, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }
 
@@ -912,6 +914,29 @@ type Guest struct{}
 func (Guest) Status() guest.Status {
 	return guest.Status{Virtual: true, Machine: "QEMU Standard PC", Offered: true, Enabled: true, Allowed: guest.Permissions{Identity: true, Addresses: true, Freeze: true},
 		Requests: []guest.Request{{Name: "guest-exec", Count: 1, Last: time.Now().Add(-2 * time.Hour), Refused: true}, {Name: "guest-ping", Count: 12, Last: time.Now()}}}
+}
+
+// NAT64 implements api.NAT64, with two clients.
+type NAT64 struct{}
+
+// State implements api.NAT64.
+func (NAT64) State(context.Context) (nat64feature.State, error) {
+	return nat64feature.State{
+		Enabled: true, Prefix: "64:ff9b::/96", Address: "192.0.2.64/30", Ports: "1024-32767", Outside: "upstream", Sessions: 1000,
+		Status:  nat64.Status{Clients: 2, Limit: 4096, Largest: 2, Share: 1024, Unsupported: 3, Unknown: 1},
+		Refused: nat64feature.Refused{Sources: 12, Excess: 1500},
+	}, nil
+}
+
+// Recent implements api.NAT64.
+func (x NAT64) Recent(ctx context.Context) (nat64feature.State, error) { return x.State(ctx) }
+
+// Clients implements api.NAT64.
+func (NAT64) Clients() ([]nat64.Client, error) {
+	return []nat64.Client{
+		{Address: netip.MustParseAddr("2001:db8:10::5"), Inside: netip.MustParseAddr("240.0.0.2"), Idle: 7},
+		{Address: netip.MustParseAddr("2001:db8:10::7"), Inside: netip.MustParseAddr("240.0.0.3"), Idle: 3700},
+	}, nil
 }
 
 // NAT implements api.NAT.

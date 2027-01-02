@@ -75,6 +75,7 @@ func start(t *testing.T, routers map[string]string, links ...link) network {
 			command = []string{"--entrypoint", "sleep", image, "infinity"}
 		}
 		docker(t, slices.Concat([]string{"create", "--name", name, "--cap-add", "NET_ADMIN", "--cap-add", "NET_BROADCAST",
+			"--cap-add", "BPF", // for NAT64
 			"--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv6.conf.all.forwarding=1",
 			"--sysctl", "net.ipv4.udp_l3mdev_accept=1",
 			// Ports decide as well about the way through several links.

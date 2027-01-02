@@ -21,11 +21,13 @@ import (
 	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/features/nat"
+	nat64feature "github.com/routedbits/axion/internal/features/nat64"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
 	"github.com/routedbits/axion/internal/maintenance"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/outbound"
 	"github.com/routedbits/axion/internal/packages"
@@ -80,6 +82,8 @@ func harsh() map[string]any {
 		"/v1/dhcp":             []dhcp.Lease{{Interface: "eth10.4094", Instance: instance, Address: netip.PrefixFrom(a, 128), Server: longAddress, Expires: now.Add(time.Hour), Routes: []dhcp.Route{{Destination: netip.MustParsePrefix("::/0"), Gateway: a}}, DNS: []netip.Addr{a, a}}},
 		"/v1/dhcp/relay":       []dhcprelay.Status{{Interface: "eth10.4094", Family: "inet6", Instance: instance, Servers: []netip.Addr{a, a}, Requests: many, Replies: many, Dropped: many, Failed: many}},
 		"/v1/nat/rules":        []nat.Rule{{Direction: nat.Source, Name: longName, Connections: many}},
+		"/v1/nat64":            nat64feature.State{Enabled: true, Prefix: "2001:db8:ffff:ffff:ff:ffff::/96", Address: "255.255.255.255/16", Ports: "10000-60000", Instance: instance, Outside: instance, Sessions: 65535, Status: nat64.Status{Clients: 100000, Limit: 100000, Largest: 100000, Share: 100000, Unsupported: many, Full: many, Crowded: many, Unknown: many}, Refused: nat64feature.Refused{Sources: many, Destinations: many, Excess: many, Unsolicited: many}},
+		"/v1/nat64/clients":    []nat64.Client{{Address: a, Inside: netip.MustParseAddr("247.255.255.255"), Idle: 7440}},
 		"/v1/nat/translations": api.Translations{Translations: []nat.Translation{{Protocol: "tcp", Source: end, Destination: end, NewSource: &end, NewDestination: &end, State: "established", Expires: 431999}}, Truncated: true},
 		"/v1/firewall/filters": []firewall.Filter{{Name: firewall.SourceCheck, Terms: []firewall.Term{{Name: "eth1000.4094/inet6", Action: "discard", Packets: many, Bytes: 1 << 55}}}, {Name: firewall.ControlPlane, Terms: []firewall.Term{{Name: "management", Action: "discard", Limit: 10000000, PerSource: true, Packets: many, Bytes: 1 << 55}}},
 			{Name: longName, Places: []string{"input", "forward", "output"}, Terms: []firewall.Term{{Name: longName, Action: "reject", Limit: 10000000, PerSource: true, Log: true, Packets: many, Bytes: 1 << 55, MaximumRate: 100e9, ExcessPackets: many, ExcessBytes: 1 << 55}}}},
@@ -107,8 +111,8 @@ func harsh() map[string]any {
 const longZone = "d.c.b.a.8.7.6.5.4.3.2.1.8.b.d.0.1.0.0.2.ip6.arpa"
 
 // detailed are commands with more than a list. Long texts go on below themselves there.
-var detailed = []string{"monitor", "monitor interfaces eth0", "show bgp neighbor", "show bmp station", "show dns", "show dns contents", "show dns keys", "show dns zone", "show interfaces offload", "show lldp neighbors detail", "show maintenance",
-	"show route detail", "show rpki server", "show sflow", "show speed-test", "show system", "show system clock", "show system cpu", "show system guest-agent", "show system hardware", "show system memory", "show system rollback", "show system version", "show vrrp detail"}
+var detailed = []string{"monitor", "monitor interfaces eth0", "show bgp neighbor", "show bmp station", "show dns", "show dns contents", "show dns keys", "show dns zone", "show interfaces offload", "show lldp neighbors detail", "show maintenance", "show nat64",
+	"show nat64", "show route detail", "show rpki server", "show sflow", "show speed-test", "show system", "show system clock", "show system cpu", "show system guest-agent", "show system hardware", "show system memory", "show system rollback", "show system version", "show vrrp detail"}
 
 // displays calls do with all commands that display something and end.
 func displays(do func(name, line string)) {
@@ -204,7 +208,7 @@ func TestEmptyLists(t *testing.T) {
 		data[path] = []any{}
 	}
 	run := answers(t, 80, data)
-	others := []string{"monitor", "show bgp neighbor", "show dns contents", "show dns zone", "show instances", "show sflow", "show speed-test", "show system", "show system clock", "show system cpu", "show system guest-agent", "show system hardware",
+	others := []string{"monitor", "show bgp neighbor", "show dns contents", "show dns zone", "show instances", "show nat64", "show sflow", "show speed-test", "show system", "show system clock", "show system cpu", "show system guest-agent", "show system hardware",
 		"show system memory", "show system rollback", "show system version", "show firewall control-plane", "show firewall filter", "show firewall source-check", "monitor firewall control-plane", "monitor firewall filter", "monitor firewall source-check"}
 	displays(func(name, line string) {
 		if !slices.Contains(others, name) && !strings.HasSuffix(run(line), "None.\n") {
@@ -272,7 +276,7 @@ func TestDetailLayout(t *testing.T) {
 	fact := regexp.MustCompile(`^ *([A-Za-z0-9][^:]*:)( +)\S`)
 	stateless := []string{"show interfaces offload", "show lldp neighbors detail", "show maintenance", "show system commit 0", "show system hardware", "show system version"}
 	// What exists only once has no title. Its first fact is the state, if it has one.
-	summaries := map[string]string{"show sflow": "Agent address:", "show speed-test": "State:", "show system clock": "Time:", "show system guest-agent": "Machine:", "show system memory": "Available:", "show system version": "Axion:"}
+	summaries := map[string]string{"show nat64": "Prefix:", "show sflow": "Agent address:", "show speed-test": "State:", "show system clock": "Time:", "show system guest-agent": "Machine:", "show system memory": "Available:", "show system version": "Axion:"}
 	// Collectors and tests that are over have no state.
 	parts := regexp.MustCompile(`^Collector | UTC from `)
 	lines := append([]string{"show bgp neighbor " + longAddress, "show bgp neighbor " + longAddress + " detail", "show bmp station", "show dns", "show dns keys", "show dns zone ns1 " + longZone, "show interfaces eth0",

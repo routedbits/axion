@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/image"
+	"github.com/routedbits/axion/internal/nat64"
 	"github.com/routedbits/axion/internal/platform"
 	"github.com/routedbits/axion/internal/speedtest"
 )
@@ -72,6 +73,32 @@ func (s *system) Serials() (hardware.Serials, error) {
 func (s *system) PrepareDNS(n string) error     { return s.call("prepare " + n) }
 func (s *system) StopDNS(n string) error        { return s.call("stop " + n) }
 func (s *system) RunningDNS() ([]string, error) { return []string{"ns"}, s.call("running") }
+
+func (s *system) StartNAT64(o nat64.Options) error {
+	return s.call(fmt.Sprintf("translate %s for %d", o.Prefix, o.Clients))
+}
+func (s *system) StopNAT64() error { return s.call("do not translate") }
+func (s *system) ForgetNAT64(idle time.Duration) (nat64.Status, error) {
+	return nat64.Status{Clients: 7}, s.call("forget after " + idle.String())
+}
+func (s *system) NAT64Clients() ([]nat64.Client, error) {
+	return []nat64.Client{{Address: netip.MustParseAddr("2001:db8::5"), Inside: netip.MustParseAddr("240.0.0.2"), Idle: 3}}, s.call("clients")
+}
+
+func TestNAT64(t *testing.T) {
+	c, s := newClient(t)
+	l, err1 := c.NAT64Clients()
+	st, err2 := c.ForgetNAT64(time.Hour)
+	if err := errors.Join(err1, err2, c.StartNAT64(nat64.Options{Prefix: nat64.WellKnown, Clients: 5}), c.StopNAT64()); err != nil {
+		t.Fatal(err)
+	}
+	if len(l) != 1 || l[0].Address.String() != "2001:db8::5" || l[0].Inside.String() != "240.0.0.2" || l[0].Idle != 3 || st.Clients != 7 {
+		t.Errorf("%+v, %+v", l, st)
+	}
+	if want := []string{"clients", "forget after 1h0m0s", "translate 64:ff9b::/96 for 5", "do not translate"}; !reflect.DeepEqual(s.calls, want) {
+		t.Errorf("calls %q", s.calls)
+	}
+}
 
 func (s *system) RunSpeedTest(ctx context.Context, o speedtest.Options, w io.Writer) error {
 	_ = s.call(fmt.Sprintf("test %s in %s", o.Target, o.Instance))

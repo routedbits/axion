@@ -268,6 +268,8 @@ func TestShowState(t *testing.T) {
 		"show interfaces dum0 pluggables":                         {"None."},
 		"show firewall":                                           {"Tracked connections: 12 of 1,000"},
 		"show nat":                                                {"source     LAN            42", "Tracked connections: 12 of 1,000"},
+		"show nat64":                                              {"Prefix:               64:ff9b::/96\n", "2 of 4,096\n", "up to 1,024, 2 in the largest\n", "too many sessions            1,500\n"},
+		"show nat64 clients":                                      {"2001:db8:10::7  240.0.0.3           1h1m"},
 		"show nat translations":                                   {"tcp       10.0.0.5:51000       198.51.100.7:443      established  192.0.2.10:51000  -                     4d23h\n", "time-wait    -                 [fd00::80]:80          1m5s\n"},
 		"show nat translations 10.0.0.0/8":                        {"established  192.0.2.10:51000       4d23h"},
 		"show firewall rules":                                     {"table inet axion"},

@@ -691,6 +691,8 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	})
 	s.route(mux, "GET /v1/nat/rules", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) { return s.NAT.Rules(r.Context()) })
 	s.route(mux, "GET /v1/nat/translations", auth.ReadOnly, s.translations)
+	s.route(mux, "GET /v1/nat64", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) { return s.NAT64.State(r.Context()) })
+	s.route(mux, "GET /v1/nat64/clients", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) { return s.NAT64.Clients() })
 	s.route(mux, "GET /v1/firewall/rules", auth.SuperUser, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		out, err := s.Firewall.Rules(r.Context())
 		return text{contentTypePlain, out}, err

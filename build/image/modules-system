@@ -62,6 +62,12 @@ nft_chain_nat
 nft_nat
 nft_masq
 nf_conntrack_netlink
+# NAT64
+veth
+sch_ingress
+cls_bpf
+nft_connlimit
+nf_conncount
 # Fair queueing and shaping
 sch_fq_codel
 sch_cake

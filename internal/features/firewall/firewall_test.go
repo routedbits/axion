@@ -22,6 +22,7 @@ import (
 	"github.com/routedbits/axion/internal/features/dhcprelay"
 	"github.com/routedbits/axion/internal/features/dns"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	"github.com/routedbits/axion/internal/features/nat64"
 	"github.com/routedbits/axion/internal/features/routing"
 	"github.com/routedbits/axion/internal/features/speedtest"
 	"github.com/routedbits/axion/internal/features/system"
@@ -32,7 +33,7 @@ import (
 func parse(t *testing.T, text string) *config.Node {
 	t.Helper()
 	return testutil.Config(t, slices.Concat((&Feature{}).Schema(),
-		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema(), (dhcprelay.Feature{}).Schema(), (speedtest.Feature{}).Schema()), text)
+		(routing.Feature{}).Schema(), (interfaces.Feature{}).Schema(), (system.Feature{}).Schema(), (dns.Feature{}).Schema(), (dhcprelay.Feature{}).Schema(), (speedtest.Feature{}).Schema(), (&nat64.Feature{}).Schema()), text)
 }
 
 // one renders a filter with a single term and returns its rules.
@@ -388,6 +389,15 @@ func TestControlPlane(t *testing.T) {
 		}
 	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, "firewall { filter control-plane; }")), "reserved")
+}
+
+func TestNAT64IsTracked(t *testing.T) {
+	got := Render(parse(t, "nat { nat64 { from source-address 2001:db8::/32; then address 192.0.2.64/30; } }"))
+	for _, want := range []string{"\t\tiifname \"nat64-v4\" accept\n", "\t\tip daddr { 192.0.2.64/30 } accept\n"} {
+		if before, _, ok := strings.Cut(got, want); !ok || strings.Contains(before, "notrack") {
+			t.Errorf("missing %q before notrack in:\n%s", want, got)
+		}
+	}
 }
 
 func TestDNSServers(t *testing.T) {

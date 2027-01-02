@@ -23,6 +23,7 @@ recoverable, small (disk and memory), and easy to extend.
 | Management language | Go, with one static binary for the daemon and the command line | Rust: a few MB less memory, but slower to extend. Shell or Python: difficult to test, or large |
 | Process supervision | BusyBox init (`respawn`) | systemd or OpenRC: size. BIRD does not depend on the management daemon, so a restart of the daemon never interrupts BGP |
 | Firewall | nftables. The whole ruleset is replaced in one atomic transaction | |
+| NAT64 | Two small eBPF programs translate the headers on a pair of virtual interfaces, and the NAT of the kernel keeps the sessions | Jool: a module from outside the kernel, which containers cannot bring along, and without routing instances. tayga, or a custom translator: every packet passes through a process, with a fiftieth of the TCP throughput |
 | Interfaces | netlink | The `ip` and `wg` programs would have to be in the image |
 | Authoritative DNS | Knot DNS from Alpine. One process for each server, only if one is configured | NSD: does not sign zones. BIND: several times the memory. CoreDNS, or a custom implementation: all untrusted packets would be processed in Go, and the signing code would have to be maintained |
 | Boot loader | GRUB for BIOS and UEFI | syslinux: no suitable support for GPT and two slots with UEFI |
@@ -133,7 +134,7 @@ daemon is marked with a comment that begins with `essential:`.
 
 The operations that run as root are in `internal/privileged`: write a system image, select a slot,
 install to a disk, restart, set the host name, suspend writes to the disk for up to ten seconds,
-start and stop a DNS server, and run a throughput test. The root process verifies the signature of
+start and stop a DNS server, load the programs of NAT64, and run a throughput test. The root process verifies the signature of
 an image itself.
 
 A vulnerability in a reachable service therefore does not give access to root, to a different
@@ -167,6 +168,7 @@ much, because the daemon would have to trust its statement about who has logged 
 | `internal/guest` | Power button, and the QEMU guest agent protocol without its dangerous commands |
 | `internal/lldp` | LLDP |
 | `internal/relay` | Connects BIRD to BMP collectors, including in routing instances, which BIRD 3.4 does not support, and records the state of these connections |
+| `internal/nat64` | NAT64: eBPF programs and their clients |
 | `internal/sflow` | sFlow |
 | `internal/speedtest` | Options and results of iperf3 |
 | `internal/vrf` | Routing instances as Linux VRF devices. The sockets of the router itself are bound to one |
