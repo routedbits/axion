@@ -331,7 +331,7 @@ func parse(c Client, v map[string]string, now time.Time) (Lease, error) {
 	}
 	l.Expires = now.Add(time.Duration(seconds) * time.Second).Truncate(time.Second)
 	for _, s := range strings.Fields(v["dns"]) {
-		if a, err := netip.ParseAddr(s); err == nil {
+		if a, err := netip.ParseAddr(s); err == nil && usable(a, a.Is4()) == nil {
 			l.DNS = append(l.DNS, a)
 		}
 	}
@@ -360,7 +360,8 @@ func parse(c Client, v map[string]string, now time.Time) (Lease, error) {
 }
 
 func usable(a netip.Addr, v4 bool) error {
-	if a.Is4() != v4 || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
+	// With a zone, or as IPv4 in IPv6, an address equals none of the special ones.
+	if a.Is4() != v4 || a.Is4In6() || a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
 		return fmt.Errorf("the server offered the address %s", a)
 	}
 	return nil
