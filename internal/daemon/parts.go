@@ -369,6 +369,7 @@ func (p *parts) buildServer(sources collector.Sources, fingerprint, sshFingerpri
 		Log:            p.log,
 		Logs:           p.logs,
 		Probe:          probe.Run,
+		SearchMTU:      probe.SearchMTU,
 		Resolver:       outbound.Resolver,
 		Download:       outbound.ReadFile,
 		Collect:        sources.Collect,

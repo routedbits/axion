@@ -25,6 +25,8 @@ type Options struct {
 	// Size is that of the payload in bytes. With Hops it is at least MinTraceSize.
 	Size int
 	DF   bool // do not fragment
+
+	search bool // for the path MTU
 }
 
 // Limits of the options.
@@ -78,17 +80,22 @@ const (
 
 // Result is the outcome of one probe.
 type Result struct {
-	Round  int        `json:"round"` // from 1
-	Hop    int        `json:"hop"`   // 0 when only the destination is examined
+	// Round counts from 1. In a search for the path MTU, it counts the probes of this size.
+	Round  int        `json:"round"`
+	Hop    int        `json:"hop"` // 0 when only the destination is examined
 	Kind   string     `json:"kind"`
 	From   netip.Addr `json:"from,omitzero"`
 	RTT    float64    `json:"rtt_ms,omitempty"`
 	TTL    int        `json:"ttl,omitempty"` // of the answer
 	Bytes  int        `json:"bytes,omitempty"`
+	Size   int        `json:"size,omitempty"` // of the packet sent, only in a search for the path MTU
 	Detail string     `json:"detail,omitempty"`
 	MTU    int        `json:"mtu,omitempty"` // of the hop that could not forward
 	MPLS   []int      `json:"mpls_labels,omitempty"`
 }
+
+// tooBig tells whether a router could not forward the probe because of its size.
+func (r Result) tooBig() bool { return r.Kind == Unreachable && r.Detail == packetTooBig }
 
 // answer is a received packet that belongs to a probe.
 type answer struct {
@@ -99,7 +106,8 @@ type answer struct {
 
 // transport sends probes and delivers answers. It is replaced in tests.
 type transport interface {
-	send(seq uint16, ttl int) error
+	// send takes the size of the payload. A distance of zero stands for the default.
+	send(seq uint16, ttl, size int) error
 	answers() <-chan answer
 	close()
 }
@@ -143,7 +151,7 @@ func run(ctx context.Context, o Options, t transport, emit func(Result) error) e
 		case <-next.C:
 			seq++
 			pending[seq] = sent{round, hop, time.Now()}
-			err := t.send(seq, hop)
+			err := t.send(seq, hop, o.Size)
 			if err != nil {
 				r = Result{Round: round, Hop: hop, Kind: Failed, Detail: err.Error()}
 				delete(pending, seq)

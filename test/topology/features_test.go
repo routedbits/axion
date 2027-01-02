@@ -137,6 +137,29 @@ func TestAddPath(t *testing.T) {
 	n.shows("d", "show route 2001:db8:9209::1 detail", "2001:db8:12::2", "2001:db8:13::3")
 }
 
+// TestPathMTU: a link in the middle is smaller than the others. Its router reports
+// that, and later does not.
+func TestPathMTU(t *testing.T) {
+	far := func(via string, link int) string {
+		return fmt.Sprintf("static { 10.91.%[1]d.0/24 { next-hop 10.91.%[2]s; } 2001:db8:%[1]d::/64 { next-hop 2001:db8:%[3]s; } } }\n", link, strings.Replace(via, "/", ".", 1), strings.Replace(via, "/", "::", 1))
+	}
+	red := base(1, 12) + "routing-instances { red { interface eth1; routing-options { " + far("12/2", 23) + "} }\n"
+	n := start(t, map[string]string{
+		"a": red,
+		"b": base(2, 12, 23) + "interfaces { eth2 { mtu 1400; } }\n",
+		"c": base(3, 23) + "interfaces { eth1 { mtu 1400; } }\nrouting-options { " + far("23/2", 12),
+	}, link{"a:eth1", "b:eth1"}, link{"b:eth2", "c:eth1"})
+	for _, x := range [][2]string{{"10.91.23.3", "10.91.12.2"}, {"2001:db8:23::3", "2001:db8:12::2"}} {
+		n.shows("a", "ping "+x[0]+" instance red path-mtu", "1400 bytes got through, 1401 did not.\n"+x[1]+" has reported the MTU 1400.\n")
+	}
+	docker(t, "exec", prefix+"b", "nft", `table inet hole {
+  chain out { type filter hook output priority 0; icmp type destination-unreachable drop; icmpv6 type packet-too-big drop; }
+}`)
+	for _, to := range []string{"10.91.23.3", "2001:db8:23::3"} {
+		n.shows("a", "ping "+to+" instance red path-mtu", "1400 bytes got through, 1401 did not.\nNo router has reported a limit.\n")
+	}
+}
+
 // TestRPKI: a neighbor announces three networks, and what is accepted follows the
 // data of the RPKI cache, which runs next to it.
 func TestRPKI(t *testing.T) {

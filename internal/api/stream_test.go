@@ -79,6 +79,23 @@ func TestProbe(t *testing.T) {
 	r.want(400, do(`{`), "")
 }
 
+func TestSearchMTU(t *testing.T) {
+	r := newRig(t)
+	do := func(body string) *httptest.ResponseRecorder { return r.do(r.local, "", "POST", "/v1/probe", body) }
+	w := do(`{"target":"192.0.2.9","path_mtu":true,"source":"192.0.2.1"}`)
+	r.want(200, w, `{"target":"192.0.2.9"}`+"\n")
+	r.want(200, w, `{"result":{"round":1,"hop":0,"kind":"unreachable","from":"127.0.0.1","size":1500,"detail":"packet too big","mtu":1400}}`)
+	if end := `{"path_mtu":{"reached":true,"mtu":1400,"too_large":1401,"interface":"eth0","interface_mtu":1500,"limits":[{"from":"127.0.0.1","mtu":1400}],"complete":true}}` + "\n"; !strings.HasSuffix(w.Body.String(), end) {
+		t.Errorf("got %s", w.Body)
+	}
+	if r.Probed.Source != netip.MustParseAddr("192.0.2.1") {
+		t.Errorf("options %+v", r.Probed)
+	}
+	for _, o := range []string{"hops", "count", "size", "interval_ms"} {
+		r.want(400, do(`{"target":"192.0.2.9","path_mtu":true,"`+o+`":200}`), "cannot be combined")
+	}
+}
+
 func TestProbeInInstance(t *testing.T) {
 	r := newRig(t)
 	r.want(204, r.do(r.local, "", "PATCH", "/v1/config/candidate", `{"operations":[{"op":"set","path":["routing-instances","red"]}]}`), "")

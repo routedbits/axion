@@ -68,9 +68,15 @@ func open(o Options) (transport, error) {
 	return s, nil
 }
 
-// pathMTU makes probes independent of what the kernel knows about the path.
+// pathMTU makes probes independent of what the kernel knows about the path. For
+// IPv4, a search does not teach it either, unless another raw socket for ICMP is
+// open, such as that of a ping. For IPv6, the kernel learns from all reports.
 func pathMTU(fd int, o Options) error {
 	switch {
+	case o.Target.Is4() && o.search:
+		// This mode cannot prohibit fragments, so send writes the header.
+		return errors.Join(unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_INTERFACE),
+			unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_HDRINCL, 1))
 	case o.Target.Is6() && o.DF:
 		return unix.SetsockoptInt(fd, unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, unix.IPV6_PMTUDISC_PROBE)
 	case o.Target.Is6():
@@ -88,7 +94,7 @@ func (s *socket) close() {
 	_ = s.conn.Close()
 }
 
-func (s *socket) send(seq uint16, ttl int) error {
+func (s *socket) send(seq uint16, ttl, size int) error {
 	if ttl == 0 {
 		ttl = defaultTTL
 	}
@@ -103,10 +109,13 @@ func (s *socket) send(seq uint16, ttl int) error {
 	if err != nil {
 		return err
 	}
-	m := icmp.Message{Type: kind, Body: &icmp.Echo{ID: int(s.id), Seq: int(seq), Data: payload(seq, s.o.Size)}}
+	m := icmp.Message{Type: kind, Body: &icmp.Echo{ID: int(s.id), Seq: int(seq), Data: payload(seq, size, s.v6 != nil)}}
 	b, err := m.Marshal(nil) // the kernel adds the checksum for IPv6
 	if err != nil {
 		return err
+	}
+	if s.v4 != nil && s.o.search {
+		b = append(s.header(ttl), b...)
 	}
 	_, err = s.conn.WriteTo(b, &net.IPAddr{IP: s.o.Target.AsSlice()})
 	var errno syscall.Errno
@@ -119,12 +128,29 @@ func (s *socket) send(seq uint16, ttl int) error {
 // payload returns the data of a probe. Its first two bytes make up for the sequence
 // number, so that all probes of a run have the same checksum: some routers that
 // share traffic between several links choose by it, and a trace would mix paths.
-func payload(seq uint16, size int) []byte {
+// For IPv6 the checksum includes the size, which a search for the path MTU changes.
+func payload(seq uint16, size int, is6 bool) []byte {
 	b := make([]byte, size)
 	if size >= 2 {
-		binary.BigEndian.PutUint16(b, ^seq)
+		sum := uint32(seq)
+		if is6 {
+			sum += uint32(size)
+		}
+		binary.BigEndian.PutUint16(b, ^uint16(sum+sum>>16)) // folded, as the checksum is
 	}
 	return b
+}
+
+// header returns an IPv4 header that prohibits fragments. The kernel adds the
+// length, the checksum, and the source if it is missing.
+func (s *socket) header(ttl int) []byte {
+	h := make([]byte, 20)
+	h[0], h[6], h[8], h[9] = 4<<4|5, 0x40, byte(ttl), protocolICMP
+	if s.o.Source.IsValid() {
+		copy(h[12:], s.o.Source.AsSlice())
+	}
+	copy(h[16:], s.o.Target.AsSlice())
+	return h
 }
 
 func (s *socket) receive() {
@@ -168,9 +194,11 @@ func (s *socket) receive() {
 	}
 }
 
+const packetTooBig = "packet too big"
+
 var unreachable4 = map[int]string{
 	0: "network unreachable", 1: "host unreachable", 2: "protocol unreachable", 3: "port unreachable",
-	4: "packet too big", 9: "network prohibited", 10: "host prohibited", 13: "filtered",
+	4: packetTooBig, 9: "network prohibited", 10: "host prohibited", 13: "filtered",
 }
 
 var unreachable6 = map[int]string{
@@ -216,7 +244,7 @@ func parse(b []byte, is4 bool, id uint16) (a answer, ok bool) {
 			a.Detail = reason(unreachable6, m.Code)
 		}
 	case *icmp.PacketTooBig:
-		a.Kind, a.Detail, a.MTU, original = Unreachable, "packet too big", body.MTU, body.Data
+		a.Kind, a.Detail, a.MTU, original = Unreachable, packetTooBig, body.MTU, body.Data
 	default:
 		return a, false
 	}

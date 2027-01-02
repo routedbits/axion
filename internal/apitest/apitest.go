@@ -459,6 +459,21 @@ func (m *Machine) probe(ctx context.Context, o probe.Options, emit func(probe.Re
 	return nil
 }
 
+// searchMTU simulates a path with a limit that the first router reports.
+func (m *Machine) searchMTU(_ context.Context, o probe.Options, emit func(probe.Result) error) (probe.PathMTU, error) {
+	m.Probed = o
+	router := netip.MustParseAddr("127.0.0.1")
+	tooBig := probe.Result{Round: 1, Kind: probe.Unreachable, From: router, Detail: "packet too big", MTU: 1400, Size: 1500}
+	again := tooBig
+	again.Size = 1401
+	for _, r := range []probe.Result{tooBig, {Round: 1, Kind: probe.Reply, From: o.Target, RTT: 12, TTL: 60, Size: 1400}, again} {
+		if err := emit(r); err != nil {
+			return probe.PathMTU{}, err
+		}
+	}
+	return probe.PathMTU{Reached: true, MTU: 1400, TooLarge: 1401, Interface: "eth0", InterfaceMTU: 1500, Limits: []probe.Limit{{From: router, MTU: 1400}}, Complete: true}, nil
+}
+
 // Reboot implements api.Platform.
 func (m *Machine) Reboot() error { return m.call("reboot") }
 
@@ -563,7 +578,7 @@ func New(t testing.TB) (*api.Server, *Machine) {
 	a := auth.New(e.Running)
 	a.FailDelay = 0
 	return &api.Server{Engine: e, Auth: a, Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, BMP: BMP{}, SFlow: SFlow{}, SpeedServer: SpeedServer{}, Guest: Guest{}, DHCP: m, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Log: log, Fingerprint: "f1f2",
-		Logs: m.Log, Probe: m.probe, Resolver: m.resolver(),
+		Logs: m.Log, Probe: m.probe, SearchMTU: m.searchMTU, Resolver: m.resolver(),
 		Collect:  collector.Sources{Status: m, Routing: m, Firewall: m, NAT: NAT{}, Platform: m, Health: m, Memory: Memory{m}, Clock: Clock{m}, CPU: CPU{}, Gateways: Gateways{}, Maintenance: Maintenance{m}, DHCPRelay: DHCPRelay{}, LLDP: LLDP{}, DNS: DNS{m}, VRRP: VRRP{}, SFlow: SFlow{}, Logs: m.Log, Certificates: m, Authorities: Authorities, Backups: Backups{m}, DynamicDNS: DynamicDNS{m}, Sources: a.Sources, Log: log}.Collect,
 		Download: m.download}, m
 }

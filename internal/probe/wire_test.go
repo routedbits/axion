@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +26,7 @@ type request struct {
 	ttl       int
 	flowLabel uint32 // IPv6
 	checksum  uint16
+	df        bool // IPv4
 }
 
 // wire is a cable whose other end is played by the test: routers, and the
@@ -35,6 +38,42 @@ type wire struct {
 
 	mu       sync.Mutex
 	requests []request
+	mtu      int // behind the first router, 0 for no limit
+	says     int // what it reports, 0 for nothing
+}
+
+// limit sets what gets through, and what a router reports about the rest.
+func (w *wire) limit(mtu, says int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.mtu, w.says = mtu, says
+}
+
+func (w *wire) clear() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.requests = nil
+}
+
+// alike checks that nothing differs by which routers choose a link.
+func (w *wire) alike(t *testing.T, what string) {
+	t.Helper()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, r := range w.requests {
+		if first := w.requests[0]; r.checksum != first.checksum || r.flowLabel != first.flowLabel {
+			t.Errorf("%s: probes differ: %+v", what, w.requests)
+			return
+		}
+	}
+}
+
+// router is the first one on the way to a destination.
+func router(target netip.Addr) netip.Addr {
+	if target.Is4() {
+		return netip.MustParseAddr("10.77.0.9")
+	}
+	return netip.MustParseAddr("2001:db8:77::9")
 }
 
 var (
@@ -110,7 +149,7 @@ func (w *wire) receive(t *testing.T, frame []byte) {
 	r, header := request{}, 20
 	switch {
 	case is4 && ip[9] == protocolICMP && ip[20] == 8:
-		r.ttl, r.checksum = int(ip[8]), binary.BigEndian.Uint16(ip[22:])
+		r.ttl, r.checksum, r.df = int(ip[8]), binary.BigEndian.Uint16(ip[22:]), ip[6]&0x40 != 0
 		ip = ip[:binary.BigEndian.Uint16(ip[2:])]
 	case !is4 && ip[6] == protocolV6 && len(ip) >= 48 && ip[40] == 128:
 		header = 40
@@ -120,13 +159,25 @@ func (w *wire) receive(t *testing.T, frame []byte) {
 	}
 	w.mu.Lock()
 	w.requests = append(w.requests, r)
+	mtu, says := w.mtu, w.says
 	w.mu.Unlock()
+	if mtu > 0 && len(ip) > mtu {
+		if says == 0 {
+			return
+		}
+		tooBig := icmp.Message{Type: ipv6.ICMPTypePacketTooBig, Body: &icmp.PacketTooBig{MTU: says, Data: ip[:128]}}
+		if is4 { // the MTU is where others have nothing
+			tooBig = icmp.Message{Type: ipv4.ICMPTypeDestinationUnreachable, Code: 4, Body: &icmp.RawBody{Data: append([]byte{0, 0, byte(says >> 8), byte(says)}, ip[:128]...)}}
+		}
+		w.answer(t, frame, is4, true, tooBig)
+		return
+	}
 	if r.ttl < w.hops {
 		exceeded := icmp.Message{Type: ipv4.ICMPTypeTimeExceeded, Body: &icmp.TimeExceeded{Data: ip[:min(len(ip), 128)]}}
 		if !is4 {
 			exceeded.Type = ipv6.ICMPTypeTimeExceeded
 		}
-		w.answer(t, frame, is4, exceeded)
+		w.answer(t, frame, is4, true, exceeded)
 		return
 	}
 	echo := ip[header:]
@@ -136,11 +187,20 @@ func (w *wire) receive(t *testing.T, frame []byte) {
 	if !is4 {
 		reply.Type = ipv6.ICMPTypeEchoReply
 	}
-	w.answer(t, frame, is4, reply)
+	w.answer(t, frame, is4, false, reply)
 }
 
-// answer sends a message back to where a frame came from.
-func (w *wire) answer(t *testing.T, to []byte, is4 bool, m icmp.Message) {
+// answer sends a message back to where a frame came from, from its destination or
+// a router.
+func (w *wire) answer(t *testing.T, to []byte, is4, fromRouter bool, m icmp.Message) {
+	if fromRouter {
+		to = slices.Clone(to)
+		if is4 {
+			copy(to[14+16:], router(wire4).AsSlice())
+		} else {
+			copy(to[14+24:], router(wire6).AsSlice())
+		}
+	}
 	out := append(append(append([]byte{}, to[6:12]...), to[:6]...), to[12:14]...)
 	if is4 {
 		b, err := m.Marshal(nil)
@@ -175,9 +235,7 @@ func TestProbesLookAlike(t *testing.T) {
 	w := newWire(t, 3)
 	for _, target := range []netip.Addr{wire4, wire6} {
 		for _, o := range []Options{{Hops: 5, Size: 56}, {Hops: 5, Size: 3}, {Hops: 5}, {Size: 56}, {Size: 56, DF: true}} {
-			w.mu.Lock()
-			w.requests = nil
-			w.mu.Unlock()
+			w.clear()
 			o.Target, o.Count, o.Interval, o.Timeout = target, 3, MinInterval, 500*time.Millisecond
 			answers := map[string]int{}
 			if err := Run(context.Background(), o, func(r Result) error { answers[r.Kind]++; return nil }); err != nil {
@@ -186,14 +244,7 @@ func TestProbesLookAlike(t *testing.T) {
 			if answers[Reply] < 3 || o.Hops > 0 && answers[Exceeded] != 6 {
 				t.Errorf("%+v: answers %v", o, answers)
 			}
-			w.mu.Lock()
-			for _, r := range w.requests {
-				if first := w.requests[0]; r.checksum != first.checksum || r.flowLabel != first.flowLabel {
-					t.Errorf("%+v: probes differ: %+v", o, w.requests)
-					break
-				}
-			}
-			w.mu.Unlock()
+			w.alike(t, fmt.Sprintf("%+v", o))
 		}
 	}
 }

@@ -199,13 +199,17 @@ type ProbeRequest struct {
 	TimeoutMS  int    `json:"timeout_ms,omitempty"`
 	Size       int    `json:"size,omitempty"`
 	DF         bool   `json:"do_not_fragment,omitempty"`
+	// PathMTU searches the largest packet that gets through, instead of sending
+	// probes of one size.
+	PathMTU bool `json:"path_mtu,omitempty"`
 }
 
 // ProbeEvent is a line of the answer. One of the fields is set.
 type ProbeEvent struct {
-	Target *netip.Addr   `json:"target,omitempty"`
-	Host   *Host         `json:"host,omitempty"`
-	Result *probe.Result `json:"result,omitempty"`
+	Target  *netip.Addr    `json:"target,omitempty"`
+	Host    *Host          `json:"host,omitempty"`
+	Result  *probe.Result  `json:"result,omitempty"`
+	PathMTU *probe.PathMTU `json:"path_mtu,omitempty"` // at the end of a search
 }
 
 // Host is what is known about an address on the path.
@@ -219,6 +223,9 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) (any, error) {
 	req, err := body[ProbeRequest](w, r)
 	if err != nil {
 		return nil, err
+	}
+	if req.PathMTU && (req.Hops != 0 || req.Count != 0 || req.Size != 0 || req.IntervalMS != 0) {
+		return nil, badRequest(errors.New("path_mtu cannot be combined with hops, count, size or interval_ms"))
 	}
 	target, err := s.resolve(r.Context(), req)
 	if err != nil {
@@ -240,17 +247,28 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := emit(ProbeEvent{Target: &target}); err != nil {
 			return err
 		}
-		return s.runProbe(ctx, o, req.Instance, emit)
+		if !req.PathMTU {
+			return s.named(ctx, req.Instance, emit, func(ctx context.Context, emit func(probe.Result) error) error { return s.Probe(ctx, o, emit) })
+		}
+		var found probe.PathMTU
+		err := s.named(ctx, req.Instance, emit, func(ctx context.Context, emit func(probe.Result) error) (err error) {
+			found, err = s.SearchMTU(ctx, o, emit)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		return emit(ProbeEvent{PathMTU: &found})
 	}), nil
 }
 
-// runProbe adds names and AS numbers to the results, without delaying them.
-func (s *Server) runProbe(ctx context.Context, o probe.Options, instance string, emit func(any) error) error {
+// named runs a probe and adds names and AS numbers to the results, without delaying them.
+func (s *Server) named(ctx context.Context, instance string, emit func(any) error, run func(context.Context, func(probe.Result) error) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results, hosts := make(chan probe.Result), make(chan Host, 256)
 	end := supervise.Result("probe", func() error {
-		return s.Probe(ctx, o, func(r probe.Result) error {
+		return run(ctx, func(r probe.Result) error {
 			select {
 			case results <- r:
 				return nil
