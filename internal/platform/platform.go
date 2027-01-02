@@ -45,6 +45,7 @@ type Machine struct {
 	Sys       string       // /sys
 	Assets    string       // see Root
 	Log       *slog.Logger // optional
+	Trial     string       // file with the reason if a new version was not kept
 	// Leaving, if set, is called when the machine is about to go down.
 	Leaving func()
 
@@ -207,6 +208,7 @@ func (m *Machine) Info() (api.Info, error) {
 		Container: m.Container, Uptime: up, MemoryTotal: mem["MemTotal:"], MemoryFree: mem["MemAvailable:"],
 		SwapTotal: mem["SwapTotal:"], SwapFree: mem["SwapFree:"], CPUs: runtime.NumCPU(), CPUPercent: m.cpu(), Load: load1,
 		Connections: number("nf_conntrack_count"), ConnectionsMax: number("nf_conntrack_max"),
+		Failed: m.gaveUp(),
 	}, errors.Join(err, err2, err3, err4)
 }
 

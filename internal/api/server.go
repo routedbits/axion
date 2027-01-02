@@ -435,7 +435,7 @@ func (s *Server) Handler() http.Handler {
 	s.route(mux, "GET /v1/system", auth.ReadOnly, func(http.ResponseWriter, *http.Request) (any, error) {
 		info, err := s.Platform.Info()
 		info.TLSFingerprint, info.SSHFingerprint = s.Fingerprint, s.SSHFingerprint
-		info.CommitDeadline = s.Engine.PendingUntil()
+		info.CommitDeadline, info.Unused = s.Engine.PendingUntil(), s.Engine.Unused()
 		return info, err
 	})
 	s.route(mux, "GET /v1/system/hardware", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {

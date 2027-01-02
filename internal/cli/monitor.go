@@ -14,6 +14,7 @@ import (
 	"github.com/routedbits/axion/internal/api"
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/client"
+	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
@@ -336,6 +337,18 @@ func (s *Shell) dashboard(ctx context.Context, warnings bool) dashboard {
 	return d
 }
 
+// unusedCommit says which configuration is active instead of the newest one.
+func unusedCommit(u *engine.Unused) string {
+	saved, active := "the newest commit", "no configuration is active"
+	if !u.Time.IsZero() {
+		saved = "the commit of " + utc(u.Time)
+	}
+	if !u.Active.IsZero() {
+		active = "that of " + utc(u.Active) + " is active"
+	}
+	return saved + " cannot be used, " + active
+}
+
 // problems lists what needs attention.
 func (d dashboard) problems() (out []string) {
 	if len(d.unknown) > 0 {
@@ -368,6 +381,12 @@ func (d dashboard) problems() (out []string) {
 	}
 	if i := d.info; i.MemoryTotal > 0 && i.MemoryFree < i.MemoryTotal/20 {
 		out = append(out, fmt.Sprintf("only %d MiB of memory are available", i.MemoryFree>>20))
+	}
+	if u := d.info.Unused; u != nil {
+		out = append(out, unusedCommit(u))
+	}
+	if f := d.info.Failed; f != nil {
+		out = append(out, "version "+f.Version+" was not kept: "+f.Reason)
 	}
 	if t := d.info.CommitDeadline; !t.IsZero() {
 		out = append(out, "the last commit needs confirmation until "+utc(t))

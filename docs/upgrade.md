@@ -187,6 +187,36 @@ as a trial. The new version becomes the default when it has applied the configur
 responds. If it does not, if it crashes, or if the power fails, the next start uses the previous
 version.
 
+If the new version cannot use the saved configuration, for example because a statement has a new
+name, the router restarts with the previous version immediately, and keeps its configuration. The
+login message, `show system`, and `show system software <slot>` of the previous version display the
+reason:
+
+```
+  ! version 1.5.0 was not kept: it cannot use the saved configuration: line 12: unknown statement "example"
+```
+
+Change the configuration as described in the [release notes](releases.md), and try the version
+again with `request system software boot` and a restart. The image is still in its slot. The message
+disappears when the version is kept, with the next upgrade, or when you select the running slot.
+
+The same applies if you select an older version: if it cannot use the saved configuration, the
+router returns to the newer one. Versions up to 0.1.0-rc.3 do not check this, and use the newest
+commit that they can read. Only the log reports this. Before you select one, commit a configuration
+that it supports.
+
+The router does not return to the previous version in these cases:
+
+* The version has already become the default.
+* You select the slot in the boot menu yourself. On routers that were installed with version
+  0.1.0-rc.3 or earlier, this also leads back to the previous version.
+* The other slot is empty or damaged, or the boot loader cannot write to the disk.
+* axion runs in a [container](containers.md), which has no slots.
+
+It then uses the newest commit that it can read, or no configuration if there is none. The login
+message, `show system`, and the log display which configuration is active. The newer commit remains
+saved, but `rollback 0` cannot load it. To keep the active configuration, commit it again.
+
 | Command | Purpose |
 |---|---|
 | `show system version` | Running versions of axion, BIRD, and the kernel |
@@ -202,6 +232,7 @@ version.
 | A commit has locked you out | With `commit confirmed`, the router reverts the change automatically. Otherwise, log in on the console, and use `rollback 1` and `commit` |
 | The password is lost | See below |
 | A version does not work | Select the other slot in the boot menu |
+| An older configuration is active after a restart | `show log` displays the reason. See [How slots work](#how-slots-work) |
 | The disk is damaged | [Install](getting-started.md#install) again, and [restore the configuration](backup.md) |
 
 To set a new password:

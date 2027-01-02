@@ -82,12 +82,12 @@ func WriteBundle(w io.Writer, squashfs []byte, version string, built time.Time, 
 // ReadManifest returns the manifest of a bundle after checking its signature,
 // but not the content.
 func ReadManifest(r io.ReaderAt, keys Keys) (*Manifest, error) {
-	m, _, err := readManifest(r, keys)
+	m, _, err := readManifest(r, keys.verify)
 	return m, err
 }
 
 // readManifest also returns all that follows the file system.
-func readManifest(r io.ReaderAt, keys Keys) (*Manifest, []byte, error) {
+func readManifest(r io.ReaderAt, trusted func(message, signature []byte) bool) (*Manifest, []byte, error) {
 	sb := make([]byte, superblockLen)
 	if _, err := r.ReadAt(sb, 0); err != nil {
 		return nil, nil, fmt.Errorf("read system image: %w", err)
@@ -109,8 +109,8 @@ func readManifest(r io.ReaderAt, keys Keys) (*Manifest, []byte, error) {
 		return nil, nil, fmt.Errorf("read system image: %w", err)
 	}
 	raw, sig := body[:n], body[n:]
-	if !keys.verify(raw, sig) {
-		return nil, nil, errors.New("signature of the system image is not valid")
+	if !trusted(raw, sig) {
+		return nil, nil, errSignature
 	}
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -124,8 +124,20 @@ func readManifest(r io.ReaderAt, keys Keys) (*Manifest, []byte, error) {
 }
 
 // Verify checks signature and content of a bundle.
-func Verify(r io.ReaderAt, keys Keys) (*Manifest, error) {
-	m, trailer, err := readManifest(r, keys)
+func Verify(r io.ReaderAt, keys Keys) (*Manifest, error) { return verify(r, keys.verify) }
+
+// errSignature is returned for images that may be complete, but that nobody trusts.
+var errSignature = errors.New("signature of the system image is not valid")
+
+// complete tells whether an image could start whoever has signed it. Never install or select an
+// image because of this.
+func complete(r io.ReaderAt) bool {
+	_, err := verify(r, func(_, _ []byte) bool { return true })
+	return err == nil
+}
+
+func verify(r io.ReaderAt, trusted func(message, signature []byte) bool) (*Manifest, error) {
+	m, trailer, err := readManifest(r, trusted)
 	if err != nil {
 		return nil, err
 	}

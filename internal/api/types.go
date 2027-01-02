@@ -19,6 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/dhcprelay"
+	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features/firewall"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/guest"
@@ -194,6 +195,17 @@ type Info struct {
 	TLSFingerprint string            `json:"tls_fingerprint,omitempty"`
 	SSHFingerprint string            `json:"ssh_fingerprint,omitempty"`
 	CommitDeadline time.Time         `json:"commit_confirm_deadline,omitzero"`
+	// Unused is set if a saved configuration is newer than the active one, but cannot be used.
+	Unused *engine.Unused `json:"unused_commit,omitempty"`
+	Failed *FailedVersion `json:"failed_version,omitempty"`
+}
+
+// FailedVersion is new software that was not kept: the router has returned to the previous version.
+type FailedVersion struct {
+	Slot    string    `json:"slot"`
+	Version string    `json:"version"`
+	Time    time.Time `json:"time"`
+	Reason  string    `json:"reason"`
 }
 
 // Disk is a possible installation target.

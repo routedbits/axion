@@ -18,6 +18,7 @@ import (
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/dyndns"
+	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/gateway"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/lldp"
@@ -322,10 +323,15 @@ func TestLinesOfText(t *testing.T) {
 // TestProblemTimes: what needs attention until some time says it in UTC.
 func TestProblemTimes(t *testing.T) {
 	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC).Local()
-	d := dashboard{memory: memguard.Status{HeldUntil: at}, info: api.Info{CommitDeadline: at}}
-	want := "BGP and RPKI are stopped until 2027-01-02 03:04:05 UTC because of insufficient memory\nthe last commit needs confirmation until 2027-01-02 03:04:05 UTC"
+	d := dashboard{memory: memguard.Status{HeldUntil: at}, info: api.Info{CommitDeadline: at,
+		Unused: &engine.Unused{Time: at, Active: at.Add(-time.Hour)}, Failed: &api.FailedVersion{Version: "9.9", Reason: "it is bad"}}}
+	want := "BGP and RPKI are stopped until 2027-01-02 03:04:05 UTC because of insufficient memory\n" +
+		"the commit of 2027-01-02 03:04:05 UTC cannot be used, that of 2027-01-02 02:04:05 UTC is active\nversion 9.9 was not kept: it is bad\nthe last commit needs confirmation until 2027-01-02 03:04:05 UTC"
 	if got := strings.Join(d.problems(), "\n"); got != want {
 		t.Errorf("got:\n%s", got)
+	}
+	if got := unusedCommit(&engine.Unused{}); got != "the newest commit cannot be used, no configuration is active" {
+		t.Errorf("got: %s", got)
 	}
 }
 

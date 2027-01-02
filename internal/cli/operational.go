@@ -290,6 +290,12 @@ func showSystem(s *Shell, ctx context.Context) error {
 		}
 		row("TLS fingerprint:", i.TLSFingerprint)
 		row("SSH host key:", i.SSHFingerprint)
+		if i.Unused != nil {
+			row("Configuration:", unusedCommit(i.Unused))
+		}
+		if f := i.Failed; f != nil {
+			row("Version not kept:", fmt.Sprintf("%s in slot %s, started %s: %s", f.Version, f.Slot, utc(f.Time), f.Reason))
+		}
 		if !i.CommitDeadline.IsZero() {
 			row("Unconfirmed commit:", "will be rolled back at "+utc(i.CommitDeadline))
 		}
@@ -720,7 +726,7 @@ func showSoftware() *command {
 		for _, f := range []struct {
 			on   bool
 			name string
-		}{{x.Running, "running"}, {x.Default, "default"}, {x.Next, "next boot"}, {x.Error != "", "not usable"}} {
+		}{{x.Running, "running"}, {x.Default, "default"}, {x.Next, "next boot"}, {x.Error != "", "not usable"}, {x.Failed != "", "not kept"}} {
 			if f.on {
 				l = append(l, f.name)
 			}
@@ -735,7 +741,7 @@ func showSoftware() *command {
 			}))
 		}, func(s *Shell, x image.Slot) {
 			m := cmp.Or(x.Manifest, &image.Manifest{})
-			s.facts([][2]string{{"State", state(x)}, {"Version", m.Version}, {"Built", utc(m.Built)}, {"SHA-256", m.FileSHA256}, {"Problem", x.Error}})
+			s.facts([][2]string{{"State", state(x)}, {"Version", m.Version}, {"Built", utc(m.Built)}, {"SHA-256", m.FileSHA256}, {"Problem", x.Error}, {"Not kept", x.Failed}})
 		})
 }
 
