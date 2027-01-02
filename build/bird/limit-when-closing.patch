@@ -1,0 +1,140 @@
+Apply a limit also if the session closes at the same time
+
+A protocol that reaches a limit is shut down a moment later, not in the middle
+of an update. This was a task for the main loop. If the protocol went down by
+itself before, the limit was forgotten: the session had another reason, and
+came back instead of staying down.
+
+The task now belongs to the protocol: it runs in its loop, and is done at once
+if the protocol goes down before. Nothing is left for it once it is down.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/nest/proto.c
++++ b/nest/proto.c
+@@ -62,6 +62,7 @@
+ extern struct protocol proto_unix_iface;
+ 
+ static void proto_rethink_goal(struct proto *p);
++static void proto_down_event(callback *cb);
+ static char *proto_state_name(struct proto *p);
+ void proto_journal_item_cleanup(struct lfjour * journal UNUSED, struct lfjour_item *i);
+ static void channel_init_limit(struct channel *c, struct limit *l, int dir, struct channel_limit *cf);
+@@ -1711,6 +1712,7 @@
+   ASSERT_DIE(birdloop_inside(p->loop));
+ 
+   callback_init(&p->check_done_cb, proto_event, p->loop);
++  callback_init(&p->down_cb, proto_down_event, p->loop);
+ 
+   proto_add_after(&global_proto_list, p, after);
+   proto_announce_state(p, p->ea_state);
+@@ -2151,6 +2153,7 @@
+     /* Going down */
+     DBG("Kicking %s down\n", p->name);
+     PD(p, "Shutting down");
++    p->down_sched = 0;
+     proto_notify_state(p, (p->proto->shutdown ? p->proto->shutdown(p) : PS_FLUSH));
+ 
+     ASSERT_DIE(p->proto_state != PS_DOWN_XX);
+@@ -2614,20 +2617,22 @@
+ 
+ 
+ /* Temporary hack to propagate restart to BGP */
+-int proto_restart;
++_Thread_local int proto_restart;
+ 
+ static void
+-proto_restart_event_hook(void *_p)
++proto_scheduled_down(struct proto *p)
+ {
+-  struct proto *p = _p;
++  ASSERT_DIE(birdloop_inside(p->loop));
++
+   if (!p->down_sched)
+     return;
+ 
+   proto_restart = (p->down_sched == PDS_RESTART);
++  p->down_sched = 0;
+   p->disabled = 1;
+ 
+-  PROTO_LOCKED_FROM_MAIN(p)
+-    proto_rethink_goal(p);
++  proto_rethink_goal(p);
++  proto_announce_state(p, p->ea_state);
+ 
+   if (proto_restart)
+   {
+@@ -2637,12 +2642,18 @@
+     /* Allow the protocol back again */
+     p->disabled = 0;
+ 
+-    /* No need to call proto_rethink_goal() here again as the proto_cleanup() routine will
+-     * call it after the protocol stops ... and both these routines are fixed to main_birdloop.
++    /* No need to call proto_rethink_goal() here again as proto_event() will
++     * call it after the protocol stops, from the same loop.
+      */
+   }
+ }
+ 
++static void
++proto_down_event(callback *cb)
++{
++  proto_scheduled_down(SKIP_BACK(struct proto, down_cb, cb));
++}
++
+ static inline void
+ proto_schedule_down(struct proto *p, byte restart, byte code)
+ {
+@@ -2656,8 +2667,8 @@
+   p->down_sched = restart ? PDS_RESTART : PDS_DISABLE;
+   p->down_code = code;
+ 
+-  /* Request protocol restart to be initiated from the mainloop */
+-  ev_send(&global_event_list, ev_new_init(p->pool, proto_restart_event_hook, p));
++  /* Not now, as the caller is in the middle of an update */
++  callback_activate(&p->down_cb);
+ }
+ 
+ /**
+@@ -2837,6 +2848,7 @@
+ proto_do_stop(struct proto *p)
+ {
+   p->down_sched = 0;
++  callback_cancel(&p->down_cb);
+   p->gr_recovery = 0;
+ 
+   if (p->main_source)
+@@ -2886,6 +2898,10 @@
+ {
+   ASSERT_DIE(birdloop_inside(p->loop));
+ 
++  /* A limit that was hit counts also if the protocol goes down by itself before */
++  if ((state == PS_STOP) || (state == PS_FLUSH))
++    proto_scheduled_down(p);
++
+   uint ps = p->proto_state;
+ 
+   DBG("%s reporting state transition %s -> %s\n", p->name, p_states[ps], p_states[state]);
+--- a/nest/protocol.h
++++ b/nest/protocol.h
+@@ -145,6 +145,7 @@
+   pool *pool_up;			/* Pool containing local objects which should be dropped as soon
+ 					   as the protocol enters the STOP / DOWN state */
+   callback check_done_cb;		/* Callback: protocol may be done */
++  callback down_cb;			/* Callback: scheduled shutdown */
+   struct birdloop *loop;		/* BIRDloop running this protocol */
+ 
+   list channels;			/* List of channels to rtables (struct channel) */
+--- a/proto/bgp/bgp.c
++++ b/proto/bgp/bgp.c
+@@ -3061,7 +3061,7 @@
+   return PS_START;
+ }
+ 
+-extern int proto_restart;
++extern _Thread_local int proto_restart;
+ 
+ static int
+ bgp_shutdown(struct proto *P)
