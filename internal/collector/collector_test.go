@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -36,8 +37,8 @@ func TestCollect(t *testing.T) {
 	for _, want := range []string{
 		`axion_system_cpu_percent 42`, `axion_cpu_seconds_total{cpu="1",mode="packets"} 94`,
 		`axion_service_healthy{service="axion"} 0`, `axion_service_restarts_total{service="ntp"} 1`, `axion_service_memory_ends_total{service="bird"} 1`,
-		`axion_interface_up{interface="eth0",instance="default"} 1`,
-		`axion_interface_up{interface="dum0",instance="default"} 0`,
+		`axion_interface_up{interface="eth0",routing_instance="default"} 1`,
+		`axion_interface_up{interface="dum0",routing_instance="default"} 0`,
 		`axion_bundle_member_active{interface="eth2",bundle="bond0"} 1`,
 		`axion_bundle_member_active{interface="eth3",bundle="bond0"} 0`,
 		`axion_machine_info{manufacturer="ACME",model="Router 9",firmware="1.2"} 1`,
@@ -46,11 +47,11 @@ func TestCollect(t *testing.T) {
 		`axion_pluggable_state{interface="eth0",reading="temperature"`,
 		`axion_pluggable_limit{interface="eth0",reading="rx_power",limit="low_warning"} -18`,
 		`axion_pluggable_rx_power_dbm{interface="eth0",lane="1"} -19`,
-		`axion_bgp_session_up{neighbor="192.0.2.3",as="65002",instance="default"} 0`,
-		`axion_bgp_routes_accepted{neighbor="192.0.2.2",as="65001",instance="default",family="inet"} 3`,
+		`axion_bgp_session_up{neighbor="192.0.2.3",as="65002",routing_instance="default"} 0`,
+		`axion_bgp_routes_accepted{neighbor="192.0.2.2",as="65001",routing_instance="default",family="inet"} 3`,
 		`axion_routing_connection_up{kind="bmp",name="collector"} 0`,
-		`axion_certificate_valid{certificate="new"} 0`, `axion_certificate_authority_expiry_seconds{authority="internal"} `, `axion_certificate_authority_expiry_seconds{authority="lab"} `, `axion_backup_success{backup="repo"} 0`, `axion_dynamic_dns_success{name="edge1.example.net"} 1`, `axion_dynamic_dns_success{name="lab.example.net"} 0`, `axion_login_failures_total 12`, `axion_bgp_held 1`, `axion_clock_synchronized 1`, `axion_gateway_up{address="192.0.2.1"} 1`, `axion_gateway_up{address="fe80::1",interface="eth1",instance="red"} 0`, `axion_clock_offset_seconds 0.0015`, `axion_memory_stalled_ratio 0.015`, `axion_login_locked_sources 1`, `axion_backup_waiting_commits{backup="repo"} 2`, `axion_certificate_expiry_seconds{certificate="web"} `,
-		`axion_routes_destinations{instance="red",family="inet6"} 1`,
+		`axion_certificate_valid{certificate="new"} 0`, `axion_certificate_authority_expiry_seconds{authority="internal"} `, `axion_certificate_authority_expiry_seconds{authority="lab"} `, `axion_backup_success{backup="repo"} 0`, `axion_dynamic_dns_success{name="edge1.example.net"} 1`, `axion_dynamic_dns_success{name="lab.example.net"} 0`, `axion_login_failures_total 12`, `axion_bgp_held 1`, `axion_clock_synchronized 1`, `axion_gateway_up{address="192.0.2.1",routing_instance="default"} 1`, `axion_gateway_up{address="fe80::1",interface="eth1",routing_instance="red"} 0`, `axion_clock_offset_seconds 0.0015`, `axion_memory_stalled_ratio 0.015`, `axion_login_locked_sources 1`, `axion_backup_waiting_commits{backup="repo"} 2`, `axion_certificate_expiry_seconds{certificate="web"} `,
+		`axion_routes_destinations{routing_instance="red",family="inet6"} 1`,
 		`axion_firewall_packets_total{filter="F",term="T"} 1`, `axion_firewall_excess_packets_total{filter="F",term="CUSTOMER"} 4711`, `axion_firewall_excess_bytes_total{filter="F",term="CUSTOMER"} 6.291456e+06`, `axion_nat_connections_total{direction="source",rule="LAN"} 42`,
 		`axion_wireguard_last_handshake_seconds{`,
 		`axion_dhcp_relay_messages_total{interface="eth1",family="inet",kind="request"} 12`,
@@ -69,6 +70,10 @@ func TestCollect(t *testing.T) {
 		if !strings.Contains(out, want+"\n") && !strings.Contains(out, want) {
 			t.Errorf("missing %s in\n%s", want, out)
 		}
+	}
+	// These say which router it is, and come from the one who sends or collects.
+	if l := regexp.MustCompile(`.*[{,](instance|job)=.*`).FindString(out); l != "" {
+		t.Errorf("a label of Prometheus is taken: %s", l)
 	}
 }
 
