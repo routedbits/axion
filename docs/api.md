@@ -161,6 +161,8 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/users/logout` | super-user | End a login of somebody else: `{"id": 3}`, or all of a user but the own one: `{"user": "kim"}`. Returns how many |
 | `GET /v1/system/lockouts` | read-only | Failed logins by address |
 | `POST /v1/system/lockouts/clear` | operator | `{"source": "192.0.2.1"}`, or `{}` for all |
+| `GET /v1/system/dynamic-dns` | read-only | Names in DNS that follow the addresses of this router |
+| `POST /v1/system/dynamic-dns/{name}/update` | super-user | Compare now; `?adopt=true` replaces what others have made |
 | `GET /v1/system/backup` | read-only | Copies of the configuration in git repositories. `waiting` counts configurations, `waiting_files` contents of zones |
 | `POST /v1/system/backup/{name}/push` | super-user | Push now; `?adopt=true` replaces what somebody else has put into the directory of this router |
 | `GET /v1/system/certificates` | read-only | Names, issuer, validity |

@@ -134,6 +134,7 @@ router, `help` shows these pages, and `help configuration` the statements.
 | [Routing instances](docs/vrf.md) | VRFs, a separate management network |
 | [Management](docs/management.md) | Users, SSH, API tokens, time, serial console, virtual machines |
 | [Certificates](docs/certificates.md) | Let's Encrypt, or your own |
+| [Dynamic DNS](docs/dynamic-dns.md) | Names that follow the addresses of the router |
 | [Backup to git](docs/backup.md) | Each commit in a repository |
 | [Logs and metrics](docs/monitoring.md) | Loki, syslog, Prometheus, sFlow, alerts |
 | [Operations](docs/operations.md) | Commands, troubleshooting, upgrades, recovery |

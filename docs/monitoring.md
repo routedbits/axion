@@ -93,6 +93,7 @@ telemetry {
 | `axion_gateway_up == 0` | The gateway of a static route does not answer |
 | `axion_routing_connection_up == 0` | An RPKI cache or BMP collector is gone |
 | `rate(axion_login_failures_total[10m]) > 0.1` | Somebody guesses |
+| `axion_dynamic_dns_success == 0` | A name in DNS may not have the addresses of its interface |
 | `axion_backup_success == 0` | The configuration, or contents of zones, cannot be pushed to git |
 | `axion_certificate_expiry_seconds - time() < 86400 * 7` | A certificate was not renewed |
 | `increase(axion_service_restarts_total[1h]) > 0` | A service or a part of the daemon failed |

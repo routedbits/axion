@@ -7,10 +7,12 @@ import (
 	"github.com/routedbits/axion/internal/backup"
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/dhcprelay"
+	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/engine"
 	backupfeature "github.com/routedbits/axion/internal/features/backup"
 	relayfeature "github.com/routedbits/axion/internal/features/dhcprelay"
 	dnsfeature "github.com/routedbits/axion/internal/features/dns"
+	dyndnsfeature "github.com/routedbits/axion/internal/features/dyndns"
 	"github.com/routedbits/axion/internal/features/firewall"
 	guestfeature "github.com/routedbits/axion/internal/features/guest"
 	"github.com/routedbits/axion/internal/features/interfaces"
@@ -62,6 +64,8 @@ type Backends struct {
 	Classes *qos.Feature
 	// DNS runs servers for zones.
 	DNS dnsfeature.Feature
+	// DynamicDNS lets names follow the addresses of interfaces.
+	DynamicDNS func([]dyndns.Name)
 	// VRRP shares addresses with other routers.
 	VRRP func([]vrrp.Group)
 	// SpeedTest runs the server against which others measure.
@@ -93,6 +97,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		relayfeature.Feature{Configure: b.DHCPRelay},
 		lldpfeature.Feature{Configure: b.LLDP},
 		b.DNS,
+		dyndnsfeature.Feature{Configure: b.DynamicDNS},
 		vrrpfeature.Feature{Configure: b.VRRP},
 		b.SpeedTest,
 		b.SFlow,

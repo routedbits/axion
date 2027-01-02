@@ -5,6 +5,7 @@ import (
 	"context"
 	"github.com/routedbits/axion/internal/clock"
 	"github.com/routedbits/axion/internal/cpu"
+	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/features/nat"
 	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/memguard"
@@ -94,6 +95,12 @@ type Certificates interface {
 type Backups interface {
 	Status() []backup.Status
 	Push(name string, adopt bool) error
+}
+
+// DynamicDNS lets names follow the addresses of the router.
+type DynamicDNS interface {
+	Status() []dyndns.Status
+	Update(name string, adopt bool) error
 }
 
 // ClearLockoutRequest lets an address log in again, or all if there is none.

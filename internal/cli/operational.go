@@ -94,6 +94,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "system", help: "System information", run: noArgs(showSystem), data: true, sub: []*command{
 				{name: "certificates", help: "Certificates and how long they are valid", run: noArgs(showCertificates), data: true},
 				{name: "backup", help: "Copies of the configuration in git repositories", run: noArgs(showBackup), data: true},
+				{name: "dynamic-dns", help: "Names in DNS that follow the addresses of this router", run: noArgs(showDynamicDNS), data: true},
 				{name: "commit", help: "Commit history, or what one commit changed", run: showCommits, data: true, complete: completeCommits},
 				{name: "configuration-lock", help: "Who has locked the configuration", run: noArgs(showLock), data: true},
 				{name: "lockout", help: "Failed logins, and which addresses may not try for a while", run: noArgs(showLockouts), data: true},
@@ -166,6 +167,9 @@ func init() { // breaks the initialization cycle between commands and Shell
 			{name: "system", help: "System actions", sub: []*command{
 				{name: "backup", help: "Manage copies of the configuration", sub: []*command{
 					{name: "push", help: "Push to a git repository now", run: pushBackup, ready: atLeast(1), complete: completeBackup},
+				}},
+				{name: "dynamic-dns", help: "Manage names in DNS that follow the addresses of this router", sub: []*command{
+					{name: "update", help: "Compare a name with its provider now", run: updateDynamicDNS, ready: atLeast(1), complete: completeDynamicDNS},
 				}},
 				{name: "certificate", help: "Manage certificates", sub: []*command{
 					{name: "renew", help: "Obtain a certificate now", run: renewCertificate, ready: atLeast(1), complete: completeCertificate},

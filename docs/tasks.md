@@ -51,6 +51,7 @@ Tasks, and where they are explained.
 | Send less than a card can | [Shaping](interfaces.md#shaping) |
 | Give each customer a rate | [Customers on VLANs](qos.md#customers-on-vlans) |
 | Answer for your own domains | [DNS](dns.md) |
+| Have a name that follows a changing address | [Dynamic DNS](dynamic-dns.md) |
 
 ## Decide about routes and packets
 
