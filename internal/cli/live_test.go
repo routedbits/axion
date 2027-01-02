@@ -248,7 +248,7 @@ func TestShowState(t *testing.T) {
 		"show bmp":                                                {"collector  mgmt      connected ", "lost       default   waiting ", "unknown    default   unresolved"},
 		"show bmp station collector":                              {"collector\n  State:        connected for 1h\n  Instance:     mgmt\n", "bmp.example.net (192.0.2.60), port 11019\n", "pre-policy, post-policy", "192.0.2.10:40112 to 192.0.2.60:11019", "1,234,567 bytes, the last 2h ago", "2,000 bytes, limit 64 MiB", "closed by the station, 1m"},
 		"show bmp station":                                        {"lost\n  State:            waiting for 1m", "Failed attempts:  4", "in 2h", "connection refused, 1m", "unknown\n  State:         unresolved", "nowhere.example.net, port 11019\n"},
-		"show interfaces router-advertisement":                    {"eth1                      30m ", "3m25s", "eth1.30                     -           - "},
+		"show interfaces router-advertisement":                    {"eth1                      30m     5m ago    3m25s", "eth1.30                     -          -       9s"},
 		"show dhcp relay":                                         {"eth1       default   inet          12 ", "192.0.2.67 192.0.2.68\n", "red"},
 		"show dhcp":                                               {"eth0       192.0.2.1/24  1h          192.0.2.254  192.0.2.53    192.0.2.254\n"},
 		"show route summary":                                      {"default   inet       1,000,000  2,000,000              5\n", "red       inet6", "100.0 MiB"},
