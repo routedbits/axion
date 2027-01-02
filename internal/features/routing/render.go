@@ -513,7 +513,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		// BIRD strings have no escapes.
 		w.line("\tdescription \"%s\";", strings.ReplaceAll(d, `"`, "'"))
 	}
-	if s.neighbor.Has("disable") || w.held || pc.maintained(s).shutdown {
+	if s.neighbor.Has("disable") || w.held || pc.maintained(s, "").shutdown {
 		w.line("\tdisabled;")
 	}
 	local := ""

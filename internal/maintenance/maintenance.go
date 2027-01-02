@@ -80,6 +80,9 @@ type Work struct {
 	Learned []Network `json:"learned_networks,omitempty"`
 	// Restart is set if the machine restarts once the traffic is gone, and until it is back.
 	Restart *Restart `json:"restart,omitempty"`
+	// Ending tells that received routes have their preference again, while others still avoid this
+	// router. It is never stored: after a crash, the work is over.
+	Ending bool `json:"ending,omitempty"`
 }
 
 // Network is one that an interface is in.
@@ -137,6 +140,9 @@ type Manager struct {
 	Find func(Target) (Target, error)
 	// Scope returns what runs over the interface of some work, as it is configured now.
 	Scope func(Work) Scope
+	// Own, if set, returns the neighbors with their own policies for received routes. How many they
+	// accept in maintenance tells nothing about the rest of the time.
+	Own func() []Target
 	// Apply makes the features ask for Work.
 	Apply func(ctx context.Context) error
 	// OnTrial, if set, tells whether the software is new, and the machine may soon restart with
@@ -399,6 +405,7 @@ func (m *Manager) Shutdown(ctx context.Context, t Target) error {
 
 // Stop returns to service.
 func (m *Manager) Stop(ctx context.Context, t Target) error {
+	ctx = context.WithoutCancel(ctx) // whoever asked may be gone
 	return m.stop(ctx, t, func(w Work) error {
 		if w.Restart != nil && !w.Restart.Left.IsZero() {
 			return refused{errors.New("the machine is going down already")}
@@ -411,7 +418,8 @@ func (m *Manager) Stop(ctx context.Context, t Target) error {
 var errOther = refused{errors.New("the maintenance has changed")}
 
 // stop does so if nothing speaks against it. What cannot be stored ends as well: a router that
-// stays out of service would be worse than one that is so again after a reboot.
+// stays out of service would be worse than one that is so again after a reboot. If ctx ends, it only
+// stops to wait for routes.
 func (m *Manager) stop(ctx context.Context, t Target, check func(Work) error) error {
 	t, n, unlock, err := m.existing(t)
 	if err != nil {
@@ -422,23 +430,52 @@ func (m *Manager) stop(ctx context.Context, t Target, check func(Work) error) er
 	if err := check(old[n]); err != nil {
 		return err
 	}
-	ctx = context.WithoutCancel(ctx)
 	work := slices.Delete(slices.Clone(old), n, n+1)
 	if err := m.store(work); err != nil {
 		m.Log.Error("the maintenance ends, but may begin again after a reboot", "of", t.String(), "error", err)
 		m.remember(work, true)
 	}
-	if err := m.Apply(ctx); err != nil {
+	if err := m.back(ctx, old, work, n); err != nil {
 		if again := m.store(old); again != nil {
 			m.remember(old, true)
 		}
-		if again := m.Apply(ctx); again != nil {
+		if again := m.Apply(context.WithoutCancel(ctx)); again != nil {
 			m.Log.Error("cannot undo a change of the maintenance", "error", again)
 		}
 		return err
 	}
 	m.Log.Info("maintenance is over", "of", t.String())
 	return nil
+}
+
+// back returns to service what is at n of the work from before, which leaves work.
+//
+// The neighbors send their routes again one after the other. Until all have, the best way may seem to
+// be through one that itself prefers this router, and packets would go back and forth. So others
+// only hear that they can use this router once it has its own ways again.
+func (m *Manager) back(ctx context.Context, old, work []Work, n int) error {
+	whole := context.WithoutCancel(ctx)
+	waiting, err := m.resending(whole, old[n], work)
+	if err != nil {
+		m.Log.Warn("cannot wait for the routes of the neighbors", "error", err)
+	}
+	if len(waiting) > 0 {
+		m.mu.Lock()
+		stale := m.stale
+		m.mu.Unlock()
+		ending := slices.Clone(old)
+		ending[n].Ending = true
+		m.remember(ending, stale)
+		err := m.Apply(whole)
+		if err == nil {
+			m.await(ctx, waiting)
+		}
+		m.remember(work, stale)
+		if err != nil {
+			return err
+		}
+	}
+	return m.Apply(whole)
 }
 
 // existing finds what is in maintenance, also if it is not configured any more, and keeps
@@ -529,6 +566,13 @@ func (m *Manager) Run(ctx context.Context) {
 }
 
 func (m *Manager) expire(ctx context.Context) {
+	m.tidy(ctx)
+	for _, w := range m.Work() {
+		m.end(ctx, w)
+	}
+}
+
+func (m *Manager) tidy(ctx context.Context) {
 	defer supervise.Busy(ctx)()
 	m.storeAgain()
 	moved := func(t time.Time) bool { return m.wall(t).Round(0).Sub(t.Round(0)).Abs() > time.Minute }
@@ -540,6 +584,15 @@ func (m *Manager) expire(ctx context.Context) {
 		}
 		m.change.Unlock()
 	}
+}
+
+// end stops some work if its time is over, or does the next step of a restart.
+func (m *Manager) end(ctx context.Context, w Work) {
+	defer supervise.Busy(ctx)()
+	if w.Restart != nil {
+		m.advance(ctx, w)
+		return
+	}
 	over := func(w Work) bool { return !w.Until.IsZero() && !m.time().Before(w.Until) }
 	check := func(w Work) error {
 		if !over(w) {
@@ -547,18 +600,12 @@ func (m *Manager) expire(ctx context.Context) {
 		}
 		return nil
 	}
-	for _, w := range m.Work() {
-		if w.Restart != nil {
-			m.advance(ctx, w)
-			continue
-		}
-		if !over(w) {
-			continue
-		}
-		// Somebody may be extending it right now.
-		if err := m.stop(ctx, w.Target, check); err != nil && !errors.Is(err, ErrRequest) {
-			m.Log.Error("cannot end the maintenance, trying again", "of", w.String(), "error", err)
-		}
+	if !over(w) {
+		return
+	}
+	// Somebody may be extending it right now.
+	if err := m.stop(ctx, w.Target, check); err != nil && !errors.Is(err, ErrRequest) {
+		m.Log.Error("cannot end the maintenance, trying again", "of", w.String(), "error", err)
 	}
 }
 

@@ -5,6 +5,7 @@ package topology
 import (
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -74,8 +75,8 @@ policy-options {
 			at               string
 			other, near, eth int
 		}{{"a", 4, 10 + router, router - 1}, {"d", 1, 10*router + 4, router - 1}} {
-			n.shows(x.at, fmt.Sprintf("show route 10.92.%d.1%s detail", x.other, options), fmt.Sprintf("10.91.%d.%d on eth%d", x.near, router, x.eth))
-			n.shows(x.at, fmt.Sprintf("show route 2001:db8:920%d::1%s detail", x.other, options), fmt.Sprintf("2001:db8:%d::%d on eth%d", x.near, router, x.eth))
+			n.uses(x.at, fmt.Sprintf("10.92.%d.1", x.other)+options, fmt.Sprintf("10.91.%d.%d on eth%d", x.near, router, x.eth))
+			n.uses(x.at, fmt.Sprintf("2001:db8:920%d::1", x.other)+options, fmt.Sprintf("2001:db8:%d::%d on eth%d", x.near, router, x.eth))
 		}
 	}
 	n.established("a", 4)
@@ -102,6 +103,21 @@ policy-options {
 	n.established("a", 4)
 	via(2)
 	lost("returned to service")
+
+	// A neighbor does not send its routes again yet. Until it does, b may send packets for it to a,
+	// which must not send them back. The loop is too short for the pings to always notice.
+	n.request("b", "maintenance start")
+	via(3)
+	docker(t, "exec", prefix+"d", "sh", "-c", "kill -STOP $(pidof bird)")
+	docker(t, "exec", "-d", prefix+"b", "axion", "request", "maintenance", "stop")
+	n.shows("b", "show maintenance", "Router, returning to service")
+	time.Sleep(time.Second)
+	n.uses("a", "10.92.4.1"+options, "10.91.13.3 on eth2")
+	n.uses("a", "2001:db8:9204::1"+options, "2001:db8:13::3 on eth2")
+	docker(t, "exec", prefix+"d", "sh", "-c", "kill -CONT $(pidof bird)")
+	n.shows("b", "show maintenance", "None")
+	via(2)
+	lost("returned with a slow neighbor")
 
 	// All of it with one command.
 	n.request("b", "system reboot drain minutes 5 text kernel")
@@ -152,6 +168,22 @@ policy-options {
 	via(2)
 	lost("an interface is back")
 }
+
+// uses waits until the active route to an address has a next hop. Others are in the list as well.
+func (n network) uses(router, to, hop string) {
+	n.t.Helper()
+	n.until(router+" uses "+hop+" for "+to, func() (bool, string) {
+		out := n.run(router, "show route "+to+" detail")
+		for path := range strings.SplitSeq(out, "\n\n") {
+			if active.MatchString(path) {
+				return strings.Contains(path, hop), out
+			}
+		}
+		return false, out
+	})
+}
+
+var active = regexp.MustCompile(`State: +active\n`)
 
 // request does something that must work.
 func (n network) request(router, what string) {

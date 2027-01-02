@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -71,6 +72,22 @@ func TestDrain(t *testing.T) {
 	both := render(c, false, unknown, answering, []maintenance.Work{second, {Target: maintenance.Target{Neighbor: "192.0.2.2"}}}, unknown)
 	if a, b := protocol(alone, "bgp_192_0_2_8"), protocol(both, "bgp_192_0_2_8"); a != b || !strings.Contains(a, "drain_AGAIN_") {
 		t.Errorf("with another one in maintenance:\n%s\nalone:\n%s", b, a)
+	}
+	// At the end, a neighbor first sends its routes again, before others hear of it.
+	ending := second
+	ending.Ending = true
+	last := protocol(render(c, false, unknown, answering, []maintenance.Work{ending}, unknown), "bgp_192_0_2_8")
+	if got, want := MaintenanceImports(c), []maintenance.Target{{Neighbor: "192.0.2.9"}, {Instance: "red", Neighbor: "192.0.2.2"}}; !slices.Equal(got, want) {
+		t.Errorf("own policies: %v", got)
+	}
+	split := func(s string) (imports, exports string) {
+		imports, exports, _ = strings.Cut(s, "\n\t\texport ")
+		return imports, exports
+	}
+	in, out := split(last)
+	usual, _ := split(protocol(quiet, "bgp_192_0_2_8"))
+	if _, drained := split(protocol(alone, "bgp_192_0_2_8")); in != usual || out != drained || !strings.Contains(out, "drain_") {
+		t.Errorf("at the end of maintenance:\n%s", last)
 	}
 	for _, tt := range []struct {
 		name    string

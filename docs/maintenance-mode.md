@@ -39,6 +39,12 @@ request maintenance shutdown
 request maintenance stop
 ```
 
+`request maintenance stop` first restores the preference of received routes and waits until the
+neighbors have sent them again. Only then does the router tell them that they can use it. Otherwise,
+it could send their packets back to them. This takes a few seconds, or up to a minute with large
+tables. A neighbor that sends nothing for 5 seconds is not waited for. Meanwhile, `show maintenance`
+shows `returning to service`.
+
 `text` is sent to the neighbors when their sessions are closed, if their software supports it (RFC
 9003). It is limited to 128 characters. With `minutes`, maintenance ends automatically after this
 time. Run `start` again to change the text or the time.
@@ -144,8 +150,9 @@ Router, returning to service
   Routes:     1,204,331, before 1,310,022
 ```
 
-* `request maintenance stop` cancels the restart while traffic is being moved, and returns to
-  service immediately after the restart. It is refused while the machine is shutting down.
+* `request maintenance stop` cancels the restart while traffic is being moved. After the restart, it
+  returns to service without waiting for missing routes. It is refused while the machine is shutting
+  down.
 * If the machine restarts for another reason in the meantime, such as a power failure, it returns
   to service in the same way and does not restart again.
 * If the restart fails, or the machine still runs after two minutes, it returns to service.

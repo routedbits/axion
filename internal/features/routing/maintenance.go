@@ -202,6 +202,20 @@ func (x scope) list(c *config.Node) maintenance.Scope {
 	return out
 }
 
+// MaintenanceImports returns the neighbors with their own policies for what is received.
+func MaintenanceImports(c *config.Node) (out []maintenance.Target) {
+	for _, i := range instances(c) {
+		for _, g := range i.Node.Get("protocols", "bgp").Entries("group") {
+			for _, n := range members(g) {
+				if s := (session{i, g, n}); len(s.maintenance("import")) > 0 {
+					out = append(out, s.target())
+				}
+			}
+		}
+	}
+	return out
+}
+
 // scopes returns those of the work on interfaces, by its place.
 func scopes(c *config.Node, work []maintenance.Work) map[int]scope {
 	out := map[int]scope{}
@@ -229,8 +243,11 @@ type maintained struct {
 	keep             bool // what is received
 }
 
-func (c *compiler) maintained(s session) (m maintained) {
+func (c *compiler) maintained(s session, dir string) (m maintained) {
 	for n, w := range c.work {
+		if w.Ending && dir == "import" {
+			continue
+		}
 		x, over := c.scopes[n]
 		switch {
 		case w.Target == maintenance.Target{}:
@@ -279,7 +296,7 @@ function axion_drain()
 // drain returns what is done with accepted routes while traffic is moved away. own are the calls
 // of the policies for it.
 func (c *compiler) drain(s session, dir, own string) string {
-	m := c.maintained(s)
+	m := c.maintained(s, dir)
 	const avoid, tell = "bgp_local_pref = 0; ", "bgp_community.add((65535,0)); "
 	switch {
 	case dir == "import" && (!m.router && !m.neighbor || m.keep):
