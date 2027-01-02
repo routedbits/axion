@@ -398,9 +398,10 @@ protocols { bgp { group links {
 		if err := os.WriteFile(conf, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		n := start(t, fmt.Sprintf("ll%d", i), first, fmt.Sprintf("10.98.11.1%d", i), "-v", conf+":/config/startup.conf:ro", image)
-		docker(t, "network", "connect", "--driver-opt", "com.docker.network.endpoint.ifname=eth1", second, n)
-		names = append(names, n)
+		// Both from the start: Docker announces its IPv6 address on a link that is plugged in
+		// later, and fails if the router has already replaced it.
+		names = append(names, start(t, fmt.Sprintf("ll%d", i), first, fmt.Sprintf("10.98.11.1%d", i),
+			"--network", "name="+second+",driver-opt=com.docker.network.endpoint.ifname=eth1", "-v", conf+":/config/startup.conf:ro", image))
 	}
 	eventually(t, names[0], "show bgp neighbor fe80::2%eth0", "Established")
 	eventually(t, names[0], "show bgp neighbor fe80::2%eth1", "Established")

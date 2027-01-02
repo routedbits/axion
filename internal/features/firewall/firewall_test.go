@@ -655,19 +655,25 @@ routing-instances { carry { interface [ eth81 gre2 ]; } }`)))
 		var err error
 		return errors.Join(c.Control(func(fd uintptr) { err = unix.BindToDevice(int(fd), "vrf-away") }), err)
 	}}
-	for _, to := range []string{"10.85.1.1:9", "10.85.2.1:9"} {
-		c, err := d.Dial("udp", to)
+	var to []net.Conn
+	for _, address := range []string{"10.85.1.1:9", "10.85.2.1:9"} {
+		c, err := d.Dial("udp", address)
 		check(err)
-		for range 3 {
-			_, _ = c.Write([]byte("x"))
-			time.Sleep(20 * time.Millisecond)
-		}
-		check(c.Close())
+		defer func() { _ = c.Close() }()
+		to = append(to, c)
 	}
-	for name, want := range map[string]bool{"gre1": false, "gre2": true} {
-		if n := received(name) - before[name]; n > 0 != want {
-			t.Errorf("%s has received %d packets", name, n)
+	// Both go over the same cable. If the kernel has to ask for the address at its other end
+	// again, they wait for a second. Once those for gre2 are there, so are those for gre1.
+	for end := time.Now().Add(30 * time.Second); received("gre2")-before["gre2"] < 3; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("gre2 has received %d packets", received("gre2")-before["gre2"])
 		}
+		for _, c := range to {
+			_, _ = c.Write([]byte("x"))
+		}
+	}
+	if n := received("gre1") - before["gre1"]; n > 0 {
+		t.Errorf("gre1 has received %d packets", n)
 	}
 }
 

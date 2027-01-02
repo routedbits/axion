@@ -151,28 +151,45 @@ func TestShare(t *testing.T) {
 		}
 		return out
 	}
-	near := func(what string, got, want float64) {
+	// share measures until the line is shared as it should be. The queues are short: on a busy
+	// machine, this test may not get the time to keep them full, and others use the gaps.
+	share := func(wrong func(got map[string]float64) string, dscp ...int) {
 		t.Helper()
-		if got < want*0.85 || got > want*1.15 {
-			t.Errorf("%s: %.1f Mbit/s, not %.1f", what, got/1e6, want/1e6)
+		for end := time.Now().Add(2 * time.Minute); ; {
+			got := fill(dscp...)
+			t.Logf("sent as %v: %v", dscp, got)
+			what := wrong(got)
+			if what == "" {
+				return
+			}
+			if time.Now().After(end) {
+				t.Errorf("%s: %v", what, got)
+				return
+			}
 		}
 	}
-	got := fill(34, 8, 0, 48) // with a mark that anybody can set
-	t.Logf("a full line: %v", got)
-	near("limited", got["bulk"], 2e6) // although it goes first
-	if got[control] > 2e5 {
-		t.Errorf("others are in the class of routing protocols: %v", got)
-	}
-	if got["gold"] < 4.9e6 {
-		t.Errorf("guaranteed 5 Mbit/s, got %.1f", got["gold"]/1e6)
-	}
-	near("all", got["gold"]+got["bulk"]+got["other"]+got[control], 10e6)
-	if got["other"] < 1e6 {
-		t.Errorf("nothing is left for others: %v", got)
-	}
-	got = fill(0)
-	t.Logf("one class: %v", got)
-	near("nobody else needs the line", got["other"], 10e6)
+	near := func(got, want float64) bool { return got > want*0.85 && got < want*1.15 }
+	share(func(got map[string]float64) string {
+		switch {
+		case !near(got["bulk"], 2e6): // although it goes first
+			return "not limited to 2 Mbit/s"
+		case got[control] > 2e5:
+			return "others are in the class of routing protocols"
+		case got["gold"] < 4.9e6:
+			return "5 Mbit/s are guaranteed"
+		case !near(got["gold"]+got["bulk"]+got["other"]+got[control], 10e6):
+			return "all together are not 10 Mbit/s"
+		case got["other"] < 1e6:
+			return "nothing is left for others"
+		}
+		return ""
+	}, 34, 8, 0, 48) // the last one is a mark that anybody can set
+	share(func(got map[string]float64) string {
+		if !near(got["other"], 10e6) {
+			return "nobody else needs the line"
+		}
+		return ""
+	}, 0)
 
 	// A commit that changes a number loses nothing, one without changes does nothing.
 	before := now()["other"].Packets

@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vishvananda/netlink"
 
@@ -22,18 +23,10 @@ func TestClearNeighbors(t *testing.T) {
 	if err := netlink.LinkAdd(&netlink.Vlan{LinkAttrs: netlink.LinkAttrs{Name: "clear0.5", ParentIndex: veth.Attrs().Index}, VlanId: 5}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"clear0", "clear1", "clear0.5"} {
-		l, err := netlink.LinkByName(name)
-		if err != nil {
+	names := []string{"clear0", "clear1", "clear0.5"}
+	for _, name := range names {
+		if err := (Kernel{}).SetUp(name, true); err != nil {
 			t.Fatal(err)
-		}
-		if err := netlink.LinkSetUp(l); err != nil {
-			t.Fatal(err)
-		}
-		for address, state := range map[string]int{"192.0.2.1": netlink.NUD_STALE, "192.0.2.2": netlink.NUD_STALE, "2001:db8::1": netlink.NUD_STALE, "fe80::1": netlink.NUD_STALE, "192.0.2.9": netlink.NUD_PERMANENT} {
-			if err := netlink.NeighSet(&netlink.Neigh{LinkIndex: l.Attrs().Index, IP: net.ParseIP(address), HardwareAddr: net.HardwareAddr{2, 0, 0, 0, 0, 1}, State: state}); err != nil {
-				t.Fatal(err)
-			}
 		}
 	}
 	var k Kernel
@@ -51,6 +44,36 @@ func TestClearNeighbors(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
+	until := func(what string, f func() bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !f(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("not in time: %s, neighbors %s", what, left())
+			}
+		}
+	}
+	// The kernel notices later that a cable is connected at both ends, and forgets neighbors
+	// on one that is not.
+	for _, name := range names {
+		until(name+" is up", func() bool {
+			l, err := netlink.LinkByName(name)
+			return err == nil && l.Attrs().OperState == netlink.OperUp
+		})
+	}
+	until("all neighbors are known", func() bool {
+		for _, name := range names {
+			l, err := netlink.LinkByName(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for address, state := range map[string]int{"192.0.2.1": netlink.NUD_STALE, "192.0.2.2": netlink.NUD_STALE, "2001:db8::1": netlink.NUD_STALE, "fe80::1": netlink.NUD_STALE, "192.0.2.9": netlink.NUD_PERMANENT} {
+				if err := netlink.NeighSet(&netlink.Neigh{LinkIndex: l.Attrs().Index, IP: net.ParseIP(address), HardwareAddr: net.HardwareAddr{2, 0, 0, 0, 0, 1}, State: state}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return len(strings.Fields(left())) == 15
+	})
 	address := netip.MustParseAddr
 	for _, step := range []struct {
 		q    NeighborQuery

@@ -188,21 +188,37 @@ func TestWhoMayLogIn(t *testing.T) {
 	password := func(p string) func(*ssh.ClientConfig) {
 		return func(c *ssh.ClientConfig) { c.Auth = []ssh.AuthMethod{ssh.Password(p)} }
 	}
-	if _, err := r.dial(password("long enough")); err == nil {
-		t.Error("passwords must be refused by default")
+	// The server notes how a login went only after the client knows.
+	noted := func(what string, f func([]auth.Source) bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(time.Millisecond) {
+			l, _ := r.Auth.Sources()
+			if f(l) {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s is not noted: %+v", what, l)
+			}
+		}
 	}
+	failures := 0
+	refused := func(what string, change func(*ssh.ClientConfig)) {
+		t.Helper()
+		if _, err := r.dial(change); err == nil {
+			t.Fatalf("accepted: %s", what)
+		}
+		failures++
+		noted(what, func(l []auth.Source) bool { return len(l) == 1 && l[0].Failures == failures })
+	}
+	refused("a password, by default", password("long enough"))
 	r.Configure(system.SSHOptions{Passwords: true})
 	r.must(password("long enough"))
-	if _, err := r.dial(password("wrong password")); err == nil {
-		t.Error("wrong password accepted")
-	}
-	if _, err := r.dial(func(c *ssh.ClientConfig) { c.User = "al" }); err == nil {
-		t.Error("a key must not work for another user")
-	}
-	for range 6 { // the default
-		if _, err := r.dial(func(c *ssh.ClientConfig) { c.Auth = []ssh.AuthMethod{ssh.PublicKeys(signer(t))} }); err == nil {
-			t.Fatal("unknown key accepted")
-		}
+	noted("a login", func(l []auth.Source) bool { return len(l) == 0 })
+	failures = 0
+	refused("a wrong password", password("wrong password"))
+	refused("a key for another user", func(c *ssh.ClientConfig) { c.User = "al" })
+	for failures < 6 { // the default
+		refused("an unknown key", func(c *ssh.ClientConfig) { c.Auth = []ssh.AuthMethod{ssh.PublicKeys(signer(t))} })
 	}
 	if _, err := r.dial(nil); err == nil {
 		t.Error("a source that guesses must be locked out for a while")

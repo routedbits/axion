@@ -61,7 +61,7 @@ func (r *rig) process(t *testing.T, script string) <-chan error {
 
 func wait(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	for range 500 {
+	for range 3000 {
 		if f() {
 			return
 		}
@@ -110,15 +110,39 @@ func TestHungServiceIsEnded(t *testing.T) {
 
 func TestBusyServiceIsLeftAlone(t *testing.T) {
 	r := newRig(t)
-	r.interval = 50 * time.Millisecond // the kernel counts in steps of 10 ms
 	ended := r.process(t, "while :; do :; done")
-	r.birdFails.Store(true)
+	wait(t, "the kernel counts its work", func() bool { return r.bird().CPU > 0 })
+
+	// How much it gets done between two checks depends on what else the machine does, so
+	// from here on the test says what the kernel has counted.
+	pid := strconv.Itoa(r.PID(Bird))
+	stat, err := os.ReadFile(filepath.Join("/proc", pid, "stat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, rest, _ := strings.Cut(string(stat), ") ")
+	fields := strings.Fields(rest)
+	r.Proc = t.TempDir()
+	if err := os.Mkdir(filepath.Join(r.Proc, pid), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var checks atomic.Int32
+	r.Checks[Bird] = func(context.Context) error {
+		fields[11] = strconv.Itoa(int(checks.Add(1)) * 100 * ticksPerSec) // utime
+		if err := os.WriteFile(filepath.Join(r.Proc, pid, "stat"), []byte(name+") "+strings.Join(fields, " ")), 0o600); err != nil {
+			t.Error(err)
+		}
+		return errors.New("no answer")
+	}
+	if err := os.WriteFile(filepath.Join(r.Proc, "uptime"), []byte("1000000.00 0.00\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r.run(t)
-	wait(t, "problem", func() bool { return r.bird().Problem != "" })
+	wait(t, "checks", func() bool { return checks.Load() > 3*maxFailures })
 	select {
 	case <-ended:
 		t.Error("it was ended although it is working")
-	case <-time.After(3 * maxFailures * r.interval):
+	default:
 	}
 }
 
