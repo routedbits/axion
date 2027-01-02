@@ -117,3 +117,8 @@ update: ## move all locked versions to the newest ones; test and commit the resu
 	$(TOOL) sh -c 'go get $$(go list -m -f "{{if not (or .Indirect .Main)}}{{.Path}}@latest{{end}}" all) && go mod tidy'
 	$(TOOL) go run ./cmd/axtool lock $(ALPINE)
 	git --no-pager diff --stat
+
+.PHONY: update-packages
+update-packages: ## move only what Dependabot does not know: Alpine packages, and the images in the Makefile
+	build/update.sh Makefile
+	$(TOOL) go run ./cmd/axtool lock $(ALPINE)

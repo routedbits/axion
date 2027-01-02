@@ -1,4 +1,5 @@
-# Alpine packages are not known to Dependabot: see "make audit" and "make update".
+# Alpine packages and the images in the Makefile are not known to Dependabot: the
+# workflow "Weekly update" moves those, and nothing that is listed here.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -10,6 +11,11 @@ updates:
     schedule: { interval: weekly }
     commit-message: { prefix: build }
   - package-ecosystem: docker
-    directories: [/build/image, /build/test, /build/e2e, /build/container]
+    directories: [/build/image, /build/test, /build/e2e, /build/container, /build/bird, /build/site]
     schedule: { interval: weekly }
+    # One pull request for an image, wherever it is used.
+    groups:
+      images:
+        group-by: dependency-name
+        patterns: ["*"]
     commit-message: { prefix: build }

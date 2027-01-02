@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By the weekly update, for the commit that it proposes.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -20,6 +26,7 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
+          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -41,6 +48,7 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
+          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -75,6 +83,7 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
+          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -86,6 +95,7 @@ jobs:
         if: ${{ steps.changes.outputs.need != 'docs' }}
         with:
           go-version-file: go.mod
+          cache: ${{ !inputs.ref }} # nothing that is only proposed fills the cache of main
       - name: Load kernel modules
         if: ${{ steps.changes.outputs.need != 'docs' }}
         run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
@@ -101,6 +111,7 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
+          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -112,6 +123,7 @@ jobs:
         if: ${{ steps.changes.outputs.need != 'docs' }}
         with:
           go-version-file: go.mod
+          cache: ${{ !inputs.ref }} # nothing that is only proposed fills the cache of main
       - name: Load kernel modules
         if: ${{ steps.changes.outputs.need != 'docs' }}
         run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
@@ -131,6 +143,7 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
+          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
