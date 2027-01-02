@@ -134,7 +134,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/firewall/rules` | super-user | nftables ruleset, text |
 | `GET /v1/logs` | read-only | `source`, `level`, `since`, `match`, `last`, `follow` |
 | `GET /v1/metrics` | read-only | Prometheus text format |
-| `POST /v1/probe` | operator | ping, traceroute, mtr; a line of JSON per event |
+| `POST /v1/probe` | operator | ping, traceroute, mtr; a line of JSON per event. With `hops`, the `size` is at least 2 |
 | `GET /v1/speed-test` | read-only | The server against which others measure, and the last tests |
 | `POST /v1/speed-test` | operator | Measures the throughput to an iperf3 server, `target`; a line of JSON for each second and a summary at the end. Options as on the command line; `bitrate` is a number of bits per second |
 | `GET /v1/capture` | operator | `interface`, `filter`, `count`, `format=pcap` |

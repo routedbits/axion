@@ -21,21 +21,22 @@ func Frame(to net.HardwareAddr, source, destination netip.AddrPort, payload []by
 	addresses := append(source.Addr().AsSlice(), destination.Addr().AsSlice()...)
 	ip = append(ip, addresses...)
 	if source.Addr().Is4() {
-		binary.BigEndian.PutUint16(ip[10:], checksum(ip))
+		binary.BigEndian.PutUint16(ip[10:], Checksum(ip))
 	}
 	udp := binary.BigEndian.AppendUint16(nil, source.Port())
 	udp = binary.BigEndian.AppendUint16(udp, destination.Port())
 	udp = append(binary.BigEndian.AppendUint16(udp, size), 0, 0)
 	udp = append(udp, payload...)
 	pseudo := binary.BigEndian.AppendUint16(addresses, 17)
-	binary.BigEndian.PutUint16(udp[6:], checksum(append(binary.BigEndian.AppendUint16(pseudo, size), udp...)))
+	binary.BigEndian.PutUint16(udp[6:], Checksum(append(binary.BigEndian.AppendUint16(pseudo, size), udp...)))
 
 	frame := append([]byte{}, to...)
 	frame = append(frame, 2, 0, 0, 0, 0, 1) // a sender that does not exist
 	return append(append(binary.BigEndian.AppendUint16(frame, kind), ip...), udp...)
 }
 
-func checksum(b []byte) uint16 {
+// Checksum is that of IP, ICMP, TCP and UDP.
+func Checksum(b []byte) uint16 {
 	var sum uint32
 	for i, x := range b {
 		if i%2 == 0 {

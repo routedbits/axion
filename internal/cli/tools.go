@@ -48,7 +48,11 @@ func probeRequest(o options, args []string, name string, count, hops int) (api.P
 	var errs [3]error
 	r.Count, errs[0] = number(v, "count", count, 1, 1000000)
 	r.Hops, errs[1] = number(v, "hops", hops, 1, probe.MaxHops)
-	r.Size, errs[2] = number(v, "size", 56, 0, probe.MaxSize)
+	smallest := 0
+	if hops > 0 {
+		smallest = probe.MinTraceSize
+	}
+	r.Size, errs[2] = number(v, "size", 56, smallest, probe.MaxSize)
 	if s := v["interval"]; s != "" {
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil || f < 0.1 || f > 60 {

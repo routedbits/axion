@@ -22,16 +22,19 @@ type Options struct {
 	Count    int // rounds, zero for no limit
 	Interval time.Duration
 	Timeout  time.Duration
-	Size     int  // of the payload in bytes
-	DF       bool // do not fragment
+	// Size is that of the payload in bytes. With Hops it is at least MinTraceSize.
+	Size int
+	DF   bool // do not fragment
 }
 
 // Limits of the options.
 const (
-	MaxHops     = 64
-	MaxSize     = 9000 - 28
-	MinInterval = 100 * time.Millisecond
-	probeGap    = 10 * time.Millisecond // between the hops of a round
+	MaxHops = 64
+	MaxSize = 9000 - 28
+	// MinTraceSize is the payload that keeps all probes on the same path.
+	MinTraceSize = 2
+	MinInterval  = 100 * time.Millisecond
+	probeGap     = 10 * time.Millisecond // between the hops of a round
 )
 
 // Validate checks the options and fills in defaults.
@@ -41,6 +44,9 @@ func (o *Options) Validate() error {
 	}
 	if o.Timeout == 0 {
 		o.Timeout = 2 * time.Second
+	}
+	if o.Hops > 0 && o.Size >= 0 {
+		o.Size = max(o.Size, MinTraceSize)
 	}
 	switch {
 	case !o.Target.IsValid() || o.Target.IsUnspecified() || o.Target.IsMulticast():
