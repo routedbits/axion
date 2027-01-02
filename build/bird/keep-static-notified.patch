@@ -1,0 +1,40 @@
+Static: go on following neighbors after a reconfiguration
+
+static_reconfigure_rte() adds the new route to the list of its neighbor, and
+then resets the old one. That emptied the list, which both share. From then
+on, these routes did not notice a link or an address that came or went:
+backups did not take over, and a route that waited for its interface never
+became active.
+
+static_reconfigure() has emptied the lists before. Only static_shutdown() needs
+it from static_reset_rte(), as notifications may still be on their way.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/proto/static/static.c
++++ b/proto/static/static.c
+@@ -352,7 +352,6 @@
+   {
+     if (r2->neigh)
+     {
+-      r2->neigh->data = NULL;
+       neigh_unlink(r2->neigh);
+       r2->neigh = NULL;
+     }
+@@ -594,7 +593,13 @@
+ {
+   struct static_proto *p = (void *) P;
+   struct static_config *cf = (void *) P->cf;
+-  struct static_route *r;
++  struct static_route *r, *r2;
++
++  /* Reset route lists in neighbor entries */
++  WALK_LIST(r, cf->routes)
++    for (r2 = r; r2; r2 = r2->mp_next)
++      if (r2->neigh)
++	r2->neigh->data = NULL;
+ 
+   /* Just reset the flag, the routes will be flushed by the nest */
+   WALK_LIST(r, cf->routes)
