@@ -252,6 +252,8 @@ func (p *parts) buildMachine(exit func()) {
 	}
 	p.maintenance = &maintenance.Manager{
 		File:    filepath.Join(configDir, "maintenance.json"),
+		Proc:    "/proc",
+		Reboot:  p.machine.Reboot,
 		Log:     p.logOf("maintenance"),
 		Routing: p.router,
 		Links:   p.links.Links,

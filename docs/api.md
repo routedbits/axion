@@ -156,6 +156,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/maintenance` | read-only | What is out of service, and for each session its state, active routes and traffic |
 | `POST /v1/maintenance/start` | operator | `{"neighbor": "192.0.2.1", "instance": "blue", "text": "new cable", "minutes": 60}`, or `{}` for the router: move traffic away. Again for another text and end |
 | `POST /v1/maintenance/shutdown` | operator | The same `neighbor` and `instance`: close the sessions |
+| `POST /v1/maintenance/restart` | operator | `{"text": "new kernel", "minutes": 10}`, or `{}`: move traffic away, restart, and return to service with the routes. `minutes` is the longest time for each wait. `GET /v1/maintenance` has nothing of it once it is over |
 | `POST /v1/maintenance/stop` | operator | The same `neighbor` and `instance`: return to service |
 | `GET /v1/users` | read-only | Who is logged in, from where, since when and last active when, with an ID for each login |
 | `POST /v1/users/logout` | super-user | End a login of somebody else: `{"id": 3}`, or all of a user but the own one: `{"user": "kim"}`. Returns how many |

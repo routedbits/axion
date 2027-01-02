@@ -544,6 +544,50 @@ Good to know:
   `minutes`, the router comes back by itself. After a reboot with a wrong clock, that takes at
   most as long again. A clock that is ahead ends it early.
 
+### Restart without loss
+
+`drain` does all of it for a restart, also after an [upgrade](#upgrade):
+
+```
+request system reboot drain text "new kernel"
+show maintenance
+```
+
+1. Traffic is moved away as with `request maintenance start`.
+2. Once it is gone, the sessions are closed and the machine restarts. It is gone when no
+   interface had more than 1 Mbit/s in any direction for 30 seconds.
+3. After the start the sessions come up, but the other routers still prefer other ways.
+4. Once the routes are there, the router returns to service. They are there when all
+   sessions from before had at least 90 % of their routes for 30 seconds.
+
+It waits for the traffic for up to 10 minutes, and as long for the routes, counted from
+the start of the router. `minutes` sets another time. When that is over, it goes on
+anyway: with traffic that has no other way, or without the routes that are missing. The
+log says which of the two it was, each time.
+
+`show maintenance` shows the rate of the busiest interface before the restart. After it,
+there is how the first wait has ended, and how many sessions and routes are back:
+
+```
+Router, returning to service
+  Since:      2027-01-02 09:14:31, 2m10s
+  Until:      2027-01-02 09:26:02
+  Text:       new kernel
+  Restarted:  after the traffic was gone
+  Sessions:   3, before 4
+  Routes:     1,204,331, before 1,310,022
+```
+
+`request maintenance stop` cancels the restart while the traffic is moved away, and returns to
+service at once after it. While the machine is going down, it is refused.
+
+If the machine restarts for another reason meanwhile, such as a power failure, it returns to
+service in the same way and does not restart again. If it cannot restart, or still runs
+after two minutes, it returns to service as well.
+
+Traffic that reaches the router over static routes or a [shared address](vrrp.md) is not
+moved before the restart. It counts for the 1 Mbit/s.
+
 ## Upgrade
 
 The configuration stays, and the previous version remains on the disk. Routing stops
@@ -568,6 +612,8 @@ admin@edge1> request system software add https://example.net/axion-1.5.0.img
 ```
 admin@edge1> request system reboot
 ```
+
+With `drain`, [traffic is moved away first](#restart-without-loss).
 
 The boot menu on the console shows the version in each slot and which one starts:
 

@@ -102,6 +102,24 @@ policy-options {
 	via(2)
 	lost("returned to service")
 
+	// All of it with one command.
+	n.request("b", "system reboot drain minutes 5 text kernel")
+	n.shows("b", "show maintenance", "Router, draining before a restart", "kernel", "Busiest")
+	via(3)
+	n.established("a", 4)
+	n.until("b restarts", func() (bool, string) {
+		return docker(t, "inspect", "-f", "{{.State.Running}}", prefix+"b") == "false", "still running"
+	})
+	lost("drained before the restart")
+	docker(t, "start", prefix+"b")
+	n.shows("b", "show maintenance", "Router, returning to service", "after the traffic was gone", "4, before 4")
+	t.Log(n.run("b", "show maintenance"))
+	n.established("a", 4)
+	via(3) // not yet
+	n.shows("b", "show maintenance", "None")
+	via(2)
+	lost("returned by itself")
+
 	// Now only the link between b and d. The community goes on to a.
 	for _, neighbor := range []string{"10.91.24.2", "2001:db8:24::2"} {
 		n.request("d", "maintenance start neighbor "+neighbor+options)

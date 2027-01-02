@@ -65,6 +65,8 @@ type Work struct {
 	// Kept are the neighbors that cannot send their routes again. Another preference would need
 	// a new session, so they keep the one that they have.
 	Kept []Target `json:"import_unchanged,omitempty"`
+	// Restart is set if the machine restarts once the traffic is gone, and until it is back.
+	Restart *Restart `json:"restart,omitempty"`
 }
 
 // Session is the state of one that is in maintenance.
@@ -84,6 +86,7 @@ type Session struct {
 type Status struct {
 	Work
 	Sessions []Session `json:"sessions"`
+	Progress *Progress `json:"progress,omitempty"` // of a restart
 }
 
 // Routing is the part of BIRD that is needed.
@@ -95,6 +98,7 @@ type Routing interface {
 // Manager remembers what is in maintenance.
 type Manager struct {
 	File    string // survives a reboot
+	Proc    string // /proc
 	Log     *slog.Logger
 	Routing Routing
 	Links   func() ([]netif.Link, error)
@@ -102,12 +106,16 @@ type Manager struct {
 	Find func(Target) (Target, error)
 	// Apply makes the features ask for Work.
 	Apply func(ctx context.Context) error
+	// Reboot restarts the machine after a moment.
+	Reboot func() error
 
 	now func() time.Time // for tests
 
 	change sync.Mutex // one at a time
 	mu     sync.Mutex
 	work   []Work
+	since  time.Time // when what a restart waits for became true
+	stale  bool      // File does not have work, as it could not be written
 }
 
 // Load reads what was in maintenance before. It must run before the configuration is applied.
@@ -126,7 +134,7 @@ func (m *Manager) Load() {
 		m.Log.Error("cannot read what was in maintenance", "error", err)
 		return
 	}
-	now := m.time()
+	now, changed := m.time(), false
 	for i := range work {
 		if w := &work[i]; !w.Until.IsZero() {
 			// The clock may be wrong until somebody tells the time, and NTP servers may only be
@@ -134,10 +142,15 @@ func (m *Manager) Load() {
 			left := min(w.Until.Sub(now), time.Duration(w.Minutes)*time.Minute)
 			w.Until = now.Add(left)
 		}
+		changed = m.resume(&work[i], now) || changed
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.work = work
+	m.remember(work, false)
+	if changed {
+		if err := m.store(slices.Clone(work)); err != nil {
+			m.Log.Warn("another reboot will make the maintenance longer", "error", err)
+			m.remember(work, true)
+		}
+	}
 }
 
 // Work returns what is in maintenance.
@@ -182,15 +195,12 @@ func (m *Manager) Start(ctx context.Context, t Target, text string, duration tim
 		if err != nil {
 			return err
 		}
-		w := Work{Target: t, Since: now}
-		for _, s := range l {
-			if s.Up() && !s.Resends() && s.Of(t.Instance, t.Neighbor) && !drained(work, s) {
-				w.Kept = append(w.Kept, Target{s.Instance, s.Neighbor})
-			}
-		}
-		n, work = len(work), append(work, w)
+		n, work = len(work), append(work, m.begin(work, t, l))
 	}
 	w := &work[n]
+	if w.Restart != nil {
+		return errRestart
+	}
 	w.Text, w.Until, w.Minutes = text, time.Time{}, int(duration.Minutes())
 	if duration > 0 {
 		w.Until = now.Add(duration) // also has the monotonic clock, which nobody sets
@@ -200,6 +210,17 @@ func (m *Manager) Start(ctx context.Context, t Target, text string, duration tim
 	}
 	m.Log.Info("maintenance starts", "of", t.String(), "text", text, "minutes", int(duration.Minutes()))
 	return nil
+}
+
+// begin returns new work, next to what is in maintenance already.
+func (m *Manager) begin(work []Work, t Target, sessions []*bird.Session) Work {
+	w := Work{Target: t, Since: m.time()}
+	for _, s := range sessions {
+		if s.Up() && !s.Resends() && s.Of(t.Instance, t.Neighbor) && !drained(work, s) {
+			w.Kept = append(w.Kept, Target{s.Instance, s.Neighbor})
+		}
+	}
+	return w
 }
 
 // drained tells whether a session came up during maintenance, so that its routes are drained
@@ -226,6 +247,9 @@ func (m *Manager) Shutdown(ctx context.Context, t Target) error {
 	defer unlock()
 	ctx = context.WithoutCancel(ctx)
 	work := m.Work()
+	if work[n].Restart != nil {
+		return errRestart
+	}
 	if work[n].Shutdown {
 		return nil
 	}
@@ -243,20 +267,42 @@ func (m *Manager) Shutdown(ctx context.Context, t Target) error {
 
 // Stop returns to service.
 func (m *Manager) Stop(ctx context.Context, t Target) error {
-	return m.stop(ctx, t, func(Work) bool { return true })
+	return m.stop(ctx, t, func(w Work) error {
+		if w.Restart != nil && !w.Restart.Left.IsZero() {
+			return refused{errors.New("the machine is going down already")}
+		}
+		return nil
+	})
 }
 
-// stop does so if the work is as it should be.
-func (m *Manager) stop(ctx context.Context, t Target, should func(Work) bool) error {
+// errOther means that the work is not the one that was to end.
+var errOther = refused{errors.New("the maintenance has changed")}
+
+// stop does so if nothing speaks against it. What cannot be stored ends as well: a router that
+// stays out of service would be worse than one that is so again after a reboot.
+func (m *Manager) stop(ctx context.Context, t Target, check func(Work) error) error {
 	t, n, unlock, err := m.existing(t)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if !should(m.Work()[n]) {
-		return nil
+	old := m.Work()
+	if err := check(old[n]); err != nil {
+		return err
 	}
-	if err := m.set(context.WithoutCancel(ctx), slices.Delete(m.Work(), n, n+1)); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	work := slices.Delete(slices.Clone(old), n, n+1)
+	if err := m.store(work); err != nil {
+		m.Log.Error("the maintenance ends, but may begin again after a reboot", "of", t.String(), "error", err)
+		m.remember(work, true)
+	}
+	if err := m.Apply(ctx); err != nil {
+		if again := m.store(old); again != nil {
+			m.remember(old, true)
+		}
+		if again := m.Apply(ctx); again != nil {
+			m.Log.Error("cannot undo a change of the maintenance", "error", again)
+		}
 		return err
 	}
 	m.Log.Info("maintenance is over", "of", t.String())
@@ -313,10 +359,27 @@ func (m *Manager) store(work []Work) error {
 	if err != nil {
 		return fmt.Errorf("cannot save what is in maintenance: %w", err)
 	}
+	m.remember(work, false)
+	return nil
+}
+
+// remember keeps work in memory. If it is stale, the file does not have it.
+func (m *Manager) remember(work []Work, stale bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.work = work
-	return nil
+	m.work, m.stale = work, stale
+}
+
+// storeAgain writes what could not be written before.
+func (m *Manager) storeAgain() {
+	m.change.Lock()
+	defer m.change.Unlock()
+	m.mu.Lock()
+	stale := m.stale
+	m.mu.Unlock()
+	if stale && m.store(m.Work()) == nil {
+		m.Log.Info("what is in maintenance could be saved")
+	}
 }
 
 // Run ends what has an end, until ctx does.
@@ -335,6 +398,7 @@ func (m *Manager) Run(ctx context.Context) {
 
 func (m *Manager) expire(ctx context.Context) {
 	defer supervise.Busy(ctx)()
+	m.storeAgain()
 	moved := func(t time.Time) bool { return m.wall(t).Round(0).Sub(t.Round(0)).Abs() > time.Minute }
 	if slices.ContainsFunc(m.Work(), func(w Work) bool { return moved(w.Since) || moved(w.Until) }) {
 		// The clock was set. What is stored has to be right after a reboot.
@@ -345,12 +409,22 @@ func (m *Manager) expire(ctx context.Context) {
 		m.change.Unlock()
 	}
 	over := func(w Work) bool { return !w.Until.IsZero() && !m.time().Before(w.Until) }
+	check := func(w Work) error {
+		if !over(w) {
+			return errOther
+		}
+		return nil
+	}
 	for _, w := range m.Work() {
+		if w.Restart != nil {
+			m.advance(ctx, w)
+			continue
+		}
 		if !over(w) {
 			continue
 		}
 		// Somebody may be extending it right now.
-		if err := m.stop(ctx, w.Target, over); err != nil && !errors.Is(err, ErrRequest) {
+		if err := m.stop(ctx, w.Target, check); err != nil && !errors.Is(err, ErrRequest) {
 			m.Log.Error("cannot end the maintenance, trying again", "of", w.String(), "error", err)
 		}
 	}
@@ -374,6 +448,10 @@ func (m *Manager) Status(ctx context.Context) ([]Status, error) {
 	for _, w := range work {
 		w.Since, w.Until = m.wall(w.Since).Truncate(time.Second), m.wall(w.Until).Truncate(time.Second)
 		st := Status{Work: w, Sessions: []Session{}}
+		if w.Restart != nil {
+			p := progress(w.Restart, l, links)
+			st.Progress = &p
+		}
 		for _, s := range l {
 			if !s.Of(w.Instance, w.Neighbor) || strings.Contains(s.Neighbor, "/") { // a range is no session
 				continue

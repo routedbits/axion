@@ -250,6 +250,9 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request speed-test` | `source <address>` | Address of this router to use |
 | `request speed-test` | `family <family>` | Address family for names |
 | `request speed-test` | `instance <instance>` | Routing instance, or "vrf" for short |
+| `request system reboot` | `drain` | Move traffic away first, and return to service when the routes are there again |
+| `request system reboot` | `minutes <number>` | With drain: longest time to wait, once for the traffic to go and once for the routes. Default: 10 |
+| `request system reboot` | `text <text>` | With drain: reason for the log and the neighbors |
 | `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
 | `request system software add` | `stage` | Only install the image, do not boot it at the next start |
 | `load merge <url>, load replace <url>, load set <url>` | `sha256 <checksum>` | Expected checksum of the file; required for http |
