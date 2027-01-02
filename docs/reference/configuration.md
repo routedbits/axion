@@ -123,7 +123,7 @@ Network interfaces. Explained in [Interfaces](../interfaces.md), [IP addressing]
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-receive-merge` | Disable merging of received packets (GRO, LRO) |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-transmit-segmentation` | Disable transmit segmentation offload (TSO, GSO) |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload queues <1..1024>` | Number of queues, for different processors (default: that of the driver) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload ring-size <16..65536>` | Packets per queue of the card, a power of two for some cards (default: that of the driver) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload ring-size <16..65536>` | Packets per queue of the card, a power of two for some cards (default: that of the driver; 1024 for igc with 4 GB of memory) |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6` | Address family |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 address <address/length>` | IP address and prefix length |
 | `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 dhcp` | DHCP client, for the address and with inet also routes (not wgN, greN, ipipN, dumN) |

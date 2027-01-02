@@ -48,6 +48,29 @@ NMI:          9          9   Non-maskable interrupts
 	}
 }
 
+// TestLargerRing: routers with little memory, and cards that nobody has measured, keep the default
+// of the driver.
+func TestLargerRing(t *testing.T) {
+	for _, tt := range []struct {
+		driver  string
+		up      bool
+		memory  uint64
+		rx, max uint32
+		want    uint32
+	}{
+		{"igc", false, 4 << 30, 256, 4096, 1024},
+		{"igc", true, 4 << 30, 256, 4096, 0},
+		{"igc", false, 2 << 30, 256, 4096, 0},
+		{"igc", false, 4 << 30, 2048, 4096, 0},
+		{"igc", false, 4 << 30, 256, 512, 0},
+		{"virtio_net", false, 4 << 30, 256, 1024, 0},
+	} {
+		if n := largerRing(tt.driver, tt.up, tt.memory, &rings{rx: tt.rx, maxRx: tt.max}); n != tt.want {
+			t.Errorf("%+v: %d", tt, n)
+		}
+	}
+}
+
 func TestOffloads(t *testing.T) {
 	k := requireNamespace(t)
 	old := changedFile

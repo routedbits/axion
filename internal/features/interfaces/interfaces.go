@@ -296,7 +296,7 @@ func (Feature) Schema() []*schema.Node {
 				{Name: "no-receive-merge", Help: "Disable merging of received packets (GRO, LRO)", Kind: schema.Flag},
 				{Name: "no-transmit-segmentation", Help: "Disable transmit segmentation offload (TSO, GSO)", Kind: schema.Flag},
 				{Name: "queues", Help: "Number of queues, for different processors (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(1, 1024)},
-				{Name: "ring-size", Help: "Packets per queue of the card, a power of two for some cards (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(16, 65536)},
+				{Name: "ring-size", Help: "Packets per queue of the card, a power of two for some cards (default: that of the driver; 1024 for igc with 4 GB of memory)", Kind: schema.Leaf, Type: schema.Uint(16, 65536)},
 			}},
 			family,
 			{Name: "unit", Help: "VLAN interface, named ethN.UNIT (ethN, bondN, bridgeN, l2tpN, and vxlanN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
