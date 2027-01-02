@@ -1,0 +1,23 @@
+[book]
+title = "axion"
+description = "Manual of axion, a small, immutable software router"
+language = "en"
+
+[output.html]
+site-url = "/axion/"
+git-repository-url = "https://github.com/routedbits/axion"
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme/axion.css"]
+additional-js = ["theme/axion.js"]
+no-section-label = true
+
+[output.html.fold]
+enable = true
+level = 0
+
+[output.html.print]
+enable = false
+
+[output.html.search]
+limit-results = 20

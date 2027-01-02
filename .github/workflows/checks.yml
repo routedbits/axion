@@ -51,6 +51,7 @@ jobs:
       # Containers cannot load them on their own.
       - name: Load kernel modules
         run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
+      - run: make site # the tests look at its links
       - run: make docs-test
         if: ${{ steps.changes.outputs.need == 'docs' }}
       - run: make test

@@ -100,7 +100,7 @@ func describe(b *strings.Builder, n *schema.Node, prefix string, isTop bool) {
 	if n.Type != nil {
 		values = n.Type.Hint()
 		if e, ok := n.Type.(schema.Enumerated); ok && len(e.Values()) > 0 {
-			values = strings.Join(e.Values(), " \\| ")
+			values = strings.Join(e.Values(), " | ")
 		}
 	}
 	switch n.Kind {
@@ -114,7 +114,7 @@ func describe(b *strings.Builder, n *schema.Node, prefix string, isTop bool) {
 		if n.Required {
 			must = " **!**"
 		}
-		fmt.Fprintf(b, "| `%s`%s | %s |\n", line, must, strings.ReplaceAll(n.Help, "|", `\|`))
+		fmt.Fprintf(b, "| `%s`%s | %s |\n", strings.ReplaceAll(line, "|", `\|`), must, cli.Cell(n.Help))
 	}
 	for _, c := range n.Children {
 		p := line + " "

@@ -131,18 +131,18 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | Command | Purpose | JSON |
 |---|---|---|
 | `commit` | Activate the changes |  |
-| `copy` | Copy what has a name: copy <path> to <path> |  |
+| `copy` | Copy what has a name: copy \<path> to \<path> |  |
 | `delete` | Remove a statement |  |
 | `edit` | Move to a level of the hierarchy |  |
 | `exit` | Go up a level or leave configuration mode |  |
 | `exit discard` | Leave without a question. If you have changed something, all that is not committed is discarded, also of others |  |
 | `help` | Manual of this router |  |
-| `insert` | Reorder: insert <path> before\|after <name> |  |
+| `insert` | Reorder: insert \<path> before\|after \<name> |  |
 | `load certificate` | A certificate and its private key, PEM in any order |  |
 | `load merge` | Add to the candidate, from the terminal or a URL |  |
 | `load replace` | Replace the candidate, from the terminal or a URL |  |
 | `load set` | Run set and delete commands, from the terminal or a URL |  |
-| `rename` | Give another name, also where it is used: rename <path> to <path> |  |
+| `rename` | Give another name, also where it is used: rename \<path> to \<path> |  |
 | `rollback` | Load an earlier configuration (0: the active one) |  |
 | `run` | Run a command of operational mode, such as: run show interfaces |  |
 | `set` | Add or change a statement |  |
@@ -196,7 +196,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `monitor traffic` | `count <count>` | Stop after this many packets |
 | `monitor traffic` | `filter <"expression">` | Which packets, such as "tcp port 179" |
 | `monitor traffic` | `verbose` | More details |
-| `monitor traffic` | `pcap` | For other programs: ssh <router> monitor traffic eth0 pcap | wireshark -k -i - |
+| `monitor traffic` | `pcap` | For other programs: ssh \<router> monitor traffic eth0 pcap \| wireshark -k -i - |
 | `ping` | `count <count>` | Number of probes (default: until Ctrl-C, without terminal 5) |
 | `ping` | `source <address>` | Address of this router to use |
 | `ping` | `size <bytes>` | Size of the payload |

@@ -1,0 +1,3 @@
+/* Wide tables and long statements of the reference need the room. */
+:root { --content-max-width: 900px; }
+.content table { margin-inline: 0; }

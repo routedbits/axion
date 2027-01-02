@@ -13,7 +13,7 @@ Packet filters. Explained in [Firewall](../firewall.md).
 | `input <name>` | Filter for packets addressed to this router |
 | `forward <name>` | Filter for packets passing through this router |
 | `output <name>` | Filter for packets sent by this router |
-| `clamp-mss [ <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Limit TCP segments to the MTU of the path through these interfaces, for tunnels |
+| `clamp-mss [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Limit TCP segments to the MTU of the path through these interfaces, for tunnels |
 | `control-plane` | Protection of the router itself against floods |
 | `control-plane disable` | Turn the protection off |
 | `control-plane icmp-rate <1..10000000>` | ICMP packets per second (default: 200) |
@@ -21,16 +21,16 @@ Packet filters. Explained in [Firewall](../firewall.md).
 | `control-plane dns-rate <1..10000000>` | Packets per second to the DNS servers of this router (default: 5000) |
 | `control-plane other-rate <1..10000000>` | Packets per second that belong to no known service (default: 2000) |
 | `source-check` | Drop packets whose source address the routing table says cannot be right |
-| `source-check interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface on which packets arrive, without its units |
-| `source-check interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> inet strict \| loose` | IPv4; strict: the route back leaves here, loose: there is a route |
-| `source-check interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> inet6 strict \| loose` | IPv6; strict: the route back leaves here, loose: there is a route |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface on which packets arrive, without its units |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet strict \| loose` | IPv4; strict: the route back leaves here, loose: there is a route |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet6 strict \| loose` | IPv6; strict: the route back leaves here, loose: there is a route |
 | `filter <name>` | Ordered list of terms |
 | `filter <name> default-action accept \| discard \| reject` | For packets no term decides on (default: discard) |
 | `filter <name> term <name>` | Rule |
 | `filter <name> term <name> from` | Conditions, all of which must match |
 | `filter <name> term <name> from family inet \| inet6` | Address family |
-| `filter <name> term <name> from interface [ <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Incoming interface |
-| `filter <name> term <name> from out-interface [ <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Outgoing interface |
+| `filter <name> term <name> from interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Incoming interface |
+| `filter <name> term <name> from out-interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Outgoing interface |
 | `filter <name> term <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `filter <name> term <name> from source-prefix-list [ <name> ]` | Source prefix list |
 | `filter <name> term <name> from destination-address [ <prefix/length> ]` | Destination prefix |
@@ -59,7 +59,7 @@ Translation of addresses (NAT). Explained in [NAT](../nat.md).
 | `source` | Change where packets seem to come from, on their way out |
 | `source rule <name>` | Ordered rules, the first that matches counts |
 | `source rule <name> from` | Conditions, all of which must match |
-| `source rule <name> from out-interface [ <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Outgoing interface |
+| `source rule <name> from out-interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Outgoing interface |
 | `source rule <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `source rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
 | `source rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
@@ -72,7 +72,7 @@ Translation of addresses (NAT). Explained in [NAT](../nat.md).
 | `destination` | Change where packets go to, on their way in |
 | `destination rule <name>` | Ordered rules, the first that matches counts |
 | `destination rule <name> from` | Conditions, all of which must match |
-| `destination rule <name> from interface [ <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Incoming interface |
+| `destination rule <name> from interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Incoming interface |
 | `destination rule <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `destination rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
 | `destination rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
@@ -89,90 +89,90 @@ Network interfaces. Explained in [Interfaces](../interfaces.md), [Addresses](../
 
 | Statement | Meaning |
 |---|---|
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN>` | Network interfaces |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> description <text>` | Free text |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> disable` | Keep the interface down |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN, bondN, bridgeN, l2tpN and vxlanN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> duplex full \| half` | Duplex mode for a fixed speed |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> offload` | What the network card does for the processors, if its defaults do not fit (ethN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> offload no-receive-checksum` | Check the checksums of received packets with the processor |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> offload no-transmit-checksum` | Calculate the checksums of sent packets with the processor |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> offload no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> offload no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> offload queues <1..1024>` | Number of queues, which different processors serve (default: that of the driver) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> offload ring-size <16..65536>` | Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> family inet \| inet6` | Protocol family |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> family inet \| inet6 address <address/length>` | Interface address |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999>` | Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN, bondN, bridgeN, l2tpN and vxlanN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> description <text>` | Free text |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> disable` | Keep the interface down |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-id <1..4094>` | VLAN ID, for one tag |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-tags` | Two tags (QinQ), or one with another TPID |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-tags outer <[0x88a8.]1..4094>` **!** | VLAN ID of the first tag; carriers often want TPID 0x88a8 (802.1ad) in front of it |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> vlan-tags inner <1..4094>` | VLAN ID of the second tag |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6` | Protocol family |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6 address <address/length>` | Interface address |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> unit <0..9999> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bundle` | Several cards that work as one (bondN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bundle member [ <ethN> ]` | Card in this bundle. It has no addresses or units of its own |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bundle no-lacp` | Use all members with a link, without asking the other side |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bundle lacp-rate fast \| slow` | How often the other side sends: every second (fast) or every 30 (slow). Default: slow |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bundle lacp-passive` | Wait until the other side starts to speak LACP |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bundle minimum-members <1..16>` | The bundle is down if fewer members work, with LACP only. Default: 1 |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bridge` | Interfaces that are connected on layer 2, like the ports of a switch (bridgeN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bridge member <ethN|bondN|l2tpN|vxlanN[.UNIT]>` | Interface in this bridge. It has no addresses or units of its own |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bridge member <ethN|bondN|l2tpN|vxlanN[.UNIT]> mac-limit <1..65536>` | Most hosts behind this member. Packets of further ones are dropped. Default: no limit of its own |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bridge mac-limit <1..1048576>` | Most hosts that are remembered. Packets to further ones go to all members. Default: 8192 |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bridge flood-rate <1..10000000>` | Broadcast and multicast packets per second that each member may send. Default: 1000 |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> bridge between-tunnels` | Also pass packets from one l2tpN or vxlanN to another, for the center of a star |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard` | WireGuard tunnel (wgN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard private-key <base64-key>` **!** | Private key of this router |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard listen-port <1..65535>` | UDP port |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard peer <name>` | Remote end |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard peer <name> public-key <base64-key>` **!** | Public key of the peer |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard peer <name> preshared-key <base64-key>` | Additional symmetric key |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard peer <name> endpoint <address:port>` | Where to reach the peer |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> wireguard local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source addresses from this interface, such as dum0 |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> tunnel` | Ends of the tunnel (greN and ipipN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> tunnel remote-address <address>` **!** | Address of the other end |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> tunnel key <1..4294967295>` | Number that tells tunnels between the same addresses apart (greN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> tunnel routing-instance <instance>` | Routing instance of the packets that carry the tunnel (default: default) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> tunnel local-address [ <address> ]` | Source address of the packets that carry the tunnel, one per address family |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> tunnel local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source addresses from this interface, such as dum0 |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp` | L2TPv3 session that carries ethernet frames (l2tpN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp encapsulation ip \| udp` **!** | What carries the tunnel: ip (protocol 115) or udp |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp remote-address <address>` **!** | Address of the other end |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp local-port <1..65535>` | UDP port of this router (default: 1701) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp remote-port <1..65535>` | UDP port of the other end (default: 1701) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp tunnel-id <1..4294967295>` **!** | Number of the tunnel at this end; interfaces with the same one share the tunnel |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp remote-tunnel-id <1..4294967295>` **!** | Number of the tunnel at the other end |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp session-id <1..4294967295>` **!** | Number of the session at this end, in packets that arrive |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp remote-session-id <1..4294967295>` **!** | Number of the session at the other end, in packets that are sent |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp cookie <8 or 16 hex digits>` | Packets that arrive must have this |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp remote-cookie <8 or 16 hex digits>` | Sent packets have this, it is the cookie of the other end |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp l2-specific-sublayer` | Put 4 more bytes in front of each frame, which some other ends expect |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp routing-instance <instance>` | Routing instance of the packets that carry the tunnel (default: default) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp local-address [ <address> ]` | Source address of the packets that carry the tunnel, one per address family |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> l2tp local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source addresses from this interface, such as dum0 |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan` | Ethernet network of several routers (vxlanN only) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan vni <1..16777215>` **!** | Number of the network, the same at all ends |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan remote-address [ <address> ]` **!** | Addresses of the other ends |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan port <1..65535>` | UDP port, the same at all ends (default: 4789) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan routing-instance <instance>` | Routing instance of the packets that carry the network (default: default) |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan local-address [ <address> ]` | Source address of the packets that carry the network, one per address family |
-| `interfaces <ethN|bondN|bridgeN|l2tpN|vxlanN|dumN|wgN|greN|ipipN> vxlan local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source addresses from this interface, such as dum0 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN>` | Network interfaces |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> description <text>` | Free text |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> disable` | Keep the interface down |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN, bondN, bridgeN, l2tpN and vxlanN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> duplex full \| half` | Duplex mode for a fixed speed |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload` | What the network card does for the processors, if its defaults do not fit (ethN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-receive-checksum` | Check the checksums of received packets with the processor |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-transmit-checksum` | Calculate the checksums of sent packets with the processor |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload queues <1..1024>` | Number of queues, which different processors serve (default: that of the driver) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload ring-size <16..65536>` | Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6` | Protocol family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 address <address/length>` | Interface address |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999>` | Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN, bondN, bridgeN, l2tpN and vxlanN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> description <text>` | Free text |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> disable` | Keep the interface down |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-id <1..4094>` | VLAN ID, for one tag |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags` | Two tags (QinQ), or one with another TPID |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags outer <[0x88a8.]1..4094>` **!** | VLAN ID of the first tag; carriers often want TPID 0x88a8 (802.1ad) in front of it |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags inner <1..4094>` | VLAN ID of the second tag |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6` | Protocol family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 address <address/length>` | Interface address |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle` | Several cards that work as one (bondN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle member [ <ethN> ]` | Card in this bundle. It has no addresses or units of its own |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle no-lacp` | Use all members with a link, without asking the other side |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-rate fast \| slow` | How often the other side sends: every second (fast) or every 30 (slow). Default: slow |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-passive` | Wait until the other side starts to speak LACP |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle minimum-members <1..16>` | The bundle is down if fewer members work, with LACP only. Default: 1 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge` | Interfaces that are connected on layer 2, like the ports of a switch (bridgeN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]>` | Interface in this bridge. It has no addresses or units of its own |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]> mac-limit <1..65536>` | Most hosts behind this member. Packets of further ones are dropped. Default: no limit of its own |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge mac-limit <1..1048576>` | Most hosts that are remembered. Packets to further ones go to all members. Default: 8192 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge flood-rate <1..10000000>` | Broadcast and multicast packets per second that each member may send. Default: 1000 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge between-tunnels` | Also pass packets from one l2tpN or vxlanN to another, for the center of a star |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard` | WireGuard tunnel (wgN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard private-key <base64-key>` **!** | Private key of this router |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard listen-port <1..65535>` | UDP port |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name>` | Remote end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> public-key <base64-key>` **!** | Public key of the peer |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> preshared-key <base64-key>` | Additional symmetric key |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> endpoint <address:port>` | Where to reach the peer |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel` | Ends of the tunnel (greN and ipipN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel remote-address <address>` **!** | Address of the other end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel key <1..4294967295>` | Number that tells tunnels between the same addresses apart (greN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel routing-instance <instance>` | Routing instance of the packets that carry the tunnel (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel local-address [ <address> ]` | Source address of the packets that carry the tunnel, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp` | L2TPv3 session that carries ethernet frames (l2tpN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp encapsulation ip \| udp` **!** | What carries the tunnel: ip (protocol 115) or udp |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-address <address>` **!** | Address of the other end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-port <1..65535>` | UDP port of this router (default: 1701) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-port <1..65535>` | UDP port of the other end (default: 1701) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp tunnel-id <1..4294967295>` **!** | Number of the tunnel at this end; interfaces with the same one share the tunnel |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-tunnel-id <1..4294967295>` **!** | Number of the tunnel at the other end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp session-id <1..4294967295>` **!** | Number of the session at this end, in packets that arrive |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-session-id <1..4294967295>` **!** | Number of the session at the other end, in packets that are sent |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp cookie <8 or 16 hex digits>` | Packets that arrive must have this |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-cookie <8 or 16 hex digits>` | Sent packets have this, it is the cookie of the other end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp l2-specific-sublayer` | Put 4 more bytes in front of each frame, which some other ends expect |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp routing-instance <instance>` | Routing instance of the packets that carry the tunnel (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-address [ <address> ]` | Source address of the packets that carry the tunnel, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan` | Ethernet network of several routers (vxlanN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan vni <1..16777215>` **!** | Number of the network, the same at all ends |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan remote-address [ <address> ]` **!** | Addresses of the other ends |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan port <1..65535>` | UDP port, the same at all ends (default: 4789) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan routing-instance <instance>` | Routing instance of the packets that carry the network (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan local-address [ <address> ]` | Source address of the packets that carry the network, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
 
 ## class-of-service
 
@@ -180,12 +180,12 @@ Who goes first when an interface has more to send than it may. Explained in [QoS
 
 | Statement | Meaning |
 |---|---|
-| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface with a shaping-rate that classes share. The limits are for IPv4, IPv6 and all routing instances |
-| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name>` | Traffic with a rate of its own |
-| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Marks of the packets in this class. One class can have none, it is for everything else |
-| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> guaranteed-rate <bits per second, such as 500m or 1g>` | What it gets whenever it needs it, also on a full line |
-| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> maximum-rate <bits per second, such as 500m or 1g>` | What it never exceeds, even if the line is free |
-| `interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> class <name> priority high \| normal \| low` | Who gets first what others leave over. Default: normal |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface with a shaping-rate that classes share. The limits are for IPv4, IPv6 and all routing instances |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name>` | Traffic with a rate of its own |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Marks of the packets in this class. One class can have none, it is for everything else |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> guaranteed-rate <bits per second, such as 500m or 1g>` | What it gets whenever it needs it, also on a full line |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> maximum-rate <bits per second, such as 500m or 1g>` | What it never exceeds, even if the line is free |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> priority high \| normal \| low` | Who gets first what others leave over. Default: normal |
 
 ## routing-options
 
@@ -202,7 +202,7 @@ Settings shared by all routing protocols. Explained in [Static routes](../static
 | `forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
 | `static <prefix/length>` | Static route |
 | `static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `static <prefix/length> interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
+| `static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
 | `static <prefix/length> discard` | Drop packets silently |
 | `static <prefix/length> reject` | Drop packets and tell the sender |
 | `static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -213,7 +213,7 @@ Settings shared by all routing protocols. Explained in [Static routes](../static
 | `static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
 | `static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `static <prefix/length> backup <1..4> interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
+| `static <prefix/length> backup <1..4> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
 | `static <prefix/length> backup <1..4> discard` | Drop packets silently |
 | `static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
 | `static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -224,7 +224,7 @@ Settings shared by all routing protocols. Explained in [Static routes](../static
 | `static <prefix/length> backup <1..4> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `rpki` | Validation of route origins |
 | `rpki server <name>` | RPKI cache, reached with the RTR protocol |
-| `rpki server <name> address <name|address>` **!** | Name or address of the server |
+| `rpki server <name> address <name\|address>` **!** | Name or address of the server |
 | `rpki server <name> port <1..65535>` | TCP port (default: 323) |
 | `rpki server <name> version <0..1>` | Newest version of the RTR protocol to use, 0 for old servers that hang up on 1 (default: 1) |
 | `rpki server <name> refresh-time <1..86400>` | Seconds between questions for new data, instead of what the server says (default: 3600) |
@@ -234,7 +234,7 @@ Settings shared by all routing protocols. Explained in [Static routes](../static
 | `rpki server <name> disable` | Do not connect, and forget what the server said |
 | `bmp` | Reports about BGP sessions and their routes (RFC 7854) |
 | `bmp station <name>` | Collector |
-| `bmp station <name> address <name|address>` **!** | Name or address of the collector |
+| `bmp station <name> address <name\|address>` **!** | Name or address of the collector |
 | `bmp station <name> port <1..65535>` | TCP port (default: 11019) |
 | `bmp station <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `bmp station <name> local-address <address>` | Address of this router to use |
@@ -294,8 +294,8 @@ Routing policy. Explained in [Route policy](../policy.md).
 | `policy-statement <name> term <name> except local-preference <number[-number]>` | Local preference |
 | `policy-statement <name> term <name> except metric <number[-number]>` | MED |
 | `policy-statement <name> term <name> then` | Actions; without accept or reject the next term is tried |
-| `policy-statement <name> term <name> then local-preference <[+|-]number>` | Set the local preference, or change it by +n or -n |
-| `policy-statement <name> term <name> then metric <[+|-]number>` | Set the MED, or change it by +n or -n |
+| `policy-statement <name> term <name> then local-preference <[+\|-]number>` | Set the local preference, or change it by +n or -n |
+| `policy-statement <name> term <name> then metric <[+\|-]number>` | Set the MED, or change it by +n or -n |
 | `policy-statement <name> term <name> then next-hop <address>` | Set the BGP next hop |
 | `policy-statement <name> term <name> then as-path-prepend <1..20>` | Prepend the own AS this many times |
 | `policy-statement <name> term <name> then community` | Change communities |
@@ -320,7 +320,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [Addresses
 | `bgp group <name> type external \| internal` **!** | Kind of session |
 | `bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `bgp group <name> local-address <address>` | Source address of the session |
-| `bgp group <name> local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
+| `bgp group <name> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
 | `bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `bgp group <name> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `bgp group <name> authentication-key <key>` | TCP MD5 key |
@@ -363,10 +363,10 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [Addresses
 | `bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
 | `bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
 | `bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
-| `bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface of a link-local neighbor, same as <address>%<interface> |
+| `bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of a link-local neighbor, same as \<address>%\<interface> |
 | `bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
-| `bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
+| `bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
 | `bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
@@ -411,7 +411,7 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [Addresses
 | `bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |
 | `bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
-| `bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
+| `bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
 | `bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |
@@ -452,44 +452,44 @@ Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [Addresses
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
 | `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
 | `router-advertisement` | Tell hosts on connected networks their IPv6 prefix and router. IPv4 has nothing like it. The routing instance is that of the interface |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length>` | Tell only these of the prefixes that the interface has an address in. Default: all of them |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> no-autonomous` | Hosts do not choose an address in it by themselves |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> no-on-link` | Hosts reach the others in it through this router |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Seconds that an address in it is valid. Default: 86400 |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400, or the valid-lifetime if that is shorter |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> name-server [ <address> ]` | IPv6 address of a name server |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> search-domain [ <domain> ]` | Domain that hosts add to short names |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> managed` | Hosts get addresses with DHCPv6 |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> other-config` | Hosts get other settings with DHCPv6 |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> mtu <1280..9216>` | MTU that hosts use on this network |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
-| `router-advertisement interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length>` | Tell only these of the prefixes that the interface has an address in. Default: all of them |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> no-autonomous` | Hosts do not choose an address in it by themselves |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> no-on-link` | Hosts reach the others in it through this router |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Seconds that an address in it is valid. Default: 86400 |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400, or the valid-lifetime if that is shorter |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> name-server [ <address> ]` | IPv6 address of a name server |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> search-domain [ <domain> ]` | Domain that hosts add to short names |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> managed` | Hosts get addresses with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> other-config` | Hosts get other settings with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> mtu <1280..9216>` | MTU that hosts use on this network |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
 | `dhcp-relay` | Pass DHCP messages between hosts and servers on other networks |
-| `dhcp-relay interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are |
-| `dhcp-relay interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> server [ <address> ]` | Address of a DHCP server. All of them are asked, those with an IPv6 address for DHCPv6 |
-| `dhcp-relay interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> routing-instance <instance>` | Routing instance of the servers. Default: that of the interface |
-| `dhcp-relay interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> local-address [ <address> ]` | Address of this router that servers answer to, one per family. Default: that of the interface |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> server [ <address> ]` | Address of a DHCP server. All of them are asked, those with an IPv6 address for DHCPv6 |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> routing-instance <instance>` | Routing instance of the servers. Default: that of the interface |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> local-address [ <address> ]` | Address of this router that servers answer to, one per family. Default: that of the interface |
 | `lldp` | Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances |
-| `lldp interface <all|ethN>` | Network card, or all of them |
-| `lldp interface <all|ethN> disable` | Neither send nor receive, to except it from all |
-| `lldp interface <all|ethN> receive-only` | Hear others, but tell them nothing |
+| `lldp interface <all\|ethN>` | Network card, or all of them |
+| `lldp interface <all\|ethN> disable` | Neither send nor receive, to except it from all |
+| `lldp interface <all\|ethN> receive-only` | Hear others, but tell them nothing |
 | `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name of the port and a hardware address. Default: host-name |
 | `lldp management-address [ <address> ]` | Address of this router to tell, IPv4 or IPv6. Default: none |
 | `vrrp` | Share the address of a gateway with other routers, of which one has it (VRRP version 3). The routing instance is that of the interface |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255>` | Number that all routers with the same address use |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> virtual-address [ <address> ]` | Shared address. With IPv6, one of them has to be link-local, such as fe80::1 |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> priority <1..254>` | The router with the highest one has the address. Default: 100 |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> advertise-interval <100..40000>` | Milliseconds between two messages, in steps of 10. Others take over after about three of them. Default: 1000 |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> no-preempt` | Do not take the address from a router with a lower priority that works |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> preempt-delay <1..3600>` | Seconds to wait before that, for example until the routes are there. Default: 0 |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> track` | Lower the priority while something is missing |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> track interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | An interface without a link |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> track interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> track route <prefix/length>` | A route to exactly this prefix, such as 0.0.0.0/0, in the routing instance of the interface |
-| `vrrp interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> group <1..255> track route <prefix/length> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255>` | Number that all routers with the same address use |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> virtual-address [ <address> ]` | Shared address. With IPv6, one of them has to be link-local, such as fe80::1 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> priority <1..254>` | The router with the highest one has the address. Default: 100 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> advertise-interval <100..40000>` | Milliseconds between two messages, in steps of 10. Others take over after about three of them. Default: 1000 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> no-preempt` | Do not take the address from a router with a lower priority that works |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> preempt-delay <1..3600>` | Seconds to wait before that, for example until the routes are there. Default: 0 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track` | Lower the priority while something is missing |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | An interface without a link |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track route <prefix/length>` | A route to exactly this prefix, such as 0.0.0.0/0, in the routing instance of the interface |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track route <prefix/length> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
 
 ## routing-instances
 
@@ -499,8 +499,8 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 |---|---|
 | `routing-instances <instance>` | Separate routing tables (VRF) |
 | `routing-instances <instance> description <text>` | Free text |
-| `routing-instances <instance> interface [ <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> ]` | Interfaces that belong to this instance |
-| `routing-instances <instance> route-distinguisher <as:number|address:number>` | Number that tells BMP stations which instance a session belongs to, such as 65000:1 |
+| `routing-instances <instance> interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Interfaces that belong to this instance |
+| `routing-instances <instance> route-distinguisher <as:number\|address:number>` | Number that tells BMP stations which instance a session belongs to, such as 65000:1 |
 | `routing-instances <instance> routing-options` | Settings shared by all routing protocols |
 | `routing-instances <instance> routing-options router-id <ipv4-address>` | Unique ID, usually an address of this router |
 | `routing-instances <instance> routing-options autonomous-system <1..4294967294>` | Own AS number |
@@ -511,7 +511,7 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> routing-options forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
 | `routing-instances <instance> routing-options static <prefix/length>` | Static route |
 | `routing-instances <instance> routing-options static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
+| `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
 | `routing-instances <instance> routing-options static <prefix/length> discard` | Drop packets silently |
 | `routing-instances <instance> routing-options static <prefix/length> reject` | Drop packets and tell the sender |
 | `routing-instances <instance> routing-options static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -522,7 +522,7 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> routing-options static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Outgoing interface, required for link-local gateways |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> discard` | Drop packets silently |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
 | `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
@@ -540,7 +540,7 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> type external \| internal` **!** | Kind of session |
 | `routing-instances <instance> protocols bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `routing-instances <instance> protocols bgp group <name> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
 | `routing-instances <instance> protocols bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `routing-instances <instance> protocols bgp group <name> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `routing-instances <instance> protocols bgp group <name> authentication-key <key>` | TCP MD5 key |
@@ -583,10 +583,10 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface of a link-local neighbor, same as <address>%<interface> |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of a link-local neighbor, same as \<address>%\<interface> |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
@@ -631,7 +631,7 @@ Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Take the source address from this interface, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Seconds without a message until the session is closed |
 | `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |
@@ -683,7 +683,7 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 | `host-name <host-name>` | Name of this router |
 | `domain-name <domain>` | Domain of this router, which completes names without a dot, too |
 | `ntp` | Keep the clock right with NTP servers |
-| `ntp server [ <name|address> ]` | Names or addresses; three or more, so that a wrong one is noticed |
+| `ntp server [ <name\|address> ]` | Names or addresses; three or more, so that a wrong one is noticed |
 | `ntp routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `name-server [ <address> ]` | DNS resolvers |
 | `management-instance <instance>` | Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance) |
@@ -796,9 +796,9 @@ Logs and metrics. Explained in [Logs and metrics](../monitoring.md).
 | `sflow collector <name> address <address>` **!** | IPv4 or IPv6 address of the collector |
 | `sflow collector <name> port <1..65535>` | UDP port (default: 6343) |
 | `sflow collector <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `sflow interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN>` | Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances |
-| `sflow interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> direction incoming \| outgoing \| both` | Which packets: those that arrive, those that leave, or both (default) |
-| `sflow interface <ethN[.UNIT]|bondN[.UNIT]|bridgeN[.UNIT]|l2tpN[.UNIT]|vxlanN[.UNIT]|dumN|wgN|greN|ipipN> sample-rate <10..1000000>` | One of how many packets. Default: that of sflow |
+| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances |
+| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> direction incoming \| outgoing \| both` | Which packets: those that arrive, those that leave, or both (default) |
+| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> sample-rate <10..1000000>` | One of how many packets. Default: that of sflow |
 | `sflow sample-rate <10..1000000>` | One of how many packets (default: 1000) |
 | `sflow counter-interval <5..3600>` | Seconds between the counters of the interfaces (default: 30) |
 | `sflow agent-address <address>` | Address by which collectors know this router (default: that of the first connection to a collector) |

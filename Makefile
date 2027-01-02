@@ -41,6 +41,11 @@ fuzz: test-image ## feed random input to everything that parses what strangers s
 docs: ## write docs/reference from the code
 	go test ./test/docs -run Reference -update
 
+.PHONY: site
+site: ## the manual as a website, in out/site
+	docker build -q -t axion-site build/site
+	docker run --rm --network none -v $(CURDIR):/src -w /src axion-site build/site/build.sh
+
 .PHONY: lint
 lint: ## static analysis
 	docker run --rm -v $(CURDIR):/src -w /src -v axion-gocache:/root/.cache -v axion-gomod:/go/pkg/mod $(LINT_IMAGE) golangci-lint run ./...

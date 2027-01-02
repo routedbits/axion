@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// Cell makes text safe for a cell of a Markdown table: placeholders such as
+// <name> would be taken for HTML and disappear.
+func Cell(s string) string { return strings.NewReplacer("|", `\|`, "<", `\<`).Replace(s) }
+
 // Reference lists all commands as Markdown.
 func Reference() string {
 	var b strings.Builder
@@ -16,7 +20,7 @@ func Reference() string {
 				if c.data {
 					data = "yes"
 				}
-				fmt.Fprintf(&b, "| `%s` | %s | %s |\n", prefix+c.name, strings.ReplaceAll(c.help, "|", `\|`), data)
+				fmt.Fprintf(&b, "| `%s` | %s | %s |\n", prefix+c.name, Cell(c.help), data)
 			}
 			walk(prefix+c.name+" ", c.sub)
 		}
@@ -49,7 +53,7 @@ func Reference() string {
 		{"load merge <url>, load replace <url>, load set <url>", loadOptions},
 	} {
 		for _, o := range x.options {
-			fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", x.command, strings.TrimSpace(o.name+" "+o.value), o.help)
+			fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", x.command, strings.TrimSpace(o.name+" "+o.value), Cell(o.help))
 		}
 	}
 	return b.String()
