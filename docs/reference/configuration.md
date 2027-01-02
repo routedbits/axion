@@ -740,7 +740,8 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 | `backup <name> branch <branch>` | Branch, which other routers may use too (default: main) |
 | `backup <name> username <text>` | User for https (default: git) |
 | `backup <name> password <text>` | Password or access token for https |
-| `backup <name> host-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys of the server for ssh, in quotes |
+| `backup <name> private-key <openssh>` | SSH key that logs in to the server, in place of that of the router (see: load backup-key) |
+| `backup <name> host-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys by which the router knows the server for ssh, in quotes |
 | `backup <name> include-secrets` | Also store passwords and keys; whoever can read the repository can use them |
 | `backup <name> include-zones` | Also store the contents of DNS zones; whoever can read the repository knows all names in them |
 | `backup <name> routing-instance <instance>` | Routing instance to connect from (default: default) |

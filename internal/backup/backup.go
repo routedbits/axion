@@ -46,6 +46,7 @@ type Destination struct {
 	URL, Branch        string
 	Directory          string
 	Username, Password string   // for https
+	PrivateKey         string   // for ssh, in place of that of the router
 	HostKeys           []string // for ssh
 	IncludeSecrets     bool
 	IncludeZones       bool // the files of the router, too
@@ -82,7 +83,7 @@ type Manager struct {
 	Hide func(text string) (string, error)
 	// Files, if set, returns what else belongs into the backup.
 	Files func() ([]File, error)
-	// Key returns the key of this router for SSH.
+	// Key returns the key of this router for SSH, which destinations without one use.
 	Key func() (ssh.Signer, error)
 
 	transport http.RoundTripper // replaced by tests
@@ -219,7 +220,7 @@ func (m *Manager) Status() []Status {
 			s.Error = e.err.Error()
 		}
 		if u, err := ParseURL(e.URL); err == nil && u.Scheme == "ssh" {
-			if key, err := m.Key(); err == nil {
+			if key, err := m.keyFor(&e.Destination); err == nil {
 				s.PublicKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key.PublicKey())))
 			}
 		}
@@ -227,6 +228,14 @@ func (m *Manager) Status() []Status {
 	}
 	slices.SortFunc(out, func(a, b Status) int { return cmp.Compare(a.Name, b.Name) })
 	return out
+}
+
+// keyFor returns the key that logs in over SSH.
+func (m *Manager) keyFor(d *Destination) (ssh.Signer, error) {
+	if d.PrivateKey == "" {
+		return m.Key()
+	}
+	return ssh.ParsePrivateKey([]byte(d.PrivateKey))
 }
 
 // missing returns what is not pushed yet, oldest first. A new destination

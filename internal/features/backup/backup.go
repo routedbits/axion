@@ -38,13 +38,16 @@ func (Feature) Schema() []*schema.Node {
 	url.Required = true
 	password := leaf("password", "Password or access token for https", schema.Text)
 	password.Secret = true
+	private := leaf("private-key", "SSH key that logs in to the server, in place of that of the router (see: load backup-key)", schema.Func("<openssh>", auth.CheckPrivateKey))
+	private.Secret = true
 	return []*schema.Node{{Name: "system", Help: "Host name, users and management services", Children: []*schema.Node{
 		{Name: "backup", Help: "Git repository that gets each saved configuration, in a directory named like the host", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			url,
 			leaf("branch", "Branch, which other routers may use too (default: main)", schema.Match("<branch>", `[A-Za-z0-9][A-Za-z0-9_-]*([./][A-Za-z0-9_-]+)*`)),
 			leaf("username", "User for https (default: git)", schema.Text),
 			password,
-			{Name: "host-key", Help: "Public keys of the server for ssh, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
+			private,
+			{Name: "host-key", Help: "Public keys by which the router knows the server for ssh, in quotes", Kind: schema.LeafList, Type: schema.Func(`<"ssh-ed25519 AAAA...">`, auth.CheckKey)},
 			{Name: "include-secrets", Help: "Also store passwords and keys; whoever can read the repository can use them", Kind: schema.Flag},
 			{Name: "include-zones", Help: "Also store the contents of DNS zones; whoever can read the repository knows all names in them", Kind: schema.Flag},
 			vrf.Selector(),
@@ -65,7 +68,10 @@ func (Feature) Validate(c *config.Node) (errs []error) {
 			continue // reported by the schema
 		}
 		if u.Scheme == "ssh" && (d.Username != "" || d.Password != "") {
-			errs = append(errs, fmt.Errorf("system backup %s: username and password are for https; with ssh the router uses its key", d.Name))
+			errs = append(errs, fmt.Errorf("system backup %s: username and password are for https; with ssh the router uses a key", d.Name))
+		}
+		if u.Scheme == "https" && d.PrivateKey != "" {
+			errs = append(errs, fmt.Errorf("system backup %s: private-key is for ssh", d.Name))
 		}
 		if u.Scheme == "https" && len(d.HostKeys) > 0 {
 			errs = append(errs, fmt.Errorf("system backup %s: host-key is for ssh", d.Name))
@@ -89,7 +95,7 @@ func Translate(c *config.Node) (out []backup.Destination) {
 	for _, n := range c.Get("system").Entries("backup") {
 		out = append(out, backup.Destination{
 			Name: n.Key, URL: n.Str("url"), Branch: cmp.Or(n.Str("branch"), defaultBranch), Directory: strings.ToLower(host), Username: n.Str("username"), Password: n.Str("password"),
-			HostKeys: n.Strs("host-key"), IncludeSecrets: n.Has("include-secrets"), IncludeZones: n.Has("include-zones"), Instance: vrf.Selected(n), Hostname: host,
+			PrivateKey: n.Str("private-key"), HostKeys: n.Strs("host-key"), IncludeSecrets: n.Has("include-secrets"), IncludeZones: n.Has("include-zones"), Instance: vrf.Selected(n), Hostname: host,
 		})
 	}
 	return out

@@ -25,6 +25,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/routedbits/axion/internal/engine"
+	"github.com/routedbits/axion/internal/testutil"
 )
 
 func signer(t *testing.T) ssh.Signer {
@@ -451,7 +452,12 @@ func TestSameHostName(t *testing.T) {
 func TestBackupOverSSH(t *testing.T) {
 	dir := repo(t)
 	r := newRig(t)
-	key, _ := r.Key()
+	text, _ := testutil.SSHKey(t, "")
+	key, err := ssh.ParsePrivateKey([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Key = func() (ssh.Signer, error) { return key, nil }
 	host := signer(t)
 	address := overSSH(t, host, key.PublicKey(), filepath.Dir(dir))
 	r.save("jo", "one", "one")
@@ -485,7 +491,18 @@ func TestBackupOverSSH(t *testing.T) {
 	other := signer(t)
 	r.Key = func() (ssh.Signer, error) { return other, nil }
 	_ = r.Push("x", false)
-	r.wait(t, "key not allowed", failed("does not accept the key of this router"))
+	r.wait(t, "key not allowed", failed("does not accept the key of this backup"))
+
+	// A configured key takes the place of that of the router.
+	d.PrivateKey, d.URL = text, strings.TrimSuffix(d.URL, "-missing")
+	r.save("jo", "three", "three")
+	r.Configure([]Destination{d})
+	if s := r.wait(t, "the configured key", done); s.PublicKey != line(key.PublicKey()) {
+		t.Errorf("shown is %s", s.PublicKey)
+	}
+	if text := git(t, dir, "show", "main:edge1/axion.conf"); text != "three" {
+		t.Errorf("got %s", text)
+	}
 }
 
 func TestParseURL(t *testing.T) {

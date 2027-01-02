@@ -11,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/routedbits/axion/internal/api"
+	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/client"
 	"github.com/routedbits/axion/internal/config"
@@ -37,6 +40,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			return n >= 4 && (args[n-2] == "before" || args[n-2] == "after")
 		}, complete: here},
 		{name: "load", help: "Read a configuration from the terminal, or from a URL", sub: []*command{
+			{name: "backup-key", help: "SSH key for a backup to git, as ssh-keygen writes it", run: runLoadBackupKey, ready: atLeast(1), complete: completeNewBackup},
 			{name: "certificate", help: "A certificate and its private key, PEM in any order", run: runLoadCertificate, ready: atLeast(1), complete: completeCertificate},
 			{name: "merge", help: "Add to the candidate, from the terminal or a URL", run: runLoad("text", "merge"), options: loadOptions, complete: completeLoad},
 			{name: "replace", help: "Replace the candidate, from the terminal or a URL", run: runLoad("text", "replace"), options: loadOptions, complete: completeLoad},
@@ -328,6 +332,42 @@ func runLoadCertificate(s *Shell, ctx context.Context, args []string) error {
 	if time.Now().After(leaf.NotAfter) {
 		s.printf("Warning: this certificate has expired\n")
 	}
+	return nil
+}
+
+// completeNewBackup also knows backups that are not committed yet.
+func completeNewBackup(s *Shell, ctx context.Context, args []string) []config.Candidate {
+	if len(args) > 0 {
+		return nil
+	}
+	return s.completePath(ctx, []string{"system", "backup"}, nil)
+}
+
+func runLoadBackupKey(s *Shell, ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: load backup-key <name of the backup>")
+	}
+	path := []string{"system", "backup", args[0]}
+	if _, err := client.Get[string](ctx, s.Client, "/v1/config", url.Values{"source": {"candidate"}, "path": path}); err != nil {
+		return fmt.Errorf("system backup %s: %w", args[0], err)
+	}
+	s.printf("[Paste the private key. Type ^D at a new line to end input]\n")
+	in, err := s.ReadBlock()
+	if err != nil {
+		return err
+	}
+	text, err := auth.CheckPrivateKey(in)
+	if err != nil {
+		return err
+	}
+	key, err := ssh.ParsePrivateKey([]byte(text))
+	if err != nil {
+		return err
+	}
+	if err := s.changed(s.Client.Edit(ctx, api.Operation{Op: "set", Path: append(path, "private-key", text)})); err != nil {
+		return err
+	}
+	s.printf("Public key: %sload complete\n", ssh.MarshalAuthorizedKey(key.PublicKey()))
 	return nil
 }
 

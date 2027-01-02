@@ -3,6 +3,7 @@ package testutil
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
@@ -23,6 +24,8 @@ import (
 
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/schema"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Config parses text with the schema of a feature.
@@ -169,4 +172,25 @@ func Terminal(t *testing.T) (master, tty *os.File) {
 	}
 	t.Cleanup(func() { _ = tty.Close() })
 	return master, tty
+}
+
+// SSHKey returns a new private key as ssh-keygen writes it, and its public key.
+func SSHKey(t *testing.T, passphrase string) (private, public string) {
+	t.Helper()
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(key, "test")
+	if passphrase != "" {
+		block, err = ssh.MarshalPrivateKeyWithPassphrase(key, "test", []byte(passphrase))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(block)), string(ssh.MarshalAuthorizedKey(signer.PublicKey()))
 }

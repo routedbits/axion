@@ -47,7 +47,8 @@ system {
   directory has one of its last 50 configurations. Otherwise it stops until you allow it
   with `adopt`.
 * **Passwords and keys are left out**, and appear as `SECRET-DATA`. After loading
-  such a backup, set them again. `include-secrets` stores them too: only use it
+  such a backup, set them again. Keys are checked when they are loaded: delete
+  their lines with `SECRET-DATA` from the file before. `include-secrets` stores them too: only use it
   with a private repository, as git never forgets.
 
 ## Contents of zones
@@ -108,8 +109,29 @@ not use `adopt` before, as it removes the other zones from the branch.
 
 ## Access
 
-With **ssh** the router uses a key of its own. `show system backup` prints it;
-allow it to read and write, on GitHub under *Settings, Deploy keys*. Without `host-key`,
+With **ssh** the router logs in with a key and needs no password. It makes one by itself:
+
+1. Configure the backup with an address for ssh, and commit.
+2. `show system backup` prints the public key.
+3. Allow it to read and write, on GitHub under *Settings, Deploy keys*, with
+   *Allow write access*.
+
+This is best with a key for each router: nobody has to copy a private key, and if a
+router is lost, you remove its key alone.
+
+To use **a key of your own** instead, for example because GitHub accepts a deploy key for one
+repository only and the router has two, paste it in configuration mode:
+
+```
+admin@edge1# load backup-key github
+[Paste the private key. Type ^D at a new line to end input]
+```
+
+It becomes the statement `private-key` of this backup, which is a secret like a password.
+It must not have a passphrase. `ssh-keygen -t ed25519 -N "" -f backup` makes one. After
+`delete system backup github private-key` the router uses its own again.
+
+`host-key` is something else: by it, the router knows the server. Without `host-key`,
 the error message tells the key of the server: compare it with the one that the
 operator of the server publishes, then configure it. The one above is that of
 GitHub.
