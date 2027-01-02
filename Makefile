@@ -81,6 +81,31 @@ container: bird ## container image axion:latest, for labs; also as a file in out
 	ln -sfn axion-$(VERSION)-container.tar.gz out/axion-container.tar.gz
 	build/checksums.sh $(VERSION)
 
+# What the container image is based on. Here it writes to the cache, as root like all builds.
+BASE = docker run --rm -i -v $(CURDIR)/cache:/cache $$(sed -n 's/^FROM \(alpine:.*\) AS base$$/\1/p' build/container/Dockerfile)
+.PHONY: fetch-sources
+fetch-sources: ## download what "make sources" packs, and compare it with build/licenses/notices
+	$(TOOL) build/bird/fetch.sh
+	$(BASE) cp /lib/apk/db/installed /cache/base-packages
+	$(TOOL) go run ./cmd/axtool sources cache/sources cache/base-packages
+
+.PHONY: notices
+notices: ## collect copyright notices from the source of packages, for build/licenses/notices
+	$(TOOL) go run ./cmd/axtool notices cache/sources
+
+.PHONY: sources
+sources: fetch-sources ## the source of axion and of the software in its images: out/axion-<version>-sources.tar
+	# With changes that are not committed, such as the notes of a release.
+	tree=$$(git -c user.name=axion -c user.email=axion stash create) && \
+		git archive --format=tar.gz --prefix=axion-$(VERSION)/ "$${tree:-HEAD}" | $(BASE) sh -c 'cat >/cache/axion.tar.gz'
+	# Go from the images that compile axion, which move apart from the one here.
+	mkdir -p cache/go && versions= && \
+	for image in $$(sed -n 's/^FROM \(golang:[^ ]*\).*/\1/p' build/image/Dockerfile build/container/Dockerfile | sort -u); do \
+		go=$$(docker run --rm $$image go env GOVERSION) && versions="$$versions $$go" && \
+		docker run --rm $$image tar cz -C /usr/local/go LICENSE src >cache/go/$$go-src.tar.gz || exit 1; done && \
+	$(TOOL) build/sources.sh $(VERSION) $$versions
+	build/checksums.sh $(VERSION)
+
 .PHONY: container-test
 container-test: ## test the container image with Docker
 	go test -tags container -count 1 -v ./test/container
@@ -116,6 +141,7 @@ update: ## move all locked versions to the newest ones; test and commit the resu
 	build/update.sh
 	$(TOOL) sh -c 'go get $$(go list -m -f "{{if not (or .Indirect .Main)}}{{.Path}}@latest{{end}}" all) && go mod tidy'
 	$(TOOL) go run ./cmd/axtool lock $(ALPINE)
+	$(MAKE) notices
 	git --no-pager diff --stat
 
 .PHONY: update-packages

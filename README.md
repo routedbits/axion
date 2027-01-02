@@ -159,5 +159,9 @@ option, any later version. It comes without any warranty. Whoever passes on axio
 not, has to offer its source under the same license.
 
 The images also contain software of others under licenses of their own, such as Linux, BIRD and
-nftables: `show system packages` lists them. Our changes to BIRD in `build/bird` have the
-license of BIRD, GPL version 2 or later.
+nftables: `show system packages` lists them. Their license texts are in
+`/usr/share/axion/licenses.txt` of each image, and next to the files of each
+[release](https://github.com/routedbits/axion/releases) as `axion-<version>.licenses.txt`. The
+matching source, with our changes, is there as well: `axion-<version>-sources.tar`, also for the
+container image. Our changes to BIRD in `build/bird` have the license of BIRD, GPL version 2 or
+later.

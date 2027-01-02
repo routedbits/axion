@@ -1,0 +1,83 @@
+# License texts of the packages of Alpine that ship, or that parts of the images are
+# made with: name, files next to this one, and the license that Alpine names. If Alpine
+# names another one after an update, tests fail: look at the source ("make sources")
+# and change this. What is behind "=" replaces what Alpine says.
+# GPL and LGPL software has its copyright notices in its source. Those in "notices" are
+# collected from the source, see notices.txt.
+alpine-baselayout GPL-2.0 GPL-2.0-only
+alpine-baselayout-data GPL-2.0 GPL-2.0-only
+# Neither the packages nor their sources have a license text or a copyright notice.
+alpine-keys MIT MIT
+alpine-release MIT MIT
+apk-tools GPL-2.0 GPL-2.0-only
+bird GPL-2.0 GPL-2.0-or-later
+brotli-libs notices/brotli MIT
+busybox GPL-2.0 GPL-2.0-only
+busybox-binsh GPL-2.0 GPL-2.0-only
+busybox-static GPL-2.0,musl GPL-2.0-only
+# Only the scripts of ca-certificates have the MIT license, which are not in this package.
+ca-certificates-bundle MPL-2.0 MPL-2.0 AND MIT
+cryptsetup-libs GPL-2.0,cryptsetup GPL-2.0-or-later WITH cryptsetup-OpenSSL-exception
+device-mapper-libs GPL-2.0,LGPL-2.1 GPL-2.0-or-later AND LGPL-2.1-or-later
+efibootmgr GPL-2.0 GPL-2.0-or-later
+efivar-libs LGPL-2.1 LGPL-2.1-only
+gmp LGPL-3.0,GPL-3.0,GPL-2.0 LGPL-3.0-or-later OR GPL-2.0-or-later
+gnutls LGPL-2.1 LGPL-2.1-or-later
+grub GPL-3.0,grub-unicode GPL-3.0-or-later
+grub-bios GPL-3.0,grub-unicode GPL-3.0-or-later
+grub-efi GPL-3.0,grub-unicode GPL-3.0-or-later
+iperf3 notices/iperf3 BSD-3-Clause-LBNL
+jansson notices/jansson MIT
+json-c notices/json-c MIT
+kmod GPL-2.0 GPL-2.0-or-later
+kmod-libs LGPL-2.1 LGPL-2.1-or-later
+knot GPL-2.0 GPL-2.0-or-later
+knot-libs GPL-2.0 GPL-2.0-or-later
+knot-utils GPL-2.0 GPL-2.0-or-later
+lddtree GPL-2.0 GPL-2.0-only
+libapk GPL-2.0 GPL-2.0-only
+libblkid LGPL-2.1 LGPL-2.1-or-later
+libcap-ng GPL-2.0,LGPL-2.1 GPL-2.0-or-later AND LGPL-2.1-or-later
+libcrypto3 Apache-2.0 Apache-2.0
+libeconf libeconf MIT
+libedit notices/libedit BSD-3-Clause
+libffi notices/libffi MIT
+libidn2 GPL-2.0,LGPL-3.0,GPL-3.0,libidn2-unicode GPL-2.0-or-later OR LGPL-3.0-or-later
+libintl LGPL-2.1 LGPL-2.1-or-later
+libmnl LGPL-2.1 LGPL-2.1-or-later
+libncursesw ncurses X11
+libnftnl GPL-2.0 GPL-2.0-or-later
+libpcap notices/libpcap BSD-3-Clause
+libssh LGPL-2.1,libssh,notices/libssh LGPL-2.1-or-later BSD-2-Clause
+libssl3 Apache-2.0 Apache-2.0
+libtasn1 LGPL-2.1 LGPL-2.1-or-later
+libunistring GPL-2.0,LGPL-3.0,GPL-3.0 GPL-2.0-or-later OR LGPL-3.0-or-later
+libuuid libuuid BSD-3-Clause
+# Alpine says "custom". The makers allow to pass these on with their notice, but give no
+# source. From the files LICENCE.bnx2x, LICENSE.r8169 and LICENCE.rtlwifi_firmware.txt
+# of linux-firmware, which its file WHENCE names for what these packages contain.
+linux-firmware-bnx2x linux-firmware-bnx2x custom=LicenseRef-LICENCE.bnx2x
+linux-firmware-rtl_nic linux-firmware-r8169,linux-firmware-rtlwifi custom=LicenseRef-LICENSE.r8169 AND LicenseRef-LICENCE.rtlwifi-firmware.txt
+linux-lts GPL-2.0,linux GPL-2.0-only
+linux-virt GPL-2.0,linux GPL-2.0-only
+lmdb notices/lmdb OLDAP-2.8
+mdev-conf mdev-conf MIT
+mkinitfs GPL-2.0 GPL-2.0-only
+musl musl MIT
+musl-utils musl,musl-utils,GPL-2.0 MIT AND BSD-2-Clause AND GPL-2.0-or-later
+ncurses-terminfo-base ncurses X11
+nettle GPL-2.0,LGPL-3.0,GPL-3.0 GPL-2.0-or-later OR LGPL-3.0-or-later
+nftables GPL-2.0,nftables GPL-2.0-or-later
+nghttp2-libs notices/nghttp2 MIT
+ngtcp2 notices/ngtcp2 MIT
+ngtcp2-gnutls notices/ngtcp2 MIT
+p11-kit notices/p11-kit BSD-3-Clause
+popt notices/popt MIT
+readline GPL-3.0 GPL-3.0-or-later
+scanelf GPL-2.0 GPL-2.0-only
+ssl_client GPL-2.0 GPL-2.0-only
+tcpdump notices/tcpdump BSD-3-Clause
+userspace-rcu LGPL-2.1,userspace-rcu,userspace-rcu-mit LGPL-2.1-or-later
+xz-libs xz GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later
+zlib zlib Zlib
+zstd-libs notices/zstd BSD-3-Clause OR GPL-2.0-or-later

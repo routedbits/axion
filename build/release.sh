@@ -12,6 +12,8 @@ echo "$VERSION" | grep -qxE '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-
 [ -z "${NOTES:-}" ] || [ -r "$NOTES" ] || fail "cannot read the notes in $NOTES"
 commit=$(git rev-parse HEAD)
 
+# First what depends on the servers of others.
+make fetch-sources
 make lint audit test coverage
 
 # "help releases" shows the notes.
@@ -27,6 +29,7 @@ if [ -n "${NOTES:-}" ]; then
 fi
 make container container-test topology-test "VERSION=$VERSION"
 make image "VERSION=$VERSION"
+make sources "VERSION=$VERSION"
 make e2e
 [ -z "${OLD:-}" ] || make e2e "OLD=$OLD" E2E="-run TestUpgradeFromOlder"
 

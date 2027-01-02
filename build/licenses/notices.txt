@@ -1,0 +1,20 @@
+# Software with notices that must ship in many files of its source. "make notices" collects
+# them in the directory "notices", and tests fail until it has run after an update.
+# Source package, its files with the license ("-" for none), and a pattern for the files that end up in
+# our packages, or may: one notice too many does no harm.
+brotli LICENSE ^c/(common|dec|enc|include)/
+iperf3 LICENSE ^src/[^/]*$
+jansson LICENSE ^src/
+json-c COPYING ^[^/]*$
+libedit COPYING ^src/
+libffi LICENSE ^(include/|src/[^/]*$|src/x86/)
+libpcap LICENSE ^([^/]*$|pcap/|missing/)
+# Under the LGPL, but with files under other licenses.
+libssh - ^src/
+lmdb libraries/liblmdb/COPYRIGHT,libraries/liblmdb/LICENSE ^libraries/liblmdb/
+nghttp2 COPYING ^lib/
+ngtcp2 COPYING ^(lib/|crypto/([^/]*$|includes/|gnutls/))
+p11-kit COPYING ^(common|p11-kit|trust)/
+popt COPYING ^src/
+tcpdump LICENSE ^([^/]*$|missing/)
+zstd LICENSE ^lib/

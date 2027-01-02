@@ -17,6 +17,8 @@ before a change that crosses packages.
 | `make e2e` | Boots them in QEMU. `E2E="-run TestTwoRouters"` selects; slow without `/dev/kvm` |
 | `make container container-test` | Container image and its test |
 | `make topology-test` | Networks of several routers, with the image from `make container` |
+| `make sources` | The source of all that ships, for releases, see [docs/maintenance.md](docs/maintenance.md#licenses-and-source) |
+| `make notices` | Copyright notices from the source of what ships. `make update` runs it |
 | `make audit` | Known vulnerabilities and newer versions of what ships |
 | `make release VERSION=1.2.3` | Tests and builds everything as that version. Releases themselves are made on GitHub, see [docs/maintenance.md](docs/maintenance.md#release) |
 | `make update` | Moves all locked versions, see [docs/maintenance.md](docs/maintenance.md) |
@@ -81,7 +83,8 @@ before a change that crosses packages.
 * User input that reaches BIRD, nft or a shell is typed in the schema, so that
   it cannot contain syntax. Never build such text from unchecked strings.
 * Nothing is installed or downloaded by a tag or without a version: new packages
-  go to `build/packages.txt`, then `make update`.
+  go to `build/packages.txt`, then `make update`. What ships needs its license text
+  in `build/licenses`.
 * Secrets are marked `Secret` in the schema and never logged.
 
 ## Working with others

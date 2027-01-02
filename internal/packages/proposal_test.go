@@ -45,9 +45,11 @@ func edit(lock, name string, change func(f []string)) string {
 func TestProposalNamesWhatIsNew(t *testing.T) {
 	sum := strings.Repeat("0", 64)
 	out, err := propose(t, func(lock, makefile string) (string, string) {
-		for _, name := range []string{"linux-lts", "linux-virt", "bird", "knot", "qemu-img"} {
+		for _, name := range []string{"linux-lts", "linux-virt", "bird", "knot", "qemu-img", "ngtcp2", "ngtcp2-gnutls", "tcpdump"} {
 			lock = edit(lock, name, func(f []string) { f[3], f[5] = "99-r0", sum })
 		}
+		// Built again, from the same source.
+		lock = edit(lock, "popt", func(f []string) { f[3], f[5] = regexp.MustCompile(`-r.*`).ReplaceAllString(f[3], "-r99"), sum })
 		lock = edit(lock, "nftables", func(f []string) { f[6] = "MIT" })
 		lock += "image main libnew 1.0-r0 libnew " + sum + " BSD-2-Clause\n"
 		return lock, makefile
@@ -60,6 +62,7 @@ func TestProposalNamesWhatIsNew(t *testing.T) {
 		"- BIRD: all builds and tests fail until build/bird has been compared with `99-r0`",
 		"- `nftables` has another license: `MIT`, before ",
 		"- `libnew` did not ship before",
+		"- Run `make notices` on this branch and commit the result. Tests fail until it has the copyright notices of the new versions of `ngtcp2`, `tcpdump`.\n",
 		"Kernel and BIRD:",
 		" → `99-r0` (`linux-virt`, `linux-lts`)\n",
 		"Other packages that ship:",
