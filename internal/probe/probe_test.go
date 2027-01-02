@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -24,6 +25,8 @@ type network struct {
 	refuses, until int // a router does not know the way, for the first probes
 	length         int
 	silent         int // hop that never answers
+	delay          time.Duration
+	at             []time.Time // when it was sent, like sent
 	err            error
 	out            chan answer
 	sent           []int
@@ -34,7 +37,7 @@ func (n *network) send(seq uint16, ttl, _ int) error {
 	if n.err != nil {
 		return n.err
 	}
-	n.sent = append(n.sent, ttl)
+	n.sent, n.at = append(n.sent, ttl), append(n.at, time.Now())
 	if ttl == n.silent && ttl != 0 {
 		return nil
 	}
@@ -44,6 +47,11 @@ func (n *network) send(seq uint16, ttl, _ int) error {
 	}
 	if n.refuses > 0 && ttl >= n.refuses && len(n.sent) <= n.until {
 		a.Kind, a.From = Unreachable, addr(n.refuses)
+	}
+	if n.delay > 0 {
+		a.at = a.at.Add(n.delay)
+		time.AfterFunc(n.delay, func() { n.out <- a })
+		return nil
 	}
 	n.out <- a
 	if ttl == 1 {
@@ -344,4 +352,62 @@ func TestSocket(t *testing.T) {
 	if err := Run(context.Background(), Options{Target: addr(1), Source: addr(99)}, nil); err == nil {
 		t.Error("foreign source accepted")
 	}
+}
+
+// TestStall: if somebody reads the results slowly, or not for a while, rounds keep their
+// interval, and what was answered in time is not lost.
+func TestStall(t *testing.T) {
+	once := func(r Result) {
+		if r.Round == 3 && r.Hop <= 1 {
+			time.Sleep(time.Minute)
+		}
+	}
+	always := func(Result) { time.Sleep(150 * time.Millisecond) }
+	for name, x := range map[string]struct {
+		hops int
+		read func(Result)
+	}{"ping once": {0, once}, "ping always": {0, always}, "mtr once": {5, once}, "mtr always": {5, always}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				n := &network{length: 3, delay: 300 * time.Millisecond, out: make(chan answer, 100)}
+				o := Options{Target: addr(3), Hops: x.hops, Count: 10, Interval: MinInterval, Timeout: 500 * time.Millisecond}
+				if err := o.Validate(); err != nil {
+					t.Fatal(err)
+				}
+				lost := 0
+				err := run(t.Context(), o, n, func(r Result) error {
+					if r.Kind == Timeout {
+						lost++
+					}
+					x.read(r)
+					return nil
+				})
+				if err != nil || lost > 0 {
+					t.Errorf("%d answers are lost, %v", lost, err)
+				}
+				var last time.Time
+				for i, at := range n.at {
+					if n.sent[i] > 1 {
+						continue
+					}
+					if d := at.Sub(last); d < o.Interval {
+						t.Errorf("two rounds %s apart", d)
+					}
+					last = at
+				}
+			})
+		})
+	}
+}
+
+// TestLate: an answer after the timeout is none, also if nobody has looked before.
+func TestLate(t *testing.T) {
+	n := &network{length: 3, delay: 501 * time.Millisecond}
+	synctest.Test(t, func(t *testing.T) {
+		for _, r := range collect(t, Options{Count: 3, Interval: MinInterval, Timeout: 500 * time.Millisecond}, n) {
+			if r.Kind != Timeout {
+				t.Errorf("%+v", r)
+			}
+		}
+	})
 }
