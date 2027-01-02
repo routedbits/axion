@@ -65,13 +65,16 @@ and removes it afterwards:
 
 ```axion
 system {
+    dns-provider home {
+        cloudflare {
+            api-token 0123456789abcdefghijABCDEFGHIJ0123456789;
+        }
+    }
     certificate web {
         acme {
             domain [ edge1.example.net *.edge1.example.net ];
             dns {
-                cloudflare {
-                    api-token 0123456789abcdefghijABCDEFGHIJ0123456789;
-                }
+                provider home;
             }
         }
     }
@@ -80,6 +83,8 @@ system {
 
 * Create the token at Cloudflare under *My Profile, API Tokens* with the
   permissions *Zone / Zone / Read* and *Zone / DNS / Edit*, for this zone only.
+* Several certificates can use the same provider. With another `dns-provider` a zone can
+  have a token of its own.
 * Only this check allows names with `*`.
 * The router must reach the API of Cloudflare, and its name servers on port 53.
 
