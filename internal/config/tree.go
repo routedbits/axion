@@ -54,15 +54,17 @@ func (n *Node) Set(path []string) error {
 // another form, such as a password, is a secret before that.
 func confidential(s *schema.Node) bool { return s.Secret || s.Transform != nil }
 
-// shown returns the part of a path that may be in an error.
+// shown returns the part of a path that may be in an error. Several values are left out: they
+// may be the lines of a key without quotes.
 func shown(s *schema.Node, path []string) []string {
 	for i := 0; i < len(path); i++ {
 		c := s.Child(path[i])
-		hide := c == nil || confidential(c)
+		last := c == nil || c.Kind != schema.Container && c.Kind != schema.List
+		hide := c == nil || confidential(c) || last && i+2 < len(path)
 		switch {
 		case hide && i+1 < len(path):
 			return append(slices.Clone(path[:i+1]), "...")
-		case hide || c.Kind != schema.Container && c.Kind != schema.List:
+		case hide || last:
 			return path
 		case c.Kind == schema.List:
 			i++
@@ -130,11 +132,8 @@ func (n *Node) setValues(s *schema.Node, args []string) error {
 	if len(args) == 0 {
 		return errors.New("incomplete statement: missing " + s.Type.Hint())
 	}
-	if s.Kind == schema.Leaf && len(args) > 1 && confidential(s) {
-		return errors.New("unexpected text after the value")
-	}
 	if s.Kind == schema.Leaf && len(args) > 1 {
-		return fmt.Errorf("unexpected %q", args[1])
+		return errors.New("unexpected text after the value")
 	}
 	vals := make([]string, 0, len(args))
 	for _, a := range args {
@@ -274,7 +273,8 @@ func (n *Node) delValues(vals []string) error {
 }
 
 // Move places the list entry named by path before or after a sibling.
-func (n *Node) Move(path []string, sibling string, after bool) error {
+func (n *Node) Move(path []string, sibling string, after bool) (err error) {
+	defer func() { err = shorten(err, path...) }()
 	if len(path) < 2 {
 		return errors.New("only list entries can be moved")
 	}

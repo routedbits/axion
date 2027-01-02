@@ -274,10 +274,8 @@ func ParseAuthority(text string) (out []*x509.Certificate, err error) {
 	// Trusted by itself, a certificate has none of the limits of the one above it, such as
 	// the names that it may sign for.
 	for i, c := range out {
-		for j, by := range out {
-			if i != j && !issuedBy(c, c) && issuedBy(c, by) {
-				return nil, fmt.Errorf("certificate %d (%s) was issued by certificate %d (%s), which is enough: servers send the others", i+1, Subject(c), j+1, Subject(by))
-			}
+		if j := issuer(out, i); j >= 0 {
+			return nil, fmt.Errorf("certificate %d (%s) was issued by certificate %d (%s), which is enough: servers send the others", i+1, Subject(c), j+1, Subject(out[j]))
 		}
 	}
 	if len(out) == 0 {
@@ -286,15 +284,27 @@ func ParseAuthority(text string) (out []*x509.Certificate, err error) {
 	return out, nil
 }
 
-// issuedBy tells whether a certificate is from another one. A signature of a kind that is not
-// safe any more counts by its names, as it cannot be checked.
-func issuedBy(c, by *x509.Certificate) bool {
-	if !bytes.Equal(c.RawIssuer, by.RawSubject) {
-		return false
+// issuer finds the certificate that another one in the list is from, or -1. The name alone is
+// enough, as there are signatures that cannot be checked here. So is the signature alone, as
+// names can be written in several ways.
+func issuer(l []*x509.Certificate, of int) int {
+	c := l[of]
+	if bytes.Equal(c.RawIssuer, c.RawSubject) && c.CheckSignatureFrom(c) == nil {
+		return -1 // self-signed
 	}
-	err := c.CheckSignatureFrom(by)
-	var old x509.InsecureAlgorithmError
-	return err == nil || errors.As(err, &old)
+	named := -1
+	for i, by := range l {
+		if i == of {
+			continue
+		}
+		if c.CheckSignatureFrom(by) == nil {
+			return i
+		}
+		if bytes.Equal(c.RawIssuer, by.RawSubject) {
+			named = i
+		}
+	}
+	return named
 }
 
 // CheckAuthority returns the certificates of an authority without anything else that was in

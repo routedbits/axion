@@ -1,6 +1,7 @@
 package outbound
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -201,6 +202,48 @@ func TestConstrainedAuthority(t *testing.T) {
 	}
 	if _, err := CheckAuthority(testutil.PEM(root) + testutil.PEM(sub)); err == nil {
 		t.Error("the intermediate would be trusted without the constraint")
+	}
+	// The same with the name of the root in another encoding.
+	other := *root
+	other.RawSubject = bytes.Replace(root.RawSubject, []byte{19, 4, 'r', 'o', 'o', 't'}, []byte{12, 4, 'r', 'o', 'o', 't'}, 1)
+	sub, _ = sign("intermediate", 4, &other, rootKey, func(c *x509.Certificate) { c.IsCA, c.KeyUsage = true, x509.KeyUsageCertSign })
+	if _, err := CheckAuthority(testutil.PEM(root) + testutil.PEM(sub)); err == nil || bytes.Equal(sub.RawIssuer, root.RawSubject) {
+		t.Errorf("another encoding of the name hides the issuer: %v", err)
+	}
+}
+
+// Go cannot check signatures of this kind of key, Ed448.
+const uncheckedRoot = `-----BEGIN CERTIFICATE-----
+MIIBnjCCAR6gAwIBAgIUS529pqrzdpRwZPlgFJDfbRWC+MMwBQYDK2VxMBgxFjAU
+BgNVBAMMDUxpbWl0ZWQgZWQ0NDgwHhcNMjcwMTAyMDMxNDQyWhcNMzYxMjMwMDMx
+NDQyWjAYMRYwFAYDVQQDDA1MaW1pdGVkIGVkNDQ4MEMwBQYDK2VxAzoAPMGG/Blm
+HUReogAfS6n0U67LnvZr+f1MA+hEgJ1vyfyWonBhXO60LNks9bysMS3NOViAp1AG
+oM8Ao2EwXzAdBgNVHQ4EFgQUrU2EiVEzwggeLOZ6MrGys76cC60wDwYDVR0TAQH/
+BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAgQwHQYDVR0eAQH/BBMwEaAPMA2CC2V4YW1w
+bGUubmV0MAUGAytlcQNzABBl//D3E1yHGBLOdS3cP8uLD52/6yGsmRH56dS35Qpx
+OmEjJvdLj/sfXtn6ivgbm/ldJ4ymv8nWAJF9TfdEg6bR5+Pb8wtgHmyiaHD7lRrF
+4giVtROPxvgHF2/gGZiH4PO1SkiHC4XEExFUi4tvMe8eAA==
+-----END CERTIFICATE-----
+`
+
+const uncheckedIntermediate = `-----BEGIN CERTIFICATE-----
+MIIBcTCB8qADAgECAhRrPSNqAFAVaC5K+RoindHRwM4x0zAFBgMrZXEwGDEWMBQG
+A1UEAwwNTGltaXRlZCBlZDQ0ODAeFw0yNzAxMDIwMzE0NDJaFw0zNjEyMzAwMzE0
+NDJaMBQxEjAQBgNVBAMMCVN1YiBlZDQ0ODBZMBMGByqGSM49AgEGCCqGSM49AwEH
+A0IABFnnoFcTjDInlJKOGJ3AH5rtkIiKRXVEMDu3AnILcRBShpfjZxM4B+ebYGFr
+hOPFaOi+yQxi/RuQu5BXmQ1Td6WjIzAhMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0P
+AQH/BAQDAgIEMAUGAytlcQNzAB8crHkcH6nCtPkGaCpHpvkM3EPxrIRZkB9mX+OJ
+LG6jB9qKTF09g6ja7h3zsKeArS0tdU1fksXqAPZm/L99i/iUr9XIMTEryWYMidBA
+EW1s9sLRwp17LQlhZApTayHQw91duKHgDxuuqIYWqDjhqkMJAA==
+-----END CERTIFICATE-----
+`
+
+func TestUncheckedIssuer(t *testing.T) {
+	if _, err := CheckAuthority(uncheckedRoot + uncheckedIntermediate); err == nil || !strings.Contains(err.Error(), "certificate 2 (CN=Sub ed448) was issued by certificate 1 (CN=Limited ed448)") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := CheckAuthority(uncheckedRoot); err != nil {
+		t.Error(err)
 	}
 }
 
