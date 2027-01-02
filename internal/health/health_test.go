@@ -122,6 +122,37 @@ func TestBusyServiceIsLeftAlone(t *testing.T) {
 	}
 }
 
+// TestWaitingServiceIsLeftAlone: one that hardly gets a processor works as well, as long as
+// it wants one. If that goes on and on, it is in an endless loop.
+func TestWaitingServiceIsLeftAlone(t *testing.T) {
+	r := newRig(t)
+	ended := r.process(t, "sleep 60")
+	pid := strconv.Itoa(r.PID(Bird))
+	r.Proc = t.TempDir()
+	// Threads work while the first one waits for them.
+	for thread, state := range map[string]string{pid: "S", "1": "R"} {
+		dir := filepath.Join(r.Proc, pid, "task", thread)
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "stat"), []byte(thread+" (a) b) "+state+" 1 1"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var checks atomic.Int32
+	r.Checks[Bird] = func(context.Context) error {
+		select {
+		case <-ended:
+			return nil
+		default:
+			checks.Add(1)
+			return errors.New("no answer")
+		}
+	}
+	r.run(t)
+	wait(t, "it is ended", func() bool { return r.PID(Bird) == 0 })
+	if n := checks.Load(); n < maxBusy {
+		t.Errorf("it was ended after %d checks although it is working", n)
+	}
+}
+
 func TestUnresponsiveDaemonExits(t *testing.T) {
 	r := newRig(t)
 	r.selfFails.Store(true)

@@ -14,6 +14,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,7 +35,7 @@ const (
 const (
 	checkInterval = 10 * time.Second
 	checkTimeout  = 8 * time.Second
-	maxFailures   = 6 // in a row, while the process does nothing
+	maxFailures   = 6 // in a row, while the process does nothing and wants nothing
 	// A process that works hard may have no time to answer: loading a full
 	// table on a slow machine takes minutes. Ending it would only make it
 	// start all over again.
@@ -234,7 +235,8 @@ func (m *Monitor) check(ctx context.Context, name string) {
 	switch {
 	case err != nil:
 		s.failures++
-		if !busy {
+		// This process looks for itself at the moment, so it always seems to want one.
+		if !busy && (name == Axion || !m.wantsCPU(pid)) {
 			s.idle++
 		}
 	case s.failures > 1:
@@ -529,6 +531,18 @@ func (m *Monitor) usage(s *Service) {
 		now, _ := strconv.ParseFloat(u[0], 64)
 		s.CPU, s.Uptime = (utime+stime)/ticksPerSec, int64(now-start/ticksPerSec)
 	}
+}
+
+// wantsCPU tells whether a thread of a process runs or waits for a processor. On a machine
+// that has none to spare, or whose host takes the time away, a process that works cannot be
+// told from one that hangs by the time it has used.
+func (m *Monitor) wantsCPU(pid int) bool {
+	threads, _ := filepath.Glob(filepath.Join(m.Proc, strconv.Itoa(pid), "task", "*", "stat"))
+	return slices.ContainsFunc(threads, func(file string) bool {
+		b, _ := os.ReadFile(file)             // it may have ended
+		i := bytes.LastIndex(b, []byte(") ")) // the name may contain anything
+		return i >= 0 && bytes.HasPrefix(b[i+2:], []byte("R"))
+	})
 }
 
 type watchdog struct{ f *os.File }
