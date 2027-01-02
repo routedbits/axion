@@ -343,6 +343,12 @@ func TestRights(t *testing.T) {
 	if allowed := uint64(1<<5 | 1<<10 | 1<<12 | 1<<13 | 1<<25 | 1<<34); err != nil || pid == "" || strings.HasPrefix(uid, "0") || strings.Contains(uid, " 0") || n&^allowed != 0 || n&(1<<12) == 0 {
 		t.Errorf("the daemon has PID %q, users %q, capabilities %q", pid, uid, caps)
 	}
+	// Huge pages would almost double what a container takes, if the host gives them to all.
+	for _, p := range []string{"1", pid} {
+		if out := docker(t, "exec", r, "grep", "THP_enabled", "/proc/"+p+"/status"); !strings.HasSuffix(out, "0") {
+			t.Errorf("process %s: %s", p, out)
+		}
+	}
 	if out := docker(t, "exec", r, "sh", "-c", "find /config /run/axion ! -user axion ! -name startup.conf"); out != "" {
 		t.Errorf("not of the daemon: %s", out)
 	}
