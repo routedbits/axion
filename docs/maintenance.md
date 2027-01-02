@@ -102,20 +102,24 @@ nothing is proposed twice:
 
 The workflow opens one pull request from the branch `alpine-packages`. It lists the old and new
 versions, and first what has to be done before a merge: for another package of [BIRD](#bird), a
-package that did not ship before, or one with another license. It starts the complete tests for
-this commit at once, also those in virtual machines on all kinds of disk. Their result is the
-line *Complete tests* in the pull request.
+package that did not ship before, or one with another license. It starts the workflow *Checks*
+for the branch at once, with the complete tests, also those in virtual machines on all kinds of
+disk. Their result is the line *Complete tests* in the pull request, with a link to the run. Tests
+that this commit has passed already do not run again.
 
 * **To merge it**, choose *Approve workflows to run* in the pull request. GitHub starts the checks
   that `main` requires only then, because a workflow has opened it. Merge when they and *Complete
   tests* have passed.
 * **If it needs work**, such as on `build/bird`, push commits to the branch. The workflow does not
   replace a branch with commits of people. If there are even newer packages, it fails and says so.
-  Delete the branch to get a new proposal.
+  Delete the branch to get a new proposal. For the complete tests of your commits, choose *Run
+  workflow* on the page of the workflow *Checks*, and the branch.
 * **Otherwise it stays up to date:** the next run replaces the branch and the text, and the checks
   have to be approved again.
-* **If the update or a test fails**, GitHub sends a mail to whoever has last changed the schedule
-  in `.github/workflows/weekly.yml`. The page of the run says why.
+* **If the update fails**, GitHub sends a mail to whoever has last changed the schedule in
+  `.github/workflows/weekly.yml`. The page of the run says why.
+* **If the complete tests fail**, nobody gets a mail, because a workflow has started them: look at
+  the line in the pull request.
 
 To start it at another time, such as for a fix that cannot wait, choose *Run workflow* on the page
 of the workflow.
@@ -130,8 +134,9 @@ switch it off, or a workflow could give one.
 GitHub stops workflows with a schedule if nothing has happened in a public repository for 60 days,
 also the audit. Switch them on again on the page of the workflow.
 
-New packages only run in jobs that cannot write to the repository. The job that can write takes
-two files from them, `build/packages.lock` and the `Makefile`. It refuses them if the `Makefile`
+New packages only run in the tests, which cannot write to the repository, and whose caches GitHub
+keeps apart from those of `main`. The job that can write takes two files from the update,
+`build/packages.lock` and the `Makefile`. It refuses them if the `Makefile`
 differs in more than the digests of its images, or the lock is not a well-formed list of packages
 for the sets in `build/packages.txt` (`build/proposal.sh`).
 

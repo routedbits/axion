@@ -1,13 +1,14 @@
 # Proposes newer Alpine packages, which Dependabot does not know, as a pull request.
-# New packages run in jobs whose token can only read. The job that can write takes
-# nothing but two checked files from them and runs nothing of it.
+# The job that downloads them has a token that can only read. The job that can write takes
+# nothing but two checked files from it and runs nothing of them. The new packages only run
+# in the tests of checks.yml, for the branch: they cannot write, and GitHub keeps their
+# caches away from main.
 name: Weekly update
 on:
   schedule:
     - cron: "41 4 * * 1"
   workflow_dispatch:
 permissions: {}
-# Not the group of checks.yml, which would stop this one.
 concurrency:
   group: weekly-update
 jobs:
@@ -63,9 +64,7 @@ jobs:
       contents: write # the branch
       pull-requests: write
       statuses: write
-    outputs:
-      commit: ${{ steps.push.outputs.commit }}
-      problem: ${{ steps.open.outputs.problem }}
+      actions: write # to start the tests
     env:
       BRANCH: alpine-packages
       EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
@@ -110,16 +109,9 @@ jobs:
             commit=$(git rev-parse HEAD)
           fi
           echo "commit=$commit" >>"$GITHUB_OUTPUT"
-      - name: Announce the tests
-        env:
-          COMMIT: ${{ steps.push.outputs.commit }}
-        run: |
-          jq -n --arg url "$PAGE/actions/runs/$GITHUB_RUN_ID" '{state: "pending", context: "Complete tests", description: "Running", target_url: $url}' |
-            curl -fsS --json @- -H "Authorization: Bearer $TOKEN" "$API/statuses/$COMMIT" >/dev/null
-      # This needs a setting of the repository. Without it, a person can do it. The tests
-      # shall run nevertheless, so the last job fails instead of this one.
+      # This needs a setting of the repository. Without it, a person can do it.
       - name: Open or update the pull request
-        id: open
+        shell: bash # fails if any part of a pipe does
         run: |
           jq -n --arg title "$TITLE" --arg head "$BRANCH" --rawfile body "$RUNNER_TEMP/text.md" \
             '{title: $title, head: $head, base: "main", body: $body}' >"$RUNNER_TEMP/pull.json"
@@ -128,46 +120,23 @@ jobs:
             jq '{body}' "$RUNNER_TEMP/pull.json" >"$RUNNER_TEMP/body.json"
             curl -fsS -X PATCH --json @"$RUNNER_TEMP/body.json" -H "Authorization: Bearer $TOKEN" "$API/pulls/$number" >/dev/null
           elif ! answer=$(curl -sS --fail-with-body --json @"$RUNNER_TEMP/pull.json" -H "Authorization: Bearer $TOKEN" "$API/pulls"); then
-            echo "problem=GitHub did not let this workflow open a pull request: $(jq -c .message <<<"$answer"). Open it yourself: $PAGE/compare/main...$BRANCH?expand=1" >>"$GITHUB_OUTPUT"
+            echo "::error::GitHub did not let this workflow open a pull request: $(jq -c .message <<<"$answer"). Open it yourself: $PAGE/compare/main...$BRANCH?expand=1"
+            exit 1
           fi
-
-  # Everything, on all disks, which the checks of a pull request leave out. They also
-  # wait until a person approves them, as a workflow has opened it.
-  tests:
-    name: Complete tests
-    needs: propose
-    if: ${{ !cancelled() && needs.propose.outputs.commit }}
-    permissions:
-      contents: read
-      pull-requests: write # only for the coverage report, which does not run here
-    uses: ./.github/workflows/checks.yml
-    with:
-      ref: ${{ needs.propose.outputs.commit }}
-
-  result:
-    name: Report the result
-    needs: [propose, tests]
-    if: ${{ always() && needs.propose.outputs.commit }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      statuses: write
-    steps:
-      - name: Write the result to the proposed commit
+      # Everything, on all disks, which the checks of a pull request leave out. Those also
+      # wait until a person approves them, as a workflow has opened it.
+      - name: Start the complete tests
+        if: ${{ !cancelled() && steps.push.outputs.commit }} # also without a pull request
         env:
-          TOKEN: ${{ github.token }}
-          STATUS: ${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ needs.propose.outputs.commit }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULT: ${{ needs.tests.result }}
+          COMMIT: ${{ steps.push.outputs.commit }}
         run: |
-          state=failure
-          [ "$RESULT" != success ] || state=success
-          jq -n --arg state "$state" --arg text "Result: $RESULT" --arg url "$RUN" '{state: $state, context: "Complete tests", description: $text, target_url: $url}' |
-            curl -fsS --json @- -H "Authorization: Bearer $TOKEN" "$STATUS" >/dev/null
-      - name: Tell that there is no pull request
-        if: ${{ always() && needs.propose.outputs.problem }}
-        env:
-          PROBLEM: ${{ needs.propose.outputs.problem }}
-        run: |
-          echo "::error::$PROBLEM"
-          exit 1
+          api() { curl -fsS -H "Authorization: Bearer $TOKEN" "$@"; }
+          passed=$(api "$API/commits/$COMMIT/status" | jq '[.statuses[] | select(.context == "Complete tests" and .state == "success")] | length')
+          if [ "$passed" -gt 0 ]; then
+            echo "This commit has passed them already."
+            exit
+          fi
+          jq -n --arg ref "$BRANCH" '{ref: $ref}' | api --json @- "$API/actions/workflows/checks.yml/dispatches" >/dev/null
+          # Until checks.yml writes the result.
+          jq -n --arg url "$PAGE/actions/workflows/checks.yml?query=branch:$BRANCH" '{state: "pending", context: "Complete tests", target_url: $url}' |
+            api --json @- "$API/statuses/$COMMIT" >/dev/null

@@ -5,12 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # By the weekly update, for the commit that it proposes.
-  workflow_call:
-    inputs:
-      ref:
-        type: string
-        required: true
+  workflow_dispatch: # by the weekly update, for its branch
 permissions:
   contents: read
 concurrency:
@@ -26,7 +21,6 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
-          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -48,7 +42,6 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
-          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -83,7 +76,6 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
-          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -95,7 +87,6 @@ jobs:
         if: ${{ steps.changes.outputs.need != 'docs' }}
         with:
           go-version-file: go.mod
-          cache: ${{ !inputs.ref }} # nothing that is only proposed fills the cache of main
       - name: Load kernel modules
         if: ${{ steps.changes.outputs.need != 'docs' }}
         run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
@@ -111,7 +102,6 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
-          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -123,7 +113,6 @@ jobs:
         if: ${{ steps.changes.outputs.need != 'docs' }}
         with:
           go-version-file: go.mod
-          cache: ${{ !inputs.ref }} # nothing that is only proposed fills the cache of main
       - name: Load kernel modules
         if: ${{ steps.changes.outputs.need != 'docs' }}
         run: sudo modprobe -a wireguard vrf 8021q sch_cake nfnetlink_log
@@ -132,8 +121,8 @@ jobs:
 
   # A pull request boots the images in the tests that find most: installation and
   # upgrade, two routers, too little memory. If it changes the images or these tests,
-  # all run, but on two kinds of disk only. On main and for a release, nothing is
-  # left out.
+  # all run, but on two kinds of disk only. On main, for a
+  # release and for the weekly update, nothing is left out.
   vm:
     name: VM tests
     runs-on: ubuntu-24.04
@@ -143,7 +132,6 @@ jobs:
         with:
           fetch-depth: 2 # with the commit that a pull request is compared to
           persist-credentials: false
-          ref: ${{ inputs.ref }} # empty: what started this
       - name: Find out what has changed
         id: changes
         if: ${{ github.event_name == 'pull_request' }}
@@ -200,7 +188,8 @@ jobs:
 
   # The one check to look at before a merge, whatever jobs there are.
   passed:
-    name: All passed
+    # A pull request requires this name from its own run, which looks at the merged state.
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Complete tests passed' || 'All passed' }}
     needs: [lint, tests, container, topology, vm]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
@@ -211,3 +200,25 @@ jobs:
         run: |
           echo "$RESULTS"
           [ "$RESULTS" = "success success success success success" ]
+
+  # GitHub does not show the checks of a run that was started like this in a pull request,
+  # but it shows this.
+  result:
+    name: Report the complete tests
+    needs: passed
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+          STATUS: ${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.sha }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.passed.result }}
+        run: |
+          state=failure
+          [ "$RESULT" != success ] || state=success
+          jq -n --arg state "$state" --arg url "$RUN" '{state: $state, context: "Complete tests", target_url: $url}' |
+            curl -fsS --json @- -H "Authorization: Bearer $TOKEN" "$STATUS" >/dev/null
