@@ -280,7 +280,7 @@ func (p *path) add(e api.ProbeEvent) error {
 	defer p.mu.Unlock()
 	switch {
 	case e.Target != nil:
-		p.target = e.Target.String()
+		p.target, p.path.Target = e.Target.String(), *e.Target
 	case e.Host != nil:
 		p.hosts[e.Host.Address] = *e.Host
 	case e.Result != nil:
@@ -337,7 +337,7 @@ func (s *Shell) printPath(p *path, history bool) {
 		}
 		row(head...)
 		for _, h := range p.path.Hops() {
-			if h.Received == 0 {
+			if len(h.From) == 0 {
 				row(h.Hop, s.paint(dim, "no answer"), "", "", s.paint(dim, "100%"), h.Sent)
 				continue
 			}
@@ -358,6 +358,10 @@ func (s *Shell) printPath(p *path, history bool) {
 				color = red
 			} else if h.Loss() > 0 {
 				color = yellow
+			}
+			if h.Received == 0 { // refused, there are no times
+				row(h.Hop, address, name, host.AS, s.paint(color, "100%"), h.Sent)
+				continue
 			}
 			ms := func(v float64) string { return fmt.Sprintf("%.1f", v) }
 			cells := []any{h.Hop, address, name, host.AS, s.paint(color, fmt.Sprintf("%.0f%%", h.Loss())), h.Sent, ms(h.Last), ms(h.Avg), ms(h.Best), ms(h.Worst), ms(h.Jitter)}

@@ -218,3 +218,24 @@ func TestNarrowPath(t *testing.T) {
 		}
 	}
 }
+
+// TestUnreachedTarget: a router that says that it cannot deliver is not the target.
+func TestUnreachedTarget(t *testing.T) {
+	router, target := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("198.51.100.1")
+	trace := func(from netip.Addr) (*path, string) {
+		p := &path{hosts: map[netip.Addr]api.Host{}}
+		_ = p.add(api.ProbeEvent{Target: &target})
+		_ = p.add(api.ProbeEvent{Result: &probe.Result{Round: 1, Hop: 1, Kind: probe.Exceeded, From: router, RTT: 1}})
+		_ = p.add(api.ProbeEvent{Result: &probe.Result{Round: 1, Hop: 2, Kind: probe.Unreachable, From: from, RTT: 2, Detail: "host unreachable"}})
+		var out strings.Builder
+		(&Shell{Out: &out}).printPath(p, false)
+		return p, out.String()
+	}
+	p, out := trace(router)
+	if p.path.Reached() || !strings.Contains(out, "2  192.0.2.1            100%") || !strings.Contains(out, "Hop 2: host unreachable\n198.51.100.1 has not answered.\n") {
+		t.Errorf("got:\n%s", out)
+	}
+	if p, out = trace(target); !p.path.Reached() || !strings.Contains(out, "100%") || strings.Contains(out, "has not answered") {
+		t.Errorf("the target itself refuses, got:\n%s", out)
+	}
+}
