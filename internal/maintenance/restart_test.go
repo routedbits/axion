@@ -2,6 +2,7 @@ package maintenance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -24,6 +25,7 @@ type box struct {
 	got    float64  // received
 	blind  bool     // no rates are known yet
 	routes []uint64 // of each session, if it is up
+	tried  bool     // the software is new, and may still be given up
 	hangs  bool     // BIRD and the kernel do not answer
 	calls  []string
 	reboot error
@@ -82,10 +84,11 @@ func (b *box) boot(id string) {
 			}
 			return []netif.Link{{Name: "eth0", Rates: &netif.Rates{RxBits: b.got}}, {Name: "eth1", Rates: &netif.Rates{TxBits: b.rate}}, {Name: "eth2"}}, nil
 		},
-		Find:   func(t Target) (Target, error) { return t, nil },
-		Apply:  func(context.Context) error { b.calls = append(b.calls, "apply"); return nil },
-		Reboot: func() error { b.calls = append(b.calls, "reboot"); return b.reboot },
-		now:    func() time.Time { return b.now },
+		Find:    func(t Target) (Target, error) { return t, nil },
+		Apply:   func(context.Context) error { b.calls = append(b.calls, "apply"); return nil },
+		Reboot:  func() error { b.calls = append(b.calls, "reboot"); return b.reboot },
+		OnTrial: func() bool { return b.tried },
+		now:     func() time.Time { return b.now },
 	}
 	b.m.Load()
 }
@@ -268,5 +271,66 @@ func TestBrokenDisk(t *testing.T) {
 		if err := end(); err != nil || b.state() != "in service" {
 			t.Errorf("%s: %v, %s", what, err, b.state())
 		}
+	}
+}
+
+// TestNewSoftware: the router does not return to service while the next restart may come at any
+// time, as that would be one with traffic.
+func TestNewSoftware(t *testing.T) {
+	b := start(t)
+	b.rate = 0
+	b.pass(35 * time.Second)
+	b.tried = true
+	b.boot("new")
+	b.want("the routes are there, but not all of the configuration", b.pass(2*time.Minute), "")
+	b.tried = false
+	b.boot("old") // it has returned to the version from before
+	b.want("the version from before", b.pass(35*time.Second), "apply")
+	b.want("state", b.state(), "in service")
+
+	b = start(t)
+	b.rate = 0
+	b.pass(35 * time.Second)
+	b.tried = true
+	b.boot("new")
+	b.pass(time.Minute)
+	b.tried = false
+	b.want("it works", b.pass(interval), "apply") // the routes are there for long enough
+
+	b = start(t)
+	b.rate = 0
+	b.pass(35 * time.Second)
+	b.tried = true
+	b.boot("new")
+	b.want("nobody decides", b.pass(20*time.Minute), "apply")
+	b.want("state", b.state(), "in service")
+}
+
+// TestOlderSoftware: a version that knows nothing of restarts ends the maintenance as well.
+func TestOlderSoftware(t *testing.T) {
+	b := start(t)
+	b.rate = 0
+	b.pass(35 * time.Second)
+	text, err := os.ReadFile(b.m.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var work []map[string]any
+	if err := json.Unmarshal(text, &work); err != nil || len(work) != 1 || work[0]["restart"] == nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	delete(work[0], "restart")
+	if text, err = json.Marshal(work); err != nil {
+		t.Fatal(err)
+	}
+	b.file("maintenance.json", string(text))
+	b.now = time.Unix(0, 0) // and the clock is wrong
+	b.boot("older")
+	if w := b.m.Work(); len(w) != 1 || w[0].Shutdown {
+		t.Errorf("sessions are not up: %+v", w)
+	}
+	b.want("the time is over", b.pass(10*time.Minute), "apply")
+	if w := b.m.Work(); len(w) != 0 {
+		t.Errorf("out of service: %+v", w)
 	}
 }

@@ -28,6 +28,9 @@ const (
 	goodbye = 30 * time.Second
 	// leaving is how long the machine may go on after it was told to restart.
 	leaving = 2 * time.Minute
+	// trial is how much longer than its time the work may last while nobody has decided about new
+	// software. That takes two minutes, and a restart.
+	trial = 5 * time.Minute
 )
 
 // How the wait for the traffic to go has ended.
@@ -220,6 +223,9 @@ func (m *Manager) advance(ctx context.Context, w Work) {
 	done := m.steady(err == nil && w.Restart.back(sessions))
 	if !done && !late {
 		return
+	}
+	if m.OnTrial != nil && m.OnTrial() && m.time().Sub(w.Until) < trial {
+		return // a restart now would be one with traffic
 	}
 	if !m.giveUp(ctx, w) {
 		return

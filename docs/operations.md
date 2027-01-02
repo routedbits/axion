@@ -616,7 +616,8 @@ admin@edge1> request system software add https://example.net/axion-1.5.0.img
 admin@edge1> request system reboot
 ```
 
-With `drain`, [traffic is moved away first](#restart-without-loss).
+To move traffic away first, use `request system reboot drain` instead, see
+[Upgrade without loss](#upgrade-without-loss).
 
 The boot menu on the console shows the version in each slot and which one starts:
 
@@ -645,6 +646,30 @@ If the new version does not start at all, the router goes back by itself after t
 start. Without a login, select the other slot in the boot menu.
 
 A container is upgraded with a new [container image](containers.md) instead.
+
+### Upgrade without loss
+
+The first command returns once the image is on the disk and verified. Nothing has changed until
+then, and if the image is refused, `&&` keeps the second one from running:
+
+```
+ssh admin@edge1 'request system software add -' < axion-1.5.0.img &&
+ssh admin@edge1 'request system reboot drain text "version 1.5.0"'
+```
+
+The router [moves its traffic away, restarts, and returns to service](#restart-without-loss).
+For several routers, wait until `show maintenance` of one says `None.` before the next.
+
+* The new version is [judged](#where-images-come-from) as after any other restart. Missing
+  routes do not count against it.
+* The router does not return to service before the new version has proved itself. If that
+  fails, it restarts with the previous version, still without traffic, and then
+  returns to service. The time for the routes begins again.
+* `request system software rollback` with the same restart goes back without loss.
+* An older version that knows nothing of `drain` returns to service at the end of the time.
+
+With the [API](api.md), it is `PUT /v1/system/software` or `POST /v1/system/software/fetch`,
+and then `POST /v1/maintenance/restart`.
 
 ### Where images come from
 
