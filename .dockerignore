@@ -8,6 +8,7 @@
 !build/install-packages.sh
 !build/packages.lock
 !build/bird
+!build/licenses
 !cache/apk
 !cache/bird
 !cache/bin

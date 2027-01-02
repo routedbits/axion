@@ -25,6 +25,10 @@ const usage = `Usage:
   axtool fetch [<set>...]                             download locked packages to cache/apk
   axtool audit                                        look for updates and known vulnerabilities
   axtool sbom <file> <version> <program> <set>...     list what an image consists of
+  axtool licenses <file> <version> <program> <database> <set>...
+                                                      write the license texts of an image; the
+                                                      database is that of the packages in its base
+  axtool sources <directory> <database>               download the source of all packages that ship
 `
 
 func main() {

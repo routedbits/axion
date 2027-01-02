@@ -34,7 +34,11 @@ type Package struct {
 	Origin     string // the source package, which vulnerabilities refer to
 	SHA256     string // of the file
 	License    string
+	Commit     string // of Alpine's recipes, see FindCommits; not in the lock
 }
+
+// Shipping are the sets of packages that end up in images.
+var Shipping = []string{"image", "boot", "kernel-virt", "kernel-lts", "container"}
 
 // File is the name of the package file.
 func (p Package) File() string { return p.Name + "-" + p.Version + ".apk" }
@@ -76,7 +80,7 @@ func Read(file string) (*Lock, error) {
 		if len(f) != 7 || len(f[5]) != 2*sha256.Size {
 			return nil, fmt.Errorf("%s: cannot read %q", file, line)
 		}
-		l.Packages = append(l.Packages, Package{f[0], f[1], f[2], f[3], f[4], f[5], f[6]})
+		l.Packages = append(l.Packages, Package{f[0], f[1], f[2], f[3], f[4], f[5], f[6], ""})
 	}
 	if l.Release == "" {
 		return nil, fmt.Errorf("%s: no release", file)
@@ -245,22 +249,45 @@ func checksum(file string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), err
 }
 
-func get(ctx context.Context, url string) ([]byte, error) {
+// retryPause is the time before the first new attempt. Each one after it takes longer.
+var retryPause = 2 * time.Second
+
+// get downloads a file. It tries again if that may help: a release should not fail
+// because a server was busy for a moment.
+func get(ctx context.Context, url string) (b []byte, err error) {
+	for i := range 5 {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, err
+			case <-time.After(retryPause << (i - 1)):
+			}
+		}
+		var again bool
+		if b, again, err = getOnce(ctx, url); err == nil || !again {
+			return b, err
+		}
+	}
+	return nil, err
+}
+
+func getOnce(ctx context.Context, url string) (b []byte, again bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", url, res.Status)
+		return nil, res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests, fmt.Errorf("%s: %s", url, res.Status)
 	}
-	return io.ReadAll(res.Body)
+	b, err = io.ReadAll(res.Body)
+	return b, true, err
 }
 
 // Finding is a package that should be updated.

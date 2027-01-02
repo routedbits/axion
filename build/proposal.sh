@@ -49,7 +49,11 @@ Alpine fixes vulnerabilities with new versions of its packages. Its database lis
 END
 # shellcheck source=build/bird/source
 bird=$(. build/bird/source && echo "$PACKAGE")
-awk -v known="$bird" '
+# What the copyright notices here were collected from, such as " popt=1.19 ".
+notices=$(for f in build/licenses/notices/*; do
+	sed -n '1s/^From the source of \([^ ]*\) \(.*\):$/\1=\2/p' "$f"
+done | tr '\n' ' ')
+awk -v known="$bird" -v notices=" $notices" '
 	/^#/ || NF < 7 { next }
 	{
 		license = $7
@@ -111,6 +115,14 @@ awk -v known="$bird" '
 			if (!(n in shipped)) todo(code(n) " did not ship before: it needs a license text. Its license is " code(newlicense[n]) ".")
 			else if (licenses[n] != newlicense[n]) todo(code(n) " has another license: " code(newlicense[n]) ", before " code(licenses[n]) ".")
 		}
+		for (i = 1; i <= count; i++) {
+			n = names[i]; o = origin[n]; upstream = now[n]
+			sub(/-r[0-9]+$/, "", upstream)
+			if (!(n in ship) || !index(notices, " " o "=") || index(notices, " " o "=" upstream " ") || o in old) continue
+			old[o] = 1
+			collect = collect (collect == "" ? "" : ", ") code(o)
+		}
+		if (collect != "") todo("Run `make notices` on this branch and commit the result. Tests fail until it has the copyright notices of the new versions of " collect ".")
 		section("Kernel and BIRD", 1)
 		section("Other packages that ship", 2)
 		section("Tools to build and test, which do not ship", 3)

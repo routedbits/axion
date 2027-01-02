@@ -1,5 +1,6 @@
 # Alpine packages by purpose. "make update" writes the exact versions of these
-# and of all that they need to packages.lock.
+# and of all that they need to packages.lock. What ships needs its license text in
+# licenses/packages.
 #
 # In the system image:
 image: busybox bird nftables tcpdump knot knot-utils iperf3

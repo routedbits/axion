@@ -7,6 +7,7 @@ For whoever builds the images. To install a new image on a router, see
 * [Is anything vulnerable?](#is-anything-vulnerable): the audit
 * [Update](#update): move the versions
 * [Weekly proposals](#weekly-proposals): GitHub looks for newer versions
+* [Licenses and source](#licenses-and-source): of the software of others
 * [Testing an upgrade](#testing-an-upgrade): from an older image
 * [Pull requests](#pull-requests): what GitHub checks
 * [Random input](#random-input): what runs every night
@@ -87,6 +88,9 @@ git commit -a
 Then [upgrade](operations.md#upgrade) the routers. If a router does not work with
 the new image, it goes back to the old one by itself.
 
+If tests say that a package has no license text or another license now, see
+[Licenses and source](#licenses-and-source).
+
 `make update` stays within the release of Alpine, which gets fixes for two years.
 For the next release, change `ALPINE` in the `Makefile` and the tags of the base
 images in the `Dockerfile`s and the `Makefile`, then do the same.
@@ -103,7 +107,8 @@ nothing is proposed twice:
 
 The workflow opens one pull request from the branch `alpine-packages`. It lists the old and new
 versions, and first what has to be done before a merge: for another package of [BIRD](#bird), a
-package that did not ship before, or one with another license. It starts the workflow *Checks*
+package that did not ship before, one with another license, or one whose
+[copyright notices](#licenses-and-source) have to be collected again. It starts the workflow *Checks*
 for the branch at once, with the complete tests, also those in virtual machines on all kinds of
 disk. Their result is the line *Complete tests* in the pull request, with a link to the run. Tests
 that this commit has passed already do not run again.
@@ -140,6 +145,41 @@ keeps apart from those of `main`. The job that can write takes two files from th
 `build/packages.lock` and the `Makefile`. It refuses them if the `Makefile`
 differs in more than the digests of its images, or the lock is not a well-formed list of packages
 for the sets in `build/packages.txt` (`build/proposal.sh`).
+
+## Licenses and source
+
+Each image has the license texts of everything in it, in `/usr/share/axion/licenses.txt`. The
+texts of packages are in `build/licenses`, and its file `packages` says which package needs
+which. Those of Go libraries come from their source while building.
+
+Tests and builds fail if a package that ships has no text, or if Alpine names another license
+than before. Then look at the files `COPYING` or `LICENSE` in its source, and add what is
+missing. Software under the GPL or LGPL only needs the text of that license and what its authors
+add to it; for all other licenses, take over the file with its copyright notices.
+
+Some software under such licenses has notices of more authors in many of its files. For what
+`build/licenses/notices.txt` lists, `make notices` collects them in `build/licenses/notices`;
+`make update` does that, too. Do not edit them: `make sources` fails if they are not what
+the source says. Nothing compares the other texts with the source.
+
+```sh
+make sources VERSION=1.2.3
+```
+
+downloads the source of all packages that ship, at the versions that are locked, and packs it
+into `out/axion-1.2.3-sources.tar`, about 380 MB: the files of the authors, the patches and
+build recipes of Alpine, Go with its libraries, and axion itself with the patches for BIRD. Whoever
+passes on the images has to offer this, as the GPL demands, so it is part of each release.
+Delete it only together with the images of that release. What has been downloaded before is
+taken from `cache/sources`.
+
+The firmware for network cards has no source. Alpine calls its license `custom`:
+
+| Package | Files | What the makers allow |
+|---|---|---|
+| `linux-firmware-bnx2x` | all | To pass it on with the copyright notice |
+| `linux-firmware-rtl_nic` | for PCI cards (`r8169`) | To pass it on with the copyright notice |
+| `linux-firmware-rtl_nic` | for USB adapters (`r8152`) | To pass on and use it unchanged with the notice. Reverse engineering is forbidden |
 
 ## Testing an upgrade
 
@@ -227,10 +267,11 @@ Releases are made on GitHub, without a commit for them:
 4. Choose *Publish release*.
 
 The workflow *Release* then takes the release back into a draft, so that nobody sees it without
-its files. It runs all tests, builds everything as that version, tests the images and the upgrade
-from the last release, adds the files, pushes the container image to `ghcr.io/routedbits/axion`
-and publishes it. If something fails, it stays a draft:
-run the failed job again, or delete the draft and its tag, fix the problem, and start over.
+its files. It runs all tests, builds everything as that version, and tests the images and the
+upgrade from the last release. Then it adds the files and the source of everything in them,
+pushes the container image to `ghcr.io/routedbits/axion` and publishes the release. If something
+fails, it stays a draft: run the failed job again, or delete the draft and its tag, fix the
+problem, and start over.
 
 The notes become part of the images: `help releases` shows them.
 

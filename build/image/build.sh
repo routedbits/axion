@@ -51,6 +51,8 @@ ln -s /run/resolv/resolv.conf "$ROOT/etc/resolv.conf"
 install -m 755 "$WORK/axion" "$ROOT/usr/bin/axion"
 "$WORK/axtool" sbom "$OUT/$NAME.cdx.json" "$VERSION" "$WORK/axion" image boot "kernel-$KERNEL"
 install -D -m 644 "$OUT/$NAME.cdx.json" "$ROOT/usr/share/axion/sbom.json"
+"$WORK/axtool" licenses "$OUT/$NAME.licenses.txt" "$VERSION" "$WORK/axion" /dev/null image boot "kernel-$KERNEL"
+install -D -m 644 "$OUT/$NAME.licenses.txt" "$ROOT/usr/share/axion/licenses.txt"
 chroot "$ROOT" /bin/busybox --install -s
 "$WORK/axtool" keygen "$KEYS/release.key" "$KEYS/release.pub"
 cat "$KEYS/release.pub" "$SRC/trusted-keys" >"$WORK/release.pub"
