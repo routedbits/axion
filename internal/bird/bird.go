@@ -143,8 +143,10 @@ type Error struct {
 func (e *Error) Error() string { return "routing daemon: " + e.Text }
 
 const (
-	codeProtocol = 1002
-	codeNotFound = 8001
+	codeInProgress = 4 // BIRD still changes over to a configuration
+	codeQueued     = 5 // and another one waits
+	codeProtocol   = 1002
+	codeNotFound   = 8001
 )
 
 // Ping reports whether the daemon answers.
@@ -171,7 +173,7 @@ func (d Daemon) Check(ctx context.Context, conf string) error {
 }
 
 // Configure makes the daemon use a configuration. Sessions whose settings did
-// not change stay up.
+// not change stay up. Only one call at a time, which the engine sees to.
 func (d Daemon) Configure(ctx context.Context, conf string) error {
 	// The directory has the group of the daemon and is setgid.
 	if err := engine.WriteFileAtomic(d.Config, []byte(conf), 0o640); err != nil {
@@ -180,7 +182,12 @@ func (d Daemon) Configure(ctx context.Context, conf string) error {
 	ctx, cancel := context.WithTimeout(ctx, configureTimeout)
 	defer cancel()
 	for giveUp := time.Now().Add(d.StartTimeout); ; {
-		err := d.command(ctx, "configure", func(line) bool { return true })
+		err := d.session(ctx, func(ask asker) error {
+			if err := settled(ctx, ask); err != nil {
+				return err
+			}
+			return ask("configure", func(line) bool { return true })
+		})
 		var refused *Error
 		if err == nil || errors.As(err, &refused) || time.Now().After(giveUp) {
 			return err
@@ -189,6 +196,27 @@ func (d Daemon) Configure(ctx context.Context, conf string) error {
 		case <-ctx.Done():
 			return err
 		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// settled waits until the daemon has finished with its last configuration. It answers
+// "configure" before that: sessions that end take a while, above all with a full table.
+// The next configuration waits here, not in BIRD.
+func settled(ctx context.Context, ask asker) error {
+	for {
+		busy := false
+		err := ask("configure status", func(l line) bool {
+			busy = busy || l.code == codeInProgress || l.code == codeQueued
+			return true
+		})
+		if err != nil || !busy {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("routing daemon is still busy with the previous configuration: %w", ctx.Err())
+		case <-time.After(20 * time.Millisecond):
 		}
 	}
 }
