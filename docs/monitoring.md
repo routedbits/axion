@@ -93,8 +93,8 @@ Labels that you configure override `instance` and `job`.
 
 ### Scraping
 
-Prometheus can also collect the metrics from `http://<address>:9100/metrics`, and then sets
-`instance` itself:
+Prometheus can also collect the metrics from the router, in this example from
+`http://192.0.2.10:9200/metrics`. It then sets `instance` itself:
 
 ```axion
 telemetry {
@@ -102,10 +102,13 @@ telemetry {
         scrape {
             enable;
             listen-address 192.0.2.10;
+            port 9200;
         }
     }
 }
 ```
+
+`port` is optional. Without it, the router uses TCP port 9100.
 
 **The endpoint has no authentication.** Limit `listen-address`, or use an [input
 filter](firewall.md#firewall-filters). With a [certificate](certificates.md), the connection is
