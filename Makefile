@@ -127,7 +127,7 @@ topology-test: ## test networks of several routers, with the image from "make co
 
 .PHONY: lab-test
 lab-test: ## run the commands of docs/containerlab.md with containerlab, and the image from "make container"
-	go test -tags lab -count 1 -v -timeout 15m ./test/lab
+	go test -tags lab -count 1 -v -timeout 10m ./test/lab
 
 .PHONY: release
 release: ## test and build VERSION=1.2.3 completely, as GitHub does for a release; NOTES=<file> goes into the manual, OLD=<disk image> also tests the upgrade from it
