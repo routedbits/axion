@@ -3,6 +3,8 @@ package dhcp
 import (
 	"testing"
 	"time"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 // The variables contain what a server on the network has sent.
@@ -12,6 +14,7 @@ func FuzzLease(f *testing.F) {
 	f.Add("2001:db8::5", "", "", "", ":: ::1 ::ffff:127.0.0.1", "", true)
 	f.Add("::ffff:0.0.0.0", "", "", "", "", "", true)
 	f.Fuzz(func(t *testing.T, ip, mask, router, static, dns, lease string, v6 bool) {
+		fuzz.Limit(t)
 		l, err := parse(Client{V6: v6}, map[string]string{"ip": ip, "ipv6": ip, "mask": mask, "router": router, "staticroutes": static, "dns": dns, "lease": lease}, time.Unix(0, 0))
 		if err != nil {
 			return

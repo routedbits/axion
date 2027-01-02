@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/routedbits/axion/internal/supervise"
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 // segment is a network between machines that are not there.
@@ -532,7 +533,8 @@ func TestFrames(t *testing.T) {
 func FuzzContent(f *testing.F) {
 	f.Add(packet(netip.MustParseAddr("192.0.2.11"), []byte("x")).payload, false)
 	f.Add(packet(netip.MustParseAddr("fe80::11"), []byte("x")).payload, true)
-	f.Fuzz(func(_ *testing.T, b []byte, v6 bool) {
+	f.Fuzz(func(t *testing.T, b []byte, v6 bool) {
+		fuzz.Limit(t)
 		if from, p, err := content(b, v6); err == nil {
 			_, _ = parse(p, from)
 		}

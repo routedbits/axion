@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 const head = "$TTL 300\n@ SOA ns hostmaster 1 3600 600 86400 300\n@ NS ns\nns A 192.0.2.53\n"
@@ -58,6 +60,7 @@ func FuzzZone(f *testing.F) {
 	f.Add(head)
 	f.Add("a TXT ( \"x\" ; y\n b ) \\\" \\046\n$ORIGIN x.\n")
 	f.Fuzz(func(t *testing.T, text string) {
+		fuzz.Limit(t)
 		if _, err := check("example.net", text); err != nil {
 			return
 		}

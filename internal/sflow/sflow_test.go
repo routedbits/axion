@@ -22,6 +22,7 @@ import (
 
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/testutil"
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 // heard is a sample as a collector reads it.
@@ -353,6 +354,7 @@ func FuzzPacket(f *testing.F) {
 	f.Add(uint16(0x8100), []byte{2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 2, 0x81, 0}, []byte(nil), []byte{0, 5, 0x81, 0, 0, 6, 0x86, 0xdd, 0x60}, true)
 	f.Add(uint16(0x86dd), []byte(nil), []byte(nil), []byte(strings.Repeat("x", 128)), true)
 	f.Fuzz(func(t *testing.T, ethertype uint16, ether, tag, payload []byte, out bool) {
+		fuzz.Limit(t)
 		if len(tag) != 0 && len(tag) != tagSize || len(ether) > 64 {
 			return
 		}

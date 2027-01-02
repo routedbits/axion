@@ -32,10 +32,10 @@ coverage: ## fail if the last "make test" covered less than 85 %
 
 FUZZTIME ?= 30s
 .PHONY: fuzz
+# What it has learned stays in cache/fuzz. With FUZZREPORTS=<directory>, failures are only
+# described there.
 fuzz: test-image ## feed random input to everything that parses what strangers send
-	$(RUN) sh -c 'grep -rl "^func Fuzz" internal | while read -r f; do \
-		for t in $$(sed -n "s/^func \(Fuzz[A-Za-z]*\).*/\1/p" "$$f"); do \
-			go test -run "^$$" -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) "./$$(dirname "$$f")" || exit 1; done; done'
+	$(subst axion-test,-v $(CURDIR)/cache/fuzz:/root/.cache/go-build/fuzz axion-test,$(RUN)) build/fuzz.sh $(FUZZTIME) $(FUZZREPORTS)
 
 .PHONY: docs
 docs: ## write docs/reference from the code

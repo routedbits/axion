@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 // FuzzRead: the other side of a test can be anybody.
@@ -12,6 +14,7 @@ func FuzzRead(f *testing.F) {
 	f.Add(`{"event":"error","data":"refused"}`, true)
 	f.Add(`{"event":"end","data":{}}`, true)
 	f.Fuzz(func(t *testing.T, in string, reverse bool) {
+		fuzz.Limit(t)
 		_ = Read(strings.NewReader(in), Options{Reverse: reverse}, func(r Result) error {
 			if r.Sent == nil && r.Received == nil {
 				t.Error("a result without a direction")
@@ -44,6 +47,7 @@ func FuzzReadServer(f *testing.F) {
 {"event":"end","data":{}}`)
 	f.Add(`{"event":"error","data":"error - too long"}` + "\n" + `{"event":"end","data":{}}`)
 	f.Fuzz(func(t *testing.T, in string) {
+		fuzz.Limit(t)
 		if ReadServer(strings.NewReader(in), func() {}, func(Served) {}) == nil {
 			t.Error("the end of a server is not reported")
 		}

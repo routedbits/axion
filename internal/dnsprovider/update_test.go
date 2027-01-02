@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/routedbits/axion/test/fuzz"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -435,6 +436,7 @@ func FuzzVerify(f *testing.F) {
 	}
 	f.Add(s.sign(make([]byte, headerSize), time.Unix(1_800_000_000, 0)))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		fuzz.Limit(t)
 		if out, err := s.verify(b, time.Unix(1_800_000_000, 0)); err == nil {
 			t.Errorf("accepted %x as %x", b, out)
 		}

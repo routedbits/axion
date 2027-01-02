@@ -1,0 +1,45 @@
+# Feeds random input to all parsers of what strangers send, every night, on main only.
+# No pull request waits for it. GitHub sends a mail when it fails.
+#
+# Everybody can read the log, the files and the caches of this repository, and what it
+# finds may be a vulnerability. So the log only says that something has failed. What and
+# with which input is an alert under Security, Code scanning, which only people see who
+# may write to the repository. Never upload the reports as an artifact.
+name: Fuzzing
+on:
+  schedule:
+    - cron: "43 1 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: fuzzing
+jobs:
+  fuzz:
+    name: Random input
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      security-events: write # for the alerts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Inputs that reach new code, not those that fail. Each night goes on from there.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cache/fuzz
+          key: fuzz-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-
+      - run: make test-image
+      - name: Feed random input
+        id: fuzz
+        timeout-minutes: 200
+        run: make fuzz FUZZTIME=5m FUZZREPORTS=cache/fuzz-reports
+      - name: Tell the maintainers
+        if: ${{ failure() && steps.fuzz.outcome == 'failure' }}
+        env:
+          TOKEN: ${{ github.token }}
+          SARIFS: ${{ github.api_url }}/repos/${{ github.repository }}/code-scanning/sarifs
+        run: build/fuzz-upload.sh cache/fuzz-reports

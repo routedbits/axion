@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 var (
@@ -60,6 +62,7 @@ func FuzzParse(f *testing.F) {
 	f.Add(advertisement{id: 1, priority: 1, interval: time.Second, addresses: []netip.Addr{host4}}.bytes(host4), true)
 	f.Add(advertisement{id: 1, priority: 1, interval: time.Second, addresses: []netip.Addr{host6}}.bytes(host6), false)
 	f.Fuzz(func(t *testing.T, b []byte, v4 bool) {
+		fuzz.Limit(t)
 		from := host6
 		if v4 {
 			from = host4

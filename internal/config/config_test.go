@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/routedbits/axion/internal/schema"
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 func testSchema(t testing.TB) *schema.Node {
@@ -482,6 +483,7 @@ func FuzzParseText(f *testing.F) {
 	f.Add("system { dns [ ")
 	s := testSchema(f)
 	f.Fuzz(func(t *testing.T, in string) {
+		fuzz.Limit(t)
 		n := New(s)
 		if n.ParseText(in) != nil {
 			return

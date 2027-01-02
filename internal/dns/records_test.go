@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 func TestEdit(t *testing.T) {
@@ -57,6 +59,7 @@ func FuzzEdit(f *testing.F) {
 	f.Add(head+"www A 192.0.2.1\n\tAAAA ::1\n$ORIGIN x\nwww.example.net. ( A\n192.0.2.1 )\n A 192.0.2.2", "www", "A", "192.0.2.3")
 	f.Add(head+"a\\000b TXT \"x;y\" ; z\n\tA 192.0.2.1\r\n", "a\\000b", "TXT", "\"( \\\" ;\" ; c")
 	f.Fuzz(func(t *testing.T, text, name, kind, value string) {
+		fuzz.Limit(t)
 		for _, c := range []Change{SetRecords, AddRecords, DeleteRecords} {
 			next, edited, err := edit("example.net", text, c, Records{name, kind}, map[bool]Values{false: {Values: []string{value}}}[c == DeleteRecords])
 			if err != nil {
