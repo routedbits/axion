@@ -1,0 +1,25 @@
+Static: announce routes to neighbors again after a reconfiguration
+
+static_reconfigure_rte() looks at the links and addresses of the next hops
+anew. If one had changed a moment before, the notification about it was still
+on its way. A route without other changes was not announced, and the
+notification then found nothing new either. So a route with several next hops
+kept one without a link, or did not get one back, until the next change.
+
+The table ignores announcements that change nothing.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+--- a/proto/static/static.c
++++ b/proto/static/static.c
+@@ -428,7 +428,8 @@
+ static void
+ static_reconfigure_rte(struct static_proto *p, struct static_route *or, struct static_route *nr)
+ {
+-  if ((or->state == SRS_CLEAN) && !static_same_rte(or, nr))
++  /* Next hops may have changed without a notification yet */
++  if ((or->state == SRS_CLEAN) && ((nr->dest == RTD_UNICAST) || !static_same_rte(or, nr)))
+     nr->state = SRS_DIRTY;
+   else
+     nr->state = or->state;
