@@ -87,11 +87,22 @@ func certificates(c *config.Node) (out []certs.Request) {
 		r := certs.Request{Name: n.Key, Chain: n.Str("chain"), Key: n.Str("private-key")}
 		if a := n.Get("acme"); n.Has("acme") {
 			r.Domains, r.Email, r.Directory = a.Strs("domain"), a.Str("email"), cmp.Or(a.Str("directory"), certs.LetsEncrypt)
-			r.DNS = certs.DNS{Token: a.Get("dns", "cloudflare").Str("api-token"), Alias: a.Get("dns").Str("alias")}
+			if d := a.Get("dns"); d != nil {
+				r.DNS = certs.DNS{Token: c.Get("system").Entry("dns-provider", d.Str("provider")).Get("cloudflare").Str("api-token"), Alias: d.Str("alias")}
+			}
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+func checkProviders(c *config.Node) (errs []error) {
+	for _, n := range c.Get("system").Entries("dns-provider") {
+		if !n.Get("cloudflare").Has("api-token") {
+			errs = append(errs, fmt.Errorf("system dns-provider %s: needs cloudflare with an api-token", n.Key))
+		}
+	}
+	return errs
 }
 
 func checkCertificates(c *config.Node) (errs []error) {
@@ -107,8 +118,8 @@ func checkCertificates(c *config.Node) (errs []error) {
 		case len(n.Get("acme").Strs("domain")) == 0:
 			err = fmt.Errorf("needs acme with a domain, or a certificate of your own: load certificate %s", n.Key)
 		case n.Get("acme").Has("dns"):
-			if !n.Get("acme", "dns", "cloudflare").Has("api-token") {
-				err = errors.New("acme dns needs cloudflare with an api-token")
+			if !n.Get("acme", "dns").Has("provider") {
+				err = errors.New("acme dns needs a provider, see system dns-provider")
 			}
 		case slices.ContainsFunc(n.Get("acme").Strs("domain"), func(d string) bool { return d[0] == '*' }):
 			err = errors.New("names with * need acme dns")
@@ -190,13 +201,16 @@ func (Feature) Schema() []*schema.Node {
 			{Name: "disable", Help: "Do nothing, at the risk that the machine hangs", Kind: schema.Flag},
 			{Name: "retry-minutes", Help: "First pause; each further one takes twice as long, up to an hour (default: 5)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
 		}},
+		{Name: "dns-provider", Help: "Access to domains that somebody else serves, to change their records", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "cloudflare", Help: "Domains that are managed by Cloudflare", Children: []*schema.Node{
+				{Name: "api-token", Help: "Token with the permissions Zone Read and DNS Edit, for the needed zones only", Kind: schema.Leaf, Type: schema.Match("<token>", `[A-Za-z0-9_-]{20,200}`), Secret: true},
+			}},
+		}},
 		{Name: "certificate", Help: "Certificate for the API and other services", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "acme", Help: "Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it", Children: []*schema.Node{
 				{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable unless dns is used", Kind: schema.LeafList, Type: certificateDomain},
 				{Name: "dns", Help: "Prove with DNS records that the domains are yours, without an open port", Children: []*schema.Node{
-					{Name: "cloudflare", Help: "The domains, or the alias, are managed by Cloudflare", Children: []*schema.Node{
-						{Name: "api-token", Help: "Token with the permissions Zone Read and DNS Edit, for this zone only", Kind: schema.Leaf, Type: schema.Match("<token>", `[A-Za-z0-9_-]{20,200}`), Secret: true},
-					}},
+					{Name: "provider", Help: "Where the domains, or the alias, are managed", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "dns-provider"}},
 					{Name: "alias", Help: "Name to which _acme-challenge of each domain leads with a CNAME", Kind: schema.Leaf, Type: schema.Match("<name>", `(_?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)},
 				}},
 				{Name: "email", Help: "Contact for the authority", Kind: schema.Leaf, Type: schema.Match("<address>", `[^@\s]+@[^@\s]+`)},
@@ -236,6 +250,7 @@ func (Feature) Validate(c *config.Node) []error {
 	}) {
 		errs = append(errs, errors.New("system services ssh: no user has an ssh-key, so nobody could log in"))
 	}
+	errs = append(errs, checkProviders(c)...)
 	errs = append(errs, checkCertificates(c)...)
 	ports := Ports(c)
 	if slices.Sort(ports); len(slices.Compact(slices.Clone(ports))) != len(ports) {

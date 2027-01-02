@@ -27,6 +27,7 @@ import (
 	"github.com/routedbits/axion/internal/dhcp"
 	"github.com/routedbits/axion/internal/dhcprelay"
 	"github.com/routedbits/axion/internal/dns"
+	"github.com/routedbits/axion/internal/dnsprovider"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/features"
 	dnsfeature "github.com/routedbits/axion/internal/features/dns"
@@ -158,7 +159,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Dir:        filepath.Join(configDir, "acme"),
 		Log:        p.logOf("certificates"),
 		HTTP:       http.DefaultClient,
-		Cloudflare: certs.CloudflareAPI,
+		Cloudflare: dnsprovider.CloudflareAPI,
 		DialDNS: func(ctx context.Context, network, server string) (net.Conn, error) {
 			return outbound.Dialer().DialContext(ctx, network, net.JoinHostPort(server, "53"))
 		},

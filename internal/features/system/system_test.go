@@ -173,11 +173,14 @@ certificate test { acme { domain c.example.net; directory https://acme.example.n
 	testutil.WantErrors(t, append(config.Validate(c), f.Validate(c)...), "other", "needs acme with a domain")
 	c = testutil.Config(t, f.Schema(), `system { certificate web { acme { domain a.example.net; } } services { api { enable; port 80; } } }`)
 	testutil.WantErrors(t, f.Validate(c), "same port")
-	const cloudflare = `dns { cloudflare { api-token 0123456789abcdefghij; } alias a._x.example.org; }`
+	const cloudflare = `dns { provider home; alias a._x.example.org; }`
 	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain *.example.net; } } certificate b { acme { domain b.example.net; dns { alias b.example.org; } } } }`)
-	testutil.WantErrors(t, f.Validate(c), "certificate a: names with *", "certificate b: acme dns needs cloudflare")
-	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain *.example.net; `+cloudflare+` } } }`)
+	testutil.WantErrors(t, f.Validate(c), "certificate a: names with *", "certificate b: acme dns needs a provider")
+	c = testutil.Config(t, f.Schema(), `system { certificate a { acme { domain *.example.net; `+cloudflare+` } } dns-provider another { cloudflare { api-token abcdefghij0123456789; } } dns-provider home { cloudflare { api-token 0123456789abcdefghij; } } }`)
 	testutil.WantErrors(t, f.Validate(c))
+	testutil.WantErrors(t, config.Validate(c))
+	gone := testutil.Config(t, f.Schema(), `system { certificate a { acme { domain a.example.net; `+cloudflare+` } } dns-provider other; }`)
+	testutil.WantErrors(t, append(config.Validate(gone), f.Validate(gone)...), "home", "dns-provider other: needs cloudflare")
 	if slices.Contains(Ports(c), "80") {
 		t.Error("port 80 is open without need")
 	}

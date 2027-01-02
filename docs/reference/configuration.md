@@ -709,12 +709,14 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 | `memory-protection` | Stop BGP and RPKI for a while if the memory does not suffice, so that the router stays usable (default: on; not in containers) |
 | `memory-protection disable` | Do nothing, at the risk that the machine hangs |
 | `memory-protection retry-minutes <1..1440>` | First pause; each further one takes twice as long, up to an hour (default: 5) |
+| `dns-provider <name>` | Access to domains that somebody else serves, to change their records |
+| `dns-provider <name> cloudflare` | Domains that are managed by Cloudflare |
+| `dns-provider <name> cloudflare api-token <token>` | Token with the permissions Zone Read and DNS Edit, for the needed zones only |
 | `certificate <name>` | Certificate for the API and other services |
 | `certificate <name> acme` | Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it |
 | `certificate <name> acme domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable unless dns is used |
 | `certificate <name> acme dns` | Prove with DNS records that the domains are yours, without an open port |
-| `certificate <name> acme dns cloudflare` | The domains, or the alias, are managed by Cloudflare |
-| `certificate <name> acme dns cloudflare api-token <token>` | Token with the permissions Zone Read and DNS Edit, for this zone only |
+| `certificate <name> acme dns provider <name>` | Where the domains, or the alias, are managed |
 | `certificate <name> acme dns alias <name>` | Name to which _acme-challenge of each domain leads with a CNAME |
 | `certificate <name> acme email <address>` | Contact for the authority |
 | `certificate <name> acme directory <url>` | ACME server (default: Let's Encrypt) |

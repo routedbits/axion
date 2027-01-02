@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/routedbits/axion/internal/dnsprovider"
 )
 
 const dnsToken = "0123456789abcdefghij"
@@ -34,10 +36,10 @@ func newProvider(t *testing.T) *provider {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /zones", func(w http.ResponseWriter, r *http.Request) {
 		if r.FormValue("name") == "example.org" {
-			reply(w, []zone{{ID: "z1", NameServers: []string{"ns.example.org"}}})
+			reply(w, []dnsprovider.Zone{{ID: "z1", NameServers: []string{"ns.example.org"}}})
 			return
 		}
-		reply(w, []zone{})
+		reply(w, []dnsprovider.Zone{})
 	})
 	mux.HandleFunc("POST /zones/z1/dns_records", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Type, Name, Content string }
@@ -177,7 +179,7 @@ func TestDNSProblems(t *testing.T) {
 	}
 	// Name servers that never answer are reported, with a limit.
 	m.DialDNS = func(context.Context, string, string) (net.Conn, error) { return nil, net.ErrClosed }
-	if err := m.visible(context.Background(), txtRecord{name: "a.example.org", zone: zone{NameServers: []string{"ns"}}}, time.Now()); err == nil {
+	if err := m.visible(context.Background(), txtRecord{name: "a.example.org", zone: dnsprovider.Zone{NameServers: []string{"ns"}}}, time.Now()); err == nil {
 		t.Error("not visible, but no error")
 	}
 }
