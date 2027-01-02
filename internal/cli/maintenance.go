@@ -66,8 +66,8 @@ func maintain(action string, o options) func(*Shell, context.Context, []string) 
 				return err
 			}
 		}
-		if action == "shutdown" {
-			if ok, err := s.confirmShutdown(ctx, req.Target); err != nil || !ok {
+		if action == "close-sessions" {
+			if ok, err := s.confirmClosing(ctx, req.Target); err != nil || !ok {
 				return err
 			}
 		}
@@ -75,9 +75,9 @@ func maintain(action string, o options) func(*Shell, context.Context, []string) 
 	}
 }
 
-// confirmShutdown says how much is still in use. What is not in maintenance is left to the API
+// confirmClosing says how much is still in use. What is not in maintenance is left to the API
 // to refuse.
-func (s *Shell) confirmShutdown(ctx context.Context, t maintenance.Target) (bool, error) {
+func (s *Shell) confirmClosing(ctx context.Context, t maintenance.Target) (bool, error) {
 	l, err := client.Get[[]maintenance.Status](ctx, s.Client, "/v1/maintenance", nil)
 	if err != nil {
 		return false, err
@@ -134,8 +134,8 @@ func maintained(w maintenance.Work) string {
 	switch {
 	case w.Ending:
 		phase = "returning to service"
-	case w.Shutdown:
-		phase = "shut down"
+	case w.CloseSessions:
+		phase = "sessions closed"
 	case w.Restart != nil && w.Restart.Returning:
 		phase = "returning to service"
 	case w.Restart != nil:

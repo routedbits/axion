@@ -643,6 +643,14 @@ func (s *Session) Resends() bool {
 	return slices.ContainsFunc(s.Capabilities, func(c *Capability) bool { return c.Name == "Route refresh" })
 }
 
+// routeType names the type of a route like the configuration does.
+func routeType(s string) string {
+	if s == "blackhole" {
+		return "discard"
+	}
+	return s
+}
+
 // shutdownText has no character that ends a string of BIRD, and a length that all neighbors
 // accept (RFC 9003).
 var shutdownText = regexp.MustCompile(`^[ !#-~]{0,128}$`)
@@ -846,13 +854,13 @@ func (d Daemon) Summary(ctx context.Context) (Summary, error) {
 var ErrQuery = errors.New("invalid query")
 
 // ErrNotKept is returned for received routes that BIRD does not remember.
-var ErrNotKept = fmt.Errorf("%w: what this neighbor sent is only remembered with keep-filtered", ErrQuery)
+var ErrNotKept = fmt.Errorf("%w: what this neighbor sent is only remembered with keep-received", ErrQuery)
 
 // Route is one path to a destination.
 type Route struct {
 	Prefix      string   `json:"prefix"`
 	Active      bool     `json:"active"`
-	Type        string   `json:"type"`     // unicast, blackhole, unreachable
+	Type        string   `json:"type"`     // unicast, discard, unreachable
 	Protocol    string   `json:"protocol"` // BGP, static, device
 	Preference  int      `json:"preference"`
 	NextHops    []string `json:"next_hops"`
@@ -1120,7 +1128,7 @@ func (d Daemon) read(ctx context.Context, cmd string) ([]*Route, error) {
 			}
 			pref, _ := strconv.Atoi(m[7])
 			routes = append(routes, &Route{
-				Prefix: prefix, Type: m[2], Age: m[4], From: m[5], Active: m[6] != "", Preference: pref, NextHops: []string{},
+				Prefix: prefix, Type: routeType(m[2]), Age: m[4], From: m[5], Active: m[6] != "", Preference: pref, NextHops: []string{},
 				session: m[3], stale: m[8] != "", metric: m[9], origin: cmp.Or(m[10], "0"),
 			})
 		default:

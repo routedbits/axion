@@ -156,7 +156,7 @@ func TestRoutes(t *testing.T) {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	want := []*Route{
-		{Prefix: "10.9.0.0/16", Active: true, Type: "blackhole", Protocol: "static", Preference: 200, NextHops: []string{}, Age: "00:48:58.002"},
+		{Prefix: "10.9.0.0/16", Active: true, Type: "discard", Protocol: "static", Preference: 200, NextHops: []string{}, Age: "00:48:58.002"},
 		{Prefix: "10.9.0.0/16", Type: "unicast", Protocol: "BGP", Preference: 100, From: "127.0.0.1", Age: "00:49:01.933",
 			NextHops: []string{"192.0.2.1 on eth0 weight 1", "192.0.2.2 on eth1 weight 1"}, ASPath: "65000 65001", Origin: "IGP",
 			LocalPref: "100", MED: "5", Communities: "65000:1 65000:2 65000:1:2", InactiveReason: ByPreference},
@@ -429,7 +429,7 @@ func TestRealDaemon(t *testing.T) {
 		t.Errorf("sessions: %+v", s)
 	}
 	r, err := d.Routes(ctx, RouteQuery{For: "10.1.2.3"})
-	if err != nil || len(r.Routes) != 1 || r.Routes[0].Type != "blackhole" || r.Routes[0].Protocol != "static" {
+	if err != nil || len(r.Routes) != 1 || r.Routes[0].Type != "discard" || r.Routes[0].Protocol != "static" {
 		t.Errorf("routes: %+v, %v", r, err)
 	}
 	if r, err = d.Routes(ctx, RouteQuery{For: "99.1.2.3"}); err != nil || len(r.Routes) != 0 {

@@ -69,7 +69,7 @@ func starts(c *config.Node, tunnel Interface, name string, below Interface) bool
 	return false
 }
 
-// Owner returns the bundle or bridge that an interface is a member of, or nothing.
+// Owner returns the bond or bridge that an interface is a member of, or nothing.
 func Owner(c *config.Node, name string) string {
 	if o := members(c)[name]; o != "" {
 		return o

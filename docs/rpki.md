@@ -116,7 +116,7 @@ The server suggests its timers. Configured values take precedence:
 
 * When the data of a cache changes or arrives, the router evaluates the affected routes again. For
   this, it stores the received routes of neighbors whose import policy uses `rpki`, as with
-  `keep-filtered`.
+  `keep-received`.
 * The data uses about 540 MB of [memory](memory.md#memory-usage).
 * If the memory is exhausted, the router [stops BGP and all RPKI servers
   temporarily](memory.md#memory-protection). `show rpki` then shows `stopped`, and

@@ -99,11 +99,11 @@ version until you select the other slot:
 
 ```
 request system software add https://example.net/axion.img stage
-request system software boot b
+request system software select b
 request system reboot
 ```
 
-* `boot` accepts `a` or `b`. Selecting the running slot cancels an upgrade or an earlier `boot`,
+* `select` accepts `a` or `b`. Selecting the running slot cancels an upgrade or an earlier `select`,
   until you restart.
 * A selected slot is always tried once, and only becomes the default if it works.
 * A new image replaces a staged one, because there is only one unused slot. It also replaces the
@@ -197,8 +197,8 @@ reason:
 ```
 
 Change the configuration as described in the [release notes](releases.md), and try the version
-again with `request system software boot` and a restart. The image is still in its slot. The message
-disappears when the version is kept, with the next upgrade, or when you select the running slot.
+again with `request system software select` and a restart. The image is still in its slot. The
+message disappears when the version is kept, with the next upgrade, or when you select the running slot.
 
 The same applies if you select an older version: if it cannot use the saved configuration, the
 router returns to the newer one. Versions up to 0.1.0-rc.3 do not check this, and use the newest
@@ -222,7 +222,7 @@ saved, but `rollback 0` cannot load it. To keep the active configuration, commit
 | `show system version` | Running versions of axion, BIRD, and the kernel |
 | `show system software` | Versions and checksums in both slots |
 | `show system software b` | One slot, and its problems |
-| `request system software boot b` | Select the slot for the next start |
+| `request system software select b` | Select the slot for the next start |
 | `request system software rollback` | Select the other slot for the next start |
 
 ## Recovery

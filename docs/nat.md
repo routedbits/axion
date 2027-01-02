@@ -81,7 +81,7 @@ Rules are evaluated in order. The first matching rule decides for the connection
 | `address` | This address | This address |
 | `port` | | This port, together with `address` |
 | `prefix` | The same host in this prefix | The same host in this prefix |
-| `off` | No translation, for example for a tunnel | No translation |
+| `no-translation` | No translation, for example for a tunnel | No translation |
 
 * A source rule requires `out-interface` and `source-address`, so that a BGP router does not
   translate transit traffic.

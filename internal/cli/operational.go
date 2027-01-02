@@ -88,8 +88,8 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "advertised", help: "Show routes advertised to a neighbor", run: showRoute(bird.Advertised, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "bgp", help: "Show BGP routes, by AS path, community, or RPKI state", run: showRoute("", bird.BGP, bgpRouteOptions), data: true, options: bgpRouteOptions, complete: bgpRouteOptions.completer(completeRoute)},
 				{name: "checks", help: "Show gateway checks of static routes", run: noArgs(showGateways), data: true},
-				{name: "filtered", help: "Show routes rejected by the import policy, requires keep-filtered", run: showRoute(bird.Filtered, "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
-				{name: "received", help: "Show routes as received, before the import policy, requires keep-filtered", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "filtered", help: "Show routes rejected by the import policy, requires keep-received", run: showRoute(bird.Filtered, "", routeOptions), data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
+				{name: "received", help: "Show routes as received, before the import policy, requires keep-received", run: showRoute(bird.Received, "", routeOptions), ready: func(args []string) bool { return routeOptions.has(args, "neighbor") }, data: true, options: routeOptions, complete: routeOptions.completer(completeRoute)},
 				{name: "summary", help: "Show the size of the routing tables", run: noArgs(showRouteSummary), data: true},
 			}},
 			{name: "speed-test", help: "Show the throughput test server and the last tests", run: noArgs(showSpeedTest), data: true},
@@ -164,7 +164,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 			}},
 			{name: "maintenance", help: "Control maintenance mode of the router, a BGP neighbor, or an interface", sub: []*command{
 				{name: "start", help: "Move traffic away without closing sessions; run again to change the text or time limit", run: maintain("start", startOptions), options: startOptions, complete: startOptions.completer(nil)},
-				{name: "shutdown", help: "Close the BGP sessions that are in maintenance mode", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
+				{name: "close-sessions", help: "Close the BGP sessions that are in maintenance mode", run: maintain("close-sessions", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
 				{name: "stop", help: "End maintenance mode and return to service", run: maintain("stop", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
 			}},
 			{name: "speed-test", help: "Measure the throughput to an iperf3 server", run: speedTest, ready: atLeast(1), data: true, options: speedOptions, complete: speedOptions.after(hint("<host>", "Host name or address"))},
@@ -199,7 +199,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "software", help: "Manage system images", sub: []*command{
 					{name: "add", help: "Install a system image into the inactive slot", run: requestUpgrade, ready: atLeast(1),
 						options: softwareOptions, complete: softwareOptions.after(hint("<url|file|->", "URL of the signed system image, or - for the standard input"))},
-					{name: "boot", help: "Select the slot for the next start", run: requestBoot, ready: atLeast(1), complete: hint("<a|b>", "Slot to start from, kept only if it starts correctly; the running slot cancels a pending change")},
+					{name: "select", help: "Select the slot for the next start", run: requestSelect, ready: atLeast(1), complete: hint("<a|b>", "Slot to start from, kept only if it starts correctly; the running slot cancels a pending change")},
 					{name: "rollback", help: "Select the other slot for the next start", run: noArgs(requestSoftwareRollback)},
 				}},
 			}},
@@ -877,7 +877,7 @@ func requestUpgrade(s *Shell, ctx context.Context, args []string) error {
 	}
 	s.printf("SHA-256 of the image: %s\nIts signature is valid. Compare the checksum with the one that was published.\n", m.FileSHA256)
 	if how.Stage {
-		s.printf("Version %s is installed, but not used before \"request system software boot\" selects it.\n", m.Version)
+		s.printf("Version %s is installed, but not used before \"request system software select\" selects it.\n", m.Version)
 		return nil
 	}
 	s.printf("Version %s is ready. It will be tried at the next reboot and kept if it works.\n", m.Version)
@@ -911,11 +911,11 @@ func requestSoftwareRollback(s *Shell, ctx context.Context) error {
 	return nil
 }
 
-func requestBoot(s *Shell, ctx context.Context, args []string) error {
+func requestSelect(s *Shell, ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: request system software boot <a|b>")
+		return errors.New("usage: request system software select <a|b>")
 	}
-	m, err := client.Post[image.Manifest](ctx, s.Client, "/v1/system/software/boot", api.BootRequest{Slot: args[0]})
+	m, err := client.Post[image.Manifest](ctx, s.Client, "/v1/system/software/select", api.SelectRequest{Slot: args[0]})
 	if err != nil {
 		return err
 	}

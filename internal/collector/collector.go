@@ -150,7 +150,7 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		labels := []string{"interface", x.Name, "routing_instance", instance(x.Instance)}
 		m.Add("axion_interface_up", metrics.Gauge, "Whether the interface passes traffic", boolean(x.Up && x.Carrier), labels...)
 		if b := x.Member; b != nil {
-			m.Add("axion_bundle_member_active", metrics.Gauge, "Whether the member of an aggregated interface carries traffic", boolean(b.Active), "interface", x.Name, "bundle", b.Bundle)
+			m.Add("axion_bond_member_active", metrics.Gauge, "Whether the member of an aggregated interface carries traffic", boolean(b.Active), "interface", x.Name, "bond", b.Bond)
 		}
 		if x.Hardware != nil && x.Hardware.Speed > 0 {
 			m.Add("axion_interface_speed_bits_per_second", metrics.Gauge, "Speed of the link", float64(x.Hardware.Speed)*1e6, labels...)
@@ -192,7 +192,7 @@ func (s Sources) certificates(_ context.Context, m *metrics.Set) error {
 	for _, c := range s.Certificates.Status() {
 		m.Add("axion_certificate_valid", metrics.Gauge, "Whether there is a valid certificate", boolean(c.Valid), "certificate", c.Name)
 		if !c.NotAfter.IsZero() {
-			m.Add("axion_certificate_expiry_seconds", metrics.Gauge, "Unix time at which the certificate expires", float64(c.NotAfter.Unix()), "certificate", c.Name)
+			m.Add("axion_certificate_expiry_timestamp_seconds", metrics.Gauge, "Unix time at which the certificate expires", float64(c.NotAfter.Unix()), "certificate", c.Name)
 		}
 	}
 	first := map[string]time.Time{}
@@ -206,7 +206,7 @@ func (s Sources) certificates(_ context.Context, m *metrics.Set) error {
 		}
 	}
 	for _, name := range names {
-		m.Add("axion_certificate_authority_expiry_seconds", metrics.Gauge, "Unix time at which the first certificate of a private CA expires", float64(first[name].Unix()), "authority", name)
+		m.Add("axion_certificate_authority_expiry_timestamp_seconds", metrics.Gauge, "Unix time at which the first certificate of a private CA expires", float64(first[name].Unix()), "authority", name)
 	}
 	return nil
 }
@@ -338,11 +338,11 @@ func (s Sources) dns(_ context.Context, m *metrics.Set) error {
 			m.Add("axion_dns_zone_loaded", metrics.Gauge, "Whether the server uses the latest contents of the zone", boolean(z.Loaded), labels...)
 			if z.Contents != nil {
 				m.Add("axion_dns_zone_contents_info", metrics.Gauge, "Checksum of the contents of the zone as they were loaded", 1, append(slices.Clone(labels), "sha256", z.Contents.SHA256)...)
-				m.Add("axion_dns_zone_changed_seconds", metrics.Gauge, "Unix time at which the contents of the zone were loaded", float64(z.Contents.Time.Unix()), labels...)
+				m.Add("axion_dns_zone_changed_timestamp_seconds", metrics.Gauge, "Unix time at which the contents of the zone were loaded", float64(z.Contents.Time.Unix()), labels...)
 				m.Add("axion_dns_zone_edited_records", metrics.Gauge, "Number of names and types changed on this router since the whole zone was loaded", float64(len(z.Contents.Edited)), labels...)
 			}
 			if !z.SignaturesUntil.IsZero() {
-				m.Add("axion_dns_signatures_expiry_seconds", metrics.Gauge, "Unix time at which the first signature of the zone expires", float64(z.SignaturesUntil.Unix()), labels...)
+				m.Add("axion_dns_signatures_expiry_timestamp_seconds", metrics.Gauge, "Unix time at which the first signature of the zone expires", float64(z.SignaturesUntil.Unix()), labels...)
 			}
 		}
 	}
@@ -420,7 +420,7 @@ func (s Sources) wireguard(_ context.Context, m *metrics.Set) error {
 		for _, p := range t.Peers {
 			labels := []string{"interface", t.Name, "peer", p.PublicKey}
 			if !p.LastHandshake.IsZero() {
-				m.Add("axion_wireguard_last_handshake_seconds", metrics.Gauge, "Unix time of the last handshake", float64(p.LastHandshake.Unix()), labels...)
+				m.Add("axion_wireguard_last_handshake_timestamp_seconds", metrics.Gauge, "Unix time of the last handshake", float64(p.LastHandshake.Unix()), labels...)
 			}
 			m.Add("axion_wireguard_bytes_total", metrics.Counter, "Transferred bytes", float64(p.RxBytes), append(labels, "direction", "in")...)
 			m.Add("axion_wireguard_bytes_total", metrics.Counter, "Transferred bytes", float64(p.TxBytes), append(labels, "direction", "out")...)
@@ -438,7 +438,7 @@ func (s Sources) bgp(ctx context.Context, m *metrics.Set) error {
 		labels := []string{"neighbor", x.Neighbor, "as", strconv.FormatUint(uint64(x.PeerAS), 10), "routing_instance", instance(x.Instance), "description", x.Description}
 		m.Add("axion_bgp_session_up", metrics.Gauge, "Whether the session is established", boolean(x.State == "Established"), labels...)
 		if t, err := time.Parse(time.RFC3339, x.Since); err == nil {
-			m.Add("axion_bgp_session_state_change_seconds", metrics.Gauge, "Unix time of the last state change", float64(t.Unix()), labels...)
+			m.Add("axion_bgp_session_state_change_timestamp_seconds", metrics.Gauge, "Unix time of the last state change", float64(t.Unix()), labels...)
 		}
 		for _, f := range x.Families {
 			labels := append(labels[:len(labels):len(labels)], "family", f.Name)

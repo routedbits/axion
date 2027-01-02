@@ -80,7 +80,7 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 				s.printf("\n")
 			}
 			s.interfaceDetail(i, slices.DeleteFunc(slices.Clone(all), func(m api.Interface) bool {
-				return (m.Member == nil || m.Member.Bundle != i.Name) && (m.Port == nil || m.Port.Bridge != i.Name)
+				return (m.Member == nil || m.Member.Bond != i.Name) && (m.Port == nil || m.Port.Bridge != i.Name)
 			}))
 		}
 	})
@@ -184,7 +184,7 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 	facts := [][2]string{{"State", lasts(linkState(i.Link), linkFor(i.Link))}, {"Changes", changes}, {"Description", i.Description}, {"Instance", cmp.Or(i.Instance, vrf.Default)}}
 	row := func(name, text string) { facts = append(facts, [2]string{name, text}) }
 	row("Type", fmt.Sprintf("%s, MTU %d", i.Kind, i.MTU))
-	if b := i.Bundled; b != nil {
+	if b := i.Bond; b != nil {
 		how := "without LACP"
 		if b.LACP {
 			how = "LACP, " + map[bool]string{true: "fast", false: "slow"}[b.Fast]
@@ -192,7 +192,7 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 				how += ", passive"
 			}
 		}
-		row("Bundle", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
+		row("Bond", fmt.Sprintf("%s, at least %d working", how, max(b.Minimum, 1)))
 		if b.LACP {
 			row("Partner", cmp.Or(b.Partner, "none"))
 		}
@@ -201,7 +201,7 @@ func (s *Shell) interfaceDetail(i api.Interface, members []api.Interface) {
 		}
 	}
 	if m := i.Member; m != nil {
-		row("Member of", m.Bundle)
+		row("Member of", m.Bond)
 	}
 	if i.Kind == netif.Bridge {
 		for _, m := range members {
@@ -335,7 +335,7 @@ func portState(l api.Interface) string {
 	return state
 }
 
-// memberState says what a card does in its bundle.
+// memberState says what a card does in its bond.
 func memberState(l api.Interface, lacp bool) string {
 	state := "standby"
 	switch {

@@ -70,7 +70,7 @@ func harshRoutes() api.Routes {
 	long := strings.Repeat("4200000001 ", 12) + "64496"
 	l := []*bird.Route{r("2000::/3", true, "64496", "fe80::5054:ff:fe12:3456 on eth10.4094"),
 		r("2001:db8:1::/48", true, long, "2001:db8::1 on eth0 weight 1", "2001:db8::2 on eth1 weight 1"), r("2001:db8:1::/48", false, "", "2001:db8::3 on eth0"),
-		{Prefix: "2001:db8:2::/48", Active: true, Type: "blackhole", Protocol: "static"}, r(longAddress+"/128", true, long, otherAddress+" on eth10.4094")}
+		{Prefix: "2001:db8:2::/48", Active: true, Type: "discard", Protocol: "static"}, r(longAddress+"/128", true, long, otherAddress+" on eth10.4094")}
 	return api.Routes{Page: bird.Page{Routes: l, Total: len(l)}}
 }
 
@@ -91,7 +91,7 @@ func TestLists(t *testing.T) {
 		{"show bgp summary", 2, sessions, 0},
 		{"show interfaces", 0, [][]string{{"eth0", "default", "down"}, {"eth10.4094", "CUSTOMER-AB", "up"}, {"wg0", "default", "disabled"}}, 0},
 		{"show route inet6", 0, [][]string{{"*", "2000::/3", "BGP", "fe80::5054:ff:fe12:3456%eth10.4094"}, {"*", "2001:db8:1::/48", "BGP", "2001:db8::1"},
-			{"*", "2001:db8:1::/48", "BGP", "2001:db8::2"}, {"2001:db8:1::/48", "BGP", "2001:db8::3"}, {"*", "2001:db8:2::/48", "static", "blackhole"},
+			{"*", "2001:db8:1::/48", "BGP", "2001:db8::2"}, {"2001:db8:1::/48", "BGP", "2001:db8::3"}, {"*", "2001:db8:2::/48", "static", "discard"},
 			{"*", longAddress + "/128", "BGP", otherAddress}}, 2 + 42 + gap + 8 + gap + 38},
 	} {
 		for _, columns := range []int{80, 120, 200, 0} {

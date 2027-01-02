@@ -19,7 +19,7 @@ for a [routing instance](vrf.md#commands), where applicable.
 | Only some connections have problems | `mtr 192.0.2.1 paths 16`, see [Multipath testing](#multipath-testing) |
 | Connections establish and then hang | `ping 192.0.2.1 path-mtu`, see [Path MTU](#path-mtu) |
 | Which route is used for a destination? | `show route 192.0.2.1`, or `show route www.example.com` |
-| A route is missing | `show route filtered neighbor 192.0.2.1`, requires `keep-filtered`. See [Routes of a neighbor](bgp.md#routes-of-a-neighbor) |
+| A route is missing | `show route filtered neighbor 192.0.2.1`, requires `keep-received`. See [Routes of a neighbor](bgp.md#routes-of-a-neighbor) |
 | A route is present but not active | `show route 192.0.2.1 detail`, see [Best path selection](routes.md#best-path-selection) |
 | A BGP session is down | `show bgp neighbor 192.0.2.1`, `show log source bird match 192.0.2.1`. See [BGP troubleshooting](bgp.md#troubleshooting) |
 | Packets do not arrive | `monitor traffic eth0 filter "tcp port 179"` |

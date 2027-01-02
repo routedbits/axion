@@ -117,12 +117,12 @@ func (*Machine) Links() ([]netif.Link, error) {
 			Remotes: []netip.Addr{netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("203.0.113.1")}},
 		{Name: "dum0", Kind: netif.Dummy, MTU: 1500, Addresses: []netip.Prefix{}},
 		{
-			Name: "bond0", Kind: netif.Bundle, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{},
-			Bundled: &netif.BundleState{Bundling: netif.Bundling{LACP: true, Fast: true}, Minimum: 1, Partner: "02:00:5e:00:53:01"},
+			Name: "bond0", Kind: netif.Bond, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{},
+			Bond: &netif.BondState{Bonding: netif.Bonding{LACP: true, Fast: true}, Minimum: 1, Partner: "02:00:5e:00:53:01"},
 		},
-		{Name: "eth2", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0", Active: true, Answered: true}},
-		{Name: "eth3", Kind: netif.Ethernet, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0", Failures: 2}},
-		{Name: "eth4", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bundle: "bond0"}},
+		{Name: "eth2", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bond: "bond0", Active: true, Answered: true}},
+		{Name: "eth3", Kind: netif.Ethernet, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bond: "bond0", Failures: 2}},
+		{Name: "eth4", Kind: netif.Ethernet, Up: true, Carrier: true, MTU: 1500, Addresses: []netip.Prefix{}, Member: &netif.Member{Bond: "bond0"}},
 	}, nil
 }
 
@@ -163,12 +163,12 @@ func (m *Machine) Routes(_ context.Context, q bird.RouteQuery) (bird.Page, error
 		return bird.Page{}, bird.ErrQuery
 	}
 	if q.After == "10.0.0.0/8" { // the last page
-		return bird.Page{Total: 3, Routes: []*bird.Route{{Prefix: "11.0.0.0/8", Active: true, Type: "blackhole", Protocol: "static", Preference: 200}}}, nil
+		return bird.Page{Total: 3, Routes: []*bird.Route{{Prefix: "11.0.0.0/8", Active: true, Type: "discard", Protocol: "static", Preference: 200}}}, nil
 	}
 	return bird.Page{Total: 3, Truncated: true, Routes: []*bird.Route{
 		{Prefix: "10.0.0.0/8", Active: true, Type: "unicast", Protocol: "BGP", Preference: 100, NextHops: []string{"192.0.2.2 on eth0"}, ASPath: "65001", Origin: "IGP",
 			From: "192.0.2.2", BGPNextHop: "192.0.2.2", Communities: "65535:65281 65001:1:2", ExtendedCommunities: "rt:65001:5", AtomicAggregate: true, RPKI: "valid"},
-		{Prefix: "10.0.0.0/8", Type: "blackhole", Protocol: "static", Preference: 50, InactiveReason: bird.ByPreference},
+		{Prefix: "10.0.0.0/8", Type: "discard", Protocol: "static", Preference: 50, InactiveReason: bird.ByPreference},
 	}}, nil
 }
 
@@ -657,7 +657,7 @@ func (Maintenance) Work() []maintenance.Work {
 	now := time.Now()
 	return []maintenance.Work{
 		{Since: now.Add(-time.Hour), Until: now.Add(time.Hour), Text: "new power supply"},
-		{Target: maintenance.Target{Instance: "red", Neighbor: "192.0.2.3"}, Since: now.Add(-time.Minute), Shutdown: true},
+		{Target: maintenance.Target{Instance: "red", Neighbor: "192.0.2.3"}, Since: now.Add(-time.Minute), CloseSessions: true},
 		{Target: maintenance.Target{Interface: "eth1"}, Since: now.Add(-time.Minute)},
 	}
 }
@@ -685,9 +685,9 @@ func (m Maintenance) Start(_ context.Context, t maintenance.Target, text string,
 	return m.M.call(fmt.Sprintf("start %q %q %q %v", t.Instance, t.Neighbor+t.Interface, text, d))
 }
 
-// Shutdown implements api.Maintenance.
-func (m Maintenance) Shutdown(_ context.Context, t maintenance.Target) error {
-	return m.M.call(fmt.Sprintf("shutdown %q %q", t.Instance, t.Neighbor+t.Interface))
+// CloseSessions implements api.Maintenance.
+func (m Maintenance) CloseSessions(_ context.Context, t maintenance.Target) error {
+	return m.M.call(fmt.Sprintf("close-sessions %q %q", t.Instance, t.Neighbor+t.Interface))
 }
 
 // Restart implements api.Maintenance.

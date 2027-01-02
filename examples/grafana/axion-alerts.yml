@@ -20,7 +20,7 @@ groups:
           summary: "{{ $labels.instance }}: BGP session is down: {{ $labels.neighbor }} {{ $labels.description }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
           description: "Sessions that are in maintenance do not count. On the router: show bgp neighbor {{ $labels.neighbor }}"
       - alert: AxionBgpSessionFlaps
-        expr: changes(axion_bgp_session_state_change_seconds[30m]) > 4
+        expr: changes(axion_bgp_session_state_change_timestamp_seconds[30m]) > 4
         labels:
           severity: warning
         annotations:
@@ -64,14 +64,14 @@ groups:
         annotations:
           summary: "{{ $labels.instance }}: Link flaps: {{ $labels.interface }}"
           description: "The link has changed more than four times in half an hour."
-      - alert: AxionBundleMemberDown
-        expr: axion_bundle_member_active == 0
+      - alert: AxionBondMemberDown
+        expr: axion_bond_member_active == 0
         for: 1m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.instance }}: Member of a bundle carries no traffic: {{ $labels.interface }} {{ $labels.bundle }}"
-          description: "The bundle has less capacity."
+          summary: "{{ $labels.instance }}: Member of a bond carries no traffic: {{ $labels.interface }} {{ $labels.bond }}"
+          description: "The bond has less capacity."
       - alert: AxionInterfaceErrors
         expr: rate(axion_interface_errors_total[5m]) > 0
         for: 5m
@@ -113,7 +113,7 @@ groups:
           summary: "{{ $labels.instance }}: Zone is not loaded: {{ $labels.server }} {{ $labels.zone }}"
           description: "The server does not answer with the newest contents of the zone."
       - alert: AxionDnsSignaturesExpire
-        expr: axion_dns_signatures_expiry_seconds - time() < 5 * 86400
+        expr: axion_dns_signatures_expiry_timestamp_seconds - time() < 5 * 86400
         for: 1h
         labels:
           severity: critical
@@ -160,7 +160,7 @@ groups:
           summary: "{{ $labels.instance }}: Backup fails: {{ $labels.backup }}"
           description: "The configuration, or contents of zones, cannot be pushed to git."
       - alert: AxionCertificateExpires
-        expr: axion_certificate_expiry_seconds - time() < 7 * 86400
+        expr: axion_certificate_expiry_timestamp_seconds - time() < 7 * 86400
         for: 1h
         labels:
           severity: warning
@@ -176,7 +176,7 @@ groups:
           summary: "{{ $labels.instance }}: No valid certificate: {{ $labels.certificate }}"
           description: "On the router: show system certificates"
       - alert: AxionAuthorityExpires
-        expr: axion_certificate_authority_expiry_seconds - time() < 30 * 86400
+        expr: axion_certificate_authority_expiry_timestamp_seconds - time() < 30 * 86400
         for: 1h
         labels:
           severity: warning

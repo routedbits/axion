@@ -24,8 +24,10 @@ func sourceCheckSchema() *schema.Node {
 	}
 	return &schema.Node{Name: SourceCheck, Help: "Source address validation against the routing table (uRPF)", Children: []*schema.Node{
 		{Name: "interface", Help: "Incoming interface, not including its units", Kind: schema.List, Type: interfaces.NameType, Children: []*schema.Node{
-			mode("inet", "IPv4 mode; strict: best route uses this interface, loose: any route exists"),
-			mode("inet6", "IPv6 mode; strict: best route uses this interface, loose: any route exists"),
+			{Name: "family", Help: "Address family", Children: []*schema.Node{
+				mode("inet", "IPv4 mode; strict: best route uses this interface, loose: any route exists"),
+				mode("inet6", "IPv6 mode; strict: best route uses this interface, loose: any route exists"),
+			}},
 		}},
 	}}
 }
@@ -36,8 +38,8 @@ func validateSourceCheck(root *config.Node) (errs []error) {
 		if interfaces.Find(root, i.Key) == nil {
 			errs = append(errs, fmt.Errorf("firewall source-check interface %s: there is no such interface", i.Key))
 		}
-		if count(i, "inet", "inet6") == 0 {
-			errs = append(errs, fmt.Errorf("firewall source-check interface %s: inet or inet6 is needed", i.Key))
+		if count(i.Get("family"), "inet", "inet6") == 0 {
+			errs = append(errs, fmt.Errorf("firewall source-check interface %s: family inet or family inet6 is needed", i.Key))
 		}
 	}
 	return errs
@@ -53,7 +55,7 @@ func renderSourceCheck(counters, chains *strings.Builder, root *config.Node) (te
 		jumps = append(jumps, fmt.Sprintf("%q : jump source_%s", i.Key, i.Key))
 		fmt.Fprintf(chains, "\tchain source_%s {\n", i.Key)
 		for _, family := range []string{"inet", "inet6"} {
-			mode := i.Str(family)
+			mode := i.Get("family").Str(family)
 			if mode == "" {
 				continue
 			}

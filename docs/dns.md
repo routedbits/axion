@@ -405,9 +405,9 @@ each change. After a start, the server does not answer for the zone until it is 
 | `axion_dns_failures_total` | Number of failures |
 | `axion_dns_zone_loaded` | 1 if the latest contents are in use |
 | `axion_dns_zone_contents_info` | Checksum of the contents, in the label `sha256` |
-| `axion_dns_zone_changed_seconds` | Time when the contents were loaded |
+| `axion_dns_zone_changed_timestamp_seconds` | Time when the contents were loaded |
 | `axion_dns_zone_edited_records` | Names and types that were changed on the router since the whole zone was loaded |
-| `axion_dns_signatures_expiry_seconds` | Time when the first signature expires |
+| `axion_dns_signatures_expiry_timestamp_seconds` | Expiry of the first signature |
 
 This query finds zones whose contents differ between routers:
 

@@ -17,9 +17,9 @@ import (
 	"github.com/routedbits/axion/internal/vrrp"
 )
 
-// TestBundle connects two routers by two cables and cuts one, without either of them losing
+// TestBond connects two routers by two cables and cuts one, without either of them losing
 // the signal of it on both sides.
-func TestBundle(t *testing.T) {
+func TestBond(t *testing.T) {
 	cable := func(n int, mode, router string) []string {
 		return []string{"-netdev", fmt.Sprintf("socket,id=cable%d,%s=127.0.0.1:1850%d", n, mode, n), "-device", fmt.Sprintf("virtio-net-pci,netdev=cable%d,mac=52:54:00:00:0%s:0%d", n, router, n)}
 	}
@@ -32,7 +32,7 @@ func TestBundle(t *testing.T) {
 	// an interval of a second the gateway could change before.
 	const text = `
 interfaces { bond0 {
-  bundle { member [ eth1 eth2 ]; lacp-rate fast; }
+  bond { member [ eth1 eth2 ]; lacp-rate fast; }
   family inet { address 192.0.2.%[1]d/24; } family inet6 { address 2001:db8::%[1]d/64; }
   unit 5 { vlan-id 5; family inet { address 198.51.100.%[1]d/24; } family inet6 { address 2001:db8:5::%[1]d/64; } }
 } }
@@ -123,7 +123,7 @@ protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
 
 	// One less and one more, without an interruption.
 	for _, c := range routers {
-		check(t, c.Load(ctx, "set", "merge", strings.NewReader("delete interfaces bond0 bundle member eth2")))
+		check(t, c.Load(ctx, "set", "merge", strings.NewReader("delete interfaces bond0 bond member eth2")))
 		check(t, c.Commit(ctx, api.CommitRequest{}))
 	}
 	until("one member", active(1))
@@ -138,7 +138,7 @@ protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
 	interfaces, err := client.Get[[]api.Interface](ctx, r1, "/v1/interfaces", nil)
 	check(t, err)
 	for _, i := range interfaces {
-		if b := i.Bundled; b != nil && (b.Partner != "52:54:00:00:02:01" || !b.Fast || b.Passive || b.Minimum != 1) {
+		if b := i.Bond; b != nil && (b.Partner != "52:54:00:00:02:01" || !b.Fast || b.Passive || b.Minimum != 1) {
 			t.Errorf("%s: %+v", i.Name, b)
 		}
 	}
@@ -155,10 +155,10 @@ protocols { bgp { group fabric { type external; peer-as 6500%[2]d; hold-time 9;
 		}
 	}
 
-	// The interface of this very connection becomes a part of a bundle, and comes back.
+	// The interface of this very connection becomes a part of a bond, and comes back.
 	check(t, r1.Load(ctx, "set", "merge", strings.NewReader(`delete interfaces eth0
-set interfaces bond1 bundle member eth0
-set interfaces bond1 bundle no-lacp
+set interfaces bond1 bond member eth0
+set interfaces bond1 bond no-lacp
 set interfaces bond1 family inet address 10.0.2.15/24`)))
 	check(t, r1.Commit(ctx, api.CommitRequest{ConfirmMinutes: 1}))
 	kind := func(name, kind string) func() bool {
@@ -172,6 +172,6 @@ set interfaces bond1 family inet address 10.0.2.15/24`)))
 			return false
 		}
 	}
-	until("reachable through the bundle", kind("bond1", netif.Bundle))
+	until("reachable through the bond", kind("bond1", netif.Bond))
 	until("rolled back", kind("eth0", netif.Ethernet))
 }

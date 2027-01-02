@@ -45,7 +45,7 @@ func count(f *bird.Family) (n counts) {
 // resending returns the sessions that send their routes again once w does not change the
 // preference of these any more, while rest goes on.
 func (m *Manager) resending(ctx context.Context, w Work, rest []Work) ([]*arrival, error) {
-	if w.Shutdown {
+	if w.CloseSessions {
 		return nil, nil // they start anew
 	}
 	l, err := m.Routing.Sessions(ctx)

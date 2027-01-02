@@ -151,7 +151,7 @@ func TestOperations(t *testing.T) {
 	r.want(404, do("POST", "/v1/services/x/restart", ""), "no such service")
 	r.want(200, do("POST", "/v1/system/software/fetch", `{"url":"https://example.org/i"}`), "9.9")
 	r.want(400, do("POST", "/v1/system/software/fetch", `[]`), "")
-	r.want(400, do("POST", "/v1/system/software/boot", `{"slot":"c"}`), "a and b")
+	r.want(400, do("POST", "/v1/system/software/select", `{"slot":"c"}`), "a and b")
 	r.want(400, do("PUT", "/v1/system/software?stage=maybe", ""), "true or false")
 	r.want(204, do("POST", "/v1/maintenance/restart", `{"text":"fans"}`), "")
 	r.want(400, do("POST", "/v1/maintenance/restart", `{"neighbor":"192.0.2.2"}`), "only the whole router")

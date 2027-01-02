@@ -61,7 +61,7 @@ func TestReturn(t *testing.T) {
 		peers    map[string]peer
 		own      string // has its own policy for maintenance
 		also     string // is in maintenance by itself
-		shutdown bool
+		closed   bool
 		hangs    bool
 		min, max time.Duration // how long it waits, or not at all
 		warns    string
@@ -75,7 +75,7 @@ func TestReturn(t *testing.T) {
 		"internal":              {peers: map[string]peer{a: {imported: 1000, internal: true}}},
 		"stays in maintenance":  {peers: map[string]peer{a: silent}, also: a},
 		"BIRD does not answer":  {peers: map[string]peer{a: fast}, hangs: true, min: silence, max: silence + 2*time.Second, warns: "no answer"},
-		"sessions are closed":   {peers: map[string]peer{a: fast}, shutdown: true},
+		"sessions are closed":   {peers: map[string]peer{a: fast}, closed: true},
 	} {
 		t.Run(what, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -99,8 +99,8 @@ func TestReturn(t *testing.T) {
 				if tt.also != "" {
 					check(m.Start(t.Context(), Target{Neighbor: tt.also}, "", 0))
 				}
-				if tt.shutdown {
-					check(m.Shutdown(t.Context(), Target{}))
+				if tt.closed {
+					check(m.CloseSessions(t.Context(), Target{}))
 				}
 				var ending []bool
 				m.Apply = func(context.Context) error {

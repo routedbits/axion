@@ -475,8 +475,8 @@ func (s *Server) Handler() http.Handler {
 		}
 		return s.Platform.Upgrade(r.Body, UpgradeOptions{SHA256: q.Get("sha256"), Stage: stage})
 	})
-	s.route(mux, "POST /v1/system/software/boot", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		req, err := body[BootRequest](w, r)
+	s.route(mux, "POST /v1/system/software/select", auth.SuperUser, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		req, err := body[SelectRequest](w, r)
 		if err != nil {
 			return nil, err
 		}

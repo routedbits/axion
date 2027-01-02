@@ -38,7 +38,7 @@ func (*Feature) Name() string { return "nat" }
 // Schema implements engine.Feature.
 func (*Feature) Schema() []*schema.Node {
 	leafList, leaf := schema.NewLeafList, schema.NewLeaf
-	off := &schema.Node{Name: "off", Help: "Do not translate, and do not evaluate later rules", Kind: schema.Flag}
+	untranslated := &schema.Node{Name: "no-translation", Help: "Do not translate, and do not evaluate later rules", Kind: schema.Flag}
 	rule := func(from, then []*schema.Node) []*schema.Node {
 		from = append(from,
 			leafList("destination-address", "Destination prefix", schema.Prefix),
@@ -46,7 +46,7 @@ func (*Feature) Schema() []*schema.Node {
 			leafList("destination-port", "TCP or UDP destination port", schema.PortRange))
 		return []*schema.Node{{Name: "rule", Help: "Rule; the first matching rule applies", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "from", Help: "Match conditions, all must match", Children: from},
-			{Name: "then", Help: "Translation", Children: append(then, off)},
+			{Name: "then", Help: "Translation", Children: append(then, untranslated)},
 		}}}
 	}
 	return []*schema.Node{{Name: "nat", Help: "Network address translation", Children: []*schema.Node{
@@ -132,13 +132,13 @@ func (*Feature) Validate(c *config.Node) []error {
 			errs = append(errs, fmt.Errorf("nat "+r.dir+" rule "+r.Key+": "+format, a...))
 		}
 		n := 0
-		for _, name := range []string{"masquerade", "address", "prefix", "off"} {
+		for _, name := range []string{"masquerade", "address", "prefix", "no-translation"} {
 			if r.then.Has(name) {
 				n++
 			}
 		}
 		if n != 1 {
-			fail("needs exactly one of %s in then", map[string]string{Source: "masquerade, address, prefix and off", Destination: "address, prefix and off"}[r.dir])
+			fail("needs exactly one of %s in then", map[string]string{Source: "masquerade, address, prefix and no-translation", Destination: "address, prefix and no-translation"}[r.dir])
 			continue
 		}
 		if r.from.Has("destination-port") {
@@ -301,7 +301,7 @@ func (r rule) render(v4 bool) string {
 		verb, field = "dnat", "daddr"
 	}
 	switch to, _ := r.target(); {
-	case r.then.Has("off"):
+	case r.then.Has("no-translation"):
 		add("accept")
 	case r.then.Has("masquerade"):
 		add("masquerade")
@@ -321,7 +321,7 @@ func (r rule) render(v4 bool) string {
 func Tracked(c *config.Node) (out []string) {
 	var from, to []netip.Prefix
 	for _, r := range rules(c) {
-		if r.then.Has("off") {
+		if r.then.Has("no-translation") {
 			continue
 		}
 		target, fixed := r.target()
@@ -358,7 +358,7 @@ func Tracked(c *config.Node) (out []string) {
 type Rule struct {
 	Direction string `json:"direction"`
 	Name      string `json:"name"`
-	// Connections that were translated, or left alone by "off".
+	// Connections that were translated, or left alone by "no-translation".
 	Connections uint64 `json:"connections"`
 }
 

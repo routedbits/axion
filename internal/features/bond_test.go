@@ -11,7 +11,7 @@ import (
 	"github.com/routedbits/axion/internal/testutil"
 )
 
-// TestMembers: packets of a member arrive on its bundle. Whatever else refers to the
+// TestMembers: packets of a member arrive on its bond. Whatever else refers to the
 // member would silently do nothing, whichever feature it is.
 func TestMembers(t *testing.T) {
 	var nodes []*schema.Node
@@ -23,7 +23,7 @@ func TestMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for statement, want := range map[string]string{
-		"firewall source-check interface eth1 inet strict":           "firewall source-check interface eth1: eth1 is a member of bond0",
+		"firewall source-check interface eth1 family inet strict":    "firewall source-check interface eth1: eth1 is a member of bond0",
 		"firewall filter F term a from interface eth1":               "firewall filter F term a from interface eth1: eth1 is a member of bond0",
 		"firewall clamp-mss [ bond0 eth1 ]":                          "firewall clamp-mss eth1: eth1 is a member of bond0",
 		"protocols bgp group G neighbor fe80::2%eth1 peer-as 65001":  "protocols bgp group G neighbor fe80::2%eth1: eth1 is a member of bond0",
@@ -36,7 +36,7 @@ func TestMembers(t *testing.T) {
 	} {
 		t.Run(statement, func(t *testing.T) {
 			c := config.New(root)
-			if err := c.ParseSet("set interfaces bond0 bundle member eth1\nset interfaces eth1 description x\nset interfaces bridge1 bridge member eth2.100\nset interfaces eth2 unit 100 vlan-id 100\nset " + statement); err != nil {
+			if err := c.ParseSet("set interfaces bond0 bond member eth1\nset interfaces eth1 description x\nset interfaces bridge1 bridge member eth2.100\nset interfaces eth2 unit 100 vlan-id 100\nset " + statement); err != nil {
 				t.Fatal(err)
 			}
 			var wants []string

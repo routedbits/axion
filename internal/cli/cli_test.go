@@ -248,7 +248,7 @@ func TestShowCommands(t *testing.T) {
 		"show firewall control-plane":            {"management"},
 		"show firewall source-check":             {"source-check  eth1/inet6  discard ", "before all others"},
 		"show firewall filter SPARE":             {"(default)"},
-		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "valid  65001\n", "blackhole"},
+		"show route":                             {"* 10.0.0.0/8  BGP", "192.0.2.2  eth0", "valid  65001\n", "discard"},
 		"show system":                            {"r1.example.net", "slot a", "1m1s", "128 MiB, 64 MiB available", "f1f2"},
 		"show users":                             {"* -   root  super-user  console  -"},
 		"show system disks":                      {"vda", "1024 MiB"},

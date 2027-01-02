@@ -49,7 +49,7 @@ func Reference() string {
 		{"mtr", mtrOptions},
 		{"clear bgp neighbor", clearOptions},
 		{"request maintenance start", startOptions},
-		{"request maintenance shutdown, request maintenance stop", maintenanceOptions},
+		{"request maintenance close-sessions, request maintenance stop", maintenanceOptions},
 		{"request speed-test", speedOptions},
 		{"request system reboot", rebootOptions},
 		{"request system software add", softwareOptions},

@@ -426,7 +426,7 @@ Neighbor          AS  State        For  IPv4  IPv6  Description
 admin@edge1> show bgp neighbor 192.0.2.1 advertised-routes
   Prefix           Protocol  Next hop    Interface  Age  RPKI     AS path
 * 198.51.100.0/24  BGP       192.0.2.10  eth2       37s  unknown  64511
-* 203.0.113.0/24   static    blackhole   -          41s  -        -
+* 203.0.113.0/24   static    discard     -          41s  -        -
 ```
 
 ## Internal BGP and route reflection
@@ -626,7 +626,7 @@ protocols {
 | Protection from distant attackers | `ttl-security`, at both ends (GTSM) |
 | Hold time | `hold-time 90` |
 | Failure detection in less than a second | `bfd`, every 300 ms and with a multiplier of 3 by default. `bfd-interval` and `bfd-multiplier` change this |
-| Keep forwarding during a restart of BGP | `graceful-restart enable`. The default `aware` only supports the neighbor |
+| Keep forwarding during a restart of BGP | `graceful-restart enable`. The default `helper` only supports the neighbor |
 | Keep routes of a failed neighbor as a last resort | `long-lived-graceful-restart-time 86400` (RFC 9494) |
 | Different local AS | `local-as 64499` |
 | Own AS in received paths | `allow-own-as 1` |
@@ -645,7 +645,7 @@ Limits are configured per address family:
 | Statement | Limits |
 |---|---|
 | `prefix-limit` | Prefixes that the import policy accepts |
-| `receive-limit` | All received prefixes, including rejected ones. Use it with `keep-filtered`, because rejected routes then use memory |
+| `receive-limit` | All received prefixes, including rejected ones. Use it with `keep-received`, because rejected routes then use memory |
 | `advertise-limit` | Prefixes that this router advertises. The session closes before more are sent |
 | `prefix-limit-action` | `disable` (default), `restart`, `block`, or `warn` |
 
@@ -702,9 +702,9 @@ them.
 ```
 show bgp neighbor 192.0.2.1 routes                accepted routes, after the import policy
 show bgp neighbor 192.0.2.1 routes active         only those that are the best path
-show bgp neighbor 192.0.2.1 received-routes       as received, requires keep-filtered
+show bgp neighbor 192.0.2.1 received-routes       as received, requires keep-received
 show bgp neighbor 192.0.2.1 advertised-routes     routes that are sent to the neighbor
-show route filtered neighbor 192.0.2.1            rejected routes, requires keep-filtered
+show route filtered neighbor 192.0.2.1            rejected routes, requires keep-received
 clear bgp neighbor 192.0.2.1 soft                 exchange the routes again
 ```
 
@@ -715,7 +715,7 @@ command.
 `received-routes` contains all routes of the neighbor with their original attributes. Compare it
 with `routes` to see the effect of your import policy.
 
-`keep-filtered`, on a group or neighbor, stores the routes as received. It is disabled by default,
+`keep-received`, on a group or neighbor, stores the routes as received. It is disabled by default,
 because these routes use as much memory as accepted ones. `prefix-limit` does not count them, so
 also set a [`receive-limit`](#prefix-limits).
 
@@ -727,7 +727,7 @@ also set a [`receive-limit`](#prefix-limits).
 | No connection attempts arrive | `monitor traffic eth0 filter "tcp port 179"`. An `input` filter must accept BGP from the neighbor |
 | The session is established with 0 routes | `import` and `export` policies. External sessions require both |
 | The session resets repeatedly | The last error, and the prefix limits |
-| A route is missing | `show route filtered neighbor 192.0.2.1`, with `keep-filtered` configured |
+| A route is missing | `show route filtered neighbor 192.0.2.1`, with `keep-received` configured |
 | A route is present but not active | [Best path selection](routes.md#best-path-selection) |
 | A route is not advertised | `show bgp neighbor 192.0.2.1 advertised-routes`, and the export policy. Static routes need `from protocol static` |
 | The state is `Disabled` without a statement | `show maintenance`, and `show system memory` |

@@ -172,10 +172,10 @@ func devices(c *config.Node) (out []Interface) {
 // hasUnits tells whether an interface can have VLANs.
 func hasUnits(name string) bool {
 	k := kindOf(name)
-	return k == netif.Ethernet || k == netif.Bundle || k == netif.Bridge || framedMTU(Interface{Name: name}) > 0
+	return k == netif.Ethernet || k == netif.Bond || k == netif.Bridge || framedMTU(Interface{Name: name}) > 0
 }
 
-// HasHosts tells whether an interface is an ethernet network: a card, a bundle, a bridge, an L2TP session, a
+// HasHosts tells whether an interface is an ethernet network: a card, a bond, a bridge, an L2TP session, a
 // VXLAN, or a unit of them.
 func HasHosts(name string) bool { return hasUnits(name) || kindOf(name) == netif.VLAN }
 
@@ -259,7 +259,7 @@ func kindOf(name string) string {
 	case strings.HasPrefix(name, "vxlan"):
 		return netif.VXLAN
 	case strings.HasPrefix(name, "bond"):
-		return netif.Bundle
+		return netif.Bond
 	case strings.HasPrefix(name, netif.Bridge):
 		return netif.Bridge
 	}
@@ -311,7 +311,7 @@ func (Feature) Schema() []*schema.Node {
 				shaping,
 				family,
 			}},
-			bundleNode(),
+			bondNode(),
 			bridgeNode(),
 			{Name: "wireguard", Help: "WireGuard tunnel (wgN only)", Children: append([]*schema.Node{
 				{Name: "private-key", Help: "Private key of this router", Kind: schema.Leaf, Type: schema.Key32, Secret: true, Required: true},
@@ -375,7 +375,7 @@ func (Feature) Validate(c *config.Node) []error {
 			}
 		}
 		if kindOf(i.Name) != netif.Ethernet {
-			if i.Has("mac-address") && framedMTU(i) == 0 && kindOf(i.Name) != netif.Bundle && kindOf(i.Name) != netif.Bridge {
+			if i.Has("mac-address") && framedMTU(i) == 0 && kindOf(i.Name) != netif.Bond && kindOf(i.Name) != netif.Bridge {
 				fail("mac-address is only possible on ethN, bondN, bridgeN, l2tpN and vxlanN interfaces")
 			}
 			for _, name := range []string{"speed", "duplex", "offload"} {
@@ -532,7 +532,7 @@ func (f Feature) Check(_ context.Context, c *config.Node) error {
 		if kindOf(i.Key) == netif.Ethernet && find(links, i.Key) == nil {
 			errs = append(errs, fmt.Errorf("%s does not exist", i.Key))
 		}
-		for _, m := range slices.Concat(i.Get("bundle").Strs("member"), keys(i.Get("bridge").Entries("member"))) {
+		for _, m := range slices.Concat(i.Get("bond").Strs("member"), keys(i.Get("bridge").Entries("member"))) {
 			if kindOf(m) != netif.Ethernet {
 				continue
 			}
@@ -590,14 +590,14 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 
 	for _, l := range links {
 		if l.Kind == netif.Ethernet && member[l.Name] != "" {
-			continue // comes with its bundle
+			continue // comes with its bond
 		}
 		if n := slices.IndexFunc(wanted, func(i Interface) bool { return i.Name == l.Name }); n >= 0 {
 			// The tag of a VLAN and the ends of a tunnel cannot change, so it is created again
 			// below. All go before the first comes back, as tags may be swapped.
 			if l.VLAN != nil && *l.VLAN != wanted[n].tag || replaced(c, l, wanted[n]) {
 				replace(l.Name)
-			} else if l.Bundled != nil && l.Bundled.Bundling != bundling(wanted[n].Get("bundle")) {
+			} else if l.Bond != nil && l.Bond.Bonding != bonding(wanted[n].Get("bond")) {
 				replace(l.Name) // the same: none of this can change
 			}
 			continue
@@ -608,7 +608,7 @@ func (f Feature) Apply(_ context.Context, c *config.Node) error {
 			}
 			continue
 		}
-		if (l.Kind == netif.VLAN || l.Kind == netif.VXLAN || l.Kind == netif.Bundle || l.Kind == netif.Bridge) && f.Shared != nil && !f.Shared[l.Name] {
+		if (l.Kind == netif.VLAN || l.Kind == netif.VXLAN || l.Kind == netif.Bond || l.Kind == netif.Bridge) && f.Shared != nil && !f.Shared[l.Name] {
 			continue // of somebody else
 		}
 		if l.Kind == netif.Ethernet {
@@ -652,10 +652,10 @@ func (f Feature) dropServices(c *config.Node, links []netif.Link) (others []neti
 	return others, errors.Join(errs...)
 }
 
-// depth is 1 for VLANs with two tags, and negative for bundles, bridges and
+// depth is 1 for VLANs with two tags, and negative for bonds, bridges and
 // tunnels with frames, which take their units along.
 func depth(l netif.Link) int {
-	if l.Kind == netif.Bundle || l.Kind == netif.Bridge || l.Kind == netif.L2TP || l.Kind == netif.VXLAN {
+	if l.Kind == netif.Bond || l.Kind == netif.Bridge || l.Kind == netif.L2TP || l.Kind == netif.VXLAN {
 		return -1
 	}
 	if l.Kind == netif.VRF {
@@ -777,8 +777,8 @@ func (f Feature) create(c *config.Node, i Interface) error {
 		return f.Net.CreateVLAN(i.Name, i.tag)
 	case netif.Bridge:
 		return f.Net.CreateBridge(i.Name)
-	case netif.Bundle:
-		return f.Net.CreateBundle(i.Name, bundling(i.Get("bundle")))
+	case netif.Bond:
+		return f.Net.CreateBond(i.Name, bonding(i.Get("bond")))
 	default:
 		return f.Net.Create(i.Name, kind)
 	}
@@ -819,7 +819,7 @@ func (f Feature) configure(c *config.Node, i Interface) (err error) {
 	if f.Shared != nil && HasHosts(i.Name) {
 		f.Shared[i.Name] = true
 	}
-	if kind == netif.Bundle {
+	if kind == netif.Bond {
 		// The others keep working if a member is broken, or its card is gone.
 		broken := f.join(links, *l, i)
 		defer func() { err = errors.Join(broken, err) }()

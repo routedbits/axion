@@ -7,14 +7,14 @@ import (
 	"github.com/routedbits/axion/internal/schema"
 )
 
-// validateMembers checks bundles and bridges, and what refers to their members.
+// validateMembers checks bonds and bridges, and what refers to their members.
 func validateMembers(c *config.Node) []error {
 	owner := map[string]string{}
-	errs := append(validateBundles(c, owner), validateBridges(c, owner)...)
+	errs := append(validateBonds(c, owner), validateBridges(c, owner)...)
 	return append(errs, checkReferences(c, owner)...)
 }
 
-// checkReferences refuses statements about members: their packets arrive on the bundle or
+// checkReferences refuses statements about members: their packets arrive on the bond or
 // bridge, so a filter would silently do nothing. What only cards can have, such as a neighbor
 // at the other end of the cable, stays possible.
 func checkReferences(c *config.Node, owner map[string]string) (errs []error) {

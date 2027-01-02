@@ -672,7 +672,7 @@ routing-instances { carry { interface [ eth81 gre2 ]; } }`)))
 }
 
 const checked = `interfaces { eth1; eth2 { unit 100 { vlan-id 100; } } }
-firewall { control-plane { disable; } source-check { interface eth1 { inet strict; inet6 loose; } interface eth2.100 { inet6 strict; } } }`
+firewall { control-plane { disable; } source-check { interface eth1 { family { inet strict; inet6 loose; } } interface eth2.100 { family inet6 strict; } } }`
 
 func TestSourceCheck(t *testing.T) {
 	c := parse(t, checked)
@@ -693,6 +693,6 @@ func TestSourceCheck(t *testing.T) {
 		t.Errorf("filters: %+v", filters)
 	}
 	testutil.WantErrors(t, (&Feature{}).Validate(parse(t, `interfaces { eth1; }
-firewall { filter source-check; source-check { interface eth1; interface eth1.5 { inet loose; } } }`)),
-		"interface eth1: inet or inet6", "interface eth1.5: there is no such interface", "filter source-check: this name is reserved")
+firewall { filter source-check; source-check { interface eth1; interface eth1.5 { family inet loose; } } }`)),
+		"interface eth1: family inet or family inet6", "interface eth1.5: there is no such interface", "filter source-check: this name is reserved")
 }

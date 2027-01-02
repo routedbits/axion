@@ -51,8 +51,8 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `show route advertised` | Show routes advertised to a neighbor | yes |
 | `show route bgp` | Show BGP routes, by AS path, community, or RPKI state | yes |
 | `show route checks` | Show gateway checks of static routes | yes |
-| `show route filtered` | Show routes rejected by the import policy, requires keep-filtered | yes |
-| `show route received` | Show routes as received, before the import policy, requires keep-filtered | yes |
+| `show route filtered` | Show routes rejected by the import policy, requires keep-received | yes |
+| `show route received` | Show routes as received, before the import policy, requires keep-received | yes |
 | `show route summary` | Show the size of the routing tables | yes |
 | `show speed-test` | Show the throughput test server and the last tests | yes |
 | `show sflow` | Show sFlow samples and collectors | yes |
@@ -111,7 +111,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request dns record delete` | Delete all records with this name and type |  |
 | `request dns delete` | Delete the contents of a zone that is not configured |  |
 | `request maintenance start` | Move traffic away without closing sessions; run again to change the text or time limit |  |
-| `request maintenance shutdown` | Close the BGP sessions that are in maintenance mode |  |
+| `request maintenance close-sessions` | Close the BGP sessions that are in maintenance mode |  |
 | `request maintenance stop` | End maintenance mode and return to service |  |
 | `request speed-test` | Measure the throughput to an iperf3 server | yes |
 | `request system backup push` | Push the configuration to a git repository now |  |
@@ -126,7 +126,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request system clock set` | Set the date and time |  |
 | `request system service restart` | Restart a service |  |
 | `request system software add` | Install a system image into the inactive slot |  |
-| `request system software boot` | Select the slot for the next start |  |
+| `request system software select` | Select the slot for the next start |  |
 | `request system software rollback` | Select the other slot for the next start |  |
 | `request wireguard generate-keypair` | Generate a WireGuard key pair | yes |
 | `help` | Show the manual |  |
@@ -239,9 +239,9 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `request maintenance start` | `neighbor <address|prefix>` | BGP neighbor or listen-range (default: whole router) |
 | `request maintenance start` | `interface <interface>` | Interface, with all sessions and tunnels that use it |
 | `request maintenance start` | `instance <instance>` | Routing instance, or vrf |
-| `request maintenance shutdown, request maintenance stop` | `neighbor <address|prefix>` | BGP neighbor or listen-range (default: whole router) |
-| `request maintenance shutdown, request maintenance stop` | `interface <interface>` | Interface, with all sessions and tunnels that use it |
-| `request maintenance shutdown, request maintenance stop` | `instance <instance>` | Routing instance, or vrf |
+| `request maintenance close-sessions, request maintenance stop` | `neighbor <address|prefix>` | BGP neighbor or listen-range (default: whole router) |
+| `request maintenance close-sessions, request maintenance stop` | `interface <interface>` | Interface, with all sessions and tunnels that use it |
+| `request maintenance close-sessions, request maintenance stop` | `instance <instance>` | Routing instance, or vrf |
 | `request speed-test` | `reverse` | Receive instead of send |
 | `request speed-test` | `bidirectional` | Send and receive at the same time |
 | `request speed-test` | `duration <seconds>` | Duration in seconds, 1 to 60 (default: 10) |

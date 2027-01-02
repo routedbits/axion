@@ -52,7 +52,7 @@ func TestDrain(t *testing.T) {
 	}
 	quiet := Render(c)
 	router := render(c, false, unknown, answering, []maintenance.Work{{Kept: []maintenance.Target{{Neighbor: "198.51.100.7"}, {Neighbor: "fe80::5%eth0"}}}}, unknown)
-	one := render(c, false, unknown, answering, []maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.5"}, Shutdown: true}}, unknown)
+	one := render(c, false, unknown, answering, []maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.5"}, CloseSessions: true}}, unknown)
 	// What is not in maintenance has the same functions with the same names, and nobody needs
 	// another setting that cannot change while a session is up.
 	functions := strings.SplitAfter(quiet, "\n}\n")
@@ -109,7 +109,7 @@ func TestDrain(t *testing.T) {
 		}
 	}
 	if !strings.Contains(protocol(one, "bgp_192_0_2_5"), "disabled;") || strings.Count(one, "disabled;") != 1 {
-		t.Errorf("one neighbor is shut down:\n%s", one)
+		t.Errorf("the session of one neighbor is closed:\n%s", one)
 	}
 	if protocol(one, "bgp_192_0_2_2") != protocol(quiet, "bgp_192_0_2_2") {
 		t.Errorf("others change with a neighbor:\n%s", one)
@@ -252,7 +252,7 @@ func TestOverInterface(t *testing.T) {
 		"eth0":   "192.0.2.2 10.5.0.2 10.9.0.2 2001:db8::2 fe80::1%eth0 100.64.0.9 192.0.2.32/27 192.0.2.3",
 		"eth0.5": "10.5.0.2", "gre1": "10.9.0.2", "eth1": "192.0.2.130 fe80::1%eth1", "eth2": "red/192.0.2.2 red/fe80::2%eth2",
 	} {
-		w := maintenance.Work{Target: maintenance.Target{Interface: name}, Shutdown: true}
+		w := maintenance.Work{Target: maintenance.Target{Interface: name}, CloseSessions: true}
 		if name == "eth0" {
 			w.Learned = learned
 		}
@@ -333,7 +333,7 @@ func TestDrainedByInterfaces(t *testing.T) {
 }
 
 func TestInterfaceTarget(t *testing.T) {
-	c := parse(t, `interfaces { eth0 { unit 5 { vlan-id 5; } } eth1; bond0 { bundle { member eth2; } } bridge0 { bridge { member eth3; } }
+	c := parse(t, `interfaces { eth0 { unit 5 { vlan-id 5; } } eth1; bond0 { bond { member eth2; } } bridge0 { bridge { member eth3; } }
   eth4 { unit 5 { vlan-id 5; } family inet { address 192.0.2.1/24; } } vxlan1 { vxlan { vni 1; local-address 192.0.2.1; remote-address 192.0.2.2; } } bridge1 { bridge { member eth4.5; member vxlan1; } }
   eth5 { unit 5 { vlan-id 5; } unit 6 { vlan-id 6; } } eth6 { disable; } bridge2 { bridge { member eth5.5; member eth6; } } bridge3 { bridge { member eth5.6; member eth7; } } } routing-instances { red { interface eth1; } }`)
 	for in, want := range map[maintenance.Target]string{

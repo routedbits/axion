@@ -29,7 +29,7 @@ show maintenance
 3. Close the sessions. The command asks for confirmation if sessions are established:
 
 ```
-request maintenance shutdown
+request maintenance close-sessions
 ```
 
 4. Do the work, for example `request system reboot`.
@@ -61,7 +61,7 @@ it is in a routing instance:
 ```
 request maintenance start neighbor 192.0.2.1 text "circuit change"
 show maintenance
-request maintenance shutdown neighbor 192.0.2.1
+request maintenance close-sessions neighbor 192.0.2.1
 request maintenance stop neighbor 192.0.2.1
 ```
 
@@ -73,12 +73,12 @@ to:
 ```
 request maintenance start interface eth0 text "new optics" minutes 60
 show maintenance
-request maintenance shutdown interface eth0
+request maintenance close-sessions interface eth0
 request maintenance stop interface eth0
 ```
 
-The interface itself stays up with its addresses, also after `shutdown`, so logins over it continue
-to work. Maintenance mode covers everything that depends on the interface:
+The interface itself stays up with its addresses, also after `close-sessions`, so logins over it
+continue to work. Maintenance mode covers everything that depends on the interface:
 
 * **Units** of the interface.
 * **Tunnels** whose `local-address` is an address of the interface, or whose `local-interface` is
@@ -193,8 +193,8 @@ Interface eth0, draining
 * **VRRP:** if the whole router is in maintenance mode, its [virtual
   addresses](vrrp.md#maintenance-mode) move to another router that is ready.
 * **Static backups:** a static [`backup`](static.md#backup-routes), or a default route from DHCP or
-  router advertisements, only replaces a BGP route after the session is closed, by `shutdown` or by
-  the restart of `drain`. Until then, traffic without another BGP path is not moved.
+  router advertisements, only replaces a BGP route after the session is closed, by `close-sessions` or
+  by the restart of `drain`. Until then, traffic without another BGP path is not moved.
 
 Policies of this router that match the local preference still see the original value, so the router
 does not advertise other routes than usual. Other routers of the AS only see 0. If their policies
@@ -281,6 +281,6 @@ not enabled by default, because it lets the neighbor influence your path selecti
 * If a neighbor does not support route refresh (RFC 2918), its routes keep their local preference,
   because a change would require a new session. `show maintenance` reports this. If such a neighbor
   connects during maintenance, its session is restarted at the end.
-* If your own access depends on BGP routes of the router, `shutdown` can interrupt it. Use
+* If your own access depends on BGP routes of the router, `close-sessions` can interrupt it. Use
   `minutes` so that the router returns to service automatically. After a reboot with an incorrect
   clock, this takes up to the same time again. A clock that is ahead ends it early.

@@ -139,7 +139,7 @@ From files:
   `rollback`, and the API apply to it. The key is a secret: only super-users can see it, and
   [backups to git](backup.md) omit it.
 * The router cannot renew an imported certificate. Monitor `show system certificates` or the metric
-  `axion_certificate_expiry_seconds`, and load the new certificate under the same name.
+  `axion_certificate_expiry_timestamp_seconds`, and load the new certificate under the same name.
 
 ## Private certificate authorities
 
@@ -177,8 +177,8 @@ other statement and no restart is required.
 * Only CA certificates are accepted, and no private keys.
 * The name in the certificate of a server must match, and the certificate must not be expired. This
   check cannot be disabled.
-* `show system certificate-authorities` and the metric `axion_certificate_authority_expiry_seconds`
-  show the expiration. An expired CA is not trusted.
+* `show system certificate-authorities` and the metric
+  `axion_certificate_authority_expiry_timestamp_seconds` show the expiration. An expired CA is not trusted.
 
 ### Limit the trust in a private CA
 

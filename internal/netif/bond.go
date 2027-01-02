@@ -11,25 +11,25 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Bundling is how the cables of a bundle work together.
-type Bundling struct {
+// Bonding is how the cables of a bond work together.
+type Bonding struct {
 	LACP bool `json:"lacp"` // ask the other side (802.3ad)
 	Fast bool `json:"fast"` // every second instead of every 30
 	// Passive waits until the other side asks.
 	Passive bool `json:"passive"`
 }
 
-// BundleState is the state of a bundle as a whole.
-type BundleState struct {
-	Bundling
+// BondState is the state of a bond as a whole.
+type BondState struct {
+	Bonding
 	Minimum int `json:"minimum_members"`
 	// Partner is the MAC address of the other side, if it answers with LACP.
 	Partner string `json:"partner,omitempty"`
 }
 
-// Member is the state of a card in a bundle.
+// Member is the state of a card in a bond.
 type Member struct {
-	Bundle string `json:"bundle"`
+	Bond string `json:"bond"`
 	// Active means that it carries traffic.
 	Active bool `json:"active"`
 	// Answered means that the other side speaks LACP.
@@ -47,8 +47,8 @@ const (
 	portDefaulted = 1 << 6 // state of a port: nothing was heard from the other side
 )
 
-// CreateBundle implements Backend.
-func (k Kernel) CreateBundle(name string, b Bundling) error {
+// CreateBond implements Backend.
+func (k Kernel) CreateBond(name string, b Bonding) error {
 	a := netlink.NewLinkAttrs()
 	a.Name = name
 	l := netlink.NewLinkBond(a)
@@ -62,7 +62,7 @@ func (k Kernel) CreateBundle(name string, b Bundling) error {
 		}
 	}
 	if err := netlink.LinkAdd(l); errors.Is(err, unix.EOPNOTSUPP) {
-		return fmt.Errorf("the kernel has no support for bundles, module bonding: %w", err)
+		return fmt.Errorf("the kernel has no support for bonds, module bonding: %w", err)
 	} else if err != nil {
 		return err
 	}
@@ -90,11 +90,11 @@ func (k Kernel) CreateBundle(name string, b Bundling) error {
 }
 
 // bonding reads what the library does not.
-func bonding(bundle, option string) string {
-	return readLine(filepath.Join(sysfs, "class/net", bundle, "bonding", option))
+func bonding(bond, option string) string {
+	return readLine(filepath.Join(sysfs, "class/net", bond, "bonding", option))
 }
 
-func isPassive(bundle string) bool { return strings.HasPrefix(bonding(bundle, "lacp_active"), "off") }
+func isPassive(bond string) bool { return strings.HasPrefix(bonding(bond, "lacp_active"), "off") }
 
 // SetMinimum implements Backend.
 func (Kernel) SetMinimum(name string, members int) error {
@@ -109,7 +109,7 @@ func setBond(l netlink.Link, option int, value []byte) error {
 	msg.Index = int32(l.Attrs().Index)
 	req.AddData(msg)
 	info := nl.NewRtAttr(unix.IFLA_LINKINFO, nil)
-	info.AddRtAttr(nl.IFLA_INFO_KIND, nl.NonZeroTerminated(Bundle))
+	info.AddRtAttr(nl.IFLA_INFO_KIND, nl.NonZeroTerminated(Bond))
 	info.AddRtAttr(nl.IFLA_INFO_DATA, nil).AddRtAttr(option, value)
 	req.AddData(info)
 	_, err := req.Execute(unix.NETLINK_ROUTE, 0)
@@ -117,21 +117,21 @@ func setBond(l netlink.Link, option int, value []byte) error {
 }
 
 // Join implements Backend.
-func (k Kernel) Join(name, bundle string) error {
+func (k Kernel) Join(name, bond string) error {
 	// The kernel takes only cards that are down.
 	if err := k.SetUp(name, false); err != nil {
 		return err
 	}
 	return withLink(name, func(l netlink.Link) error {
-		return withLink(bundle, func(b netlink.Link) error { return netlink.LinkSetMaster(l, b) })
+		return withLink(bond, func(b netlink.Link) error { return netlink.LinkSetMaster(l, b) })
 	})
 }
 
 // Leave implements Backend.
 func (Kernel) Leave(name string) error { return withLink(name, netlink.LinkSetNoMaster) }
 
-func bundleState(b *netlink.Bond) *BundleState {
-	s := &BundleState{Bundling: Bundling{LACP: b.Mode == netlink.BOND_MODE_802_3AD}, Minimum: max(b.MinLinks, 0)}
+func bondState(b *netlink.Bond) *BondState {
+	s := &BondState{Bonding: Bonding{LACP: b.Mode == netlink.BOND_MODE_802_3AD}, Minimum: max(b.MinLinks, 0)}
 	if !s.LACP {
 		return s
 	}
@@ -143,12 +143,12 @@ func bundleState(b *netlink.Bond) *BundleState {
 	return s
 }
 
-func member(s *netlink.BondSlave, bundle string, lacp bool) *Member {
+func member(s *netlink.BondSlave, bond string, lacp bool) *Member {
 	up := s.MiiStatus == netlink.BondLinkUp
 	// The kernel keeps one member ready even if nobody answers.
 	answered := lacp && up && s.AdActorOperPortState&portDefaulted == 0
 	return &Member{
-		Bundle: bundle, Failures: s.LinkFailureCount,
+		Bond: bond, Failures: s.LinkFailureCount,
 		Active:   up && s.State == netlink.BondStateActive && (!lacp || answered),
 		Answered: answered,
 	}

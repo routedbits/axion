@@ -222,7 +222,7 @@ func TestShowState(t *testing.T) {
 		"show system guest-agent":                  {"QEMU Standard PC, virtual", "ready", "turn off and restart                     no", "run commands, read files, set passwords  no", "guest-exec  refused       1  2h ago"},
 		"show system memory":                       {"64 of 128 MiB", "BGP and RPKI are stopped until", "nothing could run", " UTC, ", "64 MiB         25%      1"},
 		"request system resume-bgp":                {},
-		"show maintenance":                         {"Router, draining", "new power supply", "192.0.2.2  Established      12           3  1.50 kbps  20 bps  eth0", "eth1          10  standby, draining  1m ", "192.0.2.2 cannot send its routes again", "Neighbor 192.0.2.3 in red, shut down", "Interface eth1, draining", "Input:", "2.50 kbps"},
+		"show maintenance":                         {"Router, draining", "new power supply", "192.0.2.2  Established      12           3  1.50 kbps  20 bps  eth0", "eth1          10  standby, draining  1m ", "192.0.2.2 cannot send its routes again", "Neighbor 192.0.2.3 in red, sessions closed", "Interface eth1, draining", "Input:", "2.50 kbps"},
 		"show system lockout":                      {"None."},
 		"clear system lockout":                     {"Cleared"},
 		"show system backup":                       {"repo    failed"},
@@ -314,22 +314,22 @@ func TestShowState(t *testing.T) {
 func TestMaintenance(t *testing.T) {
 	r := newRig(t)
 	r.Calls = nil
-	r.run(`request maintenance start text "new fans" minutes 90`, "request maintenance start neighbor 192.0.2.3 vrf red", "request maintenance shutdown", "request maintenance stop neighbor 192.0.2.3 instance red",
+	r.run(`request maintenance start text "new fans" minutes 90`, "request maintenance start neighbor 192.0.2.3 vrf red", "request maintenance close-sessions", "request maintenance stop neighbor 192.0.2.3 instance red",
 		"request maintenance start interface eth1", "request maintenance stop interface eth1 vrf red")
 	if got, want := strings.Join(r.Calls, "\n"), `start "" "" "new fans" 1h30m0s
 start "red" "192.0.2.3" "" 0s
-shutdown "" ""
+close-sessions "" ""
 stop "red" "192.0.2.3"
 start "" "eth1" "" 0s
 stop "red" "eth1"`; got != want {
 		t.Errorf("calls\n%s", got)
 	}
 	r.answer, r.Calls = false, nil
-	r.run("request maintenance shutdown", "request maintenance shutdown interface eth1", "request maintenance shutdown interface eth1 vrf red")
+	r.run("request maintenance close-sessions", "request maintenance close-sessions interface eth1", "request maintenance close-sessions interface eth1 vrf red")
 	if len(r.Calls) > 0 {
 		t.Errorf("not confirmed, but did %v", r.Calls)
 	}
-	r.run("request maintenance shutdown neighbor 192.0.2.3 vrf red") // no session is up
+	r.run("request maintenance close-sessions neighbor 192.0.2.3 vrf red") // no session is up
 	if len(r.Calls) != 1 {
 		t.Errorf("asked although nothing is up: %v", r.Calls)
 	}
@@ -432,7 +432,7 @@ func TestDisplayRequest(t *testing.T) {
 		"clear neighbors 192.0.2.2 vrf red":                                 "POST /v1/neighbors/clear\n{\n",
 		"clear rpki server cache":                                           "POST /v1/rpki/clear\n{\n",
 		"request system reboot":                                             "POST /v1/system/reboot\n",
-		"request system software boot b":                                    "POST /v1/system/software/boot\n{\n  \"slot\": \"b\"\n}\n",
+		"request system software select b":                                  "POST /v1/system/software/select\n{\n  \"slot\": \"b\"\n}\n",
 		"request system software add - stage":                               "PUT /v1/system/software?stage=true\n<the input as it is>\n",
 		"request system clock set 2026-12-30 14:05":                         "POST /v1/system/clock\n{\n  \"time\": \"2026-12-30 14:05\"\n}\n",
 		"ping 192.0.2.1":                                                    "POST /v1/probe\n{\n",
@@ -487,9 +487,9 @@ func TestUploadOverSSH(t *testing.T) {
 	if out := r.run("request system software add - stage"); !r.UpgradeOptions.Stage || !strings.Contains(out, "not used before") {
 		t.Errorf("options %+v: %s", r.UpgradeOptions, out)
 	}
-	r.contains(r.run("request system software boot b"), "slot b with version 9.9")
-	r.fails("request system software boot c", "a and b")
-	r.fails("request system software boot", "usage")
+	r.contains(r.run("request system software select b"), "slot b with version 9.9")
+	r.fails("request system software select c", "a and b")
+	r.fails("request system software select", "usage")
 	r.In = strings.NewReader("from pipe")
 	r.contains(r.run("request system software add - sha256 beef"), "SHA-256 of the image: c0ffee")
 	if r.UpgradeOptions.SHA256 != "beef" || r.UpgradeOptions.Stage {

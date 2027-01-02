@@ -154,7 +154,7 @@ func renderKernel(w *writer, i instance, pc *compiler) {
 	if n := ft.Str("multipath"); n != "" {
 		merge = " merge paths on limit " + n + ";"
 	}
-	scan := cmp.Or(ft.Str("check-interval"), kernelScan)
+	scan := cmp.Or(ft.Str("sync-interval"), kernelScan)
 	for _, v4 := range []bool{true, false} {
 		f := map[bool]string{true: "4", false: "6"}[v4]
 		source := ""
@@ -516,7 +516,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		// BIRD strings have no escapes.
 		w.line("\tdescription \"%s\";", strings.ReplaceAll(d, `"`, "'"))
 	}
-	if s.neighbor.Has("disable") || w.held || pc.maintained(s, "").shutdown {
+	if s.neighbor.Has("disable") || w.held || pc.maintained(s, "").closed {
 		w.line("\tdisabled;")
 	}
 	local := ""
@@ -564,7 +564,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		w.line("\tlocal role %s;", strings.ReplaceAll(r, "-", "_"))
 	}
 	if g := s.str("graceful-restart"); g != "" {
-		w.line("\tgraceful restart %s;", map[string]string{"enable": "on", "aware": "aware", "disable": "off"}[g])
+		w.line("\tgraceful restart %s;", map[string]string{"enable": "on", "helper": "aware", "disable": "off"}[g])
 	}
 	if t := s.str("long-lived-graceful-restart-time"); t != "" {
 		w.line("\tlong lived graceful restart on;\n\tlong lived stale time %s;", t)
@@ -620,7 +620,7 @@ func renderNeighbor(w *writer, s session, pc *compiler) {
 		if set.has("extended-next-hop") {
 			w.line("\t\textended next hop on;")
 		}
-		if s.has("keep-filtered") {
+		if s.has("keep-received") {
 			w.line("\t\timport keep filtered on;")
 		}
 		if s.has("next-hop-unchanged") {

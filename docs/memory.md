@@ -50,7 +50,7 @@ These statements require additional memory:
 
 | Statement | Memory |
 |---|---|
-| `keep-filtered` | Stores rejected routes |
+| `keep-received` | Stores rejected routes |
 | BMP with `pre-policy` | Stores all routes as received, in addition to the result of the policy |
 | Each neighbor with a full table | 250 MB |
 | An import policy with `rpki` | Up to 30 MB for a full table, and stores rejected routes |
@@ -68,7 +68,7 @@ These statements require additional memory:
 * Keep the full table in BIRD, but install only some routes in the kernel if a default route covers
   the rest, see [Forwarding table policy](policy.md#forwarding-table-policy).
 * Set a `prefix-limit` for each neighbor, so that an error of one neighbor does not affect the
-  others. It counts accepted routes. With `keep-filtered` or BMP with `pre-policy`, rejected routes
+  others. It counts accepted routes. With `keep-received` or BMP with `pre-policy`, rejected routes
   also use memory: add a `receive-limit`, which counts all received routes. See [Prefix
   limits](bgp.md#prefix-limits).
 

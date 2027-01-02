@@ -560,8 +560,10 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 			}
 			return s.Maintenance.Restart(ctx, q.Text, time.Duration(cmp.Or(q.Minutes, DefaultDrain))*time.Minute)
 		},
-		"shutdown": func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Shutdown(ctx, q.Target) },
-		"stop":     func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Stop(ctx, q.Target) },
+		"close-sessions": func(ctx context.Context, q MaintenanceRequest) error {
+			return s.Maintenance.CloseSessions(ctx, q.Target)
+		},
+		"stop": func(ctx context.Context, q MaintenanceRequest) error { return s.Maintenance.Stop(ctx, q.Target) },
 	} {
 		s.route(mux, "POST /v1/maintenance/"+name, auth.Operator, func(w http.ResponseWriter, r *http.Request) (any, error) {
 			req, err := body[MaintenanceRequest](w, r)
