@@ -22,8 +22,9 @@ things are. It is for people and for coding agents alike (`CLAUDE.md` is a link 
 
 * **`main` always works.** Changes come as pull requests, and maintainers merge them when all
   checks pass.
-* **Your changes get the license of axion**, GPL version 3 or later. Submit only what you may
-  give away under it.
+* **Your changes get the license of axion**, GPL version 3 or later. Patches for
+  BIRD and programs for the kernel (`internal/nat64/bpf`) get GPL version 2 or later. Submit only
+  what you may give away under these licenses.
 * **One subject per pull request.** The title follows the rules for commit messages, because
   the release notes are made of titles. Say what a user notices, and how you tested it.
 * **Test before you open a pull request**: `make lint test` has to pass on your machine, or

@@ -29,6 +29,7 @@ const usage = `Usage:
                                                       write the license texts of an image; the
                                                       database is that of the packages in its base
   axtool sources <directory> <database>               download the source of all packages that ship
+  axtool bpf <object> <section> <file>                take a program for the kernel out of an object
 `
 
 func main() {
@@ -43,6 +44,8 @@ func main() {
 		err = sign(a[1], a[2], a[3], a[4])
 	case len(a) == 5 && a[0] == "disk":
 		err = disk(a[1], a[2], a[3], a[4])
+	case len(a) == 4 && a[0] == "bpf":
+		err = bpf(a[1], a[2], a[3])
 	default:
 		known := false
 		if known, err = packageCommand(a); !known {
