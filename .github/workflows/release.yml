@@ -88,8 +88,8 @@ jobs:
           mapfile -t files < <(awk '{print $2}' "axion-${TAG#v}.sha256")
           gh release upload "$TAG" --clobber "${files[@]}" "axion-${TAG#v}.sha256"
           { echo 'checksums<<END_OF_CHECKSUMS'; cat "axion-${TAG#v}.sha256"; echo END_OF_CHECKSUMS; } >>"$GITHUB_OUTPUT"
-      # The image that was tested, not another build of it. Pre-releases do not
-      # become "latest".
+      # The image that was tested, not another build of it. Pre-releases only become
+      # "latest" as long as there is no full release, so that there is always one.
       - name: Push the container image
         id: push
         env:
@@ -99,7 +99,8 @@ jobs:
           trap 'rm -rf "$DOCKER_CONFIG"' EXIT
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           tags=${TAG#v}
-          case $TAG in *-*) ;; *) tags="$tags latest" ;; esac
+          full=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName')
+          if [[ $TAG != *-* || -z $full ]]; then tags="$tags latest"; fi
           for t in $tags; do
             docker tag "axion:${TAG#v}" "ghcr.io/$GH_REPO:$t"
             docker push "ghcr.io/$GH_REPO:$t"
