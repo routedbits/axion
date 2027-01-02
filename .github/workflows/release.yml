@@ -1,8 +1,8 @@
 # Runs when a release is published on GitHub: tests and builds it, and adds the
 # files. Then it attests where they were built. Until that is done, the release is a
 # draft again.
-# The images are signed with the secret RELEASE_KEY, the content of
-# keys/release.key. Whoever may push to this repository can get at it.
+# The images are signed with the secret RELEASE_KEY, the content of keys/release.key.
+# It is in the environment "release", which only runs for tags v* can use.
 name: Release
 on:
   release:
@@ -13,6 +13,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 300
     permissions:
       contents: write
