@@ -1,6 +1,8 @@
 // Package probe finds out how packets reach a destination, with ICMP echo
 // requests. Ping, traceroute and mtr are the same procedure with different
-// options and different views of the results.
+// options and different views of the results. To test several paths, it uses
+// TCP, because routers that share traffic choose a path by the ports. UDP would have them as
+// well, but many destinations answer only about one such packet per second, which looks like loss.
 package probe
 
 import (
@@ -26,6 +28,12 @@ type Options struct {
 	Size int
 	DF   bool // do not fragment
 
+	// Paths sends packets in that many flows, each of which keeps to one path: first a few
+	// to find the hops, then Count to the destination. Results have the number of the flow.
+	Paths int
+	// Port is the TCP port for Paths, DefaultPort if it is 0.
+	Port int
+
 	search bool // for the path MTU
 }
 
@@ -43,6 +51,14 @@ const (
 func (o *Options) Validate() error {
 	if o.Interval == 0 {
 		o.Interval = time.Second
+	}
+	if o.Port != 0 && o.Paths == 0 {
+		return errors.New("a port needs a number of paths")
+	}
+	if o.Paths != 0 {
+		if err := o.validateFlows(); err != nil {
+			return err
+		}
 	}
 	if o.Timeout == 0 {
 		o.Timeout = 2 * time.Second
@@ -80,6 +96,9 @@ const (
 
 // Result is the outcome of one probe.
 type Result struct {
+	// Flow counts from 1 if several paths are tested, each with a source port.
+	Flow       int `json:"flow,omitempty"`
+	SourcePort int `json:"source_port,omitempty"`
 	// Round counts from 1. In a search for the path MTU, it counts the probes of this size.
 	Round  int        `json:"round"`
 	Hop    int        `json:"hop"` // 0 when only the destination is examined
@@ -122,6 +141,13 @@ type sent struct {
 func Run(ctx context.Context, o Options, emit func(Result) error) error {
 	if err := o.Validate(); err != nil {
 		return err
+	}
+	if o.Paths > 0 {
+		t, err := openFlows(o)
+		if err != nil {
+			return err
+		}
+		return runFlows(ctx, o, t, emit)
 	}
 	t, err := open(o)
 	if err != nil {

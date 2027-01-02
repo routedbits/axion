@@ -213,39 +213,28 @@ func reason(names map[int]string, code int) string {
 	return fmt.Sprintf("unreachable, code %d", code)
 }
 
+func icmpProtocol(is4 bool) int {
+	if is4 {
+		return protocolICMP
+	}
+	return protocolV6
+}
+
 // parse recognizes answers to probes with an ID.
 func parse(b []byte, is4 bool, id uint16) (a answer, ok bool) {
-	protocol := protocolICMP
-	if !is4 {
-		protocol = protocolV6
-	}
-	m, err := icmp.ParseMessage(protocol, b)
+	m, err := icmp.ParseMessage(icmpProtocol(is4), b)
 	if err != nil {
 		return a, false
 	}
-	var original []byte
-	switch body := m.Body.(type) {
-	case *icmp.Echo:
+	if body, isEcho := m.Body.(*icmp.Echo); isEcho {
 		if m.Type != ipv4.ICMPTypeEchoReply && m.Type != ipv6.ICMPTypeEchoReply || body.ID != int(id) {
 			return a, false
 		}
 		a.seq, a.Kind, a.Bytes = uint16(body.Seq), Reply, len(b)
 		return a, true
-	case *icmp.TimeExceeded:
-		a.Kind, original, a.MPLS = Exceeded, body.Data, labels(body.Extensions)
-	case *icmp.DstUnreach:
-		a.Kind, original, a.MPLS = Unreachable, body.Data, labels(body.Extensions)
-		if is4 {
-			a.Detail = reason(unreachable4, m.Code)
-			if m.Code == 4 && len(b) >= 8 {
-				a.MTU = int(binary.BigEndian.Uint16(b[6:]))
-			}
-		} else {
-			a.Detail = reason(unreachable6, m.Code)
-		}
-	case *icmp.PacketTooBig:
-		a.Kind, a.Detail, a.MTU, original = Unreachable, packetTooBig, body.MTU, body.Data
-	default:
+	}
+	var original []byte
+	if a.Result, original, ok = problem(m, b, is4); !ok {
 		return a, false
 	}
 	var gotID uint16
@@ -253,25 +242,58 @@ func parse(b []byte, is4 bool, id uint16) (a answer, ok bool) {
 	return a, ok && gotID == id
 }
 
+// problem reads a message b about a packet that did not arrive, and returns what it
+// quotes of that packet.
+func problem(m *icmp.Message, b []byte, is4 bool) (r Result, original []byte, ok bool) {
+	switch body := m.Body.(type) {
+	case *icmp.TimeExceeded:
+		r.Kind, original, r.MPLS = Exceeded, body.Data, labels(body.Extensions)
+	case *icmp.DstUnreach:
+		r.Kind, original, r.MPLS = Unreachable, body.Data, labels(body.Extensions)
+		if is4 {
+			r.Detail = reason(unreachable4, m.Code)
+			if m.Code == 4 && len(b) >= 8 {
+				r.MTU = int(binary.BigEndian.Uint16(b[6:]))
+			}
+		} else {
+			r.Detail = reason(unreachable6, m.Code)
+		}
+	case *icmp.PacketTooBig:
+		r.Kind, r.Detail, r.MTU, original = Unreachable, packetTooBig, body.MTU, body.Data
+	default:
+		return r, nil, false
+	}
+	return r, original, true
+}
+
 // quoted finds the ID and sequence number of the echo request that an error
 // message quotes.
 func quoted(b []byte, is4 bool) (id, seq uint16, ok bool) {
-	header, protocol, request := 40, protocolV6, byte(128)
+	request := byte(128)
 	if is4 {
-		if len(b) < 20 {
-			return 0, 0, false
-		}
-		header, protocol, request = int(b[0]&15)*4, protocolICMP, 8
+		request = 8
 	}
-	if len(b) < header+8 || header < 20 {
+	e := transportHeader(b, is4, icmpProtocol(is4))
+	if e == nil {
 		return 0, 0, false
 	}
-	next := b[6]
+	return binary.BigEndian.Uint16(e[4:]), binary.BigEndian.Uint16(e[6:]), e[0] == request
+}
+
+// transportHeader returns what follows the IP header of a quoted packet, at least 8
+// bytes, or nil if it is something else.
+func transportHeader(b []byte, is4 bool, protocol int) []byte {
+	header, next := 40, 6
 	if is4 {
-		next = b[9]
+		if len(b) < 20 {
+			return nil
+		}
+		header, next = int(b[0]&15)*4, 9
 	}
-	e := b[header:]
-	return binary.BigEndian.Uint16(e[4:]), binary.BigEndian.Uint16(e[6:]), int(next) == protocol && e[0] == request
+	if header < 20 || len(b) < header+8 || int(b[next]) != protocol {
+		return nil
+	}
+	return b[header:]
 }
 
 func labels(ext []icmp.Extension) (out []int) {

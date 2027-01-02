@@ -128,7 +128,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 		}},
 		{name: "ping", help: "Check whether a host answers", run: ping, ready: atLeast(1), data: true, options: pingOptions, complete: pingOptions.after(hint("<host>", "Name or address"))},
 		{name: "traceroute", help: "Show the path to a host", run: traceroute, ready: atLeast(1), data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
-		{name: "mtr", help: "Watch the path to a host", run: mtr, ready: atLeast(1), data: true, options: traceOptions, complete: traceOptions.after(hint("<host>", "Name or address"))},
+		{name: "mtr", help: "Watch the path to a host", run: mtr, ready: atLeast(1), data: true, options: mtrOptions, complete: mtrOptions.after(hint("<host>", "Name or address"))},
 		{name: "clear", help: "Reset something", sub: []*command{
 			{name: "bgp", help: "BGP sessions", sub: []*command{
 				{name: "neighbor", help: "Restart the session with a neighbor", run: clearBGP, ready: atLeast(1), options: clearOptions, complete: clearOptions.after(completeNeighbor)},

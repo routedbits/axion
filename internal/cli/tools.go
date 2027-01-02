@@ -37,6 +37,10 @@ var (
 		{name: "count", value: "<count>", help: "Probes per hop"},
 		{name: "hops", value: "<count>", help: "Largest distance (default: 30)"},
 	}, commonOptions...)
+	mtrOptions = append(options{
+		{name: "paths", value: "<count>", help: "Test so many flows at once, from 2 to 32, which load balancing spreads"},
+		{name: "port", value: "<port>", help: "TCP port to test paths with (default: 443)"},
+	}, traceOptions...)
 )
 
 func probeRequest(o options, args []string, name string, count, hops int) (api.ProbeRequest, error) {
@@ -485,7 +489,10 @@ func (t *trace) print(end bool) {
 }
 
 func mtr(s *Shell, ctx context.Context, args []string) error {
-	r, err := probeRequest(traceOptions, args, "mtr", 0, maxHops)
+	if mtrOptions.has(args, "paths") || mtrOptions.has(args, "port") {
+		return s.paths(ctx, args)
+	}
+	r, err := probeRequest(mtrOptions, args, "mtr", 0, maxHops)
 	if err != nil {
 		return err
 	}
