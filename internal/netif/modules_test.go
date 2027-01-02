@@ -268,6 +268,18 @@ func TestRefresh(t *testing.T) {
 			t.Errorf("after a refresh of an empty cage: %s", got)
 		}
 		refresh("eth9") // no such card
+
+		time.Sleep(refreshInterval)
+		reads()
+		c.set(func() { c.serials["eth0"], c.serials["eth1"] = "D", "E" })
+		refresh("") // all of them
+		if got := seen(); got != "eth0=D eth1=E " {
+			t.Errorf("after a refresh of all: %s", got)
+		}
+		refresh("")
+		if n := reads(); n != 2 {
+			t.Errorf("%d reads for two requests for all", n)
+		}
 	})
 }
 

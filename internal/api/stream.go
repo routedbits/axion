@@ -468,9 +468,6 @@ func (s *Server) moreRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /v1/pluggables", auth.ReadOnly, func(_ http.ResponseWriter, r *http.Request) (any, error) {
 		name := r.URL.Query().Get("interface")
 		if r.URL.Query().Get("refresh") == "true" {
-			if name == "" {
-				return nil, badRequest(errors.New("refresh needs an interface"))
-			}
 			if err := s.Status.Refresh(r.Context(), name); err != nil {
 				return nil, err
 			}

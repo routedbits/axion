@@ -99,7 +99,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `POST /v1/config/rollback` | super-user | `{"id": 1}` into the candidate |
 | `GET /v1/interfaces` | read-only | State, counters, rates |
 | `GET /v1/offloads` | read-only | What network cards do by themselves, their queues and interrupts. `?interface=eth0` for one |
-| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one, with `&refresh=true` read now |
+| `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. The last reading, or with `?refresh=true` a new one. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
 | `POST /v1/neighbors/clear` | operator | Forgets neighbors: `address`, which is in `instance` or in none, or all on an `interface`. Permanent ones stay. Returns how many were `cleared` |
 | `GET /v1/mac-addresses` | read-only | Hosts behind the members of [bridges](bridges.md#bridges) and the ends of [VXLAN](tunnels.md#vxlan). `interface` is a member or bridge, `mac` an address |

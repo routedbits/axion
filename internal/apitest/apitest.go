@@ -62,7 +62,7 @@ type Machine struct {
 	Query          bird.RouteQuery
 	Addrs          []string
 	mu             sync.Mutex
-	refreshed      string // the interface whose module was just read
+	refreshed      bool // modules were just read
 	Live           bool
 	Probed         probe.Options
 	Tested         speedtest.Options
@@ -397,10 +397,10 @@ func (*Machine) Offloading(name string) ([]netif.Offloading, error) {
 }
 
 // Refresh implements api.Status.
-func (m *Machine) Refresh(_ context.Context, name string) error {
+func (m *Machine) Refresh(context.Context, string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.refreshed = name
+	m.refreshed = true
 	return nil
 }
 
@@ -413,8 +413,8 @@ func (m *Machine) Pluggables(name string, _ bool) ([]netif.Pluggable, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	read := time.Now().Add(-12 * time.Second)
-	if name != "" && m.refreshed == name {
-		read, m.refreshed = time.Now(), ""
+	if m.refreshed {
+		read, m.refreshed = time.Now(), false
 	}
 	return []netif.Pluggable{{
 		Interface: "eth0", ReadAt: read, Type: "SFP", Vendor: "ACME", Part: "LR", Serial: "S1", Wavelength: 1310, Temperature: &netif.Reading{Value: 30}, Voltage: &netif.Reading{Value: 3.3},

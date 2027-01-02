@@ -21,15 +21,10 @@ const pluggables = "pluggables"
 
 const offload = "offload"
 
-// readNow reads a module before it is shown.
-const readNow = "refresh"
-
 func completeInterface(s *Shell, ctx context.Context, args []string) []config.Candidate {
 	switch {
 	case len(args) == 1 && args[0] != "detail":
 		return []config.Candidate{{Word: offload, Help: offloadHelp}, {Word: pluggables, Help: "The module in it: type, light levels, temperature"}}
-	case len(args) == 2 && args[0] != "detail" && strings.HasPrefix(pluggables, args[1]):
-		return []config.Candidate{{Word: readNow, Help: "Read the module now"}}
 	case len(args) > 0:
 		return nil
 	}
@@ -42,11 +37,10 @@ func completeInterface(s *Shell, ctx context.Context, args []string) []config.Ca
 }
 
 func showInterfaces(s *Shell, ctx context.Context, args []string) error {
-	fresh := len(args) == 3 && strings.HasPrefix(readNow, args[2])
-	module := (len(args) == 2 || fresh) && args[0] != "detail" && strings.HasPrefix(pluggables, args[1])
+	module := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(pluggables, args[1])
 	offloading := len(args) == 2 && args[0] != "detail" && strings.HasPrefix(offload, args[1])
 	if len(args) > 1 && !module && !offloading {
-		return errors.New("usage: show interfaces [<name> [offload|pluggables [refresh]]|detail]")
+		return errors.New("usage: show interfaces [<name> [offload|pluggables]|detail]")
 	}
 	l, err := client.Get[[]api.Interface](ctx, s.Client, "/v1/interfaces", nil)
 	if err != nil {
@@ -64,7 +58,7 @@ func showInterfaces(s *Shell, ctx context.Context, args []string) error {
 		}
 	}
 	if module {
-		return showPluggables(s, ctx, name, fresh)
+		return showPluggables(s, ctx, name)
 	}
 	if offloading {
 		return showOffload(s, ctx, name)

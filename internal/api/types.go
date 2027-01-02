@@ -345,7 +345,7 @@ type Status interface {
 	Offloading(name string) ([]netif.Offloading, error)
 	// Pluggables may know of more modules soon after somebody looks.
 	Pluggables(name string, looks bool) ([]netif.Pluggable, error)
-	// Refresh reads the module of one interface now.
+	// Refresh reads the module of one interface now, or of all without a name.
 	Refresh(ctx context.Context, name string) error
 }
 

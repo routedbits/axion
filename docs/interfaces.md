@@ -234,8 +234,6 @@ show interfaces router-advertisement  where hosts are told about this router
 show interfaces eth0             errors, drops, driver, slot, speed
 show interfaces eth0 offload     work of the card, queues, processors
 show interfaces eth0 pluggables  type, light levels and temperature of its module
-show interfaces eth0 pluggables refresh
-                                 the same, read now
 show interfaces pluggables       the same for all interfaces
 show neighbors                   ARP and ND
 clear neighbors 192.0.2.10       forget a host, for example after it was replaced
@@ -245,11 +243,12 @@ show lldp neighbors              the other ends of cables
 monitor interfaces [eth0]        live bandwidth
 ```
 
-Modules need real hardware whose driver can read them. As that is slow on some cards, they
-are read once a minute, and when the link changes. Everything shows the last reading, and
-how old it is. While you work on a link, `refresh` reads one module now, at most once a
-second. Empty cages are tried every ten minutes, when the link changes, and once a
-minute while somebody looks.
+Modules need real hardware whose driver can read them. `show interfaces ... pluggables`
+reads them when you ask, at most once a second, so that you see what a change to a link
+does. As that is slow on some cards, they are also read once a minute, and when the link
+changes. The greeting after the login, `monitor` and the metrics show that last reading.
+Empty cages are tried every ten minutes, when the link changes, when you show them, and
+once a minute while `monitor` or the greeting look.
 
 Metrics have the same:
 `axion_pluggable_rx_power_dbm`, `tx_power_dbm` and `bias_milliamperes` for each lane,
