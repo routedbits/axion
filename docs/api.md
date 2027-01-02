@@ -101,6 +101,7 @@ changes. Locking fails with 409 if the candidate has open changes already. You g
 | `GET /v1/offloads` | read-only | What network cards do by themselves, their queues and interrupts. `?interface=eth0` for one |
 | `GET /v1/pluggables` | read-only | Pluggable modules, such as SFP. `?interface=eth0` for only that one |
 | `GET /v1/neighbors` | read-only | ARP and ND |
+| `POST /v1/neighbors/clear` | operator | Forgets neighbors: `address`, which is in `instance` or in none, or all on an `interface`. Permanent ones stay. Returns how many were `cleared` |
 | `GET /v1/mac-addresses` | read-only | Hosts behind the members of [bridges](bridges.md#bridges) and the ends of [VXLAN](tunnels.md#vxlan). `interface` is a member or bridge, `mac` an address |
 | `GET /v1/sflow` | read-only | Samples of the traffic that were taken, sent and lost |
 | `GET /v1/lldp/neighbors` | read-only | The other ends of cables, as they describe themselves |

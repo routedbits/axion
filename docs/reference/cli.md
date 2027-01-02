@@ -93,6 +93,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `mtr` | Watch the path to a host | yes |
 | `clear bgp neighbor` | Restart the session with a neighbor |  |
 | `clear bmp station` | Connect to a collector anew and send it all routes again |  |
+| `clear neighbors` | Forget hosts on connected networks (ARP, ND), until they are needed again |  |
 | `clear rpki server` | Connect to a cache anew and load its data again |  |
 | `clear system configuration-lock` | Let others change the configuration again, whoever has locked it |  |
 | `clear system lockout` | Let an address log in again, or all without one |  |

@@ -313,6 +313,17 @@ func (*Machine) Neighbors() ([]netif.Neighbor, error) {
 	return []netif.Neighbor{{Address: netip.MustParseAddr("192.0.2.2"), MAC: "02:00:00:00:00:02", Interface: "eth0", State: "reachable"}}, nil
 }
 
+// ClearNeighbors implements api.Status.
+func (*Machine) ClearNeighbors(q netif.NeighborQuery) (int, error) {
+	switch {
+	case q.Interface != "" && q.Interface != "eth0":
+		return 0, netif.NeighborError{Missing: true, Text: "there is no interface " + q.Interface}
+	case q.Address.IsValid() && q.Address != netip.MustParseAddr("192.0.2.2"):
+		return 0, netif.NeighborError{Missing: true, Text: "there is no neighbor " + q.Address.String()}
+	}
+	return 1, nil
+}
+
 // MACs implements api.Status.
 func (*Machine) MACs() ([]netif.LearnedMAC, error) {
 	return []netif.LearnedMAC{{MAC: "02:00:00:00:00:03", Interface: "vxlan10", Bridge: "bridge1", Remote: netip.MustParseAddr("198.51.100.1")}, {MAC: "02:00:00:00:00:04", Interface: "eth5", Bridge: "bridge1"}}, nil

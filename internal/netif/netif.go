@@ -268,6 +268,7 @@ type Backend interface {
 	ReceiveFromInstances(on bool) error
 	Tunnels() ([]TunnelStatus, error)
 	Neighbors() ([]Neighbor, error)
+	ClearNeighbors(q NeighborQuery) (int, error)
 	MACs() ([]LearnedMAC, error)
 	// SetOffloads changes what a network card does by itself. Whatever is not
 	// set returns to what it was before the first change.

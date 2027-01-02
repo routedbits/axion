@@ -201,6 +201,12 @@ func TestOperations(t *testing.T) {
 		if out, _ := ssh.run(nil, command); !strings.Contains(out, want) {
 			t.Errorf("%s: no %q in\n%s", command, want, out)
 		}
+	} // Not among the others, whose order is random: one of them shows the neighbor.
+	if out, _ := ssh.run(nil, "ping 192.0.2.2 instance red count 1"); !strings.Contains(out, "1 received") {
+		t.Errorf("no answer:\n%s", out)
+	}
+	if out, _ := ssh.run(nil, "clear neighbors 192.0.2.2 vrf red"); !strings.Contains(out, "Neighbors cleared: 1") {
+		t.Errorf("clear neighbors:\n%s", out)
 	}
 
 	t.Run("nat", func(t *testing.T) {

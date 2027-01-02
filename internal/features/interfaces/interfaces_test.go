@@ -224,10 +224,11 @@ func (f *fakeNet) RouteMarks(m map[uint32]string, prune bool) error {
 	maps.Copy(f.marks, m)
 	return nil
 }
-func (f *fakeNet) ReceiveFromInstances(on bool) error     { f.receive = on; return nil }
-func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error) { return nil, nil }
-func (*fakeNet) Neighbors() ([]netif.Neighbor, error)     { return nil, nil }
-func (*fakeNet) MACs() ([]netif.LearnedMAC, error)        { return nil, nil }
+func (f *fakeNet) ReceiveFromInstances(on bool) error            { f.receive = on; return nil }
+func (f *fakeNet) Tunnels() ([]netif.TunnelStatus, error)        { return nil, nil }
+func (*fakeNet) Neighbors() ([]netif.Neighbor, error)            { return nil, nil }
+func (*fakeNet) ClearNeighbors(netif.NeighborQuery) (int, error) { return 0, nil }
+func (*fakeNet) MACs() ([]netif.LearnedMAC, error)               { return nil, nil }
 func (f *fakeNet) SetOffloads(n string, o netif.Offloads) error {
 	if o == f.offloads[n] {
 		return nil
