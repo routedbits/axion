@@ -452,6 +452,10 @@ Every 15 minutes, the router compares the kernel with its routing table. It inst
 routes, for example routes that another program deleted, and corrects different ones. New and
 changed routes are always installed immediately.
 
+It also does so about one second after an interface came up again, or an address was added, because
+Linux removes the routes of an interface that goes down. After another comparison, it waits for at
+least 10 seconds, and for up to 60 seconds with many routes.
+
 With a full table, the comparison takes several seconds. Routing continues normally during this
 time, with two exceptions, during which routes do not change for one to two seconds: the first
 comparison after the routing daemon starts, and comparisons of routing instances that learn IPv6

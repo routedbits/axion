@@ -1,0 +1,144 @@
+Scan the kernel soon after a link or address came back
+
+Linux removes the routes of a link that goes down, and tells nobody. If it
+comes back a moment later, BIRD does not write those routes again that have
+not changed, and only the next scan did. That may be many minutes away.
+
+There is a scan one second later now, and with some distance to the last one if
+links flap. The same happens if the kernel had to drop notifications, as links
+may have been among them.
+
+https://github.com/routedbits/axion/issues/247
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/sysdep/linux/netlink.c
++++ b/sysdep/linux/netlink.c
+@@ -2817,10 +2817,9 @@
+ 	{
+ 	  /*
+ 	   *  Netlink reports some packets have been thrown away.
+-	   *  One day we might react to it by asking for route table
+-	   *  scan in near future.
+ 	   */
+ 	  log(L_WARN "Kernel dropped some netlink messages, will resync on next scan.");
++	  krt_notify_lost();
+ 	  return 1;	/* More data are likely to be ready */
+ 	}
+       else if (errno != EWOULDBLOCK)
+--- a/sysdep/unix/krt.c
++++ b/sysdep/unix/krt.c
+@@ -505,6 +505,8 @@
+ static bool
+ krt_init_scan(struct krt_proto *p)
+ {
++  p->last_scan = current_time();
++
+   if (!p->p.gr_recovery && !p->p.rt_notify)
+   {
+     p->p.rt_notify = krt_rt_notify;
+@@ -969,6 +971,51 @@
+   }
+ }
+ 
++/*
++ * Scan in a moment. If links flap, keep some distance to the last scan: with
++ * many routes, twenty times as long as that took, but not more than a minute.
++ * This only ever moves the next scan forward, so there is always one after the
++ * last change.
++ */
++static void
++krt_scan_soon(struct krt_proto *p)
++{
++  if (p->p.proto_state != PS_UP)
++    return;
++
++  btime wait = MAX(1 S, p->last_scan + CLAMP(20 * p->scan_took, 10 S, 60 S) - current_time());
++
++  if (krt_scan_all_tables)
++    krt_scan_all_timer_kick();
++  else if (!tm_active(p->scan_timer) || (tm_remains(p->scan_timer) > wait))
++    tm_start(p->scan_timer, wait);
++}
++
++/**
++ * krt_notify_lost - notifications from the kernel have been lost
++ *
++ * This happens all the time while many routes are written, as the kernel reports
++ * each of them. But something else may have been among them, such as a link.
++ */
++void
++krt_notify_lost(void)
++{
++  kif_request_scan();
++
++  struct krt_proto *p;
++  node *n;
++  WALK_LIST2(p, n, krt_proto_list, krt_node)
++    krt_scan_soon(p);
++}
++
++static void
++krt_ifa_notify(struct proto *P, uint flags, struct ifa *a UNUSED)
++{
++  /* See krt_if_notify(), this is the same for the network of an address */
++  if (flags & IF_CHANGE_UP)
++    krt_scan_soon((struct krt_proto *) P);
++}
++
+ static void
+ krt_if_notify(struct proto *P, uint flags, struct iface *iface UNUSED)
+ {
+@@ -984,6 +1031,16 @@
+ 
+   if ((flags & IF_CHANGE_DOWN) && KRT_CF->learn)
+     krt_scan_timer_kick(p);
++
++  /*
++   * The same is true for our own routes. Not all of them have changed meanwhile,
++   * so nobody would write them again. This works once the interface is back.
++   *
++   * Where the scan is done at once, see krt_scan_in_slices(), everything else
++   * waits for it meanwhile. With learning, that is so at each link down anyway.
++   */
++  if (flags & IF_CHANGE_UP)
++    krt_scan_soon(p);
+ }
+ 
+ static int
+@@ -1026,6 +1083,7 @@
+ 
+     case KPS_PRUNING:
+       KRT_TRACE(p, D_EVENTS, "Table %s pruned", p->p.main_channel->table->name);
++      p->scan_took = current_time() - p->last_scan;
+       p->sync_state = KPS_IDLE;
+       if (p->scan_again)
+       {
+@@ -1104,6 +1162,7 @@
+   /* Not setting rt_notify here to not start exports, must wait for the first scan
+    * and then we can start exports manually */
+   p->p.iface_sub.if_notify = krt_if_notify;
++  p->p.iface_sub.ifa_notify = krt_ifa_notify;
+   p->p.reload_routes = krt_reload_routes;
+   p->p.export_fed = krt_export_fed;
+ 
+--- a/sysdep/unix/krt.h
++++ b/sysdep/unix/krt.h
+@@ -57,6 +57,8 @@
+   struct krt_state sys;		/* Sysdep state */
+ 
+   timer *scan_timer;
++  btime last_scan;		/* When the last scan began */
++  btime scan_took;		/* How long it took, with the repair of routes */
+   struct bmap sync_map;		/* Keeps track which exported routes were successfully written to kernel */
+   struct bmap seen_map;		/* Routes seen during last periodic scan */
+   node slice_node;		/* Node in krt_slice_queue, waiting for a scan in slices */
+@@ -88,6 +90,7 @@
+ void krt_got_route(struct krt_proto *p, struct rte *e, s8 src);
+ void krt_got_route_async(struct krt_proto *p, struct rte *e, int new, s8 src);
+ void krt_scan_ahead(void);
++void krt_notify_lost(void);
+ int krt_assume_onlink(struct iface *iface, int ipv6);
+ 
+ static inline int
