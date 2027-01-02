@@ -21,6 +21,7 @@ command can be run as it is.
 * [More than one administrator](#more-than-one-administrator): who changes what, and locks
 * [A look at the router](#a-look-at-the-router): `monitor` and other displays
 * [Troubleshooting](#troubleshooting): where to look first
+* [Find the path MTU](#find-the-path-mtu): the largest packet that gets through
 * [Measure the throughput](#measure-the-throughput): how much fits through a line
 * [Services](#services): what runs, and restarts
 * [When the router is busy](#when-the-router-is-busy): what uses the processor
@@ -190,7 +191,7 @@ show system processes           all processes, the busiest first
 | Is the host reachable? | `ping 192.0.2.1`, `ping 2001:db8::1 source 2001:db8:ffff::1` |
 | Where do packets get lost? | `mtr 1.1.1.1`, with names and AS numbers; `×` in the history is a lost packet |
 | Which way do packets take? | `traceroute 1.1.1.1`, shown while it runs |
-| Does the MTU fit? | `ping 192.0.2.1 size 1472 do-not-fragment` |
+| Does the MTU fit? | `ping 192.0.2.1 path-mtu`, see [below](#find-the-path-mtu) |
 | Which way does a packet go? | `show route 192.0.2.1`, or with a name: `show route www.example.com` |
 | Why is a session down? | `show bgp neighbor 192.0.2.1`, `show log source bird match 192.0.2.1` |
 | How much does the line carry? | `request speed-test 192.0.2.1`, see [below](#measure-the-throughput) |
@@ -214,6 +215,46 @@ Look at packets in Wireshark:
 ```sh
 ssh admin@edge1 monitor traffic eth0 pcap | wireshark -k -i -
 ```
+
+## Find the path MTU
+
+If small pings work but connections hang, a link on the way may have a smaller MTU than the
+interface, and nobody says so. `path-mtu` finds the largest packet that gets through:
+
+```
+admin@edge1> ping 192.0.2.1 path-mtu
+Searching the path MTU to 192.0.2.1 (192.0.2.1)
+ 1280 bytes: 12.31 ms
+  100 bytes: 12.27 ms
+ 1500 bytes: no answer to 3 probes
+ 1390 bytes: 12.35 ms
+ 1445 bytes: 12.38 ms
+ 1472 bytes: 12.33 ms
+ 1486 bytes: 12.41 ms
+ 1493 bytes: no answer to 3 probes
+ 1489 bytes: 12.36 ms
+ 1491 bytes: 12.34 ms
+ 1492 bytes: 12.40 ms
+1492 bytes got through, 1493 did not.
+No router has reported a limit.
+```
+
+* Sizes are those of IP packets with all headers, like the `mtu` of an interface. The `size`
+  of a normal ping is only the payload: 28 bytes less for IPv4, 48 less for IPv6.
+* It begins with the MTU of the interface. If that gets through, the search is over.
+  If a router reports its MTU, that is tried, and one byte more. After 8 different reports,
+  further ones are not believed.
+* Without reports it takes some seconds, and at most 30. A size counts as too large if 3
+  probes get no answer, and smaller ones right after them still do.
+* Some destinations limit how many pings they answer, and some lines lose packets. Then the
+  search takes longer. If it cannot be sure, it says that it is not complete.
+* The answers are as large as the probes. If they do not fit on the way back and get lost,
+  the result is the limit of that way.
+* If the destination does not answer pings at all, there is no result.
+* `source`, `instance` and `family` work as usual.
+* What the router itself remembers about the path does not count. It remembers the
+  reports during the search for IPv6, and for IPv4 if another ping, trace or check of a
+  gateway runs at the same time.
 
 ## Measure the throughput
 

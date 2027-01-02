@@ -206,6 +206,7 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | `monitor traffic` | `verbose` | More details |
 | `monitor traffic` | `pcap` | For other programs: ssh \<router> monitor traffic eth0 pcap \| wireshark -k -i - |
 | `ping` | `count <count>` | Number of probes (default: until Ctrl-C, without terminal 5) |
+| `ping` | `path-mtu` | Find the largest packet that gets through |
 | `ping` | `source <address>` | Address of this router to use |
 | `ping` | `size <bytes>` | Size of the payload |
 | `ping` | `interval <seconds>` | Time between probes |

@@ -150,6 +150,44 @@ func TestTools(t *testing.T) {
 	}
 }
 
+func TestPathMTU(t *testing.T) {
+	r := newRig(t)
+	r.contains(r.run("ping 192.0.2.9 path-mtu"), "Searching the path MTU to 192.0.2.9 (192.0.2.9)\n",
+		" 1500 bytes: too big, 127.0.0.1 reports MTU 1400\n", " 1400 bytes: 12.00 ms\n",
+		"1400 bytes got through, 1401 did not.\n127.0.0.1 has reported the MTU 1400.\n")
+	r.contains(r.run("ping 192.0.2.9 path-mtu source 192.0.2.1 | display json"), `"target": "192.0.2.9"`, `"mtu": 1400`, `"too_large": 1401`, `"results": [`, `"size": 1500`)
+	if r.Probed.Source != netip.MustParseAddr("192.0.2.1") {
+		t.Errorf("options %+v", r.Probed)
+	}
+	for _, o := range []string{"count 3", "size 100", "interval 1"} {
+		r.fails("ping 192.0.2.9 path-mtu "+o, "cannot be combined with "+strings.Fields(o)[0])
+	}
+	r.fails("traceroute 192.0.2.9 path-mtu", "unexpected")
+
+	target := netip.MustParseAddr("192.0.2.9")
+	for want, p := range map[string]probe.PathMTU{
+		"192.0.2.9 has not answered.\n":                                                   {Interface: "eth0", InterfaceMTU: 1500, Complete: true},
+		"1500 bytes got through, the MTU of eth0.\n":                                      {Reached: true, MTU: 1500, Interface: "eth0", InterfaceMTU: 1500, Complete: true},
+		"1400 bytes got through, 1401 did not.\nNo router has reported a limit.\n":        {Reached: true, MTU: 1400, TooLarge: 1401, InterfaceMTU: 1500, Complete: true},
+		"65535 bytes got through, the largest size of a packet.\n":                        {Reached: true, MTU: 65535, InterfaceMTU: 65536, Complete: true},
+		"1280 bytes got through.\nThe search ended before it was complete.\n":             {Reached: true, MTU: 1280, InterfaceMTU: 1500},
+		"192.0.2.9 has not answered.\n192.0.2.9 has reported a limit without its size.\n": {Limits: []probe.Limit{{From: target}}, Complete: true},
+	} {
+		var b strings.Builder
+		(&Shell{Out: &b}).printPathMTU(target, p)
+		if b.String() != want {
+			t.Errorf("got %q, want %q", b.String(), want)
+		}
+	}
+	var b strings.Builder
+	s := &Shell{Out: &b}
+	s.sizeLine(probe.Result{Round: 3, Kind: probe.Timeout, Size: 1500})
+	s.sizeLine(probe.Result{Round: 1, Kind: probe.Failed, Detail: "operation not permitted", Size: 100})
+	if got := b.String(); got != " 1500 bytes: no answer to 3 probes\n  100 bytes: failed: operation not permitted\n" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestPingShowsFailures(t *testing.T) {
 	var b strings.Builder
 	s := &Shell{Out: &b}

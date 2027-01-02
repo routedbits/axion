@@ -29,7 +29,7 @@ type network struct {
 	closed bool
 }
 
-func (n *network) send(seq uint16, ttl int) error {
+func (n *network) send(seq uint16, ttl, _ int) error {
 	if n.err != nil {
 		return n.err
 	}

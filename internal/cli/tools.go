@@ -29,7 +29,10 @@ var (
 		{name: "do-not-fragment", help: "Find out what fits through the path"},
 		instanceOption,
 	}
-	pingOptions  = append(options{{name: "count", value: "<count>", help: "Number of probes (default: until Ctrl-C, without terminal 5)"}}, commonOptions...)
+	pingOptions = append(options{
+		{name: "count", value: "<count>", help: "Number of probes (default: until Ctrl-C, without terminal 5)"},
+		{name: "path-mtu", help: "Find the largest packet that gets through"},
+	}, commonOptions...)
 	traceOptions = append(options{
 		{name: "count", value: "<count>", help: "Probes per hop"},
 		{name: "hops", value: "<count>", help: "Largest distance (default: 30)"},
@@ -45,6 +48,14 @@ func probeRequest(o options, args []string, name string, count, hops int) (api.P
 		return api.ProbeRequest{}, fmt.Errorf("usage: %s <host> [<option> [<value>]]", name)
 	}
 	r := api.ProbeRequest{Target: target[0], Family: v["family"], Source: v["source"], Instance: v["vrf"], DF: v["do-not-fragment"] != ""}
+	if r.PathMTU = v["path-mtu"] != ""; r.PathMTU {
+		for _, other := range []string{"count", "size", "interval"} {
+			if v[other] != "" {
+				return r, fmt.Errorf("path-mtu cannot be combined with %s", other)
+			}
+		}
+		return r, nil
+	}
 	var errs [3]error
 	r.Count, errs[0] = number(v, "count", count, 1, 1000000)
 	r.Hops, errs[1] = number(v, "hops", hops, 1, probe.MaxHops)
@@ -71,6 +82,9 @@ func ping(s *Shell, ctx context.Context, args []string) error {
 	r, err := probeRequest(pingOptions, args, "ping", def, 0)
 	if err != nil {
 		return err
+	}
+	if r.PathMTU {
+		return s.pathMTU(ctx, r)
 	}
 	stats := &probe.Stats{}
 	if s.json {
@@ -132,6 +146,84 @@ func (s *Shell) pingData(ctx context.Context, r api.ProbeRequest) error {
 	return s.show(out, nil)
 }
 
+// pathMTU searches the largest packet that reaches a host.
+func (s *Shell) pathMTU(ctx context.Context, r api.ProbeRequest) error {
+	var out struct {
+		Target netip.Addr `json:"target"`
+		*probe.PathMTU
+		Results []probe.Result `json:"results"`
+	}
+	err := client.Stream(ctx, s.Client, "POST", "/v1/probe", nil, r, func(e api.ProbeEvent) error {
+		switch {
+		case e.Target != nil:
+			out.Target = *e.Target
+			if !s.json {
+				s.printf("Searching the path MTU to %s (%s)\n", r.Target, e.Target)
+			}
+		case e.Host != nil && (e.Host.Name != "" || e.Host.AS != "") && !s.json:
+			s.printf("%s\n", s.paint(dim, hostLine(*e.Host)))
+		case e.Result != nil:
+			out.Results = append(out.Results, *e.Result)
+			if !s.json {
+				s.sizeLine(*e.Result)
+			}
+		case e.PathMTU != nil:
+			out.PathMTU = e.PathMTU
+		}
+		return nil
+	})
+	if err != nil || out.PathMTU == nil {
+		return err // or interrupted
+	}
+	return s.show(out, func() { s.printPathMTU(out.Target, *out.PathMTU) })
+}
+
+// sizeLine prints what has become of packets of one size.
+func (s *Shell) sizeLine(r probe.Result) {
+	text := ""
+	switch {
+	case r.Kind == probe.Reply:
+		text = s.latency(r.RTT)
+	case r.Kind == probe.Timeout && r.Round == 1:
+		text = s.paint(red, "no answer to 1 probe")
+	case r.Kind == probe.Timeout:
+		text = s.paint(red, fmt.Sprintf("no answer to %d probes", r.Round))
+	case r.MTU > 0:
+		text = s.paint(red, fmt.Sprintf("too big, %s reports MTU %d", r.From, r.MTU))
+	default:
+		text = s.paint(red, failure(r))
+	}
+	s.printf("%5d bytes: %s\n", r.Size, text)
+}
+
+func (s *Shell) printPathMTU(target netip.Addr, p probe.PathMTU) {
+	switch {
+	case !p.Reached:
+		s.printf("%s has not answered.\n", target)
+	case p.TooLarge > 0:
+		s.printf("%d bytes got through, %d did not.\n", p.MTU, p.TooLarge)
+	case p.MTU == p.InterfaceMTU:
+		s.printf("%d bytes got through, the MTU of %s.\n", p.MTU, p.Interface)
+	case p.Complete:
+		s.printf("%d bytes got through, the largest size of a packet.\n", p.MTU)
+	default:
+		s.printf("%d bytes got through.\n", p.MTU)
+	}
+	for _, l := range p.Limits {
+		if l.MTU > 0 {
+			s.printf("%s has reported the MTU %d.\n", l.From, l.MTU)
+		} else {
+			s.printf("%s has reported a limit without its size.\n", l.From)
+		}
+	}
+	if p.TooLarge > 0 && len(p.Limits) == 0 {
+		s.printf("No router has reported a limit.\n")
+	}
+	if !p.Complete {
+		s.printf("The search ended before it was complete.\n")
+	}
+}
+
 func hostLine(h api.Host) string {
 	out := h.Address.String() + " is " + cmp.Or(h.Name, "without name")
 	if h.AS != "" {
@@ -145,6 +237,11 @@ func (s *Shell) pingLine(r probe.Result) {
 		s.printf("%d bytes from %s: seq=%d ttl=%d time=%s\n", r.Bytes, r.From, r.Round, r.TTL, s.latency(r.RTT))
 		return
 	}
+	s.printf("seq=%d %s\n", r.Round, s.paint(red, failure(r)))
+}
+
+// failure says why there was no reply.
+func failure(r probe.Result) string {
 	text := r.Kind
 	if r.From.IsValid() {
 		text += " from " + r.From.String()
@@ -155,7 +252,7 @@ func (s *Shell) pingLine(r probe.Result) {
 	if r.MTU > 0 {
 		text += fmt.Sprintf(", MTU %d", r.MTU)
 	}
-	s.printf("seq=%d %s\n", r.Round, s.paint(red, text))
+	return text
 }
 
 func (s *Shell) latency(ms float64) string {

@@ -75,8 +75,10 @@ type Server struct {
 	Log         *slog.Logger
 	Logs        *logs.Buffer
 	// Probe examines the path to a destination, see package probe.
-	Probe    func(ctx context.Context, o probe.Options, emit func(probe.Result) error) error
-	Resolver *net.Resolver
+	Probe func(ctx context.Context, o probe.Options, emit func(probe.Result) error) error
+	// SearchMTU finds the largest packet that reaches a destination.
+	SearchMTU func(ctx context.Context, o probe.Options, emit func(probe.Result) error) (probe.PathMTU, error)
+	Resolver  *net.Resolver
 	// Download reads a small file from another machine, see package outbound.
 	Download func(ctx context.Context, address, sha256 string, limit int64) ([]byte, error)
 	// Collect gathers metrics.
