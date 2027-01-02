@@ -33,6 +33,7 @@ import (
 	"golang.org/x/crypto/acme"
 	"golang.org/x/net/netutil"
 
+	"github.com/routedbits/axion/internal/dnsprovider"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/supervise"
 )
@@ -93,8 +94,8 @@ type Manager struct {
 	// Listen opens the port where the server checks that the domains belong to
 	// this router. It is only open during a check.
 	Listen func(context.Context) (net.Listener, error)
-	// Cloudflare is the address of its API.
-	Cloudflare string
+	// Records opens a DNS provider.
+	Records func(dnsprovider.Access) dnsprovider.Records
 	// DialDNS connects to a name server.
 	DialDNS func(ctx context.Context, network, server string) (net.Conn, error)
 
@@ -369,7 +370,7 @@ func (m *Manager) obtain(ctx context.Context, r Request) (*tls.Certificate, erro
 // authorize proves that the domains belong to the user.
 func (m *Manager) authorize(ctx context.Context, c *acme.Client, domains []string, dns DNS, urls []string) error {
 	kind, over := "http-01", "HTTP"
-	if dns.Token != "" {
+	if dns.used() {
 		kind, over = "dns-01", "DNS"
 	}
 	answers := map[string]string{}
@@ -392,7 +393,7 @@ func (m *Manager) authorize(ctx context.Context, c *acme.Client, domains []strin
 			return fmt.Errorf("the server offers no check over %s for %s", over, a.Identifier.Value)
 		}
 		x := a.Challenges[i]
-		if dns.Token != "" {
+		if dns.used() {
 			value, err := c.DNS01ChallengeRecord(x.Token)
 			if err != nil {
 				return err
@@ -410,8 +411,8 @@ func (m *Manager) authorize(ctx context.Context, c *acme.Client, domains []strin
 	if len(open) == 0 {
 		return nil
 	}
-	if dns.Token != "" {
-		remove, err := m.publish(ctx, dns.Token, records)
+	if dns.used() {
+		remove, err := m.publish(ctx, dns.Access, records)
 		defer remove()
 		if err != nil {
 			return err

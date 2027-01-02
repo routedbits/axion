@@ -12,6 +12,7 @@ import (
 
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/dnsprovider"
 	"github.com/routedbits/axion/internal/schema"
 	"github.com/routedbits/axion/internal/testutil"
 )
@@ -181,10 +182,16 @@ certificate test { acme { domain c.example.net; directory https://acme.example.n
 	testutil.WantErrors(t, config.Validate(c))
 	gone := testutil.Config(t, f.Schema(), `system { certificate a { acme { domain a.example.net; `+cloudflare+` } } dns-provider other; }`)
 	testutil.WantErrors(t, append(config.Validate(gone), f.Validate(gone)...), "home", "dns-provider other: needs cloudflare")
+	const key = `server ns.example.net; key-name axion; secret QUJDREVGR0hJSktMTU5PUA==;`
+	both := testutil.Config(t, f.Schema(), `system { dns-provider both { cloudflare { api-token 0123456789abcdefghij; } dns-update { `+key+` } } dns-provider none { dns-update { port 5353; } } dns-provider own { dns-update { `+key+` } } }`)
+	testutil.WantErrors(t, append(config.Validate(both), f.Validate(both)...), "server", "key-name", "secret", "both: either cloudflare or dns-update")
+	if a := DNSProvider(both, "own"); a != (dnsprovider.Access{Server: dnsprovider.Server{Host: "ns.example.net", Port: 53, Key: "axion", Algorithm: "hmac-sha256", Secret: "QUJDREVGR0hJSktMTU5PUA=="}}) {
+		t.Errorf("access %+v", a)
+	}
 	if slices.Contains(Ports(c), "80") {
 		t.Error("port 80 is open without need")
 	}
-	if r := certificates(c)[0]; r.DNS != (certs.DNS{Token: "0123456789abcdefghij", Alias: "a._x.example.org"}) {
+	if r := certificates(c)[0]; r.DNS != (certs.DNS{Access: dnsprovider.Access{Token: "0123456789abcdefghij"}, Alias: "a._x.example.org"}) {
 		t.Errorf("request %+v", r)
 	}
 	leaf, _, _, _ := testutil.Certificate(t, time.Now(), "a.example.net")

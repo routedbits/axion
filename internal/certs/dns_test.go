@@ -80,6 +80,10 @@ func newProvider(t *testing.T) *provider {
 	return p
 }
 
+func (p *provider) open(a dnsprovider.Access) dnsprovider.Records {
+	return dnsprovider.Cloudflare{Base: p.URL, Token: a.Token, HTTP: http.DefaultClient}
+}
+
 func reply(w http.ResponseWriter, result any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": result})
 }
@@ -125,7 +129,7 @@ func TestCheckOverDNS(t *testing.T) {
 		t.Error("a port was opened")
 		return nil, net.ErrClosed
 	}
-	m.Cloudflare = p.URL
+	m.Records = p.open
 	m.DialDNS = func(ctx context.Context, network, server string) (net.Conn, error) {
 		if server != "ns.example.org" {
 			t.Errorf("asked %s", server)
@@ -138,7 +142,7 @@ func TestCheckOverDNS(t *testing.T) {
 
 	// The domain is elsewhere, only the alias is at Cloudflare. The wildcard
 	// needs a second record of the same name.
-	r := Request{Name: "web", Domains: []string{domain, "*." + domain}, Directory: directory, DNS: DNS{Token: dnsToken, Alias: "edge1.example.org"}}
+	r := Request{Name: "web", Domains: []string{domain, "*." + domain}, Directory: directory, DNS: DNS{Access: dnsprovider.Access{Token: dnsToken}, Alias: "edge1.example.org"}}
 	p.refuse = true
 	m.Configure([]Request{r})
 	s := wait(t, m, "no failure", func(s Status) bool { return s.Error != "" })
@@ -165,9 +169,9 @@ func TestCheckOverDNS(t *testing.T) {
 func TestDNSProblems(t *testing.T) {
 	p := newProvider(t)
 	m := newManager(t.TempDir(), 0, http.DefaultClient)
-	m.Cloudflare = p.URL
+	m.Records = p.open
 	publish := func(token, name string) error {
-		remove, err := m.publish(context.Background(), token, []txtRecord{{name: name, value: "x"}})
+		remove, err := m.publish(context.Background(), dnsprovider.Access{Token: token}, []txtRecord{{name: name, value: "x"}})
 		remove()
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/dnsprovider"
 	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/features/interfaces"
 	"github.com/routedbits/axion/internal/features/system"
@@ -29,8 +30,8 @@ func TestFeature(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []dyndns.Name{
-		{Name: "a.example.net", Provider: "home", Token: "0123456789abcdefghij", Interface: "eth0", IPv4: true, IPv6: true, TTL: 60, Owner: "r1"},
-		{Name: "b.example.net", Provider: "other", Token: "abcdefghij0123456789", Interface: "eth0.5", IPv6: true, Private: true, TTL: 300, Owner: "r1"},
+		{Name: "a.example.net", Provider: "home", Access: dnsprovider.Access{Token: "0123456789abcdefghij"}, Interface: "eth0", IPv4: true, IPv6: true, TTL: 60, Owner: "r1"},
+		{Name: "b.example.net", Provider: "other", Access: dnsprovider.Access{Token: "abcdefghij0123456789"}, Interface: "eth0.5", IPv6: true, Private: true, TTL: 300, Owner: "r1"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

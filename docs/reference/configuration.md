@@ -712,6 +712,12 @@ Host settings. Explained in [Management](../management.md), [Certificates](../ce
 | `dns-provider <name>` | Access to domains that somebody else serves, to change their records |
 | `dns-provider <name> cloudflare` | Domains that are managed by Cloudflare |
 | `dns-provider <name> cloudflare api-token <token>` | Token with the permissions Zone Read and DNS Edit, for the needed zones only |
+| `dns-provider <name> dns-update` | Domains on a DNS server that accepts updates with a key (RFC 2136, TSIG) |
+| `dns-provider <name> dns-update server <name\|address>` **!** | Primary server of the domains |
+| `dns-provider <name> dns-update port <1..65535>` | TCP port (default: 53) |
+| `dns-provider <name> dns-update key-name <name>` **!** | Name of the key, the same as on the server |
+| `dns-provider <name> dns-update algorithm hmac-sha256 \| hmac-sha384 \| hmac-sha512` | Algorithm of the key (default: hmac-sha256) |
+| `dns-provider <name> dns-update secret <base64>` **!** | Secret of the key in base64 |
 | `certificate <name>` | Certificate for the API and other services |
 | `certificate <name> acme` | Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it |
 | `certificate <name> acme domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable unless dns is used |

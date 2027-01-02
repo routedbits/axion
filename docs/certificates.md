@@ -60,8 +60,9 @@ telemetry {
 ### Without port 80
 
 If the router cannot be reached from the internet, or no port should open, the
-authority can check a DNS record instead. The router creates it at Cloudflare
-and removes it afterwards:
+authority can check a DNS record instead. The router creates it at Cloudflare, or
+on [a DNS server of your own](dynamic-dns.md#a-dns-server-of-your-own), and
+removes it afterwards:
 
 ```axion
 system {

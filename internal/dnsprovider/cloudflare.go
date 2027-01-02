@@ -1,4 +1,3 @@
-// Package dnsprovider changes records of domains that somebody else serves.
 package dnsprovider
 
 import (
@@ -25,12 +24,6 @@ const (
 type Cloudflare struct {
 	Base, Token string
 	HTTP        *http.Client
-}
-
-// Zone is a domain with all names below it that are no zones of their own.
-type Zone struct {
-	ID          string   `json:"id"`
-	NameServers []string `json:"name_servers"`
 }
 
 func (c Cloudflare) do(ctx context.Context, method, path string, in, out any) error {
@@ -91,20 +84,6 @@ func (c Cloudflare) Zone(ctx context.Context, name string) (Zone, error) {
 		}
 	}
 	return Zone{}, fmt.Errorf("cloudflare: the API token gives access to no zone for %s; it needs Zone Read and DNS Edit", name)
-}
-
-// Record is an entry of a zone.
-type Record struct {
-	ID      string `json:"id,omitempty"`
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Content string `json:"content"`
-	TTL     int    `json:"ttl"` // in seconds
-	// Comment is a note that is not in DNS.
-	Comment string `json:"comment,omitempty"`
-	// Proxied records lead to the provider, which passes the traffic on. Without a value, the
-	// provider decides or keeps what it has.
-	Proxied *bool `json:"proxied,omitempty"`
 }
 
 // Create adds a record and returns its ID.

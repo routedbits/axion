@@ -138,9 +138,9 @@ func newRig(t *testing.T) *rig {
 			r.mu.Unlock()
 			return context.Cause(ctx)
 		},
-		Records: func(token string) Records {
-			if token != "token" {
-				t.Errorf("token %q", token)
+		Records: func(a dnsprovider.Access) dnsprovider.Records {
+			if a.Token != "token" {
+				t.Errorf("access %+v", a)
 			}
 			return r.provider
 		},
@@ -196,7 +196,7 @@ func failed(why string) func(Status) bool {
 }
 
 func edge() Name {
-	return Name{Name: "edge1.example.net", Token: "token", Interface: "eth0", IPv4: true, IPv6: true, TTL: 60, Owner: "r1"}
+	return Name{Name: "edge1.example.net", Access: dnsprovider.Access{Token: "token"}, Interface: "eth0", IPv4: true, IPv6: true, TTL: 60, Owner: "r1"}
 }
 
 func TestFollowsTheAddresses(t *testing.T) {
