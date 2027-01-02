@@ -1,0 +1,458 @@
+Scan the kernel in slices
+
+The kernel protocol read and compared all routes of a table in one go. With a
+full table, BIRD stood still for one to two seconds each time, and needed
+hundreds of megabytes more meanwhile.
+
+It now works for 10 ms at a time. Only one protocol scans, others wait. What
+makes this safe, and which scans are still done at once, is explained at
+krt_scan_in_slices() and krt_scan_ahead().
+
+A scan also takes longer now, so more can happen during one:
+- A request for a scan, such as after a link went down, is kept until the
+  running one is done. It was lost.
+- A change is written even if the route was seen in the kernel before. Ids of
+  routes are used again, and merged routes change without a new one.
+
+https://github.com/routedbits/axion/issues/53
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/sysdep/linux/netlink.c
++++ b/sysdep/linux/netlink.c
+@@ -187,6 +187,7 @@
+ static linpool *nl_linpool;
+ 
+ static struct nl_sock nl_scan = {.fd = -1};	/* Netlink socket for synchronous scan */
++static struct nl_sock nl_slice = {.fd = -1};	/* Netlink socket for a scan in slices */
+ static struct nl_sock nl_req  = {.fd = -1};	/* Netlink socket for requests */
+ 
+ static const char * nl_get_ext_msg(struct rtattr *a, int length);
+@@ -207,14 +208,15 @@
+ #endif
+ }
+ 
+-static void
+-nl_open_sock(struct nl_sock *nl)
++static bool
++nl_try_open_sock(struct nl_sock *nl)
+ {
+   if (nl->fd < 0)
+     {
+       nl->fd = socket(PF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
+       if (nl->fd < 0)
+-	die("Unable to open rtnetlink socket: %m");
++	return 0;
++
+       nl->seq = (u32) (current_time() TO_S); /* Or perhaps random_u32() ? */
+       nl->rx_buffer = xmalloc(NL_RX_SIZE);
+       nl->last_hdr = NULL;
+@@ -223,6 +225,15 @@
+       nl_set_cap_ack(nl, 1);
+       nl_set_ext_ack(nl, 1);
+     }
++
++  return 1;
++}
++
++static void
++nl_open_sock(struct nl_sock *nl)
++{
++  if (!nl_try_open_sock(nl))
++    die("Unable to open rtnetlink socket: %m");
+ }
+ 
+ static int
+@@ -335,7 +346,7 @@
+ }
+ 
+ static void
+-nl_request_dump_route(int af, int table_id)
++nl_request_dump_route(struct nl_sock *nl, int af, int table_id)
+ {
+   struct {
+     struct nlmsghdr nh;
+@@ -346,7 +357,7 @@
+     .nh.nlmsg_type = RTM_GETROUTE,
+     .nh.nlmsg_len = NLMSG_LENGTH(sizeof(struct rtmsg)),
+     .nh.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP,
+-    .nh.nlmsg_seq = ++(nl_scan.seq),
++    .nh.nlmsg_seq = ++(nl->seq),
+     .rtm.rtm_family = af,
+   };
+ 
+@@ -360,8 +371,8 @@
+     req.nh.nlmsg_len = NLMSG_ALIGN(req.nh.nlmsg_len) + req.rta.rta_len;
+   }
+ 
+-  send(nl_scan.fd, &req, req.nh.nlmsg_len, 0);
+-  nl_scan.last_hdr = NULL;
++  send(nl->fd, &req, req.nh.nlmsg_len, 0);
++  nl->last_hdr = NULL;
+ }
+ 
+ static void
+@@ -2210,9 +2221,9 @@
+ 
+   /* Table-specific scan or shared scan */
+   if (p)
+-    nl_request_dump_route(p->af, krt_table_id(p));
++    nl_request_dump_route(&nl_scan, p->af, krt_table_id(p));
+   else
+-    nl_request_dump_route(AF_UNSPEC, 0);
++    nl_request_dump_route(&nl_scan, AF_UNSPEC, 0);
+ 
+   struct nlmsghdr *h;
+   while (h = nl_get_scan())
+@@ -2224,6 +2235,63 @@
+   }
+ }
+ 
++/* The same in slices. It needs a socket of its own, as others are in use meanwhile.
++ * Return 0 if there is none, such as for want of a file descriptor. */
++bool
++krt_slice_start(struct krt_proto *p)
++{
++  if (nl_slice.fd < 0)
++  {
++    if (!nl_try_open_sock(&nl_slice))
++      return 0;
++
++    nl_set_strict_chk(&nl_slice, 1);
++  }
++
++  nl_request_dump_route(&nl_slice, p->af, krt_table_id(p));
++  return 1;
++}
++
++/* Handle one message with up to some hundred routes, return 0 after the last one */
++int
++krt_slice_next(struct krt_proto *p)
++{
++  struct nl_parse_state s = {
++    .proto = p,
++    .pool = nl_linpool,
++    .scan = 1,
++  };
++
++  do
++  {
++    struct nlmsghdr *h = nl_get_reply(&nl_slice);
++
++    if (h->nlmsg_type == NLMSG_DONE)
++      return 0;
++
++    if (h->nlmsg_type == NLMSG_ERROR)
++    {
++      nl_error(h, 0);
++      return 0;
++    }
++
++    if (h->nlmsg_type == RTM_NEWROUTE)
++      nl_parse_route(&s, h);
++  }
++  while (NLMSG_OK(nl_slice.last_hdr, nl_slice.last_size));
++
++  return 1;
++}
++
++void
++krt_slice_abort(void)
++{
++  /* The kernel has no other way to stop */
++  close(nl_slice.fd);
++  nl_slice.fd = -1;
++  xfree(nl_slice.rx_buffer);
++}
++
+ 
+ #ifdef CONFIG_BRIDGE
+ 
+@@ -2717,6 +2785,16 @@
+     }
+ }
+ 
++/* Is this about what we have just written? There may be very many of them. */
++static inline bool
++nl_is_echo(struct nlmsghdr *h)
++{
++  struct rtmsg *i = NLMSG_DATA(h);
++
++  return ((h->nlmsg_type == RTM_NEWROUTE) || (h->nlmsg_type == RTM_DELROUTE)) &&
++    (h->nlmsg_len >= NLMSG_LENGTH(sizeof(*i))) && (i->rtm_protocol == RTPROT_BIRD);
++}
++
+ static int
+ nl_async_hook(sock *sk, uint size UNUSED)
+ {
+@@ -2763,6 +2841,9 @@
+     }
+   while (NLMSG_OK(h, len))
+     {
++      if (!nl_is_echo(h))
++	krt_scan_ahead();
++
+       nl_async_msg(h);
+       h = NLMSG_NEXT(h, len);
+     }
+--- a/sysdep/unix/krt.c
++++ b/sysdep/unix/krt.c
+@@ -71,12 +71,21 @@
+ static linpool *krt_filter_lp;
+ static list krt_proto_list;
+ 
++/* Scans in slices, one protocol at a time */
++#define KRT_SLICE_TIME	(10 MS)
++static struct krt_proto *krt_slice_proto;	/* The one that is scanning */
++static list krt_slice_queue;			/* Those waiting for it */
++static timer *krt_slice_timer;
++static void krt_scan_slice(timer *t);
++
+ void
+ krt_io_init(void)
+ {
+   krt_pool = rp_new(&root_pool, the_bird_domain.the_bird, "Kernel Syncer");
+   krt_filter_lp = lp_new_default(krt_pool);
+   init_list(&krt_proto_list);
++  init_list(&krt_slice_queue);
++  krt_slice_timer = tm_new_init(krt_pool, krt_scan_slice, NULL, 0, 0);
+   krt_sys_io_init();
+ }
+ 
+@@ -665,11 +674,137 @@
+ }
+ 
+ 
++/*
++ * With many routes, a scan takes seconds. To keep everything else in the main
++ * loop going, it stops every few milliseconds and continues a moment later.
++ *
++ * Routes may change in between. What we get from the kernel may then be older
++ * than that, but krt_got_route() compares it with the table as it is now, and
++ * all writes to the kernel come from the main loop. So for what we export, an
++ * old route can only cause a write too many, never a wrong one. Learned routes
++ * are taken as they come, see krt_scan_ahead().
++ *
++ * These scans are still done at once:
++ * - The first one, as exports have to wait for it.
++ * - IPv6 with learning. If the table changes, the kernel finds its place again
++ *   by counting, and may leave out a route. Ours would be written once more,
++ *   but a learned one would be lost until the next scan. For IPv4, the kernel
++ *   continues after a prefix, and counts only among routes of the same one.
++ *   That is rare enough, as few of them are learned.
++ * - If there is no socket for it, see krt_slice_start().
++ */
++static bool
++krt_scan_in_slices(struct krt_proto *p)
++{
++  return (p->sync_state == KPS_IDLE) && p->p.rt_notify && !p->p.gr_recovery &&
++    !((p->af == AF_INET6) && KRT_CF->learn);
++}
++
++/* Handle the next routes from the kernel, return whether there may be more */
++static bool
++krt_scan_next(struct krt_proto *p)
++{
++  if (krt_slice_next(p))
++    return 1;
++
++  krt_slice_proto = NULL;
++  krt_prune(p);
++  return 0;
++}
++
++static void
++krt_scan_slice(timer *t)
++{
++  struct krt_proto *p = krt_slice_proto;
++
++  if (!p)
++  {
++    if (EMPTY_LIST(krt_slice_queue))
++      return;
++
++    p = SKIP_BACK(struct krt_proto, slice_node, HEAD(krt_slice_queue));
++    rem_node(&p->slice_node);
++
++    kif_force_scan();
++
++    KRT_TRACE(p, D_EVENTS, "Scanning routing table");
++    krt_init_scan(p);
++
++    if (krt_slice_start(p))
++      krt_slice_proto = p;
++    else
++    {
++      krt_do_scan(p);
++      krt_prune(p);
++    }
++  }
++
++  u64 end = ns_now() + (KRT_SLICE_TIME TO_NS);
++  while (krt_slice_proto && krt_scan_next(p) && (ns_now() < end))
++    ;
++
++  /* Not an event, as sockets have to wait while there are any */
++  if (krt_slice_proto || !EMPTY_LIST(krt_slice_queue))
++    tm_start(t, 1 MS);
++}
++
++/**
++ * krt_scan_ahead - keep a scan in order with notifications
++ *
++ * The kernel always prepares one message of a scan in advance. If a learned
++ * route is removed meanwhile, that message would bring it back after the
++ * notification, and routes through a link that is gone would fill the log. So
++ * this has to be called after a notification has been received and before it is
++ * handled. The message that is prepared then is newer.
++ */
++void
++krt_scan_ahead(void)
++{
++  struct krt_proto *p = krt_slice_proto;
++
++  if (p)
++    krt_scan_next(p);
++}
++
++static void
++krt_scan_cancel(struct krt_proto *p)
++{
++  p->scan_again = 0;
++
++  if (NODE_VALID(&p->slice_node))
++    rem_node(&p->slice_node);
++
++  /* The timer is running and continues with the next protocol */
++  if (krt_slice_proto == p)
++  {
++    krt_slice_abort();
++    krt_slice_proto = NULL;
++  }
++}
++
+ static void
+ krt_scan(timer *t)
+ {
+   struct krt_proto *p = t->data;
+ 
++  /* What has changed may be in the part that is already done */
++  if ((p->sync_state == KPS_SCANNING) || (p->sync_state == KPS_PRUNING))
++  {
++    p->scan_again = 1;
++    return;
++  }
++
++  if (krt_scan_in_slices(p))
++  {
++    if (!NODE_VALID(&p->slice_node))
++      add_tail(&krt_slice_queue, &p->slice_node);
++
++    if (!tm_active(krt_slice_timer))
++      tm_start(krt_slice_timer, 0);
++
++    return;
++  }
++
+   kif_force_scan();
+ 
+   KRT_TRACE(p, D_EVENTS, "Scanning routing table");
+@@ -698,7 +833,10 @@
+   if (krt_scan_all_tables)
+     krt_scan_all_timer_stop();
+   else
++  {
+     tm_stop(p->scan_timer);
++    krt_scan_cancel(p);
++  }
+ }
+ 
+ static void
+@@ -763,6 +901,14 @@
+   return 0;
+ }
+ 
++/* Is this notification about a change, or just from walking through the table? */
++static inline bool
++krt_is_change(struct channel *c)
++{
++  const struct rt_export_union *u = c->out_req.cur;
++  return u->update || u->feed->count_exports;
++}
++
+ static void
+ krt_rt_notify(struct proto *P, struct channel *ch, const net_addr *net,
+ 	      rte *new, const rte *old)
+@@ -784,8 +930,12 @@
+       bug("%s: Graceful recovery in progress but received route notification.", P->name);
+ 
+     case KPS_PRUNING:
+-      if (new && bmap_test(&p->seen_map, new->id))
++      /* A merged route may change and keep its id, and ids are used again. If
++       * the routes are fed once more, such as for a new filter, they count. */
++      if (new && bmap_test(&p->seen_map, new->id) && !krt_is_change(ch))
+       {
++	bmap_clear(&p->seen_map, new->id);
++
+ 	if (ch->debug & D_ROUTES)
+ 	{
+ 	  /* Already installed and seen in the kernel dump */
+@@ -801,6 +951,16 @@
+     case KPS_SCANNING:
+       /* Actually replace the route */
+       krt_replace_rte(p, net, new, old);
++
++      /* Not once more when the scan ends */
++      if (new && (p->sync_state != KPS_IDLE))
++      {
++	if (bmap_test(&p->sync_map, new->id))
++	  bmap_set(&p->seen_map, new->id);
++	else
++	  bmap_clear(&p->seen_map, new->id);
++      }
++
+       if (ch->debug & D_ROUTES)
+ 	log(L_TRACE "%s.%s: %N %s kernel",
+ 	    P->name, ch->name, net, old ? "replaced in" : "added to");
+@@ -867,6 +1027,11 @@
+     case KPS_PRUNING:
+       KRT_TRACE(p, D_EVENTS, "Table %s pruned", p->p.main_channel->table->name);
+       p->sync_state = KPS_IDLE;
++      if (p->scan_again)
++      {
++	p->scan_again = 0;
++	krt_scan_timer_kick(p);
++      }
+       break;
+ 
+     case KPS_LEARNING:
+--- a/sysdep/unix/krt.h
++++ b/sysdep/unix/krt.h
+@@ -59,6 +59,8 @@
+   timer *scan_timer;
+   struct bmap sync_map;		/* Keeps track which exported routes were successfully written to kernel */
+   struct bmap seen_map;		/* Routes seen during last periodic scan */
++  node slice_node;		/* Node in krt_slice_queue, waiting for a scan in slices */
++  bool scan_again;		/* Scan requested while another one is running */
+   node krt_node;		/* Node in krt_proto_list */
+   byte af;			/* Kernel address family (AF_*) */
+   PACKED enum krt_prune_state {
+@@ -85,6 +87,7 @@
+ void krt_use_shared_scan(void);
+ void krt_got_route(struct krt_proto *p, struct rte *e, s8 src);
+ void krt_got_route_async(struct krt_proto *p, struct rte *e, int new, s8 src);
++void krt_scan_ahead(void);
+ int krt_assume_onlink(struct iface *iface, int ipv6);
+ 
+ static inline int
+@@ -148,6 +151,9 @@
+ 
+ int  krt_capable(rte *e);
+ void krt_do_scan(struct krt_proto *);
++bool krt_slice_start(struct krt_proto *);
++int  krt_slice_next(struct krt_proto *);
++void krt_slice_abort(void);
+ void krt_replace_rte(struct krt_proto *p, const net_addr *n, rte *new, const rte *old);
+ int krt_sys_get_attr(const eattr *a, byte *buf, int buflen);
+ 

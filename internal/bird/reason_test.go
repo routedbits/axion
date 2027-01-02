@@ -46,23 +46,24 @@ func TestRealReason(t *testing.T) {
 	}
 	limited := start(t, `router id 1.1.1.1; protocol device {}
 protocol bgp a { local 127.0.0.1 port 17911 as 65001; neighbor 127.0.0.2 port 17912 as 65002; multihop; ipv4 { import all; import limit 1 action disable; export none; }; }
-protocol bgp b { local 127.0.0.1 as 65001; neighbor 127.0.0.3 port 17913 as 65003; multihop; connect delay time 1; ipv4 { import all; export none; }; }`)
+protocol bgp b { local 127.0.0.1 port 17914 as 65001; neighbor 127.0.0.3 port 17913 as 65003; multihop; connect delay time 1; ipv4 { import all; export none; }; }`)
 	sender := start(t, `router id 2.2.2.2; protocol device {} protocol static { ipv4; route 10.0.0.0/8 blackhole; route 11.0.0.0/8 blackhole; }
 protocol bgp a { local 127.0.0.2 port 17912 as 65002; neighbor 127.0.0.1 port 17911 as 65001; multihop; connect delay time 1; connect retry time 1; error wait time 60, 60; ipv4 { import none; export all; }; }`)
-	reasons := func(d Daemon) (out []string) {
-		l, _ := d.Sessions(context.Background())
-		for _, s := range l {
-			out = append(out, s.Reason())
+	// The sender soon connects again, and then knows only that this was refused. So the reasons
+	// need not be there at the same time.
+	want := []string{"limited: " + ReasonPrefixLimit, "limited: " + ReasonRefused, "sender: " + ReasonPeerLimit}
+	seen := map[string]bool{}
+	for range 500 {
+		for name, d := range map[string]Daemon{"limited": limited, "sender": sender} {
+			l, _ := d.Sessions(context.Background())
+			for _, s := range l {
+				seen[name+": "+s.Reason()] = true
+			}
 		}
-		return out
-	}
-	var got [2][]string
-	for range 100 {
-		got = [2][]string{reasons(limited), reasons(sender)}
-		if slices.Equal(got[0], []string{ReasonPrefixLimit, ReasonRefused}) && slices.Equal(got[1], []string{ReasonPeerLimit}) {
+		if !slices.ContainsFunc(want, func(w string) bool { return !seen[w] }) {
 			return
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
-	t.Errorf("reasons: %v", got)
+	t.Errorf("seen %v, want %q", seen, want)
 }

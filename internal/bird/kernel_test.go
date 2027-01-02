@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -150,4 +152,91 @@ protocol static s6 { vrf "vrf-scan"; ipv6; %s }
 	if len(written) > 0 {
 		t.Errorf("BIRD wrote %d routes again that had not changed, such as %s", len(written), slices.Sorted(maps.Keys(written))[0])
 	}
+}
+
+// TestAnswersDuringScan: BIRD goes on with its work while it compares a large table with
+// the kernel. It needs our patches for that, see build/bird.
+func TestAnswersDuringScan(t *testing.T) {
+	testutil.RequireNamespace(t)
+	const routes, table = 100000, 9797
+	link := &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "scan0"}}
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(netlink.LinkAdd(link))
+	t.Cleanup(func() { _ = netlink.LinkDel(link) })
+	address, err := netlink.ParseAddr("10.79.0.1/24")
+	check(err)
+	check(netlink.AddrAdd(link, address))
+	check(netlink.LinkSetUp(link))
+	log := filepath.Join(t.TempDir(), "log")
+	base := fmt.Sprintf("log %q { trace };\ndebug commands 2;\nrouter id 1.1.1.1;\nprotocol device {}\n", log)
+	var static strings.Builder
+	for i := range routes {
+		hop := "blackhole"
+		if i%100 == 0 {
+			hop = fmt.Sprintf("via 10.79.0.%d", 2+i/100%200)
+		}
+		fmt.Fprintf(&static, "route 100.%d.%d.%d/32 %s;\n", i>>16, i>>8&255, i&255, hop)
+	}
+	d := start(t, base+fmt.Sprintf(`protocol kernel k { kernel table %d; scan time 1; debug { events }; ipv4 { export all; }; }
+protocol static { ipv4; %s }
+`, table, static.String()))
+	installed := func() int {
+		l, err := netlink.RouteListFiltered(netlink.FAMILY_V4, &netlink.Route{Table: table}, netlink.RT_FILTER_TABLE)
+		if err != nil {
+			return 0 // there is no such table yet
+		}
+		return len(l)
+	}
+	wait := func(want int) {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); installed() != want; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%d of %d routes are in the kernel", installed(), want)
+			}
+		}
+	}
+	wait(routes)
+
+	// BIRD logs when a scan begins and ends, and each question.
+	answered := func() bool {
+		b, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, scan := range strings.Split(string(b), "k: Scanning routing table")[1:] {
+			if during, _, done := strings.Cut(scan, "k: Pruning table"); done && strings.Contains(during, "CLI: show") {
+				return true
+			}
+		}
+		return false
+	}
+	for end := time.Now().Add(20 * time.Second); !answered(); {
+		if time.Now().After(end) {
+			t.Fatal("BIRD answers nothing while it compares its routes with the kernel")
+		}
+		for asked := time.Now(); time.Since(asked) < time.Second; {
+			if _, err := d.Summary(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// Links may go down during a scan.
+	for range 4 {
+		check(netlink.LinkSetDown(link))
+		wait(routes - routes/100)
+		check(netlink.LinkSetUp(link))
+		wait(routes)
+	}
+
+	// The protocol may end during a scan.
+	if err := d.Configure(t.Context(), base); err != nil {
+		t.Fatal(err)
+	}
+	wait(0)
 }
