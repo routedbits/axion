@@ -11,7 +11,10 @@ import (
 	"github.com/routedbits/axion/internal/api"
 )
 
-var errTooLong = errors.New("the configuration is too long")
+var (
+	errTooLong    = errors.New("the configuration is too long")
+	errUnfinished = errors.New("the connection ended before the text did, so none of it is used")
+)
 
 // Script runs the commands in r, one per line, until one of them fails. Lines
 // after "load" up to one with a single dot, or to the end, are what is loaded.

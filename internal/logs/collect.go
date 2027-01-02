@@ -36,8 +36,8 @@ func ListenSyslog(ctx context.Context, socket string, b *Buffer) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if errors.Is(err, net.ErrClosed) {
-			return err
+		if err != nil {
+			return err // whoever started it does so again, with pauses
 		}
 		if n > 0 {
 			b.Append(parseSyslog(string(buf[:n]), time.Now()))

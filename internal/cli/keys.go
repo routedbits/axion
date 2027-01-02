@@ -86,6 +86,9 @@ func (k *keys) pump(r io.Reader) {
 				close(k.live)
 				k.live = nil
 			}
+			if k.endless && k.interrupt != nil { // only the user could have ended it
+				k.interrupt()
+			}
 		}
 		k.changed.Broadcast()
 		k.mu.Unlock()

@@ -141,6 +141,9 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 		for {
 			l, err := t.ReadLine()
 			if errors.Is(err, io.EOF) {
+				if k.gone() { // the rest of the text is missing
+					return "", errUnfinished
+				}
 				return b.String(), nil
 			}
 			if err != nil && !errors.Is(err, term.ErrPasteIndicator) {
@@ -200,7 +203,7 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 			return over
 		}
 		switch {
-		case errors.Is(err, io.EOF) && s.configuring:
+		case errors.Is(err, io.EOF) && s.configuring && !k.gone():
 			err = s.leave(ctx, s.Confirm)
 		case err != nil && !errors.Is(err, term.ErrPasteIndicator):
 			if errors.Is(err, io.EOF) {
@@ -208,15 +211,15 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 			}
 			s.release(ctx) // needs the login
 			if errors.Is(err, errIdle) {
-				return errors.Join(err, c.LogoutIdle(ctx))
+				return errors.Join(err, logout(ctx, c.LogoutIdle))
 			}
-			return errors.Join(err, c.Logout(ctx))
+			return errors.Join(err, logout(ctx, c.Logout))
 		default:
 			err = run(line)
 		}
 		if gone || errors.Is(err, ErrExit) {
 			s.release(ctx)
-			return c.Logout(ctx)
+			return logout(ctx, c.Logout)
 		}
 		if err != nil && c.HasToken() {
 			err = Because(err, s.over(ctx, c, false))
@@ -228,6 +231,13 @@ func interact(ctx context.Context, c *client.Client, rw Terminal, open Opener, m
 			s.printf("error: %v\n", err)
 		}
 	}
+}
+
+// logout works after the end of a connection as well.
+func logout(ctx context.Context, end func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return end(ctx)
 }
 
 func login(ctx context.Context, c *client.Client, t *term.Terminal) (api.Session, error) {
