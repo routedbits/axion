@@ -39,7 +39,7 @@ var ErrUnknown = errors.New("no such name")
 type Name struct {
 	Name      string
 	Provider  string // its name in the configuration
-	Token     string
+	Access    dnsprovider.Access
 	Interface string
 	IPv4      bool
 	IPv6      bool
@@ -66,15 +66,6 @@ type Status struct {
 	NextAttempt time.Time    `json:"next_attempt,omitzero"`
 }
 
-// Records changes the records of a provider.
-type Records interface {
-	Zone(ctx context.Context, name string) (dnsprovider.Zone, error)
-	List(ctx context.Context, z dnsprovider.Zone, name string) ([]dnsprovider.Record, error)
-	Create(ctx context.Context, z dnsprovider.Zone, r dnsprovider.Record) (id string, err error)
-	Update(ctx context.Context, z dnsprovider.Zone, r dnsprovider.Record) error
-	Delete(ctx context.Context, z dnsprovider.Zone, id string) error
-}
-
 // Manager keeps the records up to date. Without names it only waits.
 type Manager struct {
 	Log *slog.Logger
@@ -82,8 +73,8 @@ type Manager struct {
 	Addresses func(name string) ([]netif.Lasting, error)
 	// Watch calls changed once it watches and after addresses have changed, until ctx ends.
 	Watch func(ctx context.Context, changed func()) error
-	// Records returns access to what a token allows.
-	Records func(token string) Records
+	// Records opens a provider.
+	Records func(dnsprovider.Access) dnsprovider.Records
 
 	settle, rewatch time.Duration // for tests
 
@@ -399,7 +390,7 @@ func (m *Manager) attempt(ctx context.Context, e *entry) time.Duration {
 // sync makes the records of a name point to the interface. It returns the addresses that it
 // wants there, and those that the records have now.
 func (m *Manager) sync(ctx context.Context, n Name, before past, adopt bool) (want, done []netip.Addr, changed bool, err error) {
-	c := m.Records(n.Token)
+	c := m.Records(n.Access)
 	zone, err := c.Zone(ctx, n.Name)
 	var all []dnsprovider.Record
 	if err == nil {
@@ -427,7 +418,7 @@ func (m *Manager) sync(ctx context.Context, n Name, before past, adopt bool) (wa
 	return want, done, changed, errors.Join(errs...)
 }
 
-func syncOne(ctx context.Context, c Records, zone dnsprovider.Zone, n Name, want netip.Addr, all []dnsprovider.Record, adopt bool) (changed bool, err error) {
+func syncOne(ctx context.Context, c dnsprovider.Records, zone dnsprovider.Zone, n Name, want netip.Addr, all []dnsprovider.Record, adopt bool) (changed bool, err error) {
 	r := dnsprovider.Record{Type: "AAAA", Name: n.Name, Content: want.String(), TTL: n.TTL, Comment: n.mark()}
 	if want.Is4() {
 		r.Type = "A"

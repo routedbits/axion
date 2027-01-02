@@ -22,10 +22,12 @@ const (
 // DNS says how to prove that domains belong to the user with records instead
 // of a connection to the router.
 type DNS struct {
-	Token string // of the API of Cloudflare, empty to check over HTTP
+	Access dnsprovider.Access // empty to check over HTTP
 	// Alias, if set, is where _acme-challenge of all domains leads with a CNAME.
 	Alias string
 }
+
+func (d DNS) used() bool { return d.Access != (dnsprovider.Access{}) }
 
 // record returns the name of the record for a domain.
 func (d DNS) record(domain string) string {
@@ -43,8 +45,8 @@ type txtRecord struct {
 
 // publish creates records and waits until they can be seen. The returned
 // function removes them; it must be called after errors too.
-func (m *Manager) publish(ctx context.Context, token string, records []txtRecord) (remove func(), err error) {
-	c := dnsprovider.Cloudflare{Base: m.Cloudflare, Token: token, HTTP: m.HTTP}
+func (m *Manager) publish(ctx context.Context, access dnsprovider.Access, records []txtRecord) (remove func(), err error) {
+	c := m.Records(access)
 	remove = func() {
 		// Also if there was no time left.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTime)

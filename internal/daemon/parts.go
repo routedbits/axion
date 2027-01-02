@@ -160,19 +160,20 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 		Files:   p.zoneFiles,
 	}
 	p.dns.Saved = p.backups.Saved
+	providers := dnsprovider.Net{HTTP: http.DefaultClient, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return outbound.Dialer().DialContext(ctx, network, address)
+	}}
 	p.dynamicDNS = &dyndns.Manager{
 		Log:       p.logOf("dynamic-dns"),
 		Addresses: netif.LastingAddresses,
 		Watch:     netif.WatchAddresses,
-		Records: func(token string) dyndns.Records {
-			return dnsprovider.Cloudflare{Base: dnsprovider.CloudflareAPI, Token: token, HTTP: http.DefaultClient}
-		},
+		Records:   providers.Open,
 	}
 	p.certificates = &certs.Manager{
-		Dir:        filepath.Join(configDir, "acme"),
-		Log:        p.logOf("certificates"),
-		HTTP:       http.DefaultClient,
-		Cloudflare: dnsprovider.CloudflareAPI,
+		Dir:     filepath.Join(configDir, "acme"),
+		Log:     p.logOf("certificates"),
+		HTTP:    http.DefaultClient,
+		Records: providers.Open,
 		DialDNS: func(ctx context.Context, network, server string) (net.Conn, error) {
 			return outbound.Dialer().DialContext(ctx, network, net.JoinHostPort(server, "53"))
 		},

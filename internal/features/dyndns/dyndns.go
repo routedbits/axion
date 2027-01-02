@@ -10,6 +10,7 @@ import (
 	"github.com/routedbits/axion/internal/config"
 	"github.com/routedbits/axion/internal/dyndns"
 	"github.com/routedbits/axion/internal/features/interfaces"
+	systemfeature "github.com/routedbits/axion/internal/features/system"
 	"github.com/routedbits/axion/internal/schema"
 )
 
@@ -79,7 +80,7 @@ func names(c *config.Node) (out []dyndns.Name) {
 		families := n.Strs("family")
 		has := func(f string) bool { return len(families) == 0 || slices.Contains(families, f) }
 		out = append(out, dyndns.Name{
-			Name: n.Key, Provider: n.Str("provider"), Token: system.Entry("dns-provider", n.Str("provider")).Get("cloudflare").Str("api-token"),
+			Name: n.Key, Provider: n.Str("provider"), Access: systemfeature.DNSProvider(c, n.Str("provider")),
 			Interface: n.Str("interface"), IPv4: has(inet), IPv6: has(inet6), Private: n.Has("allow-private"), TTL: n.Int("ttl", defaultTTL),
 			Owner: system.Str("host-name"),
 		})

@@ -16,6 +16,7 @@ import (
 	"github.com/routedbits/axion/internal/auth"
 	"github.com/routedbits/axion/internal/certs"
 	"github.com/routedbits/axion/internal/config"
+	"github.com/routedbits/axion/internal/dnsprovider"
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/image"
 	"github.com/routedbits/axion/internal/memguard"
@@ -88,7 +89,7 @@ func certificates(c *config.Node) (out []certs.Request) {
 		if a := n.Get("acme"); n.Has("acme") {
 			r.Domains, r.Email, r.Directory = a.Strs("domain"), a.Str("email"), cmp.Or(a.Str("directory"), certs.LetsEncrypt)
 			if d := a.Get("dns"); d != nil {
-				r.DNS = certs.DNS{Token: c.Get("system").Entry("dns-provider", d.Str("provider")).Get("cloudflare").Str("api-token"), Alias: d.Str("alias")}
+				r.DNS = certs.DNS{Access: DNSProvider(c, d.Str("provider")), Alias: d.Str("alias")}
 			}
 		}
 		out = append(out, r)
@@ -96,14 +97,29 @@ func certificates(c *config.Node) (out []certs.Request) {
 	return out
 }
 
+// DNSProvider returns what opens a configured provider.
+func DNSProvider(c *config.Node, name string) dnsprovider.Access {
+	n := c.Get("system").Entry("dns-provider", name)
+	if u := n.Get("dns-update"); u != nil {
+		return dnsprovider.Access{Server: dnsprovider.Server{Host: u.Str("server"), Port: u.Int("port", defaultDNSPort), Key: u.Str("key-name"),
+			Algorithm: cmp.Or(u.Str("algorithm"), dnsprovider.Algorithms[0]), Secret: u.Str("secret")}}
+	}
+	return dnsprovider.Access{Token: n.Get("cloudflare").Str("api-token")}
+}
+
 func checkProviders(c *config.Node) (errs []error) {
 	for _, n := range c.Get("system").Entries("dns-provider") {
-		if !n.Get("cloudflare").Has("api-token") {
-			errs = append(errs, fmt.Errorf("system dns-provider %s: needs cloudflare with an api-token", n.Key))
+		switch cloudflare, update := n.Has("cloudflare"), n.Has("dns-update"); {
+		case cloudflare && update:
+			errs = append(errs, fmt.Errorf("system dns-provider %s: either cloudflare or dns-update, but not both", n.Key))
+		case !update && !n.Get("cloudflare").Has("api-token"):
+			errs = append(errs, fmt.Errorf("system dns-provider %s: needs cloudflare with an api-token, or dns-update", n.Key))
 		}
 	}
 	return errs
 }
+
+const defaultDNSPort = 53
 
 func checkCertificates(c *config.Node) (errs []error) {
 	for _, n := range c.Get("system").Entries("certificate") {
@@ -204,6 +220,13 @@ func (Feature) Schema() []*schema.Node {
 		{Name: "dns-provider", Help: "Access to domains that somebody else serves, to change their records", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 			{Name: "cloudflare", Help: "Domains that are managed by Cloudflare", Children: []*schema.Node{
 				{Name: "api-token", Help: "Token with the permissions Zone Read and DNS Edit, for the needed zones only", Kind: schema.Leaf, Type: schema.Match("<token>", `[A-Za-z0-9_-]{20,200}`), Secret: true},
+			}},
+			{Name: "dns-update", Help: "Domains on a DNS server that accepts updates with a key (RFC 2136, TSIG)", Children: []*schema.Node{
+				{Name: "server", Help: "Primary server of the domains", Kind: schema.Leaf, Type: schema.Host, Required: true},
+				{Name: "port", Help: fmt.Sprintf("TCP port (default: %d)", defaultDNSPort), Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+				{Name: "key-name", Help: "Name of the key, the same as on the server", Kind: schema.Leaf, Type: schema.Match("<name>", `[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})){0,7}`), Required: true},
+				{Name: "algorithm", Help: "Algorithm of the key (default: " + dnsprovider.Algorithms[0] + ")", Kind: schema.Leaf, Type: schema.Enum(dnsprovider.Algorithms...)},
+				{Name: "secret", Help: "Secret of the key in base64", Kind: schema.Leaf, Type: schema.Func("<base64>", dnsprovider.ParseSecret), Required: true, Secret: true},
 			}},
 		}},
 		{Name: "certificate", Help: "Certificate for the API and other services", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
