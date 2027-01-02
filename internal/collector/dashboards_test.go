@@ -72,8 +72,8 @@ var (
 	counting  = regexp.MustCompile(`\b(?:rate|increase)\((axion_\w+)`)
 	template  = regexp.MustCompile(`\{\{\s*(?:\$labels)?\.?(\w+)\s*\}\}|\$labels\.(\w+)`)
 	column    = regexp.MustCompile(`^(?:Time|Value(?: #([A-Z]))?)$`)
-	everyone  = []string{"site", "instance"}                // of the whole router, see docs/grafana.md
-	ownLabels = []string{"problem", "where", "what", "vrf"} // made by the expressions themselves
+	everyone  = []string{"site", "instance"}                       // of the whole router, see docs/grafana.md
+	ownLabels = []string{"problem", "where", "what", "vrf", "who"} // made by the expressions themselves
 )
 
 // check finds metrics and labels in an expression that no router sends, and returns
@@ -130,14 +130,19 @@ func checkLogs(t *testing.T, where, expr string) {
 	}
 }
 
+// samePanel is what Grafana calls the result of another panel.
+const samePanel = "-- Dashboard --"
+
 type source struct{ Type, UID string }
 
 type target struct {
 	RefID, Expr, LegendFormat string
 	Datasource                source
+	PanelID                   int // of a panel of the same dashboard, whose result is used
 }
 
 type panel struct {
+	ID              int
 	Type, Title     string
 	Datasource      source
 	Targets         []target
@@ -179,7 +184,7 @@ func readDashboard(t *testing.T, name string) (d dashboard, panels []panel) {
 	return d, panels
 }
 
-var dashboards = []string{"axion-fleet.json", "axion-router.json"}
+var dashboards = []string{"axion-fleet.json", "axion-router.json", "axion-peering.json", "axion-neighbor.json"}
 
 // TestDashboards: a metric that gets another name must not leave an empty panel
 // behind, which looks as if nothing was wrong.
@@ -196,6 +201,9 @@ func TestDashboards(t *testing.T) {
 			labels, refs := slices.Clone(ownLabels), []string{}
 			for _, q := range p.Targets {
 				refs = append(refs, q.RefID)
+				if q.Datasource.UID == samePanel {
+					continue // see TestPanelsAndAlertsAgree
+				}
 				if q.Datasource != p.Datasource || !slices.Contains([]string{"${datasource}", "${loki}"}, q.Datasource.UID) {
 					t.Errorf("%s: the source of the data is fixed: %v", where, q.Datasource)
 				}
@@ -300,12 +308,22 @@ func TestAlerts(t *testing.T) {
 }
 
 // TestPanelsAndAlertsAgree: what sends an alert is in the list of the dashboards, and
-// the other way around.
+// the other way around. Those about BGP list only problems of BGP.
 func TestPanelsAndAlertsAgree(t *testing.T) {
 	selection := strings.NewReplacer(`site=~"$site",instance=~"$router",`, "", `{site=~"$site",instance=~"$router"}`, "")
 	severities := map[string]string{"critical": "3", "warning": "2", "info": "1"}
-	want := alerts(t)
+	all := alerts(t)
 	for _, name := range dashboards {
+		want := slices.DeleteFunc(slices.Clone(all), func(a alert) bool {
+			routerWide := a.name == "AxionBgpNoTransit" || a.name == "AxionBgpHeld"
+			switch name {
+			case "axion-peering.json":
+				return !strings.HasPrefix(a.name, "AxionBgp")
+			case "axion-neighbor.json":
+				return !strings.HasPrefix(a.name, "AxionBgp") || routerWide
+			}
+			return false
+		})
 		_, panels := readDashboard(t, name)
 		i := slices.IndexFunc(panels, func(p panel) bool { return p.Title == "Needs attention" })
 		if i < 0 {
@@ -321,6 +339,9 @@ func TestPanelsAndAlertsAgree(t *testing.T) {
 		// Other panels count the problems.
 		for _, p := range panels {
 			for _, q := range p.Targets {
+				if q.Datasource.UID == samePanel && q.PanelID != panels[i].ID {
+					t.Errorf("%s: %s does not count the list of problems", name, p.Title)
+				}
 				if strings.Contains(q.Expr, `"problem", "`) && !strings.Contains(q.Expr, whole) {
 					t.Errorf("%s: %s has another list of problems", name, p.Title)
 				}

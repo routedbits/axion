@@ -92,6 +92,7 @@ Common tasks, and the section that explains each of them. For complete configura
 | Measure throughput | [Throughput tests](speed-test.md) |
 | Send logs to a server | [Logging](monitoring.md#logging) |
 | Monitor all routers | [Grafana dashboards](grafana.md) |
+| Monitor BGP sessions and peerings | [Peering dashboards](grafana.md#peering) |
 | Receive alerts | [Alerts](grafana.md#alerts) |
 | Find the process that uses the CPU | [CPU usage](system-health.md#cpu-usage) |
 

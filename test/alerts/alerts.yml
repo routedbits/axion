@@ -96,3 +96,237 @@ tests:
       - expr: count by (alertname) (ALERTS{alertstate="firing",alertname="AxionAuthorityExpires"})
         eval_time: 80m
         exp_samples: [{labels: '{alertname="AxionAuthorityExpires"}', value: 1}]
+
+  - name: the last transit of r1 is lost, that of others is not or is in maintenance
+    interval: 1m
+    input_series:
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '1x10 0x60'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="192.0.2.1",as="1",group="transit-ipv4",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="192.0.2.2",as="1"}', values: '1x20 0x60'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="192.0.2.2",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="192.0.2.2",as="1",group="UPSTREAM",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="192.0.2.3",as="1"}', values: '1x80'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="192.0.2.3",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="192.0.2.3",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '1x10 0x60'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r2",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r2",routing_instance="default",neighbor="192.0.2.1",as="1",group="transit-ipv4",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="default",neighbor="192.0.2.2",as="1"}', values: '1x80'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r2",routing_instance="default",neighbor="192.0.2.2",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r2",routing_instance="default",neighbor="192.0.2.2",as="1",group="transit-ipv6",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_session_up{instance="r3",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '1x10 0x60'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r3",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r3",routing_instance="default",neighbor="192.0.2.1",as="1",group="transit",type="external"}', values: '1x400'}
+      - {series: 'axion_maintenance{instance="r3"}', values: '0x10 1x60'}
+      - {series: 'axion_bgp_session_up{instance="r4",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '1x10 0x60'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r4",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r4",routing_instance="default",neighbor="192.0.2.1",as="1",group="transit",type="external"}', values: '1x400'}
+      - {series: 'axion_maintenance{instance="r4",routing_instance="default",neighbor="192.0.2.1"}', values: '0x10 1x60'}
+      - {series: 'axion_bgp_session_up{instance="r5",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '0x80'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r5",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r5",routing_instance="default",neighbor="192.0.2.1",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_session_up{instance="r6",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '1x10 0x60'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r6",routing_instance="default",neighbor="192.0.2.1",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r6",routing_instance="default",neighbor="192.0.2.1",as="1",group="transit",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_session_up{instance="r6",routing_instance="default",neighbor="192.0.2.2",as="1"}', values: '0x80'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r6",routing_instance="default",neighbor="192.0.2.2",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r6",routing_instance="default",neighbor="192.0.2.2",as="1",group="transit",type="external"}', values: '1x400'}
+      - {series: 'axion_maintenance{instance="r6",routing_instance="default",neighbor="192.0.2.1"}', values: '0x10 1x60'}
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertstate="firing",alertname="AxionBgpNoTransit"})
+        eval_time: 15m
+        exp_samples:
+          - {labels: '{instance="r6"}', value: 1}
+      - expr: count by (instance) (ALERTS{alertstate="firing",alertname="AxionBgpNoTransit"})
+        eval_time: 30m
+        exp_samples:
+          - {labels: '{instance="r1"}', value: 1}
+          - {labels: '{instance="r6"}', value: 1}
+
+  - name: neighbors that send far fewer routes
+    interval: 1m
+    input_series:
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="big",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="big",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="big",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="big",as="1",family="inet"}', values: '1000000x120 400000x200'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="half",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="half",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="half",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="half",as="1",family="inet"}', values: '200x120 101x200'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="small",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="small",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="small",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="small",as="1",family="inet"}', values: '30x120 11x200'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="withdrawn",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="withdrawn",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="withdrawn",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="withdrawn",as="1",family="inet"}', values: '200x120 0x200'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="new",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="new",as="1"}', values: '0x120 7200x200'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="new",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="new",as="1",family="inet"}', values: '200x120 0x5 20x200'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="down",as="1"}', values: '1x120 0x200'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="down",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="down",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="down",as="1",family="inet"}', values: '200x120 20x200'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="work",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="work",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="work",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="work",as="1",family="inet"}', values: '200x120 20x200'}
+      - {series: 'axion_maintenance{instance="r1",routing_instance="default",neighbor="work"}', values: '0x120 1x200'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="default",neighbor="big",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r2",routing_instance="default",neighbor="big",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r2",routing_instance="default",neighbor="big",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r2",routing_instance="default",neighbor="big",as="1",family="inet"}', values: '1000000x120 400000x200'}
+      - {series: 'axion_maintenance{instance="r2"}', values: '0x120 1x200'}
+    promql_expr_test:
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpRoutesLost"})
+        eval_time: 119m
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpRoutesLost"})
+        eval_time: 134m
+        exp_samples:
+          - {labels: '{neighbor="big"}', value: 1}
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpRoutesLost"})
+        eval_time: 145m
+        exp_samples:
+          - {labels: '{neighbor="big"}', value: 1}
+          - {labels: '{neighbor="new"}', value: 1}
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpNoRoutes"})
+        eval_time: 130m
+        exp_samples:
+          - {labels: '{neighbor="withdrawn"}', value: 1}
+
+  - name: sessions without accepted routes
+    interval: 1m
+    input_series:
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="policy",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="policy",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="policy",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="policy",as="1",family="inet"}', values: '0x60'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="policy",as="1",family="inet",direction="in"}', values: '500x60'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="collector",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="collector",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="collector",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="collector",as="1",family="inet"}', values: '0x60'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="collector",as="1",family="inet",direction="in"}', values: '0x60'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="inside",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="inside",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="inside",as="1",group="peers",type="internal"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="inside",as="1",family="inet"}', values: '0x60'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="inside",as="1",family="inet",direction="in"}', values: '500x60'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="fresh",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="fresh",as="1"}', values: '1800x60'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="fresh",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="fresh",as="1",family="inet"}', values: '0x60'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="fresh",as="1",family="inet",direction="in"}', values: '500x60'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="fine",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="fine",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="fine",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="fine",as="1",family="inet"}', values: '3x60'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="fine",as="1",family="inet",direction="in"}', values: '500x60'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="work",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="work",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="work",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="work",as="1",family="inet"}', values: '0x60'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="work",as="1",family="inet",direction="in"}', values: '500x60'}
+      - {series: 'axion_maintenance{instance="r1",routing_instance="default",neighbor="work"}', values: '1x60'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="default",neighbor="policy",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r2",routing_instance="default",neighbor="policy",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r2",routing_instance="default",neighbor="policy",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r2",routing_instance="default",neighbor="policy",as="1",family="inet"}', values: '0x60'}
+      - {series: 'axion_bgp_updates_total{instance="r2",routing_instance="default",neighbor="policy",as="1",family="inet",direction="in"}', values: '500x60'}
+      - {series: 'axion_maintenance{instance="r2"}', values: '1x60'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="down",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="down",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="down",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="down",as="1",family="inet"}', values: '0x60'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="down",as="1",family="inet",direction="in"}', values: '500x60'}
+    promql_expr_test:
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpNoRoutes"})
+        eval_time: 25m
+        exp_samples:
+          - {labels: '{neighbor="policy"}', value: 1}
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpNoRoutes"})
+        eval_time: 44m
+        exp_samples:
+          - {labels: '{neighbor="policy"}', value: 1}
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpNoRoutes"})
+        eval_time: 55m
+        exp_samples:
+          - {labels: '{neighbor="fresh"}', value: 1}
+          - {labels: '{neighbor="policy"}', value: 1}
+
+  - name: neighbors with many updates
+    interval: 1m
+    input_series:
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="storm",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="storm",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="storm",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="storm",as="1",family="inet",direction="in"}', values: '0+60x300 18000+6000x60'}
+      - {series: 'axion_bgp_withdraws_total{instance="r1",routing_instance="default",neighbor="storm",as="1",family="inet",direction="in"}', values: '0x360'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="usual",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="usual",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="usual",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="usual",as="1",family="inet",direction="in"}', values: '0+6000x360'}
+      - {series: 'axion_bgp_withdraws_total{instance="r1",routing_instance="default",neighbor="usual",as="1",family="inet",direction="in"}', values: '0x360'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="table",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="table",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="table",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="table",as="1",family="inet",direction="in"}', values: '0+60x300 1000000+60x60'}
+      - {series: 'axion_bgp_withdraws_total{instance="r1",routing_instance="default",neighbor="table",as="1",family="inet",direction="in"}', values: '0x360'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="quiet",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="quiet",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="quiet",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="quiet",as="1",family="inet",direction="in"}', values: '0+6x300 1800+1200x60'}
+      - {series: 'axion_bgp_withdraws_total{instance="r1",routing_instance="default",neighbor="quiet",as="1",family="inet",direction="in"}', values: '0x360'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="session",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="session",as="1"}', values: '0x300 18000x8 18600x60'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="session",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="session",as="1",family="inet",direction="in"}', values: '0x300 0+6000x60'}
+      - {series: 'axion_bgp_withdraws_total{instance="r1",routing_instance="default",neighbor="session",as="1",family="inet",direction="in"}', values: '0x360'}
+      - {series: 'axion_bgp_session_up{instance="r1",routing_instance="default",neighbor="work",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r1",routing_instance="default",neighbor="work",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r1",routing_instance="default",neighbor="work",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_updates_total{instance="r1",routing_instance="default",neighbor="work",as="1",family="inet",direction="in"}', values: '0+60x300 18000+6000x60'}
+      - {series: 'axion_bgp_withdraws_total{instance="r1",routing_instance="default",neighbor="work",as="1",family="inet",direction="in"}', values: '0x360'}
+      - {series: 'axion_maintenance{instance="r1",routing_instance="default",neighbor="work"}', values: '0x300 1x60'}
+      - {series: 'axion_bgp_session_up{instance="r2",routing_instance="default",neighbor="storm",as="1"}', values: '1x400'}
+      - {series: 'axion_bgp_session_state_change_timestamp_seconds{instance="r2",routing_instance="default",neighbor="storm",as="1"}', values: '0x400'}
+      - {series: 'axion_bgp_session_info{instance="r2",routing_instance="default",neighbor="storm",as="1",group="peers",type="external"}', values: '1x400'}
+      - {series: 'axion_bgp_updates_total{instance="r2",routing_instance="default",neighbor="storm",as="1",family="inet",direction="in"}', values: '0+60x300 18000+6000x60'}
+      - {series: 'axion_bgp_withdraws_total{instance="r2",routing_instance="default",neighbor="storm",as="1",family="inet",direction="in"}', values: '0x360'}
+      - {series: 'axion_maintenance{instance="r2"}', values: '0x300 1x60'}
+    promql_expr_test:
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpManyUpdates"})
+        eval_time: 299m
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpManyUpdates"})
+        eval_time: 306m
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpManyUpdates"})
+        eval_time: 330m
+        exp_samples:
+          - {labels: '{neighbor="storm"}', value: 1}
+
+  - name: limits of accepted, received and advertised routes
+    interval: 1m
+    input_series:
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="accepted",as="1",family="inet"}', values: '95x30'}
+      - {series: 'axion_bgp_routes_limit{instance="r1",routing_instance="default",neighbor="accepted",as="1",family="inet"}', values: '100x30'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="received",as="1",family="inet"}', values: '20x30'}
+      - {series: 'axion_bgp_routes_rejected{instance="r1",routing_instance="default",neighbor="received",as="1",family="inet"}', values: '75x30'}
+      - {series: 'axion_bgp_routes_receive_limit{instance="r1",routing_instance="default",neighbor="received",as="1",family="inet"}', values: '100x30'}
+      - {series: 'axion_bgp_routes_advertised{instance="r1",routing_instance="default",neighbor="advertised",as="1",family="inet"}', values: '95x30'}
+      - {series: 'axion_bgp_routes_advertise_limit{instance="r1",routing_instance="default",neighbor="advertised",as="1",family="inet"}', values: '100x30'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="fine",as="1",family="inet"}', values: '50x30'}
+      - {series: 'axion_bgp_routes_limit{instance="r1",routing_instance="default",neighbor="fine",as="1",family="inet"}', values: '100x30'}
+      - {series: 'axion_bgp_routes_accepted{instance="r1",routing_instance="default",neighbor="unknown",as="1",family="inet"}', values: '95x30'}
+      - {series: 'axion_bgp_routes_receive_limit{instance="r1",routing_instance="default",neighbor="unknown",as="1",family="inet"}', values: '100x30'}
+    promql_expr_test:
+      - expr: count by (neighbor) (ALERTS{alertstate="firing",alertname="AxionBgpPrefixLimit"})
+        eval_time: 20m
+        exp_samples:
+          - {labels: '{neighbor="accepted"}', value: 1}
+          - {labels: '{neighbor="advertised"}', value: 1}
+          - {labels: '{neighbor="received"}', value: 1}
+          - {labels: '{neighbor="unknown"}', value: 1}

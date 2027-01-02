@@ -29,8 +29,8 @@ and containers. Manage it from a full command line, or automate it through its A
   that does not start falls back to the one before.
 * **Observable:** live displays of bandwidth and sessions, ping, traceroute,
   mtr, packet capture, searchable logs. Logs go to Loki or syslog, metrics to
-  Prometheus by remote write. [Dashboards and alerts for Grafana](docs/grafana.md) are
-  included.
+  Prometheus by remote write. [Grafana dashboards and alerts](docs/grafana.md) for routers
+  and peerings are included.
 * **Self-healing:** crashed or hanging services are restarted.
 * **Available as a container** for labs and tests.
 

@@ -1,10 +1,10 @@
 # Grafana dashboards
 
-Two dashboards and a file with alert rules for the [metrics](monitoring.md#metrics) and logs of the
+Four dashboards and a file with alert rules for the [metrics](monitoring.md#metrics) and logs of the
 router. They show the health of all routers, the state of sessions and links, the traffic, and the
 changes before a problem. No agent or exporter is required.
 
-* [Dashboards](#dashboards): all routers, and details of one
+* [Dashboards](#dashboards): all routers, one router, all BGP sessions, and one neighbor
 * [Send metrics and logs](#send-metrics-and-logs): remote write or scraping
 * [Import the dashboards](#import-the-dashboards): in Grafana, or from files
 * [Alerts](#alerts): rules for Prometheus
@@ -46,6 +46,34 @@ Vertical lines in all graphs mark events. Point to the foot of a line to see det
 ![Traffic and state of the interfaces of a router, with a link that was down for a while](images/grafana-interfaces.webp)
 
 ![Traffic classes of a saturated connection, and the services of a router](images/grafana-services.webp)
+
+### Peering
+
+**axion peering** shows all BGP sessions of all routers. Filter them by router, group, AS, and
+address family. The groups are those of the configuration, so transit, peers, and customers can be
+viewed separately if they are in different groups.
+
+| Panel | Content |
+|---|---|
+| First row | Sessions, problems, sessions close to a limit, route updates, traffic |
+| Needs attention | Current BGP problems, with the same conditions as the [alerts](#alerts) |
+| Groups | Sessions, AS numbers, routes, and updates of each group |
+| Sessions | State, reason, routes, and limits of each session. Problems come first |
+| Graphs | Sessions that were down, neighbors with the most updates, sessions whose number of routes changed most, traffic |
+
+![All BGP sessions: problems, groups, and a table of the sessions with the reason for those that are down](images/grafana-peering.webp)
+
+Click an AS number to open **axion neighbor** with all sessions of this AS, or the address of a
+neighbor for one session. It shows the BGP state over time, the reasons why sessions were down,
+accepted and advertised routes, updates, rejected updates, the use of each limit, traffic, and the
+log messages of BIRD about the neighbor.
+
+![One AS: the state of its sessions over time, why they were down, and its routes](images/grafana-neighbor.webp)
+
+**Traffic** is that of the interface to which the neighbor is directly connected. On a network with
+several neighbors, such as an exchange, this is the traffic of all of them together. The column
+*Other ASes* in the neighbor dashboard shows how many others use the interface. For traffic by AS,
+use [sFlow](sflow.md). Multihop neighbors have no interface.
 
 The pictures are from a lab with containers, which have no optical modules and no link speed. The
 speeds and the module in the pictures are simulated.
@@ -105,11 +133,13 @@ You can use both methods, but only one for each router. Otherwise, the router ap
 
 The dashboards were created with Grafana 12 and require no plugins.
 
-1. Download [axion-fleet.json](../examples/grafana/axion-fleet.json) and
-   [axion-router.json](../examples/grafana/axion-router.json).
+1. Download [axion-fleet.json](../examples/grafana/axion-fleet.json),
+   [axion-router.json](../examples/grafana/axion-router.json),
+   [axion-peering.json](../examples/grafana/axion-peering.json), and
+   [axion-neighbor.json](../examples/grafana/axion-neighbor.json).
 2. In Grafana, open *Dashboards, New, Import*, and upload the first file.
 3. Select the Prometheus data source that contains the metrics, and choose *Import*.
-4. Repeat these steps with the second file. The dashboards link to each other.
+4. Repeat these steps with the other files. The dashboards link to each other.
 
 If you have several data sources for logs or metrics, select the correct one at the top of the
 dashboard, and save the dashboard.
@@ -134,15 +164,20 @@ rule_files:
 Prometheus displays the alerts. To send notifications, use an
 [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/).
 
-*Needs attention* in both dashboards uses the same conditions and limits, but shows a problem
-immediately, while an alert waits for a period first.
+*Needs attention* in the dashboards uses the same conditions and limits, but shows a problem
+immediately, while an alert waits for a period first. The dashboards for peering and neighbors only
+list BGP problems.
 
 | Alert | Condition |
 |---|---|
 | `AxionRouterSilent` | A router that sent metrics in the last day no longer sends any |
 | `AxionBgpSessionDown` | A session is down, and not in [maintenance mode](maintenance-mode.md) |
 | `AxionBgpSessionFlaps` | A session changed more than four times in half an hour |
-| `AxionBgpPrefixLimit` | More than 90 % of a prefix limit is used |
+| `AxionBgpPrefixLimit` | More than 90 % of a `prefix-limit`, `receive-limit`, or `advertise-limit` is used. For `receive-limit`, rejected routes count only with `keep-received` |
+| `AxionBgpNoTransit` | A router has no session to a [transit provider](#transit-providers) left |
+| `AxionBgpRoutesLost` | A neighbor sends less than half of its usual number of routes, and at least 20 fewer. Usual is the median of the last 6 hours |
+| `AxionBgpNoRoutes` | An external session has no accepted routes, although the neighbor has sent some |
+| `AxionBgpManyUpdates` | A neighbor sends more than 50 updates and withdrawals per second for 15 minutes, and more than five times its average of the last day |
 | `AxionBgpHeld` | The router stopped BGP because of [insufficient memory](memory.md#memory-protection) |
 | `AxionRoutingConnectionDown` | The connection to an RPKI cache or BMP collector is down |
 | `AxionLinkDown` | An interface that carried traffic in the last day is down, and not in [maintenance mode](maintenance-mode.md#drain-an-interface) |
@@ -171,6 +206,30 @@ immediately, while an alert waits for a period first.
 
 The label `severity` is `critical`, `warning`, or `info`. To change a limit, change it in the rules
 and in the dashboards.
+
+`AxionBgpRoutesLost`, `AxionBgpNoRoutes`, and `AxionBgpManyUpdates` ignore sessions that were
+established less than 15 minutes ago, and those in maintenance mode. Neighbors that never send
+routes, such as route collectors, do not trigger `AxionBgpNoRoutes`.
+
+### Transit providers
+
+The router does not know which neighbors are transit providers. `AxionBgpNoTransit` uses the name of
+the group: it matches `transit` and `upstream` anywhere in the name, in upper or lower case. If your
+groups have other names, change the regular expression. It occurs twice in the rule:
+
+```
+axion_bgp_session_info{group=~"(?i).*(transit|upstream).*"}
+```
+
+For example, `group=~"PROVIDER-.*"` matches `PROVIDER-V4` and `PROVIDER-V6`. Make the same change in
+*Needs attention* in the dashboards.
+
+The alert is about each router, with the sessions of all its routing instances together. A session
+with `disable` counts as down, so the alert also fires if you disable the only transit session.
+
+If your routers reach the internet through each other, remove `instance` from
+`count by (site, instance)` and from the first `unless on (site, instance)`, to be notified only if
+a whole site has no transit.
 
 ## Limitations and notes
 

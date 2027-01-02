@@ -241,7 +241,8 @@ policies. It includes RPKI origin validation. Add:
 * Users and SSH, see [System management](management.md)
 * [Filters for management access](firewall.md#firewall-filters) and [source address
   validation](firewall.md#source-address-validation) toward customers
-* [Logs and metrics](monitoring.md), with [alerts](grafana.md#alerts) for sessions that go down
+* [Logs and metrics](monitoring.md), with [dashboards for peering](grafana.md#peering) and
+  [alerts](grafana.md#alerts) for sessions that go down
 
 Size the memory for [full tables](memory.md).
 
