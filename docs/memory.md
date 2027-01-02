@@ -20,6 +20,7 @@ against insufficient memory.
 
 Allocate more if possible, because the internet routing table grows, and an upgrade also requires
 memory. With less than 256 MB, the router may not respond during an upgrade, or may restart.
+An idle [container](containers.md) uses about 20 MB.
 
 Measurements with one full table:
 

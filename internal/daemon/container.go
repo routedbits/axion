@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/routedbits/axion/internal/engine"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
@@ -39,6 +41,11 @@ func Container(ctx context.Context) error {
 	defer stop()
 
 	log := slog.New(logs.Handler(logs.NewBuffer(4<<10), os.Stdout))
+	// Many hosts give pages of 2 MiB to all programs, of which ours would use little. In a lab
+	// with many routers that counts. Programs that start from here inherit this.
+	if err := unix.Prctl(unix.PR_SET_THP_DISABLE, 1, 0, 0, 0); err != nil {
+		log.Warn("cannot do without huge pages, which take more memory", "error", err)
+	}
 	if out, err := exec.CommandContext(ctx, "sysctl", "-q", "-p", networkSysctls).CombinedOutput(); err != nil {
 		log.Warn("cannot change all network settings, the container needs more privileges to forward packets", "output", string(out))
 	}
