@@ -91,6 +91,15 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 		default: // it is about to be
 		}
 	}
+	cmdline := func(name string) string { return platform.Cmdline("/proc", name) }
+	if !container && leave(p.machine, cmdline, p.engine.Usable, log) {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Minute):
+			log.Error("the machine does not restart, new system image stays")
+		}
+	}
 	p.guard.Load()
 	p.maintenance.Load()
 	p.connect(ctx)
@@ -108,6 +117,9 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	p.trial.Store(healthy != nil)
 	p.start(ctx)
 	log.Info("ready", "version", version, "slot", p.machine.Slot)
+	if i, err := p.machine.Info(); err == nil && i.Failed != nil {
+		log.Warn("a new version was not kept", "version", i.Failed.Version, "slot", i.Failed.Slot, "started", i.Failed.Time, "reason", i.Failed.Reason)
+	}
 	if healthy != nil {
 		// essential: if this fails, new software must not be kept
 		go p.confirm(ctx, healthy)
@@ -255,12 +267,8 @@ func (p *parts) newCards(ctx context.Context, names []string) {
 
 // confirm keeps new software if it is healthy, or goes back to the old one.
 func (p *parts) confirm(ctx context.Context, healthy func(context.Context) error) {
-	if settle(ctx, p.machine, healthy, confirmPeriod, p.log) {
+	if prove(ctx, p.machine, healthy, confirmPeriod, p.log) && ctx.Err() == nil {
 		p.trial.Store(false)
-		return
-	}
-	if err := p.machine.Reboot(); err != nil {
-		p.log.Error("reboot failed", "error", err)
 	}
 }
 

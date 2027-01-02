@@ -357,6 +357,56 @@ func TestBootFallsBackToOlderCommit(t *testing.T) {
 	if got := e.Running().Str("a"); got != "good" {
 		t.Errorf("running a=%q", got)
 	}
+	// The newest file is damaged, which is no reason to try another version, but the one before is.
+	if u := e.Unused(); u == nil || !u.Time.IsZero() || u.Active.Unix() != 1000 {
+		t.Errorf("unused: %+v", u)
+	}
+	if err := e.Usable(); err == nil || !strings.Contains(err.Error(), `unknown statement "bogus"`) {
+		t.Errorf("usable: %v", err)
+	}
+	if got, _ := e.At(0); got.Str("a") != "" {
+		t.Errorf("the unused commit was replaced: %q", got.Str("a"))
+	}
+	if err := e.Commit(t.Context(), CommitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Usable(); err != nil || e.Unused() != nil || e.store.Newest() != 5 {
+		t.Errorf("after a commit: %v, %+v, number %d", err, e.Unused(), e.store.Newest())
+	}
+}
+
+// TestUsable: a damaged file alone says nothing about the version, and no commit is none that is unused.
+func TestUsable(t *testing.T) {
+	f := setup(t)
+	if err := f.Usable(); err != nil || f.Unused() != nil {
+		t.Errorf("without commits: %v, %+v", err, f.Unused())
+	}
+	f.set("a", "good")
+	f.commit(CommitOptions{})
+	if err := os.WriteFile(f.store.file(7), []byte("{trunc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Usable(); err != nil {
+		t.Errorf("with a damaged file: %v", err)
+	}
+	// One without a configuration of its own is damaged as well, and no reason to leave.
+	if err := os.WriteFile(f.store.file(8), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Usable(); err != nil {
+		t.Errorf("with an empty file: %v", err)
+	}
+	// The same configuration again makes an end of it.
+	if err := f.Boot(t.Context(), false); err == nil || f.Unused() == nil {
+		t.Errorf("damage was not reported: %v", err)
+	}
+	f.commit(CommitOptions{})
+	if f.Unused() != nil || f.store.Newest() != 9 {
+		t.Errorf("after the same commit: %+v, number %d", f.Unused(), f.store.Newest())
+	}
+	if err := f.Boot(t.Context(), true); err != nil && !strings.Contains(err.Error(), "commit-") || f.Unused() != nil {
+		t.Errorf("recovery: %v, %+v", err, f.Unused())
+	}
 }
 
 func TestBootContinuesPastFailingFeature(t *testing.T) {

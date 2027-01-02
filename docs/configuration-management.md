@@ -63,7 +63,8 @@ Commit  Time                     User   Comment
 ```
 
 `rollback` only changes the candidate. Review it with `show | compare`, and `commit` it. This
-creates a new commit, so the history is preserved.
+creates a new commit, so the history is preserved. Commit 0 is the active configuration, unless the
+running version [cannot use it](upgrade.md#how-slots-work).
 
 In configuration mode, `show` displays the candidate. `run` executes commands of operational mode,
 such as `run show interfaces`.

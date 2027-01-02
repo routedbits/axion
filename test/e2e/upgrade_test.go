@@ -3,7 +3,9 @@
 package e2e
 
 import (
+	"bytes"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -104,4 +106,71 @@ protocols { bgp { group g { type external; peer-as 65002; neighbor 10.0.2.77 { a
 	}
 	check(t, c.Rollback(ctx, 1))
 	check(t, c.Commit(ctx, api.CommitRequest{}))
+}
+
+// TestUpgradeCannotReadConfiguration: a version that does not understand the saved configuration,
+// such as after a statement was renamed, would run with an older one or none. It must not stay.
+// A router that has no other way, or whose user wants it, never restarts because of this.
+func TestUpgradeCannotReadConfiguration(t *testing.T) {
+	const port, known, unknown = "18543", "enforce-first-as;", "enforce-first-xx;"
+	file, dir := installed(t), t.TempDir()
+	disk, card := drive(file), nic(port)
+	card[1] += ",hostfwd=tcp:127.0.0.1:18544-10.0.2.15:22"
+	command(t, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", filepath.Join(dir, "id"))
+	key, err := os.ReadFile(filepath.Join(dir, "id.pub"))
+	check(t, err)
+	ssh := sshUser{dir, "18544"}
+	// replace changes what is saved, in the file of the disk.
+	replace := func(old, new string) {
+		t.Helper()
+		b, err := os.ReadFile(file)
+		check(t, err)
+		if !bytes.Contains(b, []byte(old)) {
+			t.Fatalf("%q is not on the disk", old)
+		}
+		check(t, os.WriteFile(file, bytes.ReplaceAll(b, []byte(old), []byte(new)), 0o600))
+	}
+	v := boot(t, args(disk, card)...)
+	v.configure(management("names1"))
+	c := remote(t, port)
+	check(t, c.Load(ctx, "text", "merge", strings.NewReader(`system { services { ssh { enable; } } login { user admin { authentication { ssh-key "`+strings.TrimSpace(string(key))+`"; } } } }
+routing-options { router-id 10.0.2.15; autonomous-system 65001; }
+protocols { bgp { group g { type external; peer-as 65002; enforce-first-as; neighbor 10.0.2.77; } } }`)))
+	check(t, c.Commit(ctx, api.CommitRequest{}))
+	f, err := os.Open(out + "axion.img")
+	check(t, err)
+	defer func() { _ = f.Close() }()
+	check(t, c.Upgrade(ctx, f, api.UpgradeOptions{}, nil))
+	reboot(t, v, c)
+
+	// The new version returns without being asked, and does not start again by itself.
+	replace(known, unknown)
+	boot(t, args(disk, card)...).wait()
+	replace(unknown, known) // the previous version has always known it
+	v = boot(t, args(disk, card)...)
+	c = remote(t, port)
+	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
+	ssh.eventually(t, "show configuration", "enforce-first-as")
+	ssh.eventually(t, "show system", `it cannot use the saved configuration: line`)
+	ssh.eventually(t, "show system software b", `unknown statement "enforce-first-xx"`)
+	reboot(t, v, c)
+
+	// A version that was kept does not restart. It says that it uses an older configuration.
+	replace(known, unknown)
+	v = boot(t, args(disk, card)...)
+	c = remote(t, port)
+	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
+	i, err := client.Get[api.Info](ctx, c, "/v1/system", nil)
+	check(t, err)
+	if i.Unused == nil || i.Unused.Time.IsZero() || i.Unused.Active.IsZero() {
+		t.Errorf("the router does not say which configuration is active: %+v", i)
+	}
+	reboot(t, v, c)
+
+	// Whoever selects the other version in the boot menu gets it.
+	v = boot(t, args(disk, card)...)
+	v.expect("Recovery")
+	v.send("\x1b[B\r")
+	c = remote(t, port)
+	wantSlots(t, c, "a:ok running=false default=false next=false | b:ok running=true default=true next=false")
 }

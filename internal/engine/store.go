@@ -25,6 +25,8 @@ type Store interface {
 	// List leaves out the configurations, which may need much memory together.
 	List() ([]Commit, error)
 	Read(seq uint64) (Commit, error)
+	// Newest returns the number of the last commit, also if it is damaged, or 0.
+	Newest() uint64
 	Append(c Commit) error
 }
 
@@ -62,6 +64,22 @@ func (s DirStore) List() ([]Commit, error) {
 // Read implements Store.
 func (s DirStore) Read(seq uint64) (Commit, error) { return read(s.file(seq)) }
 
+// Newest implements Store.
+func (s DirStore) Newest() uint64 {
+	for _, f := range s.files() {
+		if seq, ok := number(f); ok {
+			return seq
+		}
+	}
+	return 0
+}
+
+// number returns that of the commit that a file is named after.
+func number(file string) (seq uint64, ok bool) {
+	_, err := fmt.Sscanf(filepath.Base(file), "commit-%d.json", &seq)
+	return seq, err == nil
+}
+
 func (s DirStore) file(seq uint64) string {
 	return filepath.Join(s.Dir, fmt.Sprintf("commit-%020d.json", seq))
 }
@@ -73,6 +91,9 @@ func read(file string) (c Commit, err error) {
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", file, err)
+	}
+	if seq, ok := number(file); !ok || seq != c.Seq {
+		return c, fmt.Errorf("%s: has the number %d", file, c.Seq)
 	}
 	return c, nil
 }

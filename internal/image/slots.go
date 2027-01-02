@@ -98,10 +98,15 @@ type Slot struct {
 	Name     string    `json:"name"`
 	Manifest *Manifest `json:"manifest,omitempty"`
 	Error    string    `json:"error,omitempty"`
-	Running  bool      `json:"running"`
-	Default  bool      `json:"default"`
+	// Failed tells why the image was not kept when it was tried.
+	Failed  string `json:"failed,omitempty"`
+	Running bool   `json:"running"`
+	Default bool   `json:"default"`
 	// Next is set if the slot will be tried at the next boot.
 	Next bool `json:"next"`
+	// Startable is set for complete images, even if their signature is not valid, such as after
+	// the keys were replaced: the boot loader does not check it.
+	Startable bool `json:"startable"`
 }
 
 // ErrNotInstalled is returned when the system runs from an ISO.
@@ -133,7 +138,11 @@ func (s *Slots) List() ([]Slot, error) {
 	for i := range out {
 		sl := &out[i]
 		sl.Running, sl.Default, sl.Next = sl.Name == s.Running, sl.Name == env[envDefault], sl.Name == env[envTry]
-		m, err := s.inspect(sl.Name, Verify)
+		m, err := s.inspect(sl.Name, func(r io.ReaderAt, keys Keys) (*Manifest, error) {
+			m, err := Verify(r, keys)
+			sl.Startable = err == nil || errors.Is(err, errSignature) && complete(r)
+			return m, err
+		})
 		if err != nil {
 			sl.Error = err.Error()
 		}

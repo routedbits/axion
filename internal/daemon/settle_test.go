@@ -42,13 +42,13 @@ func TestSettle(t *testing.T) {
 				return nil
 			}
 			got := settle(context.Background(), &tt.slots, healthy, 100*time.Millisecond, slog.New(slog.DiscardHandler))
-			if got != tt.stay || tt.slots.calls != tt.confirmed {
+			if (got == nil) != tt.stay || got != nil && !errors.Is(got, sick) || tt.slots.calls != tt.confirmed {
 				t.Errorf("stay=%v with %d confirmations, want %v with %d", got, tt.slots.calls, tt.stay, tt.confirmed)
 			}
 		})
 	}
 	s := &fakeSlots{confirmErr: errors.New("read-only")}
-	if settle(context.Background(), s, func(context.Context) error { return nil }, 50*time.Millisecond, slog.New(slog.DiscardHandler)) || s.calls < 2 {
+	if settle(context.Background(), s, func(context.Context) error { return nil }, 50*time.Millisecond, slog.New(slog.DiscardHandler)) == nil || s.calls < 2 {
 		t.Errorf("an image that cannot be confirmed must be left: %d attempts", s.calls)
 	}
 }

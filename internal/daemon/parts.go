@@ -227,6 +227,7 @@ func (p *parts) buildMachine(exit func()) {
 		Proc:      "/proc",
 		Sys:       "/sys",
 		Assets:    filepath.Join(assetsDir, "boot"),
+		Trial:     filepath.Join(configDir, "failed-version.json"),
 	}
 	p.watch = &health.Monitor{
 		Proc:     "/proc",

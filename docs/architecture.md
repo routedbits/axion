@@ -53,7 +53,8 @@ upgrade writes a single partition.
 2. `axion_try=<slot>` is written to `grubenv`. GRUB clears it before it boots the slot, so a hang,
    a panic, or a power failure leads back to the old slot.
 3. When the daemon has applied the saved configuration and BIRD responds, the slot becomes the
-   default. If this does not happen in time, the system restarts into the old slot.
+   default. If this does not happen in time, the system restarts into the old slot. If the version
+   cannot parse or validate the newest commit, it restarts before it applies or writes anything.
 
 ## Management plane
 

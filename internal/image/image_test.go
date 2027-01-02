@@ -495,6 +495,27 @@ func TestSlotsReportProblems(t *testing.T) {
 	}
 }
 
+// TestStartable: an image that was signed with an earlier key is not accepted any more, but it
+// would start. A damaged one would not, whatever its signature.
+func TestStartable(t *testing.T) {
+	m := newMachine(t)
+	s := m.boot()
+	if l, err := s.List(); err != nil || !l[0].Startable || l[1].Startable {
+		t.Errorf("one image: %+v, %v", l, err)
+	}
+	s.Keys = Keys{make([]byte, ed25519.PublicKeySize)}
+	if l, err := s.List(); err != nil || !l[0].Startable || l[0].Manifest != nil || !strings.Contains(l[0].Error, "signature") {
+		t.Errorf("with another key: %+v, %v", l, err)
+	}
+	if _, err := s.Boot("a"); err == nil {
+		t.Error("an image without a valid signature can be selected")
+	}
+	m.parts["axion-a"].data[4000] ^= 1
+	if l, err := s.List(); err != nil || l[0].Startable {
+		t.Errorf("damaged: %+v, %v", l, err)
+	}
+}
+
 func TestLiveSystemHasNoSlots(t *testing.T) {
 	s := &Slots{}
 	l, err := s.List()

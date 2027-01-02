@@ -55,7 +55,18 @@ type Engine struct {
 	revision  uint64
 	pending   *pending
 	lock      *Lock // nil if everybody may change the candidate
+
+	unused atomic.Pointer[Unused] // nil if the newest commit was used
 }
+
+// Unused describes a commit that could not be used at the start, so that an older one is active.
+type Unused struct {
+	Time   time.Time `json:"time,omitzero"`        // of the unused one, if it can be read at all
+	Active time.Time `json:"active_time,omitzero"` // of the one that is active, missing if there is none
+}
+
+// Unused returns nil unless the newest commit could not be used and there is no newer one since.
+func (e *Engine) Unused() *Unused { return e.unused.Load() }
 
 // pending is a commit that is rolled back unless it is confirmed.
 type pending struct {
@@ -98,24 +109,32 @@ func (e *Engine) Boot(ctx context.Context, recovery bool) error {
 	e.running.Store(config.New(e.schema))
 	commits, err := e.store.List()
 	errs := []error{err}
+	active := Commit{}
 	for _, c := range commits {
 		if recovery {
 			break
 		}
-		tree := config.New(e.schema)
-		full, err := e.store.Read(c.Seq)
-		if err == nil {
-			err = tree.ParseText(full.Config)
-		}
-		if err == nil {
-			err = e.validate(tree)
-		}
+		tree, err := e.usable(c.Seq)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("commit %d is unusable: %w", c.Seq, err))
 			continue
 		}
 		e.running.Store(tree)
+		active = c
 		break
+	}
+	e.unused.Store(nil)
+	if newest := e.store.Newest(); !recovery && newest > active.Seq {
+		u := &Unused{Active: active.Time}
+		if len(commits) > 0 && commits[0].Seq == newest {
+			u.Time = commits[0].Time
+		}
+		e.unused.Store(u)
+		used := "none"
+		if active.Seq > 0 {
+			used = "that of " + active.Time.UTC().Format(time.DateTime) + " UTC"
+		}
+		e.log.Error("the newest saved configuration cannot be used", "active", used)
 	}
 	e.resetCandidate(e.running.Load())
 	for _, f := range e.features {
@@ -124,6 +143,30 @@ func (e *Engine) Boot(ctx context.Context, recovery bool) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// usable returns the configuration of a commit if this version understands it.
+func (e *Engine) usable(seq uint64) (*config.Node, error) {
+	c, err := e.store.Read(seq)
+	if err != nil {
+		return nil, err
+	}
+	tree := config.New(e.schema)
+	if err := tree.ParseText(c.Config); err != nil {
+		return nil, err
+	}
+	return tree, e.validate(tree)
+}
+
+// Usable tells whether this version understands the newest saved configuration. It does not count
+// damaged files, which no other version could read either.
+func (e *Engine) Usable() error {
+	commits, _ := e.store.List() // the error is about damaged files
+	if len(commits) == 0 {
+		return nil
+	}
+	_, err := e.usable(commits[0].Seq)
+	return err
 }
 
 // Seed saves a configuration as the first commit, for Boot to apply. It does
@@ -203,7 +246,7 @@ func (e *Engine) Edit(lock string, f func(c *config.Node) error) error {
 }
 
 // History lists persisted commits, newest first. Index 0 is the running
-// configuration unless an unconfirmed commit is active. They come without their
+// configuration unless an unconfirmed commit is active, or this version cannot use it, see Unused. They come without their
 // configurations, see At.
 func (e *Engine) History() ([]Commit, error) { return e.store.List() }
 
@@ -361,13 +404,18 @@ func (e *Engine) persist(c *config.Node, o CommitOptions) error {
 	var seq uint64
 	if len(commits) > 0 {
 		seq = commits[0].Seq
-		if o.Comment == "" {
+		if o.Comment == "" && seq == e.store.Newest() { // else the damaged one would stay the newest
 			if last, err := e.store.Read(seq); err == nil && last.Config == text {
 				return nil // nothing new to remember
 			}
 		}
 	}
-	return e.store.Append(Commit{Seq: seq + 1, Time: e.Now().UTC(), User: o.User, Comment: o.Comment, Config: text})
+	seq = max(seq, e.store.Newest()) // a damaged file stays, and must not seem to be newer
+	if err := e.store.Append(Commit{Seq: seq + 1, Time: e.Now().UTC(), User: o.User, Comment: o.Comment, Config: text}); err != nil {
+		return err
+	}
+	e.unused.Store(nil)
+	return nil
 }
 
 func (e *Engine) expire(p *pending) {
