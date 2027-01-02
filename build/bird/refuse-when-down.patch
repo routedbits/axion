@@ -1,0 +1,130 @@
+BGP: refuse connections to a neighbor that is down
+
+A neighbor that is down stays registered for incoming connections, so that no
+listen range takes them over. They were queued for its loop. It now refuses
+them at the socket, and only queues them from its start until it is down
+again. So a neighbor can be restarted or removed while it connects.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/proto/bgp/bgp.c
++++ b/proto/bgp/bgp.c
+@@ -285,6 +285,7 @@
+       p->p.loop);
+ 
+   req->p = p;
++  req->closed = (p->p.proto_state == PS_DOWN_XX);
+   add_tail(&p->listen, &req->pn);
+ 
+   BGP_LISTEN_LOCK(bl);
+@@ -385,14 +386,10 @@
+   birdloop_free(((bgp_socket *) _bs)->loop);
+ }
+ 
++/* Drop connections that wait for the protocol. Its loop and the socket must be locked. */
+ static void
+-bgp_listen_unregister(struct bgp_proto *p, struct bgp_listen_request *req)
++bgp_listen_flush(struct bgp_listen_request *req)
+ {
+-  BGP_LISTEN_LOCK(bl);
+-  BGP_SOCKET_LOCK(req->sock, bsp);
+-
+-  /* Flush the request itself */
+-  rem_node(&req->pn);
+   callback_cancel(&req->incoming_connection);
+   struct bgp_incoming_socket *bis;
+   WALK_LIST_FIRST(bis, req->incoming_sockets)
+@@ -401,6 +398,40 @@
+     rem_node(&bis->n);
+     mb_free(bis);
+   }
++}
++
++/**
++ * bgp_listen_set_closed - set whether incoming connections are refused at once
++ * @p: BGP instance
++ * @closed: refuse them
++ *
++ * A protocol that is down has no use for connections, and its loop may stop any
++ * time. The requests stay registered, so that no other protocol gets them.
++ */
++static void
++bgp_listen_set_closed(struct bgp_proto *p, bool closed)
++{
++  ASSERT_DIE(birdloop_inside(p->p.loop));
++
++  struct bgp_listen_request *req; node *nxt;
++  WALK_LIST2(req, nxt, p->listen, pn)
++    BGP_SOCKET_LOCKED(req->sock, bsp)
++    {
++      req->closed = closed;
++      if (closed)
++	bgp_listen_flush(req);
++    }
++}
++
++static void
++bgp_listen_unregister(struct bgp_proto *p, struct bgp_listen_request *req)
++{
++  BGP_LISTEN_LOCK(bl);
++  BGP_SOCKET_LOCK(req->sock, bsp);
++
++  /* Flush the request itself */
++  rem_node(&req->pn);
++  bgp_listen_flush(req);
+ 
+   /* Remove the request from the listening socket */
+   rem_node(&req->sn);
+@@ -2241,7 +2272,9 @@
+   DBG("BGP: Incoming connection from %I port %d\n", sk->daddr, sk->dport);
+ 
+   struct bgp_listen_request *req = bgp_find_listen(bs, sk);
+-  if (req)
++  if (req && req->closed)
++    sk_close(sk);
++  else if (req)
+   {
+     struct bgp_incoming_socket* bis = mb_allocz(sk->pool, sizeof(struct bgp_incoming_socket));
+     bis->sk = sk;
+@@ -2952,6 +2985,8 @@
+   p->startup_timer = tm_new_init(p->p.pool, bgp_startup_timeout, p, 0, 0);
+   p->gr_timer = tm_new_init(p->p.pool, bgp_graceful_restart_timeout, p, 0, 0);
+ 
++  bgp_listen_set_closed(p, false);
++
+   p->hostname = proto_get_hostname(P->cf);
+ 
+   p->local_id = proto_get_router_id(P->cf);
+@@ -3112,6 +3147,12 @@
+   return p->p.proto_state;
+ }
+ 
++static void
++bgp_cleanup(struct proto *P)
++{
++  bgp_listen_set_closed(SKIP_BACK(struct bgp_proto, p, P), true);
++}
++
+ struct rte_owner_class bgp_rte_owner_class = {
+   .get_route_info = 	bgp_get_route_info,
+   .rte_better =		bgp_rte_better,
+@@ -4344,6 +4385,7 @@
+   .init = 		bgp_init,
+   .start = 		bgp_start,
+   .shutdown = 		bgp_shutdown,
++  .cleanup = 		bgp_cleanup,
+   .reconfigure = 	bgp_reconfigure,
+   .copy_config = 	bgp_copy_config,
+   .get_status = 	bgp_get_status,
+--- a/proto/bgp/bgp.h
++++ b/proto/bgp/bgp.h
+@@ -419,6 +419,7 @@
+   const net_addr *remote_range;		/* Remote IP range to match */
+   list incoming_sockets;		/* Accepted sockets matched to this request */
+   callback incoming_connection;		/* Callback for incoming connection */
++  bool closed;				/* The protocol is down, refuse connections */
+   struct bgp_proto *p;			/* Requesting protocol */
+ };
+ 
