@@ -360,7 +360,8 @@ func parse(c Client, v map[string]string, now time.Time) (Lease, error) {
 }
 
 func usable(a netip.Addr, v4 bool) error {
-	if a.Is4() != v4 || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
+	// An address with a zone equals none of the special ones, and no server offers one.
+	if a.Is4() != v4 || a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() {
 		return fmt.Errorf("the server offered the address %s", a)
 	}
 	return nil
