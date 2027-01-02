@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"net/netip"
 	"testing"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 var (
@@ -123,6 +125,7 @@ func FuzzMessages(f *testing.F) {
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
+		fuzz.Limit(t)
 		if out, err := request4(b, "eth1", gateway, network); err == nil {
 			if _, info, err := options4(out, optRelay); err != nil || len(info) == 0 {
 				t.Errorf("% x, %v", out, err)

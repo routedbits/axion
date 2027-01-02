@@ -9,6 +9,7 @@ For whoever builds the images. To install a new image on a router, see
 * [Weekly proposals](#weekly-proposals): GitHub looks for newer versions
 * [Testing an upgrade](#testing-an-upgrade): from an older image
 * [Pull requests](#pull-requests): what GitHub checks
+* [Random input](#random-input): what runs every night
 * [Website](#website): this manual with GitHub Pages
 * [Release](#release): how a version is published
 * [Replace the signing key](#replace-the-signing-key): if it is lost or stolen
@@ -172,6 +173,37 @@ run on your own.
 Settings of the repository on GitHub: protect `main`, so that it requires a pull request and the
 checks *All passed* and *Title*, but no approval. Allow squash merges only, so that titles become
 the commits. Delete branches automatically once they are merged.
+
+## Random input
+
+The workflow *Fuzzing* runs `make fuzz` every night on `main`: each parser of what strangers
+send gets random input for five minutes. Inputs that reach new code are kept for the next
+night. Pull requests do not wait for it, and it does not run for them.
+
+A failure may be a vulnerability, and everybody can read the log of a workflow. So the log only
+says that there is one. Which test failed, its output and the input are an alert under
+*Security*, *Code scanning*, which only people see who may write to the repository.
+
+A pull request from a fork can change a workflow so that it reads the alerts. **Never approve
+the run of a workflow for somebody else without reading what they change in `.github`** and in
+the scripts that workflows run. Keep the setting *Actions*, *Require approval for all external
+contributors*: with the others, whoever had a pull request merged needs no approval anymore.
+
+An input that takes longer than 10 seconds is a failure, too. Each fuzz test starts with
+`fuzz.Limit(t)` for that.
+
+1. Write the input to the file that the alert names, and run the command in it. There is no
+   input if the system has killed the test, mostly because it ran out of memory.
+2. Fix the problem. If strangers can use it to stop a router or worse, treat it like a
+   [report of a vulnerability](https://github.com/routedbits/axion/security/policy): work in a
+   private advisory until there is a release.
+3. Commit the input together with the fix, so that all tests use it from now on, and close the
+   alert. It does not close by itself.
+
+The same problem is the same alert every night. Another one at the same place in the code is, too,
+so look at the input again before you close it. If the test fails at that place once more, the
+workflow opens a closed alert again, whatever the reason was for closing it. So it does not help
+to close an alert before the fix is on `main`, or as *Won't fix*.
 
 ## Website
 

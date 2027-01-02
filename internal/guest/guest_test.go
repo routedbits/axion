@@ -22,6 +22,7 @@ import (
 
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/testutil"
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 type machine struct {
@@ -201,6 +202,7 @@ func FuzzHost(f *testing.F) {
 	}
 	a, _ := agent(f)
 	f.Fuzz(func(t *testing.T, b []byte) {
+		fuzz.Limit(t)
 		var s scanner
 		for _, o := range s.add(b) {
 			if answer := a.handle(o); answer != nil && !json.Valid(bytes.TrimPrefix(answer, []byte{0xff})) {

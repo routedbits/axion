@@ -5,6 +5,8 @@ import (
 	"crypto/ed25519"
 	"testing"
 	"time"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 // Nothing but what was signed is accepted, and nothing makes the parser fail
@@ -22,6 +24,7 @@ func FuzzManifest(f *testing.F) {
 	f.Add(signed)
 	f.Add(signed[:4100])
 	f.Fuzz(func(t *testing.T, in []byte) {
+		fuzz.Limit(t)
 		if m, err := Verify(bytes.NewReader(in), Keys{pub}); err == nil && !bytes.HasPrefix(in, signed) {
 			t.Fatalf("accepted %+v", m)
 		}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/routedbits/axion/internal/nft"
 	"github.com/routedbits/axion/internal/testutil"
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 // TestRealTranslations lets the kernel translate connections on the loopback.
@@ -126,6 +127,7 @@ func TestBrokenConnections(t *testing.T) {
 func FuzzConnection(f *testing.F) {
 	f.Add([]byte("\x02\x00\x00\x00\x08\x00\x03\x00\x00\x00\x00\x10"))
 	f.Fuzz(func(t *testing.T, msg []byte) {
+		fuzz.Limit(t)
 		if x, _, err := parseConnection(msg); err == nil && (!x.Source.Address.IsValid() || !x.Destination.Address.IsValid()) {
 			t.Fatalf("%+v", x)
 		}

@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/routedbits/axion/internal/testutil"
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 func hexed(t testing.TB, s string) []byte {
@@ -80,6 +81,7 @@ func TestAnnouncement(t *testing.T) {
 func FuzzFrame(f *testing.F) {
 	f.Add(hexed(f, chassis+port+ttl+"0a03 737731 100c 05 01 c0000205 02 00000001 00"+end))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		fuzz.Limit(t)
 		got, err := parse(b)
 		if err != nil {
 			return

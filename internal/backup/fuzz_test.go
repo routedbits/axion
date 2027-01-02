@@ -9,6 +9,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/routedbits/axion/test/fuzz"
 )
 
 func FuzzServer(f *testing.F) {
@@ -16,6 +18,7 @@ func FuzzServer(f *testing.F) {
 	f.Add(packet(strings.Repeat("a", 40)+" refs/heads/main\x00report-status") + "0000")
 	f.Add(packet("unpack ok") + packet("ok refs/heads/main") + "0000")
 	f.Fuzz(func(t *testing.T, in string) {
+		fuzz.Limit(t)
 		if head, _, err := readHead(strings.NewReader(in), "main"); err == nil && head != "" && len(head) != len(noObject) {
 			t.Fatalf("head %q", head)
 		}
@@ -38,6 +41,7 @@ func FuzzRepository(f *testing.F) {
 	f.Add([]byte(in))
 	f.Add([]byte(packet("ERR upload-pack: not our ref " + id)))
 	f.Fuzz(func(t *testing.T, in []byte) {
+		fuzz.Limit(t)
 		l, trees, err := readTop(bytes.NewReader(in), id)
 		if err != nil {
 			return
@@ -54,6 +58,7 @@ func FuzzDelta(f *testing.F) {
 	base := []byte("0123456789")
 	f.Add([]byte{10, 5, 0x91, 2, 3, 2, 'a', 'b'}) // three bytes from the second on, and two new ones
 	f.Fuzz(func(t *testing.T, delta []byte) {
+		fuzz.Limit(t)
 		if b, err := applyDelta(base, delta); err == nil && len(b) > maxKept {
 			t.Fatalf("%d bytes", len(b))
 		}
