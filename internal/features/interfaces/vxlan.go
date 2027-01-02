@@ -12,11 +12,11 @@ import (
 const vxlanPort = 4789
 
 func vxlanSchema() *schema.Node {
-	return &schema.Node{Name: "vxlan", Help: "Ethernet network of several routers (vxlanN only)", Children: append([]*schema.Node{
-		{Name: "vni", Help: "Number of the network, the same at all ends", Kind: schema.Leaf, Type: schema.Uint(1, 1<<24-1), Required: true},
-		{Name: "remote-address", Help: "Addresses of the other ends", Kind: schema.LeafList, Type: schema.Address, Required: true},
-		{Name: "port", Help: "UDP port, the same at all ends (default: 4789)", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
-	}, outerSchema("packets that carry the network")...)}
+	return &schema.Node{Name: "vxlan", Help: "VXLAN Ethernet tunnel (vxlanN only)", Children: append([]*schema.Node{
+		{Name: "vni", Help: "VXLAN network identifier, the same on all routers", Kind: schema.Leaf, Type: schema.Uint(1, 1<<24-1), Required: true},
+		{Name: "remote-address", Help: "Addresses of the remote ends", Kind: schema.LeafList, Type: schema.Address, Required: true},
+		{Name: "port", Help: "UDP port, the same on all routers (default: 4789)", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+	}, outerSchema("outer packets")...)}
 }
 
 // Segment is a VXLAN interface.

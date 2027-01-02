@@ -211,7 +211,7 @@ func (d Daemon) ClearCache(ctx context.Context, server string) error {
 			continue
 		}
 		if c.RPKI.Address == "" {
-			return fmt.Errorf("%w: RPKI server %s is disabled, stopped for want of memory, or its name was not found in DNS yet", ErrQuery, server)
+			return fmt.Errorf("%w: RPKI server %s is disabled, stopped because of insufficient memory, or its name was not found in DNS yet", ErrQuery, server)
 		}
 		return d.clear(ctx, c.protocol, false)
 	}

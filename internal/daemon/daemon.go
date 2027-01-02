@@ -94,7 +94,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	p.guard.Load()
 	p.maintenance.Load()
 	p.connect(ctx)
-	tasks.Go(ctx, supervise.Part{Name: "dhcp", Help: "Reports of the DHCP clients", Run: p.leases.Run}) // boot needs it
+	tasks.Go(ctx, supervise.Part{Name: "dhcp", Help: "DHCP client leases", Run: p.leases.Run}) // boot needs it
 
 	// The firewall is applied first. Nobody can log in locally before all of it is.
 	healthy := p.boot(ctx)
@@ -153,7 +153,7 @@ func (p *parts) boot(ctx context.Context) (healthy func(context.Context) error) 
 	}
 	// Above all, the router must not stay without its firewall.
 	failed := bootErr != nil
-	p.tasks.Go(ctx, supervise.Part{Name: "configuration", Help: "Applies the configuration again when something has failed", Run: supervise.Loop(func(ctx context.Context) {
+	p.tasks.Go(ctx, supervise.Part{Name: "configuration", Help: "Reapplies the configuration after a failure", Run: supervise.Loop(func(ctx context.Context) {
 		repair(ctx, p.again, failed, bootRetry, func(ctx context.Context) error {
 			if !p.container {
 				nameCards(p.engine, p.log) // new ones may have been missed
@@ -200,39 +200,39 @@ func (p *parts) start(ctx context.Context) {
 	run := func(name, help string, f func(context.Context)) {
 		p.tasks.Go(ctx, supervise.Part{Name: name, Help: help, Run: supervise.Loop(f)})
 	}
-	p.tasks.Go(ctx, supervise.Part{Name: "network-cards", Help: "Notices new network cards", Run: func(ctx context.Context) error {
+	p.tasks.Go(ctx, supervise.Part{Name: "network-cards", Help: "Detects new network cards", Run: func(ctx context.Context) error {
 		return netif.WatchCards(ctx, func(names []string) { p.newCards(ctx, names) })
 	}})
-	run("interfaces", "Rates and changes of the interfaces", p.links.Run)
-	run("pluggables", "Reads the modules of network cards", p.links.RunModules)
-	run("watchdog", "Restarts the daemon or the machine if they hang", p.watch.Run)
-	run("bird-watchdog", "Restarts BIRD if it hangs", p.watch.RunBird)
-	run("ntp", "Sets the clock", p.clock.Run)
-	run("cpu", "Measures what the processors do", p.cpu.Run)
-	run("server-names", "Looks up the names of servers in the configuration", p.names.Run)
-	run("gateway-checks", "Pings the gateways of static routes", p.gateways.Run)
-	p.tasks.Go(ctx, supervise.Part{Name: "dns", Help: "Starts and stops DNS servers", Run: p.dns.Run})
-	run("maintenance", "Ends maintenance that has an end", p.maintenance.Run)
-	run("lldp", "Tells the other ends of cables about this router, and hears them", p.lldp.Run)
-	run("vrrp", "Shares addresses with other routers", p.vrrp.Run)
-	run("sflow", "Sends samples of the traffic to collectors", p.sflow.Run)
-	run("speed-test", "Lets others measure their throughput to this router", p.speed.Run)
-	run("certificates", "Obtains and renews certificates", p.certificates.Run)
-	run("dynamic-dns", "Lets names in DNS follow the addresses of interfaces", p.dynamicDNS.Run)
-	run("backup", "Copies the configuration to git repositories", p.backups.Run)
+	run("interfaces", "Interface rates and state changes", p.links.Run)
+	run("pluggables", "Monitors pluggable modules", p.links.RunModules)
+	run("watchdog", "Watchdog for the management daemon and the machine", p.watch.Run)
+	run("bird-watchdog", "Watchdog for BIRD", p.watch.RunBird)
+	run("ntp", "NTP client", p.clock.Run)
+	run("cpu", "Measures CPU usage", p.cpu.Run)
+	run("server-names", "Resolves the names of configured servers", p.names.Run)
+	run("gateway-checks", "Gateway checks of static routes", p.gateways.Run)
+	p.tasks.Go(ctx, supervise.Part{Name: "dns", Help: "Manages the DNS servers", Run: p.dns.Run})
+	run("maintenance", "Time limit of maintenance mode", p.maintenance.Run)
+	run("lldp", "LLDP", p.lldp.Run)
+	run("vrrp", "VRRP", p.vrrp.Run)
+	run("sflow", "sFlow", p.sflow.Run)
+	run("speed-test", "Throughput test server", p.speed.Run)
+	run("certificates", "Obtains and renews TLS certificates", p.certificates.Run)
+	run("dynamic-dns", "Dynamic DNS", p.dynamicDNS.Run)
+	run("backup", "Backup of the configuration to git", p.backups.Run)
 	if p.container {
 		// Whoever runs the container limits its memory, and the pressure is
 		// that of the whole host.
 		p.guard.Unavailable("a container has the memory that its host gives it")
 		return
 	}
-	run("memory-protection", "Stops BGP before the machine hangs for want of memory", p.guard.Run)
+	run("memory-protection", "Memory protection", p.guard.Run)
 	if guest.Channel("/sys", "/dev") != "" {
-		run("guest-agent", "Answers the host of this virtual machine", p.guest.Run)
+		run("guest-agent", "QEMU guest agent", p.guest.Run)
 	}
 	for i, dev := range guest.Buttons("/sys", "/dev") {
 		name := fmt.Sprintf("power-button:%d", i)
-		p.tasks.Go(ctx, supervise.Part{Name: name, Help: "Turns the machine off when it is pressed", Run: func(ctx context.Context) error {
+		p.tasks.Go(ctx, supervise.Part{Name: name, Help: "Power button of the virtual machine", Run: func(ctx context.Context) error {
 			return guest.WatchButton(ctx, dev, p.logOf(name), p.machine.PowerOff)
 		}})
 	}
@@ -319,14 +319,14 @@ func answers(c *client.Client) func(context.Context) error {
 // collectLogs receives the messages of other programs, first of all BIRD, and those of
 // the kernel. A container does not see the latter.
 func collectLogs(ctx context.Context, tasks *supervise.Supervisor, buffer *logs.Buffer, container bool) {
-	tasks.Go(ctx, supervise.Part{Name: "syslog", Help: "Messages of other programs", Run: func(ctx context.Context) error {
+	tasks.Go(ctx, supervise.Part{Name: "syslog", Help: "Receives log messages of other programs", Run: func(ctx context.Context) error {
 		return logs.ListenSyslog(ctx, syslogFile, buffer)
 	}})
 	if container {
 		return
 	}
 	again := false
-	tasks.Go(ctx, supervise.Part{Name: "kernel-log", Help: "Messages of the kernel", Run: func(ctx context.Context) error {
+	tasks.Go(ctx, supervise.Part{Name: "kernel-log", Help: "Reads kernel messages", Run: func(ctx context.Context) error {
 		onlyNew := again
 		again = true
 		return logs.ReadKernel(ctx, "/dev/kmsg", onlyNew, buffer)

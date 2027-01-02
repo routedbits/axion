@@ -342,7 +342,7 @@ func (d dashboard) problems() (out []string) {
 		out = append(out, "no answer about "+strings.Join(d.unknown, ", "))
 	}
 	if t := d.memory.HeldUntil; !t.IsZero() {
-		out = append(out, "BGP and RPKI are stopped until "+utc(t)+" for want of memory")
+		out = append(out, "BGP and RPKI are stopped until "+utc(t)+" because of insufficient memory")
 	}
 	for _, x := range d.services {
 		if !x.Healthy {

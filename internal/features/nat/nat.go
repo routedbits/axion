@@ -38,35 +38,35 @@ func (*Feature) Name() string { return "nat" }
 // Schema implements engine.Feature.
 func (*Feature) Schema() []*schema.Node {
 	leafList, leaf := schema.NewLeafList, schema.NewLeaf
-	off := &schema.Node{Name: "off", Help: "Leave the address alone; later rules do not count", Kind: schema.Flag}
+	off := &schema.Node{Name: "off", Help: "Do not translate, and do not evaluate later rules", Kind: schema.Flag}
 	rule := func(from, then []*schema.Node) []*schema.Node {
 		from = append(from,
 			leafList("destination-address", "Destination prefix", schema.Prefix),
 			leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "sctp", "icmp", "icmpv6", "gre", "esp")),
 			leafList("destination-port", "TCP or UDP destination port", schema.PortRange))
-		return []*schema.Node{{Name: "rule", Help: "Ordered rules, the first that matches counts", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-			{Name: "from", Help: "Conditions, all of which must match", Children: from},
+		return []*schema.Node{{Name: "rule", Help: "Rule; the first matching rule applies", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "from", Help: "Match conditions, all must match", Children: from},
 			{Name: "then", Help: "Translation", Children: append(then, off)},
 		}}}
 	}
-	return []*schema.Node{{Name: "nat", Help: "Translation of addresses (NAT)", Children: []*schema.Node{
-		{Name: Source, Help: "Change where packets seem to come from, on their way out", Children: rule(
+	return []*schema.Node{{Name: "nat", Help: "Network address translation", Children: []*schema.Node{
+		{Name: Source, Help: "Source NAT for outgoing connections", Children: rule(
 			[]*schema.Node{
 				leafList("out-interface", "Outgoing interface", interfaces.NameType),
 				leafList("source-address", "Source prefix", schema.Prefix),
 			}, []*schema.Node{
-				{Name: "masquerade", Help: "Use the address of the outgoing interface", Kind: schema.Flag},
-				leaf("address", "Use this address", schema.Address),
-				leaf("prefix", "Replace the source prefix by this one of the same length, one to one", schema.Prefix),
+				{Name: "masquerade", Help: "Translate to the address of the outgoing interface", Kind: schema.Flag},
+				leaf("address", "Translate to this address", schema.Address),
+				leaf("prefix", "Translate the source prefix one-to-one to a prefix of the same length", schema.Prefix),
 			})},
-		{Name: Destination, Help: "Change where packets go to, on their way in", Children: rule(
+		{Name: Destination, Help: "Destination NAT for incoming connections (port forwarding)", Children: rule(
 			[]*schema.Node{
 				leafList("interface", "Incoming interface", interfaces.NameType),
 				leafList("source-address", "Source prefix", schema.Prefix),
 			}, []*schema.Node{
-				leaf("address", "Send to this address", schema.Address),
-				leaf("port", "Send to this port, default: the same", schema.Uint(1, 65535)),
-				leaf("prefix", "Replace the destination prefix by this one of the same length, one to one", schema.Prefix),
+				leaf("address", "Translate to this address", schema.Address),
+				leaf("port", "Translate to this port (default: unchanged)", schema.Uint(1, 65535)),
+				leaf("prefix", "Translate the destination prefix one-to-one to a prefix of the same length", schema.Prefix),
 			})},
 	}}}
 }

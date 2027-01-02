@@ -24,8 +24,8 @@ func completeHelp(_ *Shell, _ context.Context, args []string) []config.Candidate
 		return nil
 	}
 	out := []config.Candidate{
-		{Word: "configuration", Help: "Explain a statement: help configuration hold-time"},
-		{Word: "search", Help: "Search the manual"},
+		{Word: "configuration", Help: "Show the help for a statement, such as: help configuration hold-time"},
+		{Word: "search", Help: "Search all pages of the manual"},
 	}
 	for _, p := range docs.Pages() {
 		out = append(out, config.Candidate{Word: p.Name, Help: p.Title})
@@ -57,7 +57,7 @@ func help(s *Shell, ctx context.Context, args []string) error {
 		text := p.Text
 		if len(args) > 1 {
 			if text = matching(p, strings.Join(args[1:], " ")); text == "" {
-				return fmt.Errorf("%s says nothing about %q, try: help search %s", p.Name, strings.Join(args[1:], " "), strings.Join(args[1:], " "))
+				return fmt.Errorf("the page %s does not mention %q, try: help search %s", p.Name, strings.Join(args[1:], " "), strings.Join(args[1:], " "))
 			}
 		}
 		return s.page(ctx, p.Title, func() { s.markdown(text) })
@@ -72,17 +72,22 @@ func help(s *Shell, ctx context.Context, args []string) error {
 
 func (s *Shell) contents() {
 	s.printf("%s\n\n", s.paint(bold, "Manual"))
-	var pages [][2]string
+	var rows [][2]string
+	group := ""
 	for _, p := range docs.Pages() {
-		pages = append(pages, [2]string{"  help " + s.paint(cyan, p.Name), p.Title})
+		if p.Group != group {
+			group = p.Group
+			rows = append(rows, [2]string{s.paint(bold, group)})
+		}
+		rows = append(rows, [2]string{"  help " + s.paint(cyan, p.Name), p.Title})
 	}
-	s.pairs(pages)
-	s.printf("\n")
+	s.pairs(rows)
+	s.printf("\n%s\n", s.paint(bold, "Commands and statements"))
 	s.pairs([][2]string{
-		{"  help bgp multihop", "What a page says about something"}, {"  help show route", "A command"},
-		{"  help configuration hold-time", "A statement of the configuration, wherever it is"}, {"  help search blackhole", "Search everything"},
+		{"  help bgp multihop", "Sections of a page that contain a word"}, {"  help show route", "Help for a command"},
+		{"  help configuration hold-time", "Help for a configuration statement"}, {"  help search blackhole", "Search all pages"},
 	})
-	s.printf("\nPress ? at any place of a command for what may follow.\n")
+	s.printf("\nType ? at any point of a command to list the possible completions.\n")
 }
 
 // findCommand returns nil if a word is not exactly one command.
@@ -101,10 +106,10 @@ func findCommand(cmds []*command, words []string) *command {
 func (s *Shell) helpCommand(name string, c *command) {
 	s.printf("%s\n\n  %s.\n", s.paint(bold, name), c.help)
 	if c.data {
-		s.printf("  Prints data for programs with: %s | display json\n", name)
+		s.printf("  JSON output: %s | display json\n", name)
 	}
 	if c.run != nil {
-		s.printf("  Shows what to send to the API for it with: %s | display request\n", name)
+		s.printf("  API request: %s | display request\n", name)
 	}
 	list := func(title string, rows [][2]string) {
 		if len(rows) == 0 {
@@ -135,7 +140,7 @@ func (s *Shell) helpStatement(ctx context.Context, path []string) error {
 	}
 	name := strings.Join(path, " ")
 	if len(l) == 0 {
-		return fmt.Errorf("there is no page, command or statement %q, try: help search %s", name, name)
+		return fmt.Errorf("there is no page, command, or statement %q, try: help search %s", name, name)
 	}
 	return s.page(ctx, name, func() {
 		for i, d := range l {
@@ -153,16 +158,16 @@ func (s *Shell) statement(d schema.Description) {
 	line := func(path []string) string { return strings.TrimSpace(strings.Join(path, " ") + " " + d.Value) }
 	s.printf("%s\n\n  %s.\n", s.paint(bold, line(d.Paths[0])), d.Help)
 	if d.Required {
-		s.printf("  It must be set.\n")
+		s.printf("  This statement is required.\n")
 	}
 	if len(d.Values) > 0 {
-		s.printf("  Possible: %s\n", strings.Join(d.Values, ", "))
+		s.printf("  Values: %s\n", strings.Join(d.Values, ", "))
 	}
 	if d.Kind == "values" {
-		s.printf("  Several values can be given: [ a b ]\n")
+		s.printf("  Accepts several values: [ a b ]\n")
 	}
 	if len(d.Paths) > 1 {
-		s.printf("\n%s\n\n", s.paint(bold, "The same at"))
+		s.printf("\n%s\n\n", s.paint(bold, "Also available at"))
 		for _, p := range d.Paths[1:] {
 			s.printf("  %s\n", strings.Join(p, " "))
 		}
@@ -253,7 +258,7 @@ func (s *Shell) search(pages []docs.Page, what string) {
 		}
 	}
 	if !found {
-		s.printf("Nothing about %q.\n", what)
+		s.printf("No results for %q.\n", what)
 	}
 }
 

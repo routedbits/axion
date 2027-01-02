@@ -29,34 +29,34 @@ func init() { // breaks the initialization cycle between commands and Shell
 	}
 	configCommands = []*command{
 		{name: "commit", help: "Activate the changes", run: runCommit, ready: func(args []string) bool { return len(args) == 0 || args[len(args)-1] != "comment" }, complete: completeCommit},
-		{name: "copy", help: "Copy what has a name: copy <path> to <path>", run: runTransfer("copy"), ready: transferReady, complete: completeTransfer},
-		{name: "delete", help: "Remove a statement", run: editOp("delete"), ready: atLeast(1), complete: here},
-		{name: "edit", help: "Move to a level of the hierarchy", run: runEdit, ready: atLeast(1), complete: here},
-		{name: "exit", help: "Go up a level or leave configuration mode", run: noArgs(runExit), sub: []*command{
-			{name: "discard", help: "Leave without a question. If you have changed something, all that is not committed is discarded, also of others", run: noArgs(func(s *Shell, ctx context.Context) error { return s.leave(ctx, func(string) bool { return true }) })},
+		{name: "copy", help: "Copy a named statement: copy <path> to <path>", run: runTransfer("copy"), ready: transferReady, complete: completeTransfer},
+		{name: "delete", help: "Delete a statement", run: editOp("delete"), ready: atLeast(1), complete: here},
+		{name: "edit", help: "Change to a level of the hierarchy", run: runEdit, ready: atLeast(1), complete: here},
+		{name: "exit", help: "Go up one level, or leave configuration mode at the top level", run: noArgs(runExit), sub: []*command{
+			{name: "discard", help: "Discard uncommitted changes, including those of other users, and leave configuration mode", run: noArgs(func(s *Shell, ctx context.Context) error { return s.leave(ctx, func(string) bool { return true }) })},
 		}},
-		{name: "help", help: "Manual of this router", run: help, complete: completeHelp},
-		{name: "insert", help: "Reorder: insert <path> before|after <name>", run: runInsert, ready: func(args []string) bool {
+		{name: "help", help: "Show the manual", run: help, complete: completeHelp},
+		{name: "insert", help: "Change the order: insert <path> before|after <name>", run: runInsert, ready: func(args []string) bool {
 			n := len(args)
 			return n >= 4 && (args[n-2] == "before" || args[n-2] == "after")
 		}, complete: here},
-		{name: "load", help: "Read a configuration from the terminal, or from a URL", sub: []*command{
-			{name: "backup-key", help: "SSH key for a backup to git, as ssh-keygen writes it", run: runLoadBackupKey, ready: atLeast(1), complete: completeNew("backup")},
-			{name: "certificate", help: "A certificate and its private key, PEM in any order", run: runLoadCertificate, ready: atLeast(1), complete: completeCertificate},
-			{name: "certificate-authority", help: "Certificates of a private authority to trust, PEM", run: runLoadAuthority, ready: atLeast(1), complete: completeNew("certificate-authority")},
-			{name: "merge", help: "Add to the candidate, from the terminal or a URL", run: runLoad("text", "merge"), options: loadOptions, complete: completeLoad},
+		{name: "load", help: "Load a configuration from the terminal or a URL", sub: []*command{
+			{name: "backup-key", help: "Load an SSH private key for a git backup, in OpenSSH format", run: runLoadBackupKey, ready: atLeast(1), complete: completeNew("backup")},
+			{name: "certificate", help: "Load a certificate chain and its private key, in PEM format", run: runLoadCertificate, ready: atLeast(1), complete: completeCertificate},
+			{name: "certificate-authority", help: "Load certificates of a private CA, in PEM format", run: runLoadAuthority, ready: atLeast(1), complete: completeNew("certificate-authority")},
+			{name: "merge", help: "Merge a configuration into the candidate, from the terminal or a URL", run: runLoad("text", "merge"), options: loadOptions, complete: completeLoad},
 			{name: "replace", help: "Replace the candidate, from the terminal or a URL", run: runLoad("text", "replace"), options: loadOptions, complete: completeLoad},
-			{name: "set", help: "Run set and delete commands, from the terminal or a URL", run: runLoad("set", "merge"), options: loadOptions, complete: completeLoad},
+			{name: "set", help: "Load set and delete commands, from the terminal or a URL", run: runLoad("set", "merge"), options: loadOptions, complete: completeLoad},
 		}},
-		{name: "rename", help: "Give another name, also where it is used: rename <path> to <path>", run: runTransfer("rename"), ready: transferReady, complete: completeTransfer},
-		{name: "rollback", help: "Load an earlier configuration (0: the active one)", run: runRollback, complete: completeCommits},
-		{name: "run", help: "Run a command of operational mode, such as: run show interfaces", run: runOperational, ready: func([]string) bool { return false }, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
+		{name: "rename", help: "Rename a statement and all references to it: rename <path> to <path>", run: runTransfer("rename"), ready: transferReady, complete: completeTransfer},
+		{name: "rollback", help: "Load an earlier configuration into the candidate (0: active configuration)", run: runRollback, complete: completeCommits},
+		{name: "run", help: "Run an operational mode command, such as: run show interfaces", run: runOperational, ready: func([]string) bool { return false }, complete: func(s *Shell, ctx context.Context, args []string) []config.Candidate {
 			defer func() { s.configuring = true }()
 			s.configuring = false
 			return s.candidates(ctx, args)
 		}},
 		{name: "set", help: "Add or change a statement", run: editOp("set"), ready: atLeast(1), complete: here},
-		{name: "show", help: "Show the candidate (| compare: only the changes); for the state of the router use run show", run: runShow, complete: here},
+		{name: "show", help: "Show the candidate configuration (| compare: only the changes)", run: runShow, complete: here},
 		{name: "top", help: "Go to the top level", run: noArgs(func(s *Shell, _ context.Context) error { s.path = nil; return nil })},
 		{name: "up", help: "Go up one level", run: noArgs(runUp)},
 	}
@@ -202,16 +202,16 @@ func runRollback(s *Shell, ctx context.Context, args []string) error {
 
 func completeCommit(_ *Shell, _ context.Context, args []string) []config.Candidate {
 	if len(args) > 0 && args[len(args)-1] == "confirmed" {
-		return []config.Candidate{{Word: "<minutes>", Help: "Default: 10"}}
+		return []config.Candidate{{Word: "<minutes>", Help: "Minutes until the rollback (default: 10)"}}
 	}
 	if len(args) > 0 && args[len(args)-1] == "comment" {
-		return []config.Candidate{{Word: "<text>", Help: "Kept in the commit history"}}
+		return []config.Candidate{{Word: "<text>", Help: "Text for the commit history"}}
 	}
 	return []config.Candidate{
-		{Word: "and-quit", Help: "Leave configuration mode afterwards"},
-		{Word: "check", Help: "Only check the candidate"},
-		{Word: "comment", Help: "Describe the change"},
-		{Word: "confirmed", Help: "Roll back automatically unless a second commit follows"},
+		{Word: "and-quit", Help: "Leave configuration mode after the commit"},
+		{Word: "check", Help: "Check the candidate without activating it"},
+		{Word: "comment", Help: "Comment for the commit history"},
+		{Word: "confirmed", Help: "Roll back automatically unless confirmed by a second commit"},
 	}
 }
 
@@ -265,9 +265,9 @@ func runCommit(s *Shell, ctx context.Context, args []string) error {
 	return nil
 }
 
-var loadOptions = options{{name: "sha256", value: "<checksum>", help: "Expected checksum of the file; required for http"}}
+var loadOptions = options{{name: "sha256", value: "<checksum>", help: "Expected SHA-256 checksum of the file, required for http"}}
 
-var completeLoad = loadOptions.after(hint("<url>", "Download it with https or http; without a URL, the terminal is read"))
+var completeLoad = loadOptions.after(hint("<url>", "URL to download, https or http (default: read from the terminal)"))
 
 func runLoad(format, mode string) func(*Shell, context.Context, []string) error {
 	return func(s *Shell, ctx context.Context, args []string) error {

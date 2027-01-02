@@ -81,12 +81,12 @@ func CertificateRef(help string) *schema.Node {
 
 // AuthorityRef is the statement that limits a connection to one private authority.
 func AuthorityRef() *schema.Node {
-	return &schema.Node{Name: "certificate-authority", Help: "Accept only certificates of this authority, not those of public ones", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate-authority"}}
+	return &schema.Node{Name: "certificate-authority", Help: "Accept only certificates of this CA (default: all trusted CAs)", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate-authority"}}
 }
 
 // ClientCertificateRef is the statement that selects what a connection tells about this router.
 func ClientCertificateRef() *schema.Node {
-	return &schema.Node{Name: "client-certificate", Help: "Certificate by which this router shows the server who it is (default: none)", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate"}}
+	return &schema.Node{Name: "client-certificate", Help: "Client certificate for authentication at the server (default: none)", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "certificate"}}
 }
 
 // CheckServerCertificate tells why a service cannot use a certificate, "" for none.
@@ -215,32 +215,32 @@ func (Feature) Schema() []*schema.Node {
 	class := func() *schema.Node {
 		return &schema.Node{Name: "class", Help: "Permissions", Kind: schema.Leaf, Type: schema.Enum(auth.ClassNames()...), Required: true}
 	}
-	return []*schema.Node{{Name: "system", Help: "Host settings", Children: []*schema.Node{
-		{Name: "host-name", Help: "Name of this router", Kind: schema.Leaf,
+	return []*schema.Node{{Name: "system", Help: "System settings: host name, users, and management services", Children: []*schema.Node{
+		{Name: "host-name", Help: "Host name of this router", Kind: schema.Leaf,
 			Type: schema.Match("<host-name>", `[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?`)},
-		{Name: "domain-name", Help: "Domain of this router, which completes names without a dot, too", Kind: schema.Leaf, Type: schema.Domain},
-		{Name: "ntp", Help: "Keep the clock right with NTP servers", Children: []*schema.Node{
-			{Name: "server", Help: "Names or addresses; three or more, so that a wrong one is noticed", Kind: schema.LeafList, Type: schema.Host},
+		{Name: "domain-name", Help: "Domain name, also the search domain for names without a dot", Kind: schema.Leaf, Type: schema.Domain},
+		{Name: "ntp", Help: "Time synchronization with NTP", Children: []*schema.Node{
+			{Name: "server", Help: "Names or addresses of NTP servers, three or more recommended", Kind: schema.LeafList, Type: schema.Host},
 			vrf.Selector(),
 		}},
 		{Name: "name-server", Help: "DNS resolvers", Kind: schema.LeafList, Type: schema.Address},
-		{Name: "management-instance", Help: "Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance)", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
+		{Name: "management-instance", Help: "Routing instance for SSH, API, metrics scraping, DNS, ACME, and downloads (default: default)", Kind: schema.Leaf, Type: vrf.NameType, Ref: []string{"routing-instances"}},
 		{Name: "console", Help: "Local console", Children: []*schema.Node{
 			{Name: "serial", Help: "First serial port (not in containers)", Children: []*schema.Node{
-				{Name: "speed", Help: fmt.Sprintf("Baud, for the boot menu, messages of the kernel and the login (default: %d)", image.DefaultBaud), Kind: schema.Leaf, Type: schema.Enum(bauds()...)},
+				{Name: "speed", Help: fmt.Sprintf("Speed in baud, for the boot menu, kernel messages, and login (default: %d)", image.DefaultBaud), Kind: schema.Leaf, Type: schema.Enum(bauds()...)},
 			}},
 		}},
-		{Name: "login", Help: "User accounts and messages", Children: []*schema.Node{
+		{Name: "login", Help: "User accounts, login banner, and lockout", Children: []*schema.Node{
 			auth.LockoutSchema(),
-			{Name: "banner", Help: "Text before the login, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
-			{Name: "message", Help: "Text after the login instead of the logo, with \\n for new lines", Kind: schema.Leaf, Type: schema.Lines},
-			{Name: "idle-timeout", Help: "Minutes without a key after which the command line logs out, over SSH and on the console; displays that only end with a key do not prevent it (default: never)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
-			{Name: "hide-status", Help: "Do not summarize the state of the router after the login", Kind: schema.Flag},
+			{Name: "banner", Help: "Text before the login, \\n for a new line", Kind: schema.Leaf, Type: schema.Lines},
+			{Name: "message", Help: "Text after the login instead of the logo, \\n for a new line", Kind: schema.Leaf, Type: schema.Lines},
+			{Name: "idle-timeout", Help: "Minutes without a key press until logout, also from monitor commands, for SSH and the console (default: never)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
+			{Name: "hide-status", Help: "Do not show the status summary after the login", Kind: schema.Flag},
 			{Name: "user", Help: "Account", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 				class(),
 				{Name: "authentication", Help: "Credentials", Children: []*schema.Node{
 					{Name: "encrypted-password", Help: "Hashed password", Kind: schema.Leaf, Secret: true, Type: schema.Func("<hash>", auth.CheckHash)},
-					{Name: "plain-text-password", Help: "New password, stored as hash", Kind: schema.Leaf, Type: schema.Text,
+					{Name: "plain-text-password", Help: "New password, stored as a hash", Kind: schema.Leaf, Type: schema.Text,
 						Transform: func(v string) (string, string, error) {
 							h, err := auth.HashPassword(v)
 							return "encrypted-password", h, err
@@ -249,55 +249,55 @@ func (Feature) Schema() []*schema.Node {
 				}},
 			}},
 		}},
-		{Name: "memory-protection", Help: "Stop BGP and RPKI for a while if the memory does not suffice, so that the router stays usable (default: on; not in containers)", Children: []*schema.Node{
-			{Name: "disable", Help: "Do nothing, at the risk that the machine hangs", Kind: schema.Flag},
-			{Name: "retry-minutes", Help: "First pause; each further one takes twice as long, up to an hour (default: 5)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
+		{Name: "memory-protection", Help: "Memory protection: stop BGP and RPKI if memory is insufficient (default: on; not in containers)", Children: []*schema.Node{
+			{Name: "disable", Help: "Disable memory protection; the machine can become unresponsive", Kind: schema.Flag},
+			{Name: "retry-minutes", Help: "Minutes until BGP starts again, doubled each time up to an hour (default: 5)", Kind: schema.Leaf, Type: schema.Uint(1, 1440)},
 		}},
-		{Name: "dns-provider", Help: "Access to domains that somebody else serves, to change their records", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-			{Name: "cloudflare", Help: "Domains that are managed by Cloudflare", Children: []*schema.Node{
-				{Name: "api-token", Help: "Token with the permissions Zone Read and DNS Edit, for the needed zones only", Kind: schema.Leaf, Type: schema.Match("<token>", `[A-Za-z0-9_-]{20,200}`), Secret: true},
+		{Name: "dns-provider", Help: "Access to a DNS provider, for dynamic DNS and ACME", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "cloudflare", Help: "Domains at Cloudflare", Children: []*schema.Node{
+				{Name: "api-token", Help: "API token with the permissions Zone Read and DNS Edit, limited to the required zones", Kind: schema.Leaf, Type: schema.Match("<token>", `[A-Za-z0-9_-]{20,200}`), Secret: true},
 			}},
-			{Name: "dns-update", Help: "Domains on a DNS server that accepts updates with a key (RFC 2136, TSIG)", Children: []*schema.Node{
-				{Name: "server", Help: "Primary server of the domains", Kind: schema.Leaf, Type: schema.Host, Required: true},
+			{Name: "dns-update", Help: "DNS server that accepts signed updates (RFC 2136, TSIG)", Children: []*schema.Node{
+				{Name: "server", Help: "Primary DNS server of the domains", Kind: schema.Leaf, Type: schema.Host, Required: true},
 				{Name: "port", Help: fmt.Sprintf("TCP port (default: %d)", defaultDNSPort), Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
-				{Name: "key-name", Help: "Name of the key, the same as on the server", Kind: schema.Leaf, Type: schema.Match("<name>", `[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})){0,7}`), Required: true},
+				{Name: "key-name", Help: "Key name, the same as on the server", Kind: schema.Leaf, Type: schema.Match("<name>", `[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,62})){0,7}`), Required: true},
 				{Name: "algorithm", Help: "Algorithm of the key (default: " + dnsprovider.Algorithms[0] + ")", Kind: schema.Leaf, Type: schema.Enum(dnsprovider.Algorithms...)},
-				{Name: "secret", Help: "Secret of the key in base64", Kind: schema.Leaf, Type: schema.Func("<base64>", dnsprovider.ParseSecret), Required: true, Secret: true},
+				{Name: "secret", Help: "Key secret, in base64", Kind: schema.Leaf, Type: schema.Func("<base64>", dnsprovider.ParseSecret), Required: true, Secret: true},
 			}},
 		}},
-		{Name: "certificate", Help: "Certificate for the API and other services", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-			{Name: "acme", Help: "Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it", Children: []*schema.Node{
-				{Name: "domain", Help: "Names that lead to this router; port 80 must be reachable unless dns is used", Kind: schema.LeafList, Type: certificateDomain},
-				{Name: "dns", Help: "Prove with DNS records that the domains are yours, without an open port", Children: []*schema.Node{
-					{Name: "provider", Help: "Where the domains, or the alias, are managed", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "dns-provider"}},
-					{Name: "alias", Help: "Name to which _acme-challenge of each domain leads with a CNAME", Kind: schema.Leaf, Type: schema.Match("<name>", `(_?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)},
+		{Name: "certificate", Help: "TLS certificate for the API and other services", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "acme", Help: "Certificate from an ACME server, such as Let's Encrypt; you accept its terms of service", Children: []*schema.Node{
+				{Name: "domain", Help: "Domain names of this router; port 80 must be reachable unless dns is used", Kind: schema.LeafList, Type: certificateDomain},
+				{Name: "dns", Help: "DNS challenge instead of HTTP, without an open port", Children: []*schema.Node{
+					{Name: "provider", Help: "DNS provider of the domains or the alias (see: system dns-provider)", Kind: schema.Leaf, Type: schema.Name, Ref: []string{"system", "dns-provider"}},
+					{Name: "alias", Help: "Target of the CNAME records _acme-challenge of all domains", Kind: schema.Leaf, Type: schema.Match("<name>", `(_?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]`)},
 				}},
-				{Name: "email", Help: "Contact for the authority", Kind: schema.Leaf, Type: schema.Match("<address>", `[^@\s]+@[^@\s]+`)},
-				{Name: "directory", Help: "ACME server (default: Let's Encrypt)", Kind: schema.Leaf, Type: schema.Func("<url>", checkDirectory)},
+				{Name: "email", Help: "Contact address for the CA", Kind: schema.Leaf, Type: schema.Match("<address>", `[^@\s]+@[^@\s]+`)},
+				{Name: "directory", Help: "Directory URL of the ACME server (default: Let's Encrypt)", Kind: schema.Leaf, Type: schema.Func("<url>", checkDirectory)},
 			}},
-			{Name: "chain", Help: "Certificate of your own with its intermediate ones, PEM (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseChain)},
-			{Name: "private-key", Help: "Key of that certificate, PEM without passphrase (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseKey), Secret: true},
+			{Name: "chain", Help: "Certificate with its intermediate certificates, PEM (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseChain)},
+			{Name: "private-key", Help: "Private key of the certificate, PEM without passphrase (see: load certificate)", Kind: schema.Leaf, Type: schema.Func("<pem>", certs.ParseKey), Secret: true},
 		}},
-		{Name: "certificate-authority", Help: "Private authority whose certificates this router accepts from all servers, besides those of public ones", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-			{Name: "chain", Help: "One or more certificates of the authority, PEM (see: load certificate-authority)", Kind: schema.Leaf, Type: schema.Func("<pem>", outbound.CheckAuthority), Required: true},
-			{Name: "only-where-named", Help: "Trust it only for connections that name it", Kind: schema.Flag},
+		{Name: "certificate-authority", Help: "Private CA that is trusted for connections to servers, in addition to public CAs", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "chain", Help: "One or more CA certificates, PEM (see: load certificate-authority)", Kind: schema.Leaf, Type: schema.Func("<pem>", outbound.CheckAuthority), Required: true},
+			{Name: "only-where-named", Help: "Trust the CA only where certificate-authority names it", Kind: schema.Flag},
 		}},
 		{Name: "services", Help: "Management services", Children: []*schema.Node{
-			{Name: "ssh", Help: "Command line over SSH, for users with an ssh-key", Children: []*schema.Node{
+			{Name: "ssh", Help: "SSH server, for users with an ssh-key", Children: []*schema.Node{
 				{Name: "enable", Help: "Accept connections", Kind: schema.Flag},
 				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
 				{Name: "port", Help: fmt.Sprintf("TCP port (default: %d)", DefaultSSHPort), Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
-				{Name: "allow-passwords", Help: "Accept passwords too, not only keys", Kind: schema.Flag},
-				{Name: "allow-classical-key-exchange", Help: "Accept clients without post-quantum key exchange (before OpenSSH 9.9)", Kind: schema.Flag},
+				{Name: "allow-passwords", Help: "Allow password authentication", Kind: schema.Flag},
+				{Name: "allow-classical-key-exchange", Help: "Allow key exchange without post-quantum algorithms (OpenSSH before 9.9)", Kind: schema.Flag},
 			}},
-			{Name: "api", Help: "HTTPS API", Children: []*schema.Node{
+			{Name: "api", Help: "HTTPS API server", Children: []*schema.Node{
 				{Name: "enable", Help: "Accept remote connections", Kind: schema.Flag},
 				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
 				{Name: "port", Help: fmt.Sprintf("TCP port (default: %d)", DefaultPort), Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
-				CertificateRef("Certificate for the domains it has (default: a self-signed one)"),
-				{Name: "token", Help: "Token for automation (see: request api-token)", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+				CertificateRef("TLS certificate (default: self-signed)"),
+				{Name: "token", Help: "API token for automation (see: request api-token)", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 					class(),
-					{Name: "hash", Help: "SHA-256 of the token", Kind: schema.Leaf, Type: schema.Match("<sha256>", `[0-9a-f]{64}`), Required: true, Secret: true},
+					{Name: "hash", Help: "SHA-256 hash of the token", Kind: schema.Leaf, Type: schema.Match("<sha256>", `[0-9a-f]{64}`), Required: true, Secret: true},
 				}},
 			}},
 		}},

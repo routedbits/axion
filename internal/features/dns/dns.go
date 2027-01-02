@@ -35,23 +35,23 @@ func (Feature) Name() string { return "dns" }
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	instance := vrf.Selector()
-	instance.Help = "Routing instance that the server belongs to. Others cannot ask it (default: default)"
+	instance.Help = "Routing instance of the server, not reachable from others (default: default)"
 	algorithms := dns.Algorithms()
-	return []*schema.Node{schema.NewContainer("dns", "Answer questions about your own zones. This is not a resolver",
-		schema.NewList("server", "DNS server with its own zones and addresses, on port 53", schema.Func("<name>", dns.ServerName),
+	return []*schema.Node{schema.NewContainer("dns", "Authoritative DNS server for your own zones, not a resolver",
+		schema.NewList("server", "DNS server with its own zones and addresses, port 53", schema.Func("<name>", dns.ServerName),
 			instance,
-			schema.NewLeafList("address", "Address of an interface to answer on, IPv4 or IPv6", schema.Address),
-			schema.NewLeafList("service-address", "Address that exists only while the server answers, IPv4 or IPv6. Routing protocols see it as a connected network, so that it can be announced", schema.Address),
-			schema.NewLeaf("memory-limit", fmt.Sprintf("Memory that the server may use, in MB. It is restarted if it needs more (default: %d)", defaultMemory), schema.Uint(32, 4096)),
-			schema.NewLeaf("response-rate", fmt.Sprintf("Answers per second to one address over UDP, to be of no use for attacks on others. Beyond that, it is told to use TCP (default: %d)", defaultRate), schema.Uint(1, 1000000)),
-			schema.NewList("zone", "Zone to answer for. Its contents are not part of the configuration", schema.Func("<zone>", dns.ZoneName),
-				schema.NewContainer("dnssec", "Sign the zone, with the same keys on all routers that have it",
-					schema.NewList("key", "Signing key. The router never makes or replaces keys", schema.Name,
+			schema.NewLeafList("address", "Interface address to listen on, IPv4 or IPv6", schema.Address),
+			schema.NewLeafList("service-address", "Anycast address, present only while the server answers; BGP can advertise it as a direct route", schema.Address),
+			schema.NewLeaf("memory-limit", fmt.Sprintf("Memory limit in MB; the server is restarted if it exceeds the limit (default: %d)", defaultMemory), schema.Uint(32, 4096)),
+			schema.NewLeaf("response-rate", fmt.Sprintf("UDP responses per second and client; above this rate, clients must use TCP (default: %d)", defaultRate), schema.Uint(1, 1000000)),
+			schema.NewList("zone", "Zone to serve; its contents are loaded separately (see: request dns load)", schema.Func("<zone>", dns.ZoneName),
+				schema.NewContainer("dnssec", "DNSSEC signing of the zone; use the same keys on all routers",
+					schema.NewList("key", "Signing key; the router never generates or replaces keys", schema.Name,
 						schema.NewLeaf("algorithm", "Algorithm of the key (default: "+algorithms[0]+")", schema.Enum(algorithms...)),
-						schema.NewLeaf("role", "What it signs: everything, only the keys, or everything else (default: csk)", schema.Enum(dns.CSK, dns.KSK, dns.ZSK)),
-						&schema.Node{Name: "private-key", Help: "Private key, PKCS #8 or the number behind PrivateKey: in files of other servers, in base64", Kind: schema.Leaf, Type: schema.Func("<key>", dns.ParsePrivate), Secret: true, Required: true},
-						schema.NewFlag("publish-only", "Show the key to resolvers, but do not sign with it yet, or any more")),
-					schema.NewFlag("nsec3", "Hide the names of the zone from those who would list them (NSEC3)"))))),
+						schema.NewLeaf("role", "Use of the key: csk signs all records, ksk only keys, zsk all others (default: csk)", schema.Enum(dns.CSK, dns.KSK, dns.ZSK)),
+						&schema.Node{Name: "private-key", Help: "Private key, PKCS #8 or the base64 value after PrivateKey: in a key file", Kind: schema.Leaf, Type: schema.Func("<key>", dns.ParsePrivate), Secret: true, Required: true},
+						schema.NewFlag("publish-only", "Publish the key without signing with it, for key replacement")),
+					schema.NewFlag("nsec3", "Use NSEC3, which makes it harder to list the names of the zone"))))),
 	}
 }
 

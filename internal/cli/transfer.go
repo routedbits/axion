@@ -69,7 +69,7 @@ func completeTransfer(s *Shell, ctx context.Context, args []string) []config.Can
 		out := s.completePath(ctx, s.path, args)
 		// Behind a name, there are statements to go on with.
 		if n := len(args); n >= 2 && slices.ContainsFunc(s.completePath(ctx, s.path, args[:n-1]), func(c config.Candidate) bool { return c.Help == "configured "+args[n-2] }) {
-			out = append(out, config.Candidate{Word: "to", Help: "The new name or place follows"})
+			out = append(out, config.Candidate{Word: "to", Help: "New path"})
 		}
 		return out
 	}
@@ -78,7 +78,7 @@ func completeTransfer(s *Shell, ctx context.Context, args []string) []config.Can
 	switch {
 	case len(to) == 0:
 		out := s.completePath(ctx, s.path, nil)
-		return append([]config.Candidate{{Word: list, Help: "Another name at the same place"}}, slices.DeleteFunc(out, func(c config.Candidate) bool { return c.Word == list })...)
+		return append([]config.Candidate{{Word: list, Help: "New name at the same level"}}, slices.DeleteFunc(out, func(c config.Candidate) bool { return c.Word == list })...)
 	case len(to) == 1 && to[0] == list:
 		// Names that exist cannot be taken.
 		return slices.DeleteFunc(s.completePath(ctx, s.abs(from[:i-2]), to), func(c config.Candidate) bool { return c.Help == "configured "+list })

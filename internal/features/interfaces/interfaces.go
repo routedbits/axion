@@ -269,15 +269,15 @@ func kindOf(name string) string {
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	description := &schema.Node{Name: "description", Help: "Free text", Kind: schema.Leaf, Type: schema.Text}
-	disable := &schema.Node{Name: "disable", Help: "Keep the interface down", Kind: schema.Flag}
-	mtu := &schema.Node{Name: "mtu", Help: "Maximum packet size in bytes, without VLAN tags", Kind: schema.Leaf, Type: schema.Uint(576, 9216)}
-	shaping := &schema.Node{Name: "shaping-rate", Help: "Limit of what is sent, shared fairly between flows (not dumN)", Kind: schema.Leaf, Type: schema.Bandwidth}
+	disable := &schema.Node{Name: "disable", Help: "Disable the interface", Kind: schema.Flag}
+	mtu := &schema.Node{Name: "mtu", Help: "MTU in bytes, without VLAN tags", Kind: schema.Leaf, Type: schema.Uint(576, 9216)}
+	shaping := &schema.Node{Name: "shaping-rate", Help: "Maximum transmit rate, shared fairly between connections (not dumN)", Kind: schema.Leaf, Type: schema.Bandwidth}
 	family := &schema.Node{
-		Name: "family", Help: "Protocol family", Kind: schema.List, Type: schema.Enum("inet", "inet6"),
+		Name: "family", Help: "Address family", Kind: schema.List, Type: schema.Enum("inet", "inet6"),
 		Children: []*schema.Node{
-			{Name: "address", Help: "Interface address", Kind: schema.List, Type: schema.InterfaceAddress},
-			{Name: "dhcp", Help: "Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only)", Kind: schema.Flag},
-			{Name: "autoconf", Help: "Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only)", Kind: schema.Flag},
+			{Name: "address", Help: "IP address and prefix length", Kind: schema.List, Type: schema.InterfaceAddress},
+			{Name: "dhcp", Help: "DHCP client, for the address and with inet also routes (not wgN, greN, ipipN, dumN)", Kind: schema.Flag},
+			{Name: "autoconf", Help: "Address and default route from router advertisements (inet6 only; not wgN, greN, ipipN, dumN)", Kind: schema.Flag},
 		},
 	}
 	return []*schema.Node{{
@@ -287,25 +287,25 @@ func (Feature) Schema() []*schema.Node {
 			disable,
 			mtu,
 			shaping,
-			{Name: "mac-address", Help: "MAC address instead of the one of the card (ethN, bondN, bridgeN, l2tpN and vxlanN only)", Kind: schema.Leaf, Type: macType},
-			{Name: "speed", Help: "Fixed speed instead of negotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
-			{Name: "duplex", Help: "Duplex mode for a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
-			{Name: "offload", Help: "What the network card does for the processors, if its defaults do not fit (ethN only)", Children: []*schema.Node{
-				{Name: "no-receive-checksum", Help: "Check the checksums of received packets with the processor", Kind: schema.Flag},
-				{Name: "no-transmit-checksum", Help: "Calculate the checksums of sent packets with the processor", Kind: schema.Flag},
-				{Name: "no-receive-merge", Help: "Do not join received packets of a connection (GRO, LRO)", Kind: schema.Flag},
-				{Name: "no-transmit-segmentation", Help: "Do not split large packets on sending (TSO, GSO)", Kind: schema.Flag},
-				{Name: "queues", Help: "Number of queues, which different processors serve (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(1, 1024)},
-				{Name: "ring-size", Help: "Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(16, 65536)},
+			{Name: "mac-address", Help: "MAC address, instead of the default one (ethN, bondN, bridgeN, l2tpN, and vxlanN only)", Kind: schema.Leaf, Type: macType},
+			{Name: "speed", Help: "Fixed speed instead of autonegotiation (ethN only)", Kind: schema.Leaf, Type: schema.Enum(speedNames()...)},
+			{Name: "duplex", Help: "Duplex mode, with a fixed speed", Kind: schema.Leaf, Type: schema.Enum("full", "half")},
+			{Name: "offload", Help: "Hardware offload settings of the network card (ethN only)", Children: []*schema.Node{
+				{Name: "no-receive-checksum", Help: "Disable receive checksum offload", Kind: schema.Flag},
+				{Name: "no-transmit-checksum", Help: "Disable transmit checksum offload", Kind: schema.Flag},
+				{Name: "no-receive-merge", Help: "Disable merging of received packets (GRO, LRO)", Kind: schema.Flag},
+				{Name: "no-transmit-segmentation", Help: "Disable transmit segmentation offload (TSO, GSO)", Kind: schema.Flag},
+				{Name: "queues", Help: "Number of queues, for different processors (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(1, 1024)},
+				{Name: "ring-size", Help: "Packets per queue of the card, a power of two for some cards (default: that of the driver)", Kind: schema.Leaf, Type: schema.Uint(16, 65536)},
 			}},
 			family,
-			{Name: "unit", Help: "Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN, bondN, bridgeN, l2tpN and vxlanN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
+			{Name: "unit", Help: "VLAN interface, named ethN.UNIT (ethN, bondN, bridgeN, l2tpN, and vxlanN only)", Kind: schema.List, Type: schema.Uint(0, 9999), Children: []*schema.Node{
 				description,
 				disable,
-				{Name: "vlan-id", Help: "VLAN ID, for one tag", Kind: schema.Leaf, Type: vlanID},
-				{Name: "vlan-tags", Help: "Two tags (QinQ), or one with another TPID", Children: []*schema.Node{
-					{Name: "outer", Help: "VLAN ID of the first tag; carriers often want TPID 0x88a8 (802.1ad) in front of it", Kind: schema.Leaf, Type: outerType, Required: true},
-					{Name: "inner", Help: "VLAN ID of the second tag", Kind: schema.Leaf, Type: vlanID},
+				{Name: "vlan-id", Help: "VLAN ID for a single tag", Kind: schema.Leaf, Type: vlanID},
+				{Name: "vlan-tags", Help: "Two VLAN tags (QinQ), or one tag with a different TPID", Children: []*schema.Node{
+					{Name: "outer", Help: "VLAN ID of the outer tag, optionally with a TPID: 0x88a8.100 for 802.1ad", Kind: schema.Leaf, Type: outerType, Required: true},
+					{Name: "inner", Help: "VLAN ID of the inner tag", Kind: schema.Leaf, Type: vlanID},
 				}},
 				mtu,
 				shaping,
@@ -315,13 +315,13 @@ func (Feature) Schema() []*schema.Node {
 			bridgeNode(),
 			{Name: "wireguard", Help: "WireGuard tunnel (wgN only)", Children: append([]*schema.Node{
 				{Name: "private-key", Help: "Private key of this router", Kind: schema.Leaf, Type: schema.Key32, Secret: true, Required: true},
-				{Name: "listen-port", Help: "UDP port", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
-				{Name: "peer", Help: "Remote end", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+				{Name: "listen-port", Help: "UDP port to listen on", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+				{Name: "peer", Help: "Remote peer", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
 					{Name: "public-key", Help: "Public key of the peer", Kind: schema.Leaf, Type: schema.Key32, Required: true},
-					{Name: "preshared-key", Help: "Additional symmetric key", Kind: schema.Leaf, Type: schema.Key32, Secret: true},
-					{Name: "endpoint", Help: "Where to reach the peer", Kind: schema.Leaf, Type: schema.Endpoint},
-					{Name: "allowed-ips", Help: "Prefixes routed to and accepted from the peer", Kind: schema.LeafList, Type: schema.Prefix},
-					{Name: "persistent-keepalive", Help: "Seconds between keepalives", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
+					{Name: "preshared-key", Help: "Preshared key, in addition to the key pair", Kind: schema.Leaf, Type: schema.Key32, Secret: true},
+					{Name: "endpoint", Help: "Address and port of the peer", Kind: schema.Leaf, Type: schema.Endpoint},
+					{Name: "allowed-ips", Help: "Prefixes that are sent to and accepted from the peer", Kind: schema.LeafList, Type: schema.Prefix},
+					{Name: "persistent-keepalive", Help: "Seconds between keepalive packets", Kind: schema.Leaf, Type: schema.Uint(1, 65535)},
 				}},
 			}, outerSchema("encrypted packets")...)},
 			carrierSchema(),

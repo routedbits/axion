@@ -18,17 +18,17 @@ import (
 )
 
 var (
-	maintenanceOptions = options{{name: "neighbor", value: "<address|prefix>", help: "Only this BGP neighbor or listen-range, instead of the whole router",
+	maintenanceOptions = options{{name: "neighbor", value: "<address|prefix>", help: "BGP neighbor or listen-range (default: whole router)",
 		dynamic: completeNeighbor},
-		{name: "interface", value: "<interface>", help: "Only this interface with everything that runs over it", dynamic: completeInterfaceName}, instanceOption}
+		{name: "interface", value: "<interface>", help: "Interface, with all sessions and tunnels that use it", dynamic: completeInterfaceName}, instanceOption}
 	startOptions = append(options{
-		{name: "minutes", value: "<number>", help: "End by itself after this time"},
-		{name: "text", value: "<text>", help: "Reason for the log, and for the neighbors when their sessions are closed"},
+		{name: "minutes", value: "<number>", help: "Minutes until maintenance mode ends automatically"},
+		{name: "text", value: "<text>", help: "Reason, for the log and for the neighbors when their sessions are closed"},
 	}, maintenanceOptions...)
 	rebootOptions = options{
-		{name: "drain", help: "Move traffic away first, and return to service when the routes are there again"},
-		{name: "minutes", value: "<number>", help: fmt.Sprintf("With drain: longest time to wait, once for the traffic to go and once for the routes. Default: %d", api.DefaultDrain)},
-		{name: "text", value: "<text>", help: "With drain: reason for the log and the neighbors"},
+		{name: "drain", help: "Move traffic away first, and return to service when the routes are back"},
+		{name: "minutes", value: "<number>", help: fmt.Sprintf("Maximum wait in minutes, for the traffic to move and again for the routes, with drain (default: %d)", api.DefaultDrain)},
+		{name: "text", value: "<text>", help: "Reason for the log and the neighbors, with drain"},
 	}
 )
 

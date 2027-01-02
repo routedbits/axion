@@ -59,17 +59,17 @@ func (*Feature) Schema() []*schema.Node {
 	hook := func(name, help string) *schema.Node {
 		return &schema.Node{Name: name, Help: help, Kind: schema.Leaf, Type: schema.Name, Ref: []string{"firewall", "filter"}}
 	}
-	return []*schema.Node{{Name: "firewall", Help: "Packet filters", Children: []*schema.Node{
-		hook("input", "Filter for packets addressed to this router"),
-		hook("forward", "Filter for packets passing through this router"),
-		hook("output", "Filter for packets sent by this router"),
-		leafList("clamp-mss", "Limit TCP segments to the MTU of the path through these interfaces, for tunnels", interfaces.NameType),
+	return []*schema.Node{{Name: "firewall", Help: "Firewall filters, control plane protection, and source address validation", Children: []*schema.Node{
+		hook("input", "Filter for packets to this router"),
+		hook("forward", "Filter for transit packets"),
+		hook("output", "Filter for packets from this router"),
+		leafList("clamp-mss", "Limit the TCP MSS to the path MTU, for connections through these interfaces in both directions", interfaces.NameType),
 		controlPlaneSchema(),
 		sourceCheckSchema(),
-		{Name: "filter", Help: "Ordered list of terms", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-			{Name: "default-action", Help: "For packets no term decides on (default: discard)", Kind: schema.Leaf, Type: schema.Enum("accept", "discard", "reject")},
+		{Name: "filter", Help: "Firewall filter, an ordered list of terms", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
+			{Name: "default-action", Help: "Action for packets that no term decides (default: discard)", Kind: schema.Leaf, Type: schema.Enum("accept", "discard", "reject")},
 			{Name: "term", Help: "Rule", Kind: schema.List, Type: schema.Name, Children: []*schema.Node{
-				{Name: "from", Help: "Conditions, all of which must match", Children: []*schema.Node{
+				{Name: "from", Help: "Match conditions, all must match", Children: []*schema.Node{
 					{Name: "family", Help: "Address family", Kind: schema.Leaf, Type: schema.Enum("inet", "inet6")},
 					leafList("interface", "Incoming interface", interfaces.NameType),
 					leafList("out-interface", "Outgoing interface", interfaces.NameType),
@@ -80,18 +80,18 @@ func (*Feature) Schema() []*schema.Node {
 					leafList("protocol", "IP protocol", schema.Enum("tcp", "udp", "icmp", "icmpv6", "gre", "ipip", "ipv6", "l2tp", "esp", "ah", "sctp")),
 					leafList("source-port", "TCP or UDP source port", schema.PortRange),
 					leafList("destination-port", "TCP or UDP destination port", schema.PortRange),
-					leafList("dscp", "Mark of its importance, see the manual of QoS", DSCP),
+					leafList("dscp", "DSCP value", DSCP),
 					leafList("state", "Connection state", schema.Enum("new", "established", "related", "invalid")),
-					{Name: "limit", Help: "Match at most this many packets per second", Kind: schema.Leaf, Type: schema.Uint(1, 10000000)},
+					{Name: "limit", Help: "Maximum number of matching packets per second", Kind: schema.Leaf, Type: schema.Uint(1, 10000000)},
 				}},
 				{Name: "then", Help: "Actions", Children: []*schema.Node{
-					flag("next-term", "Decide nothing, only count"),
+					flag("next-term", "Count the packet and continue with the next term"),
 					flag("log", "Log matching packets"),
-					{Name: "dscp", Help: "Mark the packet with its importance, cs0 removes a mark", Kind: schema.Leaf, Type: DSCP},
-					{Name: "maximum-rate", Help: "Drop what exceeds this rate, of all packets of the term together", Kind: schema.Leaf, Type: schema.Bandwidth},
-					flag("accept", "Let the packet pass"),
+					{Name: "dscp", Help: "Set the DSCP value, cs0 removes the marking", Kind: schema.Leaf, Type: DSCP},
+					{Name: "maximum-rate", Help: "Drop packets above this rate, for all packets of the term together", Kind: schema.Leaf, Type: schema.Bandwidth},
+					flag("accept", "Accept the packet"),
 					flag("discard", "Drop the packet silently"),
-					flag("reject", "Drop the packet and tell the sender"),
+					flag("reject", "Drop the packet and send an error to the sender"),
 				}},
 			}},
 		}},

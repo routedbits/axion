@@ -30,7 +30,7 @@ func showDynamicDNS() *command {
 		}
 		return s.paint(green, "up to date")
 	}
-	return entries(command{name: "dynamic-dns", help: "Names in DNS that follow the addresses of this router; one of them with its last error"}, "/v1/system/dynamic-dns", func(n dyndns.Status) string { return n.Name },
+	return entries(command{name: "dynamic-dns", help: "Show dynamic DNS names, or the details of one"}, "/v1/system/dynamic-dns", func(n dyndns.Status) string { return n.Name },
 		func(s *Shell, l []dyndns.Status) {
 			s.sorted([]field{{name: "Name"}, {name: "State"}, {name: "Interface", rank: 2}, {name: "Updated", rank: 4}, {name: "Addresses", rank: 1, shorten: cutWords}}, each(l, func(n dyndns.Status) []string {
 				return []string{n.Name, state(s, n), cmp.Or(n.Interface, none), cmp.Or(utc(n.Updated), none), cmp.Or(addresses(n), none)}
@@ -57,7 +57,7 @@ func updateDynamicDNS(s *Shell, ctx context.Context, args []string) error {
 
 func completeDynamicDNS(s *Shell, ctx context.Context, args []string) (out []config.Candidate) {
 	if len(args) == 1 {
-		return []config.Candidate{{Word: "adopt", Help: "Replace records of this name that somebody else has made"}}
+		return []config.Candidate{{Word: "adopt", Help: "Replace existing records that this router did not create"}}
 	}
 	if len(args) > 1 {
 		return nil

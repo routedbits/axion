@@ -14,15 +14,15 @@ import (
 )
 
 var speedOptions = options{
-	{name: "reverse", help: "The other side sends"},
-	{name: "bidirectional", help: "Both sides send at the same time"},
-	{name: "duration", value: "<seconds>", help: "How long to measure (default: 10)"},
-	{name: "streams", value: "<count>", help: "Connections at the same time (default: 1)"},
-	{name: "udp", help: "Send UDP, and count what is lost; needs a bitrate"},
-	{name: "bitrate", value: "<bits per second>", help: "Largest rate, such as 500m (default: none)"},
-	{name: "port", value: "<port>", help: "Port of the server (default: 5201)"},
-	{name: "source", value: "<address>", help: "Address of this router to use"},
-	{name: "family", value: "<family>", help: "Address family for names", choices: []string{"inet", "inet6"}},
+	{name: "reverse", help: "Receive instead of send"},
+	{name: "bidirectional", help: "Send and receive at the same time"},
+	{name: "duration", value: "<seconds>", help: "Duration in seconds, 1 to 60 (default: 10)"},
+	{name: "streams", value: "<count>", help: "Number of parallel connections, 1 to 8 (default: 1)"},
+	{name: "udp", help: "Use UDP and report lost packets, requires bitrate"},
+	{name: "bitrate", value: "<bits per second>", help: "Maximum rate, such as 500m (default: unlimited)"},
+	{name: "port", value: "<port>", help: "Server port (default: 5201)"},
+	{name: "source", value: "<address>", help: "Source address"},
+	{name: "family", value: "<family>", help: "Address family to use for a host name", choices: []string{"inet", "inet6"}},
 	instanceOption,
 }
 

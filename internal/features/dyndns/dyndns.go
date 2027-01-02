@@ -39,16 +39,16 @@ func (Feature) Name() string { return "dynamic-dns" }
 
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
-	provider := schema.NewLeaf("provider", "Where the domain is managed", schema.Name)
+	provider := schema.NewLeaf("provider", "DNS provider of the domain (see: system dns-provider)", schema.Name)
 	provider.Ref, provider.Required = []string{"system", "dns-provider"}, true
-	from := schema.NewLeaf("interface", "Interface with the addresses, in any routing instance", interfaces.NameType)
+	from := schema.NewLeaf("interface", "Interface whose addresses are published, in any routing instance", interfaces.NameType)
 	from.Required = true
-	return []*schema.Node{schema.NewContainer("system", "Host name, users and management services",
-		schema.NewList("dynamic-dns", "Name in DNS that follows the addresses of an interface", schema.Func("<name>", checkName),
+	return []*schema.Node{schema.NewContainer("system", "System settings: host name, users, and management services",
+		schema.NewList("dynamic-dns", "DNS name that is updated with the addresses of an interface", schema.Func("<name>", checkName),
 			provider, from,
-			schema.NewLeafList("family", "Only these addresses (default: both)", schema.Enum(inet, inet6)),
-			schema.NewFlag("allow-private", "Also publish addresses that only work in a local network, such as 10.0.0.0/8 and fd00::/8"),
-			schema.NewLeaf("ttl", fmt.Sprintf("Seconds for which others remember an address (default: %d)", defaultTTL), schema.Uint(60, 86400))))}
+			schema.NewLeafList("family", "Address families to publish (default: both)", schema.Enum(inet, inet6)),
+			schema.NewFlag("allow-private", "Publish private addresses as well, such as 10.0.0.0/8 and fd00::/8"),
+			schema.NewLeaf("ttl", fmt.Sprintf("TTL of the DNS records in seconds (default: %d)", defaultTTL), schema.Uint(60, 86400))))}
 }
 
 // Validate implements engine.Feature.

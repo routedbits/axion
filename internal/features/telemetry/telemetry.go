@@ -55,11 +55,11 @@ func (Feature) Schema() []*schema.Node {
 	}
 	push := func(more ...*schema.Node) []*schema.Node {
 		return append([]*schema.Node{
-			required(leaf("url", "Address to push to", schema.Func("<url>", checkURL))),
-			leaf("tenant", "Tenant, sent as X-Scope-OrgID", schema.Text),
-			leaf("username", "User for basic authentication", schema.Text),
+			required(leaf("url", "Push URL", schema.Func("<url>", checkURL))),
+			leaf("tenant", "Tenant, sent as the header X-Scope-OrgID", schema.Text),
+			leaf("username", "User name for basic authentication", schema.Text),
 			secret(leaf("password", "Password for basic authentication", schema.Text)),
-			secret(leaf("bearer-token", "Token, instead of user and password", schema.Text)),
+			secret(leaf("bearer-token", "Bearer token, instead of user name and password", schema.Text)),
 			system.AuthorityRef(),
 			system.ClientCertificateRef(),
 			vrf.Selector(),
@@ -68,13 +68,13 @@ func (Feature) Schema() []*schema.Node {
 	}
 	selection := func() []*schema.Node {
 		return []*schema.Node{
-			leaf("level", "Least severe level to send (default: info)", schema.Enum(logs.LevelNames...)),
-			{Name: "source", Help: "Only these sources, such as kernel, bird, firewall, axion", Kind: schema.LeafList, Type: schema.Name},
+			leaf("level", "Minimum severity to send (default: info)", schema.Enum(logs.LevelNames...)),
+			{Name: "source", Help: "Sources to send, such as kernel, bird, firewall, axion (default: all)", Kind: schema.LeafList, Type: schema.Name},
 		}
 	}
-	return []*schema.Node{{Name: "telemetry", Help: "Logs and metrics", Children: []*schema.Node{
-		{Name: "logging", Help: "Log of this router and where to send it", Children: []*schema.Node{
-			leaf("buffer-size", "Memory for the log in KiB (default: 1024)", schema.Uint(64, 64<<10)),
+	return []*schema.Node{{Name: "telemetry", Help: "Logging, metrics, and sFlow", Children: []*schema.Node{
+		{Name: "logging", Help: "Logging, local and to servers", Children: []*schema.Node{
+			leaf("buffer-size", "Size of the local log in KiB (default: 1024)", schema.Uint(64, 64<<10)),
 			{Name: "syslog", Help: "Syslog server (RFC 5424)", Kind: schema.List, Type: schema.Name, Children: append([]*schema.Node{
 				required(leaf("address", "Name or address of the server", schema.Text)),
 				leaf("port", "Port (default: 514, with tls: 6514)", schema.Uint(1, 65535)),
@@ -83,16 +83,16 @@ func (Feature) Schema() []*schema.Node {
 				system.ClientCertificateRef(),
 				vrf.Selector(),
 			}, selection()...)},
-			{Name: "loki", Help: "Grafana Loki", Kind: schema.List, Type: schema.Name, Children: push(selection()...)},
+			{Name: "loki", Help: "Grafana Loki server", Kind: schema.List, Type: schema.Name, Children: push(selection()...)},
 		}},
-		{Name: "metrics", Help: "State as Prometheus metrics", Children: []*schema.Node{
-			{Name: "remote-write", Help: "Send with the Prometheus remote write protocol", Kind: schema.List, Type: schema.Name,
+		{Name: "metrics", Help: "Metrics in the Prometheus format, for remote write and scraping", Children: []*schema.Node{
+			{Name: "remote-write", Help: "Prometheus remote write server", Kind: schema.List, Type: schema.Name,
 				Children: push(leaf("interval", "Seconds between samples (default: 15)", schema.Uint(5, 3600)))},
-			{Name: "scrape", Help: "Let Prometheus collect at /metrics, without login", Children: []*schema.Node{
+			{Name: "scrape", Help: "Metrics endpoint for Prometheus at /metrics, without authentication", Children: []*schema.Node{
 				{Name: "enable", Help: "Accept connections", Kind: schema.Flag},
 				{Name: "listen-address", Help: "Local addresses (default: all)", Kind: schema.LeafList, Type: schema.Address},
 				leaf("port", fmt.Sprintf("TCP port (default: %d)", DefaultPort), schema.Uint(1, 65535)),
-				system.CertificateRef("Encrypt with this certificate"),
+				system.CertificateRef("TLS certificate, enables encryption"),
 			}},
 		}},
 	}}}

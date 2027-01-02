@@ -4,31 +4,708 @@
 
 `<...>` stands for a value, `[ ... ]` for one or more. **!** marks what must be set.
 
-## firewall
+## system
 
-Packet filters. Explained in [Firewall](../firewall.md).
+System settings: host name, users, and management services. Explained in [System management](../management.md), [TLS certificates](../certificates.md), [Configuration backup](../backup.md), [Dynamic DNS](../dynamic-dns.md), [Throughput tests](../speed-test.md), [Memory](../memory.md), [Virtual machines](../virtual-machines.md).
 
 | Statement | Meaning |
 |---|---|
-| `input <name>` | Filter for packets addressed to this router |
-| `forward <name>` | Filter for packets passing through this router |
-| `output <name>` | Filter for packets sent by this router |
-| `clamp-mss [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Limit TCP segments to the MTU of the path through these interfaces, for tunnels |
-| `control-plane` | Protection of the router itself against floods |
-| `control-plane disable` | Turn the protection off |
-| `control-plane arp-query-rate <1..10000000>` | ARP requests per second that this router sends into each network for hosts it has not heard of (default: 100) |
-| `control-plane icmp-rate <1..10000000>` | ICMP packets per second (default: 200) |
-| `control-plane management-rate <1..10000000>` | New API connections per second and source (default: 20) |
+| `host-name <host-name>` | Host name of this router |
+| `domain-name <domain>` | Domain name, also the search domain for names without a dot |
+| `ntp` | Time synchronization with NTP |
+| `ntp server [ <name\|address> ]` | Names or addresses of NTP servers, three or more recommended |
+| `ntp routing-instance <instance>` | Routing instance to connect from (default: default) |
+| `name-server [ <address> ]` | DNS resolvers |
+| `management-instance <instance>` | Routing instance for SSH, API, metrics scraping, DNS, ACME, and downloads (default: default) |
+| `console` | Local console |
+| `console serial` | First serial port (not in containers) |
+| `console serial speed 9600 \| 19200 \| 38400 \| 57600 \| 115200` | Speed in baud, for the boot menu, kernel messages, and login (default: 115200) |
+| `login` | User accounts, login banner, and lockout |
+| `login lockout` | Block addresses with too many failed logins, for SSH and the API |
+| `login lockout attempts <1..1000>` | Number of failed logins until an address is blocked (default: 6) |
+| `login lockout minutes <1..10080>` | Minutes that an address is blocked after the last failed login (default: 10) |
+| `login lockout exempt [ <prefix/length> ]` | Networks that are never blocked |
+| `login banner <text>` | Text before the login, \n for a new line |
+| `login message <text>` | Text after the login instead of the logo, \n for a new line |
+| `login idle-timeout <1..1440>` | Minutes without a key press until logout, also from monitor commands, for SSH and the console (default: never) |
+| `login hide-status` | Do not show the status summary after the login |
+| `login user <name>` | Account |
+| `login user <name> class read-only \| operator \| super-user` **!** | Permissions |
+| `login user <name> authentication` | Credentials |
+| `login user <name> authentication encrypted-password <hash>` | Hashed password |
+| `login user <name> authentication plain-text-password <text>` | New password, stored as a hash |
+| `login user <name> authentication ssh-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys for SSH, in quotes |
+| `memory-protection` | Memory protection: stop BGP and RPKI if memory is insufficient (default: on; not in containers) |
+| `memory-protection disable` | Disable memory protection; the machine can become unresponsive |
+| `memory-protection retry-minutes <1..1440>` | Minutes until BGP starts again, doubled each time up to an hour (default: 5) |
+| `dns-provider <name>` | Access to a DNS provider, for dynamic DNS and ACME |
+| `dns-provider <name> cloudflare` | Domains at Cloudflare |
+| `dns-provider <name> cloudflare api-token <token>` | API token with the permissions Zone Read and DNS Edit, limited to the required zones |
+| `dns-provider <name> dns-update` | DNS server that accepts signed updates (RFC 2136, TSIG) |
+| `dns-provider <name> dns-update server <name\|address>` **!** | Primary DNS server of the domains |
+| `dns-provider <name> dns-update port <1..65535>` | TCP port (default: 53) |
+| `dns-provider <name> dns-update key-name <name>` **!** | Key name, the same as on the server |
+| `dns-provider <name> dns-update algorithm hmac-sha256 \| hmac-sha384 \| hmac-sha512` | Algorithm of the key (default: hmac-sha256) |
+| `dns-provider <name> dns-update secret <base64>` **!** | Key secret, in base64 |
+| `certificate <name>` | TLS certificate for the API and other services |
+| `certificate <name> acme` | Certificate from an ACME server, such as Let's Encrypt; you accept its terms of service |
+| `certificate <name> acme domain [ <domain> ]` | Domain names of this router; port 80 must be reachable unless dns is used |
+| `certificate <name> acme dns` | DNS challenge instead of HTTP, without an open port |
+| `certificate <name> acme dns provider <name>` | DNS provider of the domains or the alias (see: system dns-provider) |
+| `certificate <name> acme dns alias <name>` | Target of the CNAME records _acme-challenge of all domains |
+| `certificate <name> acme email <address>` | Contact address for the CA |
+| `certificate <name> acme directory <url>` | Directory URL of the ACME server (default: Let's Encrypt) |
+| `certificate <name> chain <pem>` | Certificate with its intermediate certificates, PEM (see: load certificate) |
+| `certificate <name> private-key <pem>` | Private key of the certificate, PEM without passphrase (see: load certificate) |
+| `certificate-authority <name>` | Private CA that is trusted for connections to servers, in addition to public CAs |
+| `certificate-authority <name> chain <pem>` **!** | One or more CA certificates, PEM (see: load certificate-authority) |
+| `certificate-authority <name> only-where-named` | Trust the CA only where certificate-authority names it |
+| `services` | Management services |
+| `services ssh` | SSH server, for users with an ssh-key |
+| `services ssh enable` | Accept connections |
+| `services ssh listen-address [ <address> ]` | Local addresses (default: all) |
+| `services ssh port <1..65535>` | TCP port (default: 22) |
+| `services ssh allow-passwords` | Allow password authentication |
+| `services ssh allow-classical-key-exchange` | Allow key exchange without post-quantum algorithms (OpenSSH before 9.9) |
+| `services api` | HTTPS API server |
+| `services api enable` | Accept remote connections |
+| `services api listen-address [ <address> ]` | Local addresses (default: all) |
+| `services api port <1..65535>` | TCP port (default: 8443) |
+| `services api certificate <name>` | TLS certificate (default: self-signed) |
+| `services api token <name>` | API token for automation (see: request api-token) |
+| `services api token <name> class read-only \| operator \| super-user` **!** | Permissions |
+| `services api token <name> hash <sha256>` **!** | SHA-256 hash of the token |
+| `services speed-test` | Throughput test server (iperf3) |
+| `services speed-test allow [ <prefix/length> ]` | Networks that are allowed to use the server, all others are blocked |
+| `services speed-test port <1024..32767>` | TCP and UDP port (default: 5201) |
+| `services speed-test max-duration <1..3600>` | Seconds that a test may take (default: 60) |
+| `services speed-test bitrate-limit <bits per second, such as 500m or 1g>` | Maximum rate of a test (default: no limit) |
+| `services speed-test routing-instance <instance>` | Routing instance of the server (default: default) |
+| `backup <name>` | Git repository for backups of the configuration, in a directory named after the host-name |
+| `backup <name> url <url>` **!** | Repository URL, https:// or git@host:path |
+| `backup <name> branch <branch>` | Branch, can be shared with other routers (default: main) |
+| `backup <name> username <text>` | User name for https (default: git) |
+| `backup <name> password <text>` | Password or access token for https |
+| `backup <name> private-key <openssh>` | SSH private key for the login, instead of the generated one (see: load backup-key) |
+| `backup <name> host-key [ <"ssh-ed25519 AAAA..."> ]` | Public SSH host keys of the server, in quotes |
+| `backup <name> include-secrets` | Include passwords and keys, readable by anyone with access to the repository |
+| `backup <name> include-zones` | Include the contents of DNS zones, readable by anyone with access to the repository |
+| `backup <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
+| `guest-agent` | QEMU guest agent, active by default; cannot run commands, read files, or set passwords |
+| `guest-agent disable` | Disable the guest agent |
+| `guest-agent no-addresses` | Do not report interfaces and addresses |
+| `guest-agent no-shutdown` | Refuse shutdown and restart by the agent; the virtual power button still works |
+| `guest-agent no-freeze` | Refuse to suspend disk writes for backups and snapshots |
+| `dynamic-dns <name>` | DNS name that is updated with the addresses of an interface |
+| `dynamic-dns <name> provider <name>` **!** | DNS provider of the domain (see: system dns-provider) |
+| `dynamic-dns <name> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` **!** | Interface whose addresses are published, in any routing instance |
+| `dynamic-dns <name> family [ inet \| inet6 ]` | Address families to publish (default: both) |
+| `dynamic-dns <name> allow-private` | Publish private addresses as well, such as 10.0.0.0/8 and fd00::/8 |
+| `dynamic-dns <name> ttl <60..86400>` | TTL of the DNS records in seconds (default: 60) |
+
+## interfaces
+
+Network interfaces. Explained in [Interfaces](../interfaces.md), [IP addressing](../addresses.md), [Link aggregation and bridging](../bridges.md), [Tunnels](../tunnels.md).
+
+| Statement | Meaning |
+|---|---|
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN>` | Network interfaces |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> description <text>` | Free text |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> disable` | Disable the interface |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> mtu <576..9216>` | MTU in bytes, without VLAN tags |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> shaping-rate <bits per second, such as 500m or 1g>` | Maximum transmit rate, shared fairly between connections (not dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address, instead of the default one (ethN, bondN, bridgeN, l2tpN, and vxlanN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of autonegotiation (ethN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> duplex full \| half` | Duplex mode, with a fixed speed |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload` | Hardware offload settings of the network card (ethN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-receive-checksum` | Disable receive checksum offload |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-transmit-checksum` | Disable transmit checksum offload |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-receive-merge` | Disable merging of received packets (GRO, LRO) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-transmit-segmentation` | Disable transmit segmentation offload (TSO, GSO) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload queues <1..1024>` | Number of queues, for different processors (default: that of the driver) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload ring-size <16..65536>` | Packets per queue of the card, a power of two for some cards (default: that of the driver) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6` | Address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 address <address/length>` | IP address and prefix length |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 dhcp` | DHCP client, for the address and with inet also routes (not wgN, greN, ipipN, dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 autoconf` | Address and default route from router advertisements (inet6 only; not wgN, greN, ipipN, dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999>` | VLAN interface, named ethN.UNIT (ethN, bondN, bridgeN, l2tpN, and vxlanN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> description <text>` | Free text |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> disable` | Disable the interface |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-id <1..4094>` | VLAN ID for a single tag |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags` | Two VLAN tags (QinQ), or one tag with a different TPID |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags outer <[0x88a8.]1..4094>` **!** | VLAN ID of the outer tag, optionally with a TPID: 0x88a8.100 for 802.1ad |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags inner <1..4094>` | VLAN ID of the inner tag |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> mtu <576..9216>` | MTU in bytes, without VLAN tags |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> shaping-rate <bits per second, such as 500m or 1g>` | Maximum transmit rate, shared fairly between connections (not dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6` | Address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 address <address/length>` | IP address and prefix length |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 dhcp` | DHCP client, for the address and with inet also routes (not wgN, greN, ipipN, dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 autoconf` | Address and default route from router advertisements (inet6 only; not wgN, greN, ipipN, dumN) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle` | Link aggregation (bondN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle member [ <ethN> ]` | Member interface, without addresses or units of its own |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle no-lacp` | Static aggregation without LACP, uses all members with a link |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-rate fast \| slow` | Requested LACP interval: fast is 1 second, slow is 30 seconds (default: slow) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-passive` | Passive mode, send LACP only if the remote end does |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle minimum-members <1..16>` | Minimum number of active members, or the interface is down, with LACP only (default: 1) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge` | Bridge of several interfaces on layer 2 (bridgeN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]>` | Member interface, without addresses or units of its own |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]> mac-limit <1..65536>` | Maximum number of MAC addresses of this member; packets from others are dropped (default: no limit) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge mac-limit <1..1048576>` | Maximum number of MAC addresses; packets to others are flooded (default: 8192) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge flood-rate <1..10000000>` | Broadcast and multicast packets per second from each member (default: 1000) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge between-tunnels` | Forward packets between l2tpN and vxlanN members, for the hub of a star topology |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard` | WireGuard tunnel (wgN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard private-key <base64-key>` **!** | Private key of this router |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard listen-port <1..65535>` | UDP port to listen on |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name>` | Remote peer |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> public-key <base64-key>` **!** | Public key of the peer |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> preshared-key <base64-key>` | Preshared key, in addition to the key pair |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> endpoint <address:port>` | Address and port of the peer |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes that are sent to and accepted from the peer |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalive packets |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel` | Tunnel endpoints (greN and ipipN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel remote-address <address>` **!** | Address of the remote end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel key <1..4294967295>` | GRE key, required for several tunnels between the same addresses (greN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel routing-instance <instance>` | Routing instance of the outer packets (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel local-address [ <address> ]` | Source address of the outer packets, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp` | L2TPv3 Ethernet tunnel (l2tpN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp encapsulation ip \| udp` **!** | Encapsulation: ip (protocol 115) or udp |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-address <address>` **!** | Address of the remote end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-port <1..65535>` | Local UDP port (default: 1701) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-port <1..65535>` | Remote UDP port (default: 1701) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp tunnel-id <1..4294967295>` **!** | Local tunnel ID; interfaces with the same ID share the tunnel |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-tunnel-id <1..4294967295>` **!** | Tunnel ID of the remote end |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp session-id <1..4294967295>` **!** | Local session ID, in received packets |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-session-id <1..4294967295>` **!** | Session ID of the remote end, in sent packets |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp cookie <8 or 16 hex digits>` | Local cookie, required in received packets |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-cookie <8 or 16 hex digits>` | Cookie of the remote end, in sent packets |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp l2-specific-sublayer` | Add the 4-byte L2-specific sublayer, if the remote end requires it |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp routing-instance <instance>` | Routing instance of the outer packets (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-address [ <address> ]` | Source address of the outer packets, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan` | VXLAN Ethernet tunnel (vxlanN only) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan vni <1..16777215>` **!** | VXLAN network identifier, the same on all routers |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan remote-address [ <address> ]` **!** | Addresses of the remote ends |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan port <1..65535>` | UDP port, the same on all routers (default: 4789) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan routing-instance <instance>` | Routing instance of the outer packets (default: default) |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan local-address [ <address> ]` | Source address of the outer packets, one per address family |
+| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+
+## routing-options
+
+Router ID, AS number, static routes, forwarding table, RPKI, and BMP. Explained in [Static routes](../static.md), [BGP](../bgp.md), [Routing policy](../policy.md), [RPKI origin validation](../rpki.md), [BMP](../bmp.md).
+
+| Statement | Meaning |
+|---|---|
+| `router-id <ipv4-address>` | Router ID, usually an IPv4 address of this router |
+| `autonomous-system <1..4294967294>` | Local AS number |
+| `forwarding-table` | Routes in the kernel |
+| `forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install in the kernel; routes that no term decides are installed |
+| `forwarding-table source-address [ <address> ]` | Source address of connections from this router, one per address family |
+| `forwarding-table multipath <2..64>` | Maximum number of equal-cost paths that share traffic |
+| `forwarding-table check-interval <60..86400>` | Seconds between consistency checks of the kernel routes (default: 900); a change reinstalls all routes |
+| `static <prefix/length>` | Static route |
+| `static <prefix/length> next-hop [ <address> ]` | Gateway; traffic is shared between several |
+| `static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
+| `static <prefix/length> discard` | Drop packets silently |
+| `static <prefix/length> reject` | Drop packets and send an error to the sender |
+| `static <prefix/length> check` | Gateway check with pings; a route that fails is avoided |
+| `static <prefix/length> check enable` | Enable the check of each next hop |
+| `static <prefix/length> check address <address>` | Host behind the gateway to ping instead of the gateway |
+| `static <prefix/length> check interval <1..60>` | Seconds between pings (default: 1) |
+| `static <prefix/length> check failures <1..100>` | Consecutive lost pings until the route is avoided (default: 3) |
+| `static <prefix/length> check successes <1..100>` | Consecutive replies until the route is used again (default: 10) |
+| `static <prefix/length> backup <1..4>` | Backup route, active while there is no other route to the prefix; lowest number first |
+| `static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; traffic is shared between several |
+| `static <prefix/length> backup <1..4> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
+| `static <prefix/length> backup <1..4> discard` | Drop packets silently |
+| `static <prefix/length> backup <1..4> reject` | Drop packets and send an error to the sender |
+| `static <prefix/length> backup <1..4> check` | Gateway check with pings; a route that fails is avoided |
+| `static <prefix/length> backup <1..4> check enable` | Enable the check of each next hop |
+| `static <prefix/length> backup <1..4> check address <address>` | Host behind the gateway to ping instead of the gateway |
+| `static <prefix/length> backup <1..4> check interval <1..60>` | Seconds between pings (default: 1) |
+| `static <prefix/length> backup <1..4> check failures <1..100>` | Consecutive lost pings until the route is avoided (default: 3) |
+| `static <prefix/length> backup <1..4> check successes <1..100>` | Consecutive replies until the route is used again (default: 10) |
+| `rpki` | RPKI origin validation |
+| `rpki server <name>` | RPKI server, with the RTR protocol |
+| `rpki server <name> address <name\|address>` **!** | Name or address of the server |
+| `rpki server <name> port <1..65535>` | TCP port (default: 323) |
+| `rpki server <name> version <0..1>` | Highest RTR protocol version, 0 for old servers that refuse 1 (default: 1) |
+| `rpki server <name> refresh-time <1..86400>` | Seconds between updates, overrides the server (default: 3600) |
+| `rpki server <name> retry-time <1..7200>` | Seconds to wait after a failure, overrides the server (default: 600) |
+| `rpki server <name> expire-time <600..172800>` | Seconds until data of an unreachable server expires, overrides the server (default: 7200) |
+| `rpki server <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
+| `rpki server <name> disable` | Disable the server and discard its data |
+| `bmp` | BGP Monitoring Protocol (RFC 7854) |
+| `bmp station <name>` | BMP collector |
+| `bmp station <name> address <name\|address>` **!** | Name or address of the collector |
+| `bmp station <name> port <1..65535>` | TCP port (default: 11019) |
+| `bmp station <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
+| `bmp station <name> local-address <address>` | Source address |
+| `bmp station <name> monitor [ pre-policy \| post-policy ]` | Routes to report, before or after the import policy (default: post-policy); pre-policy uses more memory |
+| `bmp station <name> buffer-limit <1..4096>` | MiB to buffer for a slow collector before the connection is closed (default: 1024) |
+
+## protocols
+
+Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addressing](../addresses.md), [DHCP relay](../dhcp-relay.md), [Interfaces](../interfaces.md).
+
+| Statement | Meaning |
+|---|---|
+| `bgp` | Border Gateway Protocol |
+| `bgp maintenance` | Policies for maintenance mode, applied after import and export |
+| `bgp maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `bgp maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `bgp group <name>` | Group of neighbors with common settings |
+| `bgp group <name> type external \| internal` **!** | Session type |
+| `bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `bgp group <name> local-address <address>` | Source address of the session |
+| `bgp group <name> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor that is not directly connected |
+| `bgp group <name> hold-time <3..65535>` | Hold time in seconds |
+| `bgp group <name> authentication-key <key>` | TCP MD5 key |
+| `bgp group <name> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `bgp group <name> keepalive-time <1..21845>` | Keepalive interval in seconds (default: a third of the hold time) |
+| `bgp group <name> connect-retry-time <1..65535>` | Seconds between connection attempts |
+| `bgp group <name> passive` | Do not initiate the connection |
+| `bgp group <name> local-as <1..4294967294>` | Local AS number for this neighbor, instead of the global one |
+| `bgp group <name> role provider \| customer \| peer \| rs-server \| rs-client` | BGP role of this router, prevents route leaks (RFC 9234) |
+| `bgp group <name> role-strict` | Require a matching role from the neighbor |
+| `bgp group <name> ttl-security` | TTL security (GTSM), must also be configured on the neighbor |
+| `bgp group <name> bfd` | Enable BFD for fast failure detection |
+| `bgp group <name> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
+| `bgp group <name> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
+| `bgp group <name> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `bgp group <name> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
+| `bgp group <name> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
+| `bgp group <name> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
+| `bgp group <name> enforce-first-as` | Reject routes whose first AS is not that of the neighbor |
+| `bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
+| `bgp group <name> route-server-client` | Advertise routes without prepending the local AS, as a route server |
+| `bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
+| `bgp group <name> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
+| `bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
+| `bgp group <name> maintenance` | Policies for maintenance mode, applied after import and export |
+| `bgp group <name> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `bgp group <name> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `bgp group <name> next-hop-self` | Advertise this router as next hop |
+| `bgp group <name> next-hop-unchanged` | Do not change the next hop, for external neighbors |
+| `bgp group <name> cluster-id <ipv4-address>` | Cluster ID of this route reflector (default: the router-id) |
+| `bgp group <name> route-reflector-client` | Neighbor is a route reflector client |
+| `bgp group <name> family inet \| inet6` | Address family (default: that of the neighbor address) |
+| `bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
+| `bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
+| `bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
+| `bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
+| `bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
+| `bgp group <name> neighbor <address[%interface]> disable` | Disable the session |
+| `bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of a link-local neighbor, same as \<address>%\<interface> |
+| `bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
+| `bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor that is not directly connected |
+| `bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Hold time in seconds |
+| `bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
+| `bgp group <name> neighbor <address[%interface]> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `bgp group <name> neighbor <address[%interface]> keepalive-time <1..21845>` | Keepalive interval in seconds (default: a third of the hold time) |
+| `bgp group <name> neighbor <address[%interface]> connect-retry-time <1..65535>` | Seconds between connection attempts |
+| `bgp group <name> neighbor <address[%interface]> passive` | Do not initiate the connection |
+| `bgp group <name> neighbor <address[%interface]> local-as <1..4294967294>` | Local AS number for this neighbor, instead of the global one |
+| `bgp group <name> neighbor <address[%interface]> role provider \| customer \| peer \| rs-server \| rs-client` | BGP role of this router, prevents route leaks (RFC 9234) |
+| `bgp group <name> neighbor <address[%interface]> role-strict` | Require a matching role from the neighbor |
+| `bgp group <name> neighbor <address[%interface]> ttl-security` | TTL security (GTSM), must also be configured on the neighbor |
+| `bgp group <name> neighbor <address[%interface]> bfd` | Enable BFD for fast failure detection |
+| `bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
+| `bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
+| `bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
+| `bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
+| `bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
+| `bgp group <name> neighbor <address[%interface]> enforce-first-as` | Reject routes whose first AS is not that of the neighbor |
+| `bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
+| `bgp group <name> neighbor <address[%interface]> route-server-client` | Advertise routes without prepending the local AS, as a route server |
+| `bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
+| `bgp group <name> neighbor <address[%interface]> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
+| `bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
+| `bgp group <name> neighbor <address[%interface]> maintenance` | Policies for maintenance mode, applied after import and export |
+| `bgp group <name> neighbor <address[%interface]> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `bgp group <name> neighbor <address[%interface]> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
+| `bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Do not change the next hop, for external neighbors |
+| `bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster ID of this route reflector (default: the router-id) |
+| `bgp group <name> neighbor <address[%interface]> route-reflector-client` | Neighbor is a route reflector client |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family (default: that of the neighbor address) |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
+| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `bgp group <name> listen-range <prefix/length>` | Prefix of dynamic neighbors |
+| `bgp group <name> listen-range <prefix/length> description <text>` | Free text |
+| `bgp group <name> listen-range <prefix/length> disable` | Disable the range |
+| `bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
+| `bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor that is not directly connected |
+| `bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Hold time in seconds |
+| `bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |
+| `bgp group <name> listen-range <prefix/length> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `bgp group <name> listen-range <prefix/length> keepalive-time <1..21845>` | Keepalive interval in seconds (default: a third of the hold time) |
+| `bgp group <name> listen-range <prefix/length> connect-retry-time <1..65535>` | Seconds between connection attempts |
+| `bgp group <name> listen-range <prefix/length> passive` | Do not initiate the connection |
+| `bgp group <name> listen-range <prefix/length> local-as <1..4294967294>` | Local AS number for this neighbor, instead of the global one |
+| `bgp group <name> listen-range <prefix/length> role provider \| customer \| peer \| rs-server \| rs-client` | BGP role of this router, prevents route leaks (RFC 9234) |
+| `bgp group <name> listen-range <prefix/length> role-strict` | Require a matching role from the neighbor |
+| `bgp group <name> listen-range <prefix/length> ttl-security` | TTL security (GTSM), must also be configured on the neighbor |
+| `bgp group <name> listen-range <prefix/length> bfd` | Enable BFD for fast failure detection |
+| `bgp group <name> listen-range <prefix/length> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
+| `bgp group <name> listen-range <prefix/length> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
+| `bgp group <name> listen-range <prefix/length> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `bgp group <name> listen-range <prefix/length> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
+| `bgp group <name> listen-range <prefix/length> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
+| `bgp group <name> listen-range <prefix/length> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
+| `bgp group <name> listen-range <prefix/length> enforce-first-as` | Reject routes whose first AS is not that of the neighbor |
+| `bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
+| `bgp group <name> listen-range <prefix/length> route-server-client` | Advertise routes without prepending the local AS, as a route server |
+| `bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
+| `bgp group <name> listen-range <prefix/length> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
+| `bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
+| `bgp group <name> listen-range <prefix/length> maintenance` | Policies for maintenance mode, applied after import and export |
+| `bgp group <name> listen-range <prefix/length> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `bgp group <name> listen-range <prefix/length> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |
+| `bgp group <name> listen-range <prefix/length> next-hop-unchanged` | Do not change the next hop, for external neighbors |
+| `bgp group <name> listen-range <prefix/length> cluster-id <ipv4-address>` | Cluster ID of this route reflector (default: the router-id) |
+| `bgp group <name> listen-range <prefix/length> route-reflector-client` | Neighbor is a route reflector client |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family (default: that of the neighbor address) |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
+| `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `router-advertisement` | IPv6 router advertisements to hosts, in the routing instance of the interface |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface: ethN, bondN, bridgeN, l2tpN, vxlanN, or a unit |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length>` | Prefix to advertise, must be configured on the interface (default: all) |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> no-autonomous` | Hosts do not use the prefix for SLAAC |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> no-on-link` | Hosts send traffic for the prefix through this router |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Valid lifetime of addresses in seconds (default: 86400) |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Preferred lifetime of addresses in seconds (default: 14400, at most the valid-lifetime) |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> name-server [ <address> ]` | IPv6 address of a DNS resolver |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> search-domain [ <domain> ]` | DNS search domain for hosts |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> managed` | Managed flag: hosts obtain addresses with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> other-config` | Other-config flag: hosts obtain other settings with DHCPv6 |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> mtu <1280..9216>` | MTU for hosts on this network |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> default-lifetime <0..9000>` | Lifetime as default router in seconds, 0: no default router (default: three times the interval) |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> preference low \| medium \| high` | Preference of this router, if there are several (default: medium) |
+| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> interval <4..1800>` | Maximum interval between advertisements in seconds (default: 600) |
+| `dhcp-relay` | DHCP relay for servers in other networks |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of the hosts: ethN, bondN, bridgeN, l2tpN, vxlanN, or a unit |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> server [ <address> ]` | Address of a DHCP server, IPv6 for DHCPv6; requests are sent to all servers |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> routing-instance <instance>` | Routing instance of the servers (default: that of the interface) |
+| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> local-address [ <address> ]` | Relay address, one per address family (default: that of the interface) |
+| `lldp` | Link Layer Discovery Protocol; works per physical link, without VLANs or routing instances |
+| `lldp interface <all\|ethN>` | Physical interface, or all |
+| `lldp interface <all\|ethN> disable` | Disable LLDP on this interface, as an exception to all |
+| `lldp interface <all\|ethN> receive-only` | Receive only, do not send |
+| `lldp send [ host-name \| port-description \| software-version \| none ]` | Information to send in addition to the port name and MAC address (default: host-name) |
+| `lldp management-address [ <address> ]` | Management address to send, IPv4 or IPv6 (default: none) |
+| `vrrp` | VRRP version 3, in the routing instance of the interface |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of the hosts: ethN, bondN, bridgeN, l2tpN, vxlanN, or a unit |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255>` | VRRP group number, the same on all routers of the group |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> virtual-address [ <address> ]` | Virtual address; IPv6 requires a link-local address, such as fe80::1 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> priority <1..254>` | Priority, the highest becomes active (default: 100) |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> advertise-interval <100..40000>` | Advertisement interval in milliseconds, in steps of 10 (default: 1000) |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> no-preempt` | Do not take over from a working router with a lower priority |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> preempt-delay <1..3600>` | Seconds to wait before taking over from a working router (default: 0) |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track` | Lower the priority while an interface or route is down |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface that must have a link |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> priority-cost <1..253>` | Amount by which the priority is lowered (default: down to 1) |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track route <prefix/length>` | Prefix that must have a route, exact match, such as 0.0.0.0/0 |
+| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track route <prefix/length> priority-cost <1..253>` | Amount by which the priority is lowered (default: down to 1) |
+
+## policy-options
+
+Routing policy. Explained in [Routing policy](../policy.md).
+
+| Statement | Meaning |
+|---|---|
+| `prefix-list <name>` | Prefix list |
+| `prefix-list <name> prefix [ <prefix/length> ]` | Prefixes of the list |
+| `community <name>` | Community set |
+| `community <name> members [ <[type:]as:value[:value]> ]` | Standard (as:value), large (as:value:value), or extended (rt:as:value, ro:as:value); * at the end matches any value |
+| `as-path <name>` | AS path set |
+| `as-path <name> path [ <pattern> ]` | Pattern, such as "64500 * 64510" |
+| `variable <variable>` | Variable for all policies, used as $name |
+| `variable <variable> value <value>` **!** | Value |
+| `policy-statement <name>` | Routing policy, an ordered list of terms |
+| `policy-statement <name> description <text>` | Free text |
+| `policy-statement <name> parameter <variable>` | Parameter, set where the policy is used |
+| `policy-statement <name> parameter <variable> description <text>` | Free text |
+| `policy-statement <name> parameter <variable> default <value>` | Default value |
+| `policy-statement <name> term <name>` | Rule |
+| `policy-statement <name> term <name> from` | Match conditions, all must match |
+| `policy-statement <name> term <name> from protocol [ bgp \| static \| direct ]` | Protocol of the route |
+| `policy-statement <name> term <name> from family inet \| inet6` | Address family |
+| `policy-statement <name> term <name> from prefix-list [ <name> ]` | Prefix list, exact match |
+| `policy-statement <name> term <name> from route-filter <prefix/length>` | Prefix, exact or with more specific prefixes |
+| `policy-statement <name> term <name> from route-filter <prefix/length> match exact \| orlonger \| longer` | Match type: orlonger includes the prefix, longer does not (default: exact) |
+| `policy-statement <name> term <name> from route-filter <prefix/length> upto <0..128>` | Maximum prefix length, includes the prefix itself |
+| `policy-statement <name> term <name> from community [ <name> ]` | Community set, any member matches |
+| `policy-statement <name> term <name> from as-path [ <name> ]` | AS path set, any pattern matches |
+| `policy-statement <name> term <name> from neighbor-as [ <1..4294967294> ]` | First AS in the path |
+| `policy-statement <name> term <name> from origin-as [ <1..4294967294> ]` | Last AS in the path |
+| `policy-statement <name> term <name> from rpki [ valid \| invalid \| unknown ]` | RPKI origin validation state |
+| `policy-statement <name> term <name> from as-path-length <number[-number]>` | Length of the AS path, a number or a range |
+| `policy-statement <name> term <name> from next-hop [ <prefix/length> ]` | BGP next hop |
+| `policy-statement <name> term <name> from local-preference <number[-number]>` | Local preference |
+| `policy-statement <name> term <name> from metric <number[-number]>` | MED |
+| `policy-statement <name> term <name> except` | Exceptions, none may match |
+| `policy-statement <name> term <name> except protocol [ bgp \| static \| direct ]` | Protocol of the route |
+| `policy-statement <name> term <name> except family inet \| inet6` | Address family |
+| `policy-statement <name> term <name> except prefix-list [ <name> ]` | Prefix list, exact match |
+| `policy-statement <name> term <name> except route-filter <prefix/length>` | Prefix, exact or with more specific prefixes |
+| `policy-statement <name> term <name> except route-filter <prefix/length> match exact \| orlonger \| longer` | Match type: orlonger includes the prefix, longer does not (default: exact) |
+| `policy-statement <name> term <name> except route-filter <prefix/length> upto <0..128>` | Maximum prefix length, includes the prefix itself |
+| `policy-statement <name> term <name> except community [ <name> ]` | Community set, any member matches |
+| `policy-statement <name> term <name> except as-path [ <name> ]` | AS path set, any pattern matches |
+| `policy-statement <name> term <name> except neighbor-as [ <1..4294967294> ]` | First AS in the path |
+| `policy-statement <name> term <name> except origin-as [ <1..4294967294> ]` | Last AS in the path |
+| `policy-statement <name> term <name> except rpki [ valid \| invalid \| unknown ]` | RPKI origin validation state |
+| `policy-statement <name> term <name> except as-path-length <number[-number]>` | Length of the AS path, a number or a range |
+| `policy-statement <name> term <name> except next-hop [ <prefix/length> ]` | BGP next hop |
+| `policy-statement <name> term <name> except local-preference <number[-number]>` | Local preference |
+| `policy-statement <name> term <name> except metric <number[-number]>` | MED |
+| `policy-statement <name> term <name> then` | Actions; without accept or reject, the next term is evaluated |
+| `policy-statement <name> term <name> then local-preference <[+\|-]number>` | Set the local preference, or adjust it by +n or -n |
+| `policy-statement <name> term <name> then metric <[+\|-]number>` | Set the MED, or adjust it by +n or -n |
+| `policy-statement <name> term <name> then next-hop <address> \| discard` | Set the BGP next hop, or discard the packets of the route (import policies only) |
+| `policy-statement <name> term <name> then as-path-prepend <1..20>` | Number of times to prepend the local AS |
+| `policy-statement <name> term <name> then community` | Modify communities |
+| `policy-statement <name> term <name> then community set [ <name> ]` | Replace all standard and large communities; extended communities are kept |
+| `policy-statement <name> term <name> then community add [ <name> ]` | Add communities |
+| `policy-statement <name> term <name> then community delete [ <name> ]` | Delete communities |
+| `policy-statement <name> term <name> then apply [ <policy[(variable=value,...)]> ]` | Evaluate other policies, which can accept or reject |
+| `policy-statement <name> term <name> then accept` | Accept the route |
+| `policy-statement <name> term <name> then reject` | Reject the route |
+
+## routing-instances
+
+Routing instances (VRF). Explained in [Routing instances](../vrf.md).
+
+| Statement | Meaning |
+|---|---|
+| `routing-instances <instance>` | Routing instances (VRF) |
+| `routing-instances <instance> description <text>` | Free text |
+| `routing-instances <instance> interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Interfaces that belong to this instance |
+| `routing-instances <instance> route-distinguisher <as:number\|address:number>` | Route distinguisher, identifies the instance in BMP reports, such as 64496:1 |
+| `routing-instances <instance> routing-options` | Router ID, AS number, static routes, and forwarding table |
+| `routing-instances <instance> routing-options router-id <ipv4-address>` | Router ID, usually an IPv4 address of this router |
+| `routing-instances <instance> routing-options autonomous-system <1..4294967294>` | Local AS number |
+| `routing-instances <instance> routing-options forwarding-table` | Routes in the kernel |
+| `routing-instances <instance> routing-options forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install in the kernel; routes that no term decides are installed |
+| `routing-instances <instance> routing-options forwarding-table source-address [ <address> ]` | Source address of connections from this router, one per address family |
+| `routing-instances <instance> routing-options forwarding-table multipath <2..64>` | Maximum number of equal-cost paths that share traffic |
+| `routing-instances <instance> routing-options forwarding-table check-interval <60..86400>` | Seconds between consistency checks of the kernel routes (default: 900); a change reinstalls all routes |
+| `routing-instances <instance> routing-options static <prefix/length>` | Static route |
+| `routing-instances <instance> routing-options static <prefix/length> next-hop [ <address> ]` | Gateway; traffic is shared between several |
+| `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
+| `routing-instances <instance> routing-options static <prefix/length> discard` | Drop packets silently |
+| `routing-instances <instance> routing-options static <prefix/length> reject` | Drop packets and send an error to the sender |
+| `routing-instances <instance> routing-options static <prefix/length> check` | Gateway check with pings; a route that fails is avoided |
+| `routing-instances <instance> routing-options static <prefix/length> check enable` | Enable the check of each next hop |
+| `routing-instances <instance> routing-options static <prefix/length> check address <address>` | Host behind the gateway to ping instead of the gateway |
+| `routing-instances <instance> routing-options static <prefix/length> check interval <1..60>` | Seconds between pings (default: 1) |
+| `routing-instances <instance> routing-options static <prefix/length> check failures <1..100>` | Consecutive lost pings until the route is avoided (default: 3) |
+| `routing-instances <instance> routing-options static <prefix/length> check successes <1..100>` | Consecutive replies until the route is used again (default: 10) |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4>` | Backup route, active while there is no other route to the prefix; lowest number first |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; traffic is shared between several |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> discard` | Drop packets silently |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> reject` | Drop packets and send an error to the sender |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check` | Gateway check with pings; a route that fails is avoided |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check enable` | Enable the check of each next hop |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check address <address>` | Host behind the gateway to ping instead of the gateway |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check interval <1..60>` | Seconds between pings (default: 1) |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check failures <1..100>` | Consecutive lost pings until the route is avoided (default: 3) |
+| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check successes <1..100>` | Consecutive replies until the route is used again (default: 10) |
+| `routing-instances <instance> protocols` | Routing protocols |
+| `routing-instances <instance> protocols bgp` | Border Gateway Protocol |
+| `routing-instances <instance> protocols bgp maintenance` | Policies for maintenance mode, applied after import and export |
+| `routing-instances <instance> protocols bgp maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `routing-instances <instance> protocols bgp maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `routing-instances <instance> protocols bgp group <name>` | Group of neighbors with common settings |
+| `routing-instances <instance> protocols bgp group <name> type external \| internal` **!** | Session type |
+| `routing-instances <instance> protocols bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `routing-instances <instance> protocols bgp group <name> local-address <address>` | Source address of the session |
+| `routing-instances <instance> protocols bgp group <name> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor that is not directly connected |
+| `routing-instances <instance> protocols bgp group <name> hold-time <3..65535>` | Hold time in seconds |
+| `routing-instances <instance> protocols bgp group <name> authentication-key <key>` | TCP MD5 key |
+| `routing-instances <instance> protocols bgp group <name> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `routing-instances <instance> protocols bgp group <name> keepalive-time <1..21845>` | Keepalive interval in seconds (default: a third of the hold time) |
+| `routing-instances <instance> protocols bgp group <name> connect-retry-time <1..65535>` | Seconds between connection attempts |
+| `routing-instances <instance> protocols bgp group <name> passive` | Do not initiate the connection |
+| `routing-instances <instance> protocols bgp group <name> local-as <1..4294967294>` | Local AS number for this neighbor, instead of the global one |
+| `routing-instances <instance> protocols bgp group <name> role provider \| customer \| peer \| rs-server \| rs-client` | BGP role of this router, prevents route leaks (RFC 9234) |
+| `routing-instances <instance> protocols bgp group <name> role-strict` | Require a matching role from the neighbor |
+| `routing-instances <instance> protocols bgp group <name> ttl-security` | TTL security (GTSM), must also be configured on the neighbor |
+| `routing-instances <instance> protocols bgp group <name> bfd` | Enable BFD for fast failure detection |
+| `routing-instances <instance> protocols bgp group <name> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
+| `routing-instances <instance> protocols bgp group <name> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
+| `routing-instances <instance> protocols bgp group <name> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `routing-instances <instance> protocols bgp group <name> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
+| `routing-instances <instance> protocols bgp group <name> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
+| `routing-instances <instance> protocols bgp group <name> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
+| `routing-instances <instance> protocols bgp group <name> enforce-first-as` | Reject routes whose first AS is not that of the neighbor |
+| `routing-instances <instance> protocols bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
+| `routing-instances <instance> protocols bgp group <name> route-server-client` | Advertise routes without prepending the local AS, as a route server |
+| `routing-instances <instance> protocols bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
+| `routing-instances <instance> protocols bgp group <name> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `routing-instances <instance> protocols bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
+| `routing-instances <instance> protocols bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
+| `routing-instances <instance> protocols bgp group <name> maintenance` | Policies for maintenance mode, applied after import and export |
+| `routing-instances <instance> protocols bgp group <name> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `routing-instances <instance> protocols bgp group <name> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `routing-instances <instance> protocols bgp group <name> next-hop-self` | Advertise this router as next hop |
+| `routing-instances <instance> protocols bgp group <name> next-hop-unchanged` | Do not change the next hop, for external neighbors |
+| `routing-instances <instance> protocols bgp group <name> cluster-id <ipv4-address>` | Cluster ID of this route reflector (default: the router-id) |
+| `routing-instances <instance> protocols bgp group <name> route-reflector-client` | Neighbor is a route reflector client |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6` | Address family (default: that of the neighbor address) |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
+| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> disable` | Disable the session |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of a link-local neighbor, same as \<address>%\<interface> |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor that is not directly connected |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Hold time in seconds |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keepalive-time <1..21845>` | Keepalive interval in seconds (default: a third of the hold time) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> connect-retry-time <1..65535>` | Seconds between connection attempts |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> passive` | Do not initiate the connection |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-as <1..4294967294>` | Local AS number for this neighbor, instead of the global one |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> role provider \| customer \| peer \| rs-server \| rs-client` | BGP role of this router, prevents route leaks (RFC 9234) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> role-strict` | Require a matching role from the neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> ttl-security` | TTL security (GTSM), must also be configured on the neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd` | Enable BFD for fast failure detection |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> enforce-first-as` | Reject routes whose first AS is not that of the neighbor |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-server-client` | Advertise routes without prepending the local AS, as a route server |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance` | Policies for maintenance mode, applied after import and export |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Do not change the next hop, for external neighbors |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster ID of this route reflector (default: the router-id) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-reflector-client` | Neighbor is a route reflector client |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family (default: that of the neighbor address) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
+| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length>` | Prefix of dynamic neighbors |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> description <text>` | Free text |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> disable` | Disable the range |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose address is the source address, such as dum0 |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor that is not directly connected |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Hold time in seconds |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> port <1..65535>` | TCP port of the neighbor (default: 179) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keepalive-time <1..21845>` | Keepalive interval in seconds (default: a third of the hold time) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> connect-retry-time <1..65535>` | Seconds between connection attempts |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> passive` | Do not initiate the connection |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-as <1..4294967294>` | Local AS number for this neighbor, instead of the global one |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> role provider \| customer \| peer \| rs-server \| rs-client` | BGP role of this router, prevents route leaks (RFC 9234) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> role-strict` | Require a matching role from the neighbor |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> ttl-security` | TTL security (GTSM), must also be configured on the neighbor |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd` | Enable BFD for fast failure detection |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd-interval <10..60000>` | BFD interval in milliseconds (default: 300) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd-multiplier <1..255>` | Number of lost BFD packets until the session is closed (default: 3) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> graceful-restart enable \| aware \| disable` | Graceful restart; aware only supports restarts of the neighbor (default: aware) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> graceful-restart-time <1..4095>` | Seconds that the neighbor keeps routes during a restart of this router |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> allow-own-as <1..10>` | Number of times that the local AS may occur in received paths |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> enforce-first-as` | Reject routes whose first AS is not that of the neighbor |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-server-client` | Advertise routes without prepending the local AS, as a route server |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keep-filtered` | Store routes as received, including rejected ones, for troubleshooting; uses more memory |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, in order; external sessions accept nothing without one |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, in order; external sessions advertise nothing without one |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance` | Policies for maintenance mode, applied after import and export |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes (default: set the local preference to 0) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> next-hop-unchanged` | Do not change the next hop, for external neighbors |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> cluster-id <ipv4-address>` | Cluster ID of this route reflector (default: the router-id) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-reflector-client` | Neighbor is a route reflector client |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family (default: that of the neighbor address) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | Action when prefix-limit or receive-limit is exceeded (default: disable) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Maximum number of advertised prefixes, or the session is closed |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Receive or send several paths per prefix (ADD-PATH) |
+| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
+| `routing-instances <instance> import-from <instance>` | Import routes from another instance |
+| `routing-instances <instance> import-from <instance> policy [ <policy[(variable=value,...)]> ]` | Policies that select the routes to import |
+
+## firewall
+
+Firewall filters, control plane protection, and source address validation. Explained in [Firewall](../firewall.md).
+
+| Statement | Meaning |
+|---|---|
+| `input <name>` | Filter for packets to this router |
+| `forward <name>` | Filter for transit packets |
+| `output <name>` | Filter for packets from this router |
+| `clamp-mss [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Limit the TCP MSS to the path MTU, for connections through these interfaces in both directions |
+| `control-plane` | Control plane protection, active by default |
+| `control-plane disable` | Disable the control plane protection |
+| `control-plane arp-query-rate <1..10000000>` | ARP requests per second for unknown hosts, for each network (default: 100) |
+| `control-plane icmp-rate <1..10000000>` | ICMP packets per second to this router (default: 200) |
+| `control-plane management-rate <1..10000000>` | New SSH, API, and metrics connections per second and source (default: 20) |
 | `control-plane dns-rate <1..10000000>` | Packets per second to the DNS servers of this router (default: 5000) |
-| `control-plane other-rate <1..10000000>` | Packets per second that belong to no known service (default: 2000) |
-| `source-check` | Drop packets whose source address the routing table says cannot be right |
-| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface on which packets arrive, without its units |
-| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet strict \| loose` | IPv4; strict: the route back leaves here, loose: there is a route |
-| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet6 strict \| loose` | IPv6; strict: the route back leaves here, loose: there is a route |
-| `filter <name>` | Ordered list of terms |
-| `filter <name> default-action accept \| discard \| reject` | For packets no term decides on (default: discard) |
+| `control-plane other-rate <1..10000000>` | Other packets per second to this router (default: 2000) |
+| `source-check` | Source address validation against the routing table (uRPF) |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Incoming interface, not including its units |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet strict \| loose` | IPv4 mode; strict: best route uses this interface, loose: any route exists |
+| `source-check interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> inet6 strict \| loose` | IPv6 mode; strict: best route uses this interface, loose: any route exists |
+| `filter <name>` | Firewall filter, an ordered list of terms |
+| `filter <name> default-action accept \| discard \| reject` | Action for packets that no term decides (default: discard) |
 | `filter <name> term <name>` | Rule |
-| `filter <name> term <name> from` | Conditions, all of which must match |
+| `filter <name> term <name> from` | Match conditions, all must match |
 | `filter <name> term <name> from family inet \| inet6` | Address family |
 | `filter <name> term <name> from interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Incoming interface |
 | `filter <name> term <name> from out-interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Outgoing interface |
@@ -39,818 +716,141 @@ Packet filters. Explained in [Firewall](../firewall.md).
 | `filter <name> term <name> from protocol [ tcp \| udp \| icmp \| icmpv6 \| gre \| ipip \| ipv6 \| l2tp \| esp \| ah \| sctp ]` | IP protocol |
 | `filter <name> term <name> from source-port [ <port[-port]> ]` | TCP or UDP source port |
 | `filter <name> term <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
-| `filter <name> term <name> from dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Mark of its importance, see the manual of QoS |
+| `filter <name> term <name> from dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | DSCP value |
 | `filter <name> term <name> from state [ new \| established \| related \| invalid ]` | Connection state |
-| `filter <name> term <name> from limit <1..10000000>` | Match at most this many packets per second |
+| `filter <name> term <name> from limit <1..10000000>` | Maximum number of matching packets per second |
 | `filter <name> term <name> then` | Actions |
-| `filter <name> term <name> then next-term` | Decide nothing, only count |
+| `filter <name> term <name> then next-term` | Count the packet and continue with the next term |
 | `filter <name> term <name> then log` | Log matching packets |
-| `filter <name> term <name> then dscp af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va` | Mark the packet with its importance, cs0 removes a mark |
-| `filter <name> term <name> then maximum-rate <bits per second, such as 500m or 1g>` | Drop what exceeds this rate, of all packets of the term together |
-| `filter <name> term <name> then accept` | Let the packet pass |
+| `filter <name> term <name> then dscp af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va` | Set the DSCP value, cs0 removes the marking |
+| `filter <name> term <name> then maximum-rate <bits per second, such as 500m or 1g>` | Drop packets above this rate, for all packets of the term together |
+| `filter <name> term <name> then accept` | Accept the packet |
 | `filter <name> term <name> then discard` | Drop the packet silently |
-| `filter <name> term <name> then reject` | Drop the packet and tell the sender |
+| `filter <name> term <name> then reject` | Drop the packet and send an error to the sender |
 
 ## nat
 
-Translation of addresses (NAT). Explained in [NAT](../nat.md).
+Network address translation. Explained in [NAT](../nat.md).
 
 | Statement | Meaning |
 |---|---|
-| `source` | Change where packets seem to come from, on their way out |
-| `source rule <name>` | Ordered rules, the first that matches counts |
-| `source rule <name> from` | Conditions, all of which must match |
+| `source` | Source NAT for outgoing connections |
+| `source rule <name>` | Rule; the first matching rule applies |
+| `source rule <name> from` | Match conditions, all must match |
 | `source rule <name> from out-interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Outgoing interface |
 | `source rule <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `source rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
 | `source rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
 | `source rule <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
 | `source rule <name> then` | Translation |
-| `source rule <name> then masquerade` | Use the address of the outgoing interface |
-| `source rule <name> then address <address>` | Use this address |
-| `source rule <name> then prefix <prefix/length>` | Replace the source prefix by this one of the same length, one to one |
-| `source rule <name> then off` | Leave the address alone; later rules do not count |
-| `destination` | Change where packets go to, on their way in |
-| `destination rule <name>` | Ordered rules, the first that matches counts |
-| `destination rule <name> from` | Conditions, all of which must match |
+| `source rule <name> then masquerade` | Translate to the address of the outgoing interface |
+| `source rule <name> then address <address>` | Translate to this address |
+| `source rule <name> then prefix <prefix/length>` | Translate the source prefix one-to-one to a prefix of the same length |
+| `source rule <name> then off` | Do not translate, and do not evaluate later rules |
+| `destination` | Destination NAT for incoming connections (port forwarding) |
+| `destination rule <name>` | Rule; the first matching rule applies |
+| `destination rule <name> from` | Match conditions, all must match |
 | `destination rule <name> from interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Incoming interface |
 | `destination rule <name> from source-address [ <prefix/length> ]` | Source prefix |
 | `destination rule <name> from destination-address [ <prefix/length> ]` | Destination prefix |
 | `destination rule <name> from protocol [ tcp \| udp \| sctp \| icmp \| icmpv6 \| gre \| esp ]` | IP protocol |
 | `destination rule <name> from destination-port [ <port[-port]> ]` | TCP or UDP destination port |
 | `destination rule <name> then` | Translation |
-| `destination rule <name> then address <address>` | Send to this address |
-| `destination rule <name> then port <1..65535>` | Send to this port, default: the same |
-| `destination rule <name> then prefix <prefix/length>` | Replace the destination prefix by this one of the same length, one to one |
-| `destination rule <name> then off` | Leave the address alone; later rules do not count |
+| `destination rule <name> then address <address>` | Translate to this address |
+| `destination rule <name> then port <1..65535>` | Translate to this port (default: unchanged) |
+| `destination rule <name> then prefix <prefix/length>` | Translate the destination prefix one-to-one to a prefix of the same length |
+| `destination rule <name> then off` | Do not translate, and do not evaluate later rules |
 
-## interfaces
+## dns
 
-Network interfaces. Explained in [Interfaces](../interfaces.md), [IP addressing](../addresses.md), [Link aggregation and bridging](../bridges.md), [Tunnels](../tunnels.md).
+Authoritative DNS server for your own zones, not a resolver. Explained in [Authoritative DNS server](../dns.md).
 
 | Statement | Meaning |
 |---|---|
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN>` | Network interfaces |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> description <text>` | Free text |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> disable` | Keep the interface down |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> mac-address <xx:xx:xx:xx:xx:xx>` | MAC address instead of the one of the card (ethN, bondN, bridgeN, l2tpN and vxlanN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> speed 10m \| 100m \| 1g \| 2.5g \| 5g \| 10g \| 25g \| 40g \| 50g \| 100g` | Fixed speed instead of negotiation (ethN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> duplex full \| half` | Duplex mode for a fixed speed |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload` | What the network card does for the processors, if its defaults do not fit (ethN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-receive-checksum` | Check the checksums of received packets with the processor |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-transmit-checksum` | Calculate the checksums of sent packets with the processor |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-receive-merge` | Do not join received packets of a connection (GRO, LRO) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload no-transmit-segmentation` | Do not split large packets on sending (TSO, GSO) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload queues <1..1024>` | Number of queues, which different processors serve (default: that of the driver) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> offload ring-size <16..65536>` | Packets that wait in each queue of the card, for some cards only powers of two (default: that of the driver) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6` | Protocol family |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 address <address/length>` | Interface address |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999>` | Packets with a VLAN tag, as an interface of its own named ethN.UNIT (ethN, bondN, bridgeN, l2tpN and vxlanN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> description <text>` | Free text |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> disable` | Keep the interface down |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-id <1..4094>` | VLAN ID, for one tag |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags` | Two tags (QinQ), or one with another TPID |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags outer <[0x88a8.]1..4094>` **!** | VLAN ID of the first tag; carriers often want TPID 0x88a8 (802.1ad) in front of it |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> vlan-tags inner <1..4094>` | VLAN ID of the second tag |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> mtu <576..9216>` | Maximum packet size in bytes, without VLAN tags |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> shaping-rate <bits per second, such as 500m or 1g>` | Limit of what is sent, shared fairly between flows (not dumN) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6` | Protocol family |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 address <address/length>` | Interface address |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 dhcp` | Get an address, and with inet also routes, from a DHCP server (ethN, bondN, bridgeN, l2tpN, vxlanN and their units only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> unit <0..9999> family inet \| inet6 autoconf` | Get an address and a route from router advertisements (ethN, bondN, bridgeN, l2tpN, vxlanN and their units, inet6 only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle` | Several cards that work as one (bondN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle member [ <ethN> ]` | Card in this bundle. It has no addresses or units of its own |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle no-lacp` | Use all members with a link, without asking the other side |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-rate fast \| slow` | How often the other side sends: every second (fast) or every 30 (slow). Default: slow |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle lacp-passive` | Wait until the other side starts to speak LACP |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bundle minimum-members <1..16>` | The bundle is down if fewer members work, with LACP only. Default: 1 |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge` | Interfaces that are connected on layer 2, like the ports of a switch (bridgeN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]>` | Interface in this bridge. It has no addresses or units of its own |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge member <ethN\|bondN\|l2tpN\|vxlanN[.UNIT]> mac-limit <1..65536>` | Most hosts behind this member. Packets of further ones are dropped. Default: no limit of its own |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge mac-limit <1..1048576>` | Most hosts that are remembered. Packets to further ones go to all members. Default: 8192 |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge flood-rate <1..10000000>` | Broadcast and multicast packets per second that each member may send. Default: 1000 |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> bridge between-tunnels` | Also pass packets from one l2tpN or vxlanN to another, for the center of a star |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard` | WireGuard tunnel (wgN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard private-key <base64-key>` **!** | Private key of this router |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard listen-port <1..65535>` | UDP port |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name>` | Remote end |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> public-key <base64-key>` **!** | Public key of the peer |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> preshared-key <base64-key>` | Additional symmetric key |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> endpoint <address:port>` | Where to reach the peer |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> allowed-ips [ <prefix/length> ]` | Prefixes routed to and accepted from the peer |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard peer <name> persistent-keepalive <1..65535>` | Seconds between keepalives |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard routing-instance <instance>` | Routing instance of the encrypted packets (default: default) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard local-address [ <address> ]` | Source address of the encrypted packets, one per address family |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> wireguard local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel` | Ends of the tunnel (greN and ipipN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel remote-address <address>` **!** | Address of the other end |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel key <1..4294967295>` | Number that tells tunnels between the same addresses apart (greN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel routing-instance <instance>` | Routing instance of the packets that carry the tunnel (default: default) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel local-address [ <address> ]` | Source address of the packets that carry the tunnel, one per address family |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> tunnel local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp` | L2TPv3 session that carries ethernet frames (l2tpN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp encapsulation ip \| udp` **!** | What carries the tunnel: ip (protocol 115) or udp |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-address <address>` **!** | Address of the other end |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-port <1..65535>` | UDP port of this router (default: 1701) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-port <1..65535>` | UDP port of the other end (default: 1701) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp tunnel-id <1..4294967295>` **!** | Number of the tunnel at this end; interfaces with the same one share the tunnel |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-tunnel-id <1..4294967295>` **!** | Number of the tunnel at the other end |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp session-id <1..4294967295>` **!** | Number of the session at this end, in packets that arrive |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-session-id <1..4294967295>` **!** | Number of the session at the other end, in packets that are sent |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp cookie <8 or 16 hex digits>` | Packets that arrive must have this |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp remote-cookie <8 or 16 hex digits>` | Sent packets have this, it is the cookie of the other end |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp l2-specific-sublayer` | Put 4 more bytes in front of each frame, which some other ends expect |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp routing-instance <instance>` | Routing instance of the packets that carry the tunnel (default: default) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-address [ <address> ]` | Source address of the packets that carry the tunnel, one per address family |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> l2tp local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan` | Ethernet network of several routers (vxlanN only) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan vni <1..16777215>` **!** | Number of the network, the same at all ends |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan remote-address [ <address> ]` **!** | Addresses of the other ends |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan port <1..65535>` | UDP port, the same at all ends (default: 4789) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan routing-instance <instance>` | Routing instance of the packets that carry the network (default: default) |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan local-address [ <address> ]` | Source address of the packets that carry the network, one per address family |
-| `interfaces <ethN\|bondN\|bridgeN\|l2tpN\|vxlanN\|dumN\|wgN\|greN\|ipipN> vxlan local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source addresses from this interface, such as dum0 |
+| `server <name>` | DNS server with its own zones and addresses, port 53 |
+| `server <name> routing-instance <instance>` | Routing instance of the server, not reachable from others (default: default) |
+| `server <name> address [ <address> ]` | Interface address to listen on, IPv4 or IPv6 |
+| `server <name> service-address [ <address> ]` | Anycast address, present only while the server answers; BGP can advertise it as a direct route |
+| `server <name> memory-limit <32..4096>` | Memory limit in MB; the server is restarted if it exceeds the limit (default: 64) |
+| `server <name> response-rate <1..1000000>` | UDP responses per second and client; above this rate, clients must use TCP (default: 50) |
+| `server <name> zone <zone>` | Zone to serve; its contents are loaded separately (see: request dns load) |
+| `server <name> zone <zone> dnssec` | DNSSEC signing of the zone; use the same keys on all routers |
+| `server <name> zone <zone> dnssec key <name>` | Signing key; the router never generates or replaces keys |
+| `server <name> zone <zone> dnssec key <name> algorithm ecdsap256sha256 \| ecdsap384sha384 \| ed25519 \| rsasha256` | Algorithm of the key (default: ecdsap256sha256) |
+| `server <name> zone <zone> dnssec key <name> role csk \| ksk \| zsk` | Use of the key: csk signs all records, ksk only keys, zsk all others (default: csk) |
+| `server <name> zone <zone> dnssec key <name> private-key <key>` **!** | Private key, PKCS #8 or the base64 value after PrivateKey: in a key file |
+| `server <name> zone <zone> dnssec key <name> publish-only` | Publish the key without signing with it, for key replacement |
+| `server <name> zone <zone> dnssec nsec3` | Use NSEC3, which makes it harder to list the names of the zone |
 
 ## class-of-service
 
-Who goes first when an interface has more to send than it may. Explained in [Quality of service](../qos.md).
+Traffic classes for interfaces with a shaping-rate. Explained in [Quality of service](../qos.md).
 
 | Statement | Meaning |
 |---|---|
-| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface with a shaping-rate that classes share. The limits are for IPv4, IPv6 and all routing instances |
-| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name>` | Traffic with a rate of its own |
-| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | Marks of the packets in this class. One class can have none, it is for everything else |
-| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> guaranteed-rate <bits per second, such as 500m or 1g>` | What it gets whenever it needs it, also on a full line |
-| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> maximum-rate <bits per second, such as 500m or 1g>` | What it never exceeds, even if the line is free |
-| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> priority high \| normal \| low` | Who gets first what others leave over. Default: normal |
-
-## routing-options
-
-Settings shared by all routing protocols. Explained in [Static routes](../static.md), [BGP](../bgp.md), [Routing policy](../policy.md), [RPKI origin validation](../rpki.md), [BMP](../bmp.md).
-
-| Statement | Meaning |
-|---|---|
-| `router-id <ipv4-address>` | Unique ID, usually an address of this router |
-| `autonomous-system <1..4294967294>` | Own AS number |
-| `forwarding-table` | What the kernel gets |
-| `forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install; those that none decides on are installed |
-| `forwarding-table source-address [ <address> ]` | Source of packets sent by this router, one per family |
-| `forwarding-table multipath <2..64>` | Share traffic between up to this many equal paths |
-| `forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
-| `static <prefix/length>` | Static route |
-| `static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
-| `static <prefix/length> discard` | Drop packets silently |
-| `static <prefix/length> reject` | Drop packets and tell the sender |
-| `static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
-| `static <prefix/length> check enable` | Send pings to each next-hop |
-| `static <prefix/length> check address <address>` | Host behind the next-hop to ping instead |
-| `static <prefix/length> check interval <1..60>` | Seconds between pings (default: 1) |
-| `static <prefix/length> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
-| `static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
-| `static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
-| `static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `static <prefix/length> backup <1..4> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
-| `static <prefix/length> backup <1..4> discard` | Drop packets silently |
-| `static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
-| `static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
-| `static <prefix/length> backup <1..4> check enable` | Send pings to each next-hop |
-| `static <prefix/length> backup <1..4> check address <address>` | Host behind the next-hop to ping instead |
-| `static <prefix/length> backup <1..4> check interval <1..60>` | Seconds between pings (default: 1) |
-| `static <prefix/length> backup <1..4> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
-| `static <prefix/length> backup <1..4> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
-| `rpki` | Validation of route origins |
-| `rpki server <name>` | RPKI cache, reached with the RTR protocol |
-| `rpki server <name> address <name\|address>` **!** | Name or address of the server |
-| `rpki server <name> port <1..65535>` | TCP port (default: 323) |
-| `rpki server <name> version <0..1>` | Newest version of the RTR protocol to use, 0 for old servers that hang up on 1 (default: 1) |
-| `rpki server <name> refresh-time <1..86400>` | Seconds between questions for new data, instead of what the server says (default: 3600) |
-| `rpki server <name> retry-time <1..7200>` | Seconds to wait after a failure, instead of what the server says (default: 600) |
-| `rpki server <name> expire-time <600..172800>` | Seconds until the data is dropped if the server stays away, instead of what the server says (default: 7200) |
-| `rpki server <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `rpki server <name> disable` | Do not connect, and forget what the server said |
-| `bmp` | Reports about BGP sessions and their routes (RFC 7854) |
-| `bmp station <name>` | Collector |
-| `bmp station <name> address <name\|address>` **!** | Name or address of the collector |
-| `bmp station <name> port <1..65535>` | TCP port (default: 11019) |
-| `bmp station <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `bmp station <name> local-address <address>` | Address of this router to use |
-| `bmp station <name> monitor [ pre-policy \| post-policy ]` | Routes to report: as received, which needs memory for a copy, or after the import policies (default: post-policy) |
-| `bmp station <name> buffer-limit <1..4096>` | MiB to keep for a slow collector before the connection is closed (default: 1024) |
-
-## policy-options
-
-Routing policy. Explained in [Routing policy](../policy.md).
-
-| Statement | Meaning |
-|---|---|
-| `prefix-list <name>` | Named list of prefixes |
-| `prefix-list <name> prefix [ <prefix/length> ]` | Member prefixes |
-| `community <name>` | Named set of communities |
-| `community <name> members [ <[type:]as:value[:value]> ]` | Standard (as:value), large (as:value:value) or extended communities (rt:as:value, ro:as:value), * at the end matches any value |
-| `as-path <name>` | Named set of AS path patterns |
-| `as-path <name> path [ <pattern> ]` | Pattern such as "65001 * 65002" |
-| `variable <variable>` | Variable that all policies can use as $name |
-| `variable <variable> value <value>` **!** | Value |
-| `policy-statement <name>` | Ordered list of terms |
-| `policy-statement <name> description <text>` | Free text |
-| `policy-statement <name> parameter <variable>` | Variable set by the user of the policy |
-| `policy-statement <name> parameter <variable> description <text>` | Free text |
-| `policy-statement <name> parameter <variable> default <value>` | Value if none is given |
-| `policy-statement <name> term <name>` | Rule |
-| `policy-statement <name> term <name> from` | Conditions, all of which must match |
-| `policy-statement <name> term <name> from protocol [ bgp \| static \| direct ]` | Origin of the route |
-| `policy-statement <name> term <name> from family inet \| inet6` | Address family |
-| `policy-statement <name> term <name> from prefix-list [ <name> ]` | Exact match with a member of a prefix list |
-| `policy-statement <name> term <name> from route-filter <prefix/length>` | Match a range of prefixes |
-| `policy-statement <name> term <name> from route-filter <prefix/length> match exact \| orlonger \| longer` | exact (default), orlonger or longer |
-| `policy-statement <name> term <name> from route-filter <prefix/length> upto <0..128>` | Prefix itself and longer ones up to this length |
-| `policy-statement <name> term <name> from community [ <name> ]` | A member of a named community is present |
-| `policy-statement <name> term <name> from as-path [ <name> ]` | A pattern of a named AS path matches |
-| `policy-statement <name> term <name> from neighbor-as [ <1..4294967294> ]` | First AS in the path |
-| `policy-statement <name> term <name> from origin-as [ <1..4294967294> ]` | Last AS in the path |
-| `policy-statement <name> term <name> from rpki [ valid \| invalid \| unknown ]` | Result of origin validation |
-| `policy-statement <name> term <name> from as-path-length <number[-number]>` | Number of AS hops |
-| `policy-statement <name> term <name> from next-hop [ <prefix/length> ]` | BGP next hop |
-| `policy-statement <name> term <name> from local-preference <number[-number]>` | Local preference |
-| `policy-statement <name> term <name> from metric <number[-number]>` | MED |
-| `policy-statement <name> term <name> except` | Conditions, none of which may match |
-| `policy-statement <name> term <name> except protocol [ bgp \| static \| direct ]` | Origin of the route |
-| `policy-statement <name> term <name> except family inet \| inet6` | Address family |
-| `policy-statement <name> term <name> except prefix-list [ <name> ]` | Exact match with a member of a prefix list |
-| `policy-statement <name> term <name> except route-filter <prefix/length>` | Match a range of prefixes |
-| `policy-statement <name> term <name> except route-filter <prefix/length> match exact \| orlonger \| longer` | exact (default), orlonger or longer |
-| `policy-statement <name> term <name> except route-filter <prefix/length> upto <0..128>` | Prefix itself and longer ones up to this length |
-| `policy-statement <name> term <name> except community [ <name> ]` | A member of a named community is present |
-| `policy-statement <name> term <name> except as-path [ <name> ]` | A pattern of a named AS path matches |
-| `policy-statement <name> term <name> except neighbor-as [ <1..4294967294> ]` | First AS in the path |
-| `policy-statement <name> term <name> except origin-as [ <1..4294967294> ]` | Last AS in the path |
-| `policy-statement <name> term <name> except rpki [ valid \| invalid \| unknown ]` | Result of origin validation |
-| `policy-statement <name> term <name> except as-path-length <number[-number]>` | Number of AS hops |
-| `policy-statement <name> term <name> except next-hop [ <prefix/length> ]` | BGP next hop |
-| `policy-statement <name> term <name> except local-preference <number[-number]>` | Local preference |
-| `policy-statement <name> term <name> except metric <number[-number]>` | MED |
-| `policy-statement <name> term <name> then` | Actions; without accept or reject the next term is tried |
-| `policy-statement <name> term <name> then local-preference <[+\|-]number>` | Set the local preference, or change it by +n or -n |
-| `policy-statement <name> term <name> then metric <[+\|-]number>` | Set the MED, or change it by +n or -n |
-| `policy-statement <name> term <name> then next-hop <address> \| discard` | Set the BGP next hop, or drop the packets to the destination (discard, for import policies) |
-| `policy-statement <name> term <name> then as-path-prepend <1..20>` | Prepend the own AS this many times |
-| `policy-statement <name> term <name> then community` | Change communities |
-| `policy-statement <name> term <name> then community set [ <name> ]` | Replace all standard and large communities; extended ones stay unless deleted |
-| `policy-statement <name> term <name> then community add [ <name> ]` | Add communities |
-| `policy-statement <name> term <name> then community delete [ <name> ]` | Remove communities |
-| `policy-statement <name> term <name> then apply [ <policy[(variable=value,...)]> ]` | Run other policies, which may accept or reject |
-| `policy-statement <name> term <name> then accept` | Accept the route |
-| `policy-statement <name> term <name> then reject` | Reject the route |
-
-## protocols
-
-Routing protocols. Explained in [BGP](../bgp.md), [VRRP](../vrrp.md), [IP addressing](../addresses.md), [DHCP relay](../dhcp-relay.md), [Interfaces](../interfaces.md).
-
-| Statement | Meaning |
-|---|---|
-| `bgp` | Border Gateway Protocol |
-| `bgp maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `bgp maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `bgp maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `bgp group <name>` | Neighbors with common settings |
-| `bgp group <name> type external \| internal` **!** | Kind of session |
-| `bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `bgp group <name> local-address <address>` | Source address of the session |
-| `bgp group <name> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
-| `bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `bgp group <name> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `bgp group <name> authentication-key <key>` | TCP MD5 key |
-| `bgp group <name> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `bgp group <name> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `bgp group <name> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `bgp group <name> passive` | Wait for the neighbor to connect |
-| `bgp group <name> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `bgp group <name> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `bgp group <name> role-strict` | Refuse neighbors that do not announce a matching role |
-| `bgp group <name> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `bgp group <name> bfd` | Detect failures quickly with BFD |
-| `bgp group <name> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `bgp group <name> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `bgp group <name> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `bgp group <name> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `bgp group <name> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `bgp group <name> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `bgp group <name> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
-| `bgp group <name> route-server-client` | Pass routes on without adding the own AS |
-| `bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
-| `bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `bgp group <name> maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `bgp group <name> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `bgp group <name> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `bgp group <name> next-hop-self` | Advertise this router as next hop |
-| `bgp group <name> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `bgp group <name> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `bgp group <name> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `bgp group <name> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
-| `bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
-| `bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
-| `bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of a link-local neighbor, same as \<address>%\<interface> |
-| `bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
-| `bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
-| `bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
-| `bgp group <name> neighbor <address[%interface]> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `bgp group <name> neighbor <address[%interface]> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `bgp group <name> neighbor <address[%interface]> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `bgp group <name> neighbor <address[%interface]> passive` | Wait for the neighbor to connect |
-| `bgp group <name> neighbor <address[%interface]> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `bgp group <name> neighbor <address[%interface]> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `bgp group <name> neighbor <address[%interface]> role-strict` | Refuse neighbors that do not announce a matching role |
-| `bgp group <name> neighbor <address[%interface]> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `bgp group <name> neighbor <address[%interface]> bfd` | Detect failures quickly with BFD |
-| `bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `bgp group <name> neighbor <address[%interface]> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
-| `bgp group <name> neighbor <address[%interface]> route-server-client` | Pass routes on without adding the own AS |
-| `bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
-| `bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `bgp group <name> neighbor <address[%interface]> maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `bgp group <name> neighbor <address[%interface]> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `bgp group <name> neighbor <address[%interface]> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
-| `bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `bgp group <name> neighbor <address[%interface]> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `bgp group <name> neighbor <address[%interface]> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `bgp group <name> listen-range <prefix/length>` | Accept sessions from any address in a prefix |
-| `bgp group <name> listen-range <prefix/length> description <text>` | Free text |
-| `bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |
-| `bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
-| `bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
-| `bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |
-| `bgp group <name> listen-range <prefix/length> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `bgp group <name> listen-range <prefix/length> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `bgp group <name> listen-range <prefix/length> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `bgp group <name> listen-range <prefix/length> passive` | Wait for the neighbor to connect |
-| `bgp group <name> listen-range <prefix/length> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `bgp group <name> listen-range <prefix/length> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `bgp group <name> listen-range <prefix/length> role-strict` | Refuse neighbors that do not announce a matching role |
-| `bgp group <name> listen-range <prefix/length> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `bgp group <name> listen-range <prefix/length> bfd` | Detect failures quickly with BFD |
-| `bgp group <name> listen-range <prefix/length> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `bgp group <name> listen-range <prefix/length> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `bgp group <name> listen-range <prefix/length> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `bgp group <name> listen-range <prefix/length> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `bgp group <name> listen-range <prefix/length> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `bgp group <name> listen-range <prefix/length> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `bgp group <name> listen-range <prefix/length> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
-| `bgp group <name> listen-range <prefix/length> route-server-client` | Pass routes on without adding the own AS |
-| `bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
-| `bgp group <name> listen-range <prefix/length> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
-| `bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `bgp group <name> listen-range <prefix/length> maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `bgp group <name> listen-range <prefix/length> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `bgp group <name> listen-range <prefix/length> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |
-| `bgp group <name> listen-range <prefix/length> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `bgp group <name> listen-range <prefix/length> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `bgp group <name> listen-range <prefix/length> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `router-advertisement` | Tell hosts on connected networks their IPv6 prefix and router. IPv4 has nothing like it. The routing instance is that of the interface |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length>` | Tell only these of the prefixes that the interface has an address in. Default: all of them |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> no-autonomous` | Hosts do not choose an address in it by themselves |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> no-on-link` | Hosts reach the others in it through this router |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> valid-lifetime <0..4294967295>` | Seconds that an address in it is valid. Default: 86400 |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> prefix <prefix/length> preferred-lifetime <0..4294967295>` | Seconds that it is used for new connections. Default: 14400, or the valid-lifetime if that is shorter |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> name-server [ <address> ]` | IPv6 address of a name server |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> search-domain [ <domain> ]` | Domain that hosts add to short names |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> managed` | Hosts get addresses with DHCPv6 |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> other-config` | Hosts get other settings with DHCPv6 |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> mtu <1280..9216>` | MTU that hosts use on this network |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> default-lifetime <0..9000>` | Seconds that hosts use this router as their default. 0: not as the default. Default: three times the interval |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> preference low \| medium \| high` | Which router hosts prefer if there are several. Default: medium |
-| `router-advertisement interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> interval <4..1800>` | Longest time in seconds between two messages. Default: 600 |
-| `dhcp-relay` | Pass DHCP messages between hosts and servers on other networks |
-| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are |
-| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> server [ <address> ]` | Address of a DHCP server. All of them are asked, those with an IPv6 address for DHCPv6 |
-| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> routing-instance <instance>` | Routing instance of the servers. Default: that of the interface |
-| `dhcp-relay interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> local-address [ <address> ]` | Address of this router that servers answer to, one per family. Default: that of the interface |
-| `lldp` | Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances |
-| `lldp interface <all\|ethN>` | Network card, or all of them |
-| `lldp interface <all\|ethN> disable` | Neither send nor receive, to except it from all |
-| `lldp interface <all\|ethN> receive-only` | Hear others, but tell them nothing |
-| `lldp send [ host-name \| port-description \| software-version \| none ]` | What to tell besides the name of the port and a hardware address. Default: host-name |
-| `lldp management-address [ <address> ]` | Address of this router to tell, IPv4 or IPv6. Default: none |
-| `vrrp` | Share the address of a gateway with other routers, of which one has it (VRRP version 3). The routing instance is that of the interface |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | ethN, bondN, bridgeN, l2tpN, vxlanN or a unit of them, where the hosts are |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255>` | Number that all routers with the same address use |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> virtual-address [ <address> ]` | Shared address. With IPv6, one of them has to be link-local, such as fe80::1 |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> priority <1..254>` | The router with the highest one has the address. Default: 100 |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> advertise-interval <100..40000>` | Milliseconds between two messages, in steps of 10. Others take over after about three of them. Default: 1000 |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> no-preempt` | Do not take the address from a router with a lower priority that works |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> preempt-delay <1..3600>` | Seconds to wait before that, for example until the routes are there. Default: 0 |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track` | Lower the priority while something is missing |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | An interface without a link |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track route <prefix/length>` | A route to exactly this prefix, such as 0.0.0.0/0, in the routing instance of the interface |
-| `vrrp interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> group <1..255> track route <prefix/length> priority-cost <1..253>` | What the priority loses without it. Default: all but 1 |
-
-## routing-instances
-
-Separate routing tables (VRF). Explained in [Routing instances](../vrf.md).
-
-| Statement | Meaning |
-|---|---|
-| `routing-instances <instance>` | Separate routing tables (VRF) |
-| `routing-instances <instance> description <text>` | Free text |
-| `routing-instances <instance> interface [ <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> ]` | Interfaces that belong to this instance |
-| `routing-instances <instance> route-distinguisher <as:number\|address:number>` | Number that tells BMP stations which instance a session belongs to, such as 65000:1 |
-| `routing-instances <instance> routing-options` | Settings shared by all routing protocols |
-| `routing-instances <instance> routing-options router-id <ipv4-address>` | Unique ID, usually an address of this router |
-| `routing-instances <instance> routing-options autonomous-system <1..4294967294>` | Own AS number |
-| `routing-instances <instance> routing-options forwarding-table` | What the kernel gets |
-| `routing-instances <instance> routing-options forwarding-table export [ <policy[(variable=value,...)]> ]` | Policies for routes to install; those that none decides on are installed |
-| `routing-instances <instance> routing-options forwarding-table source-address [ <address> ]` | Source of packets sent by this router, one per family |
-| `routing-instances <instance> routing-options forwarding-table multipath <2..64>` | Share traffic between up to this many equal paths |
-| `routing-instances <instance> routing-options forwarding-table check-interval <60..86400>` | Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900) |
-| `routing-instances <instance> routing-options static <prefix/length>` | Static route |
-| `routing-instances <instance> routing-options static <prefix/length> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `routing-instances <instance> routing-options static <prefix/length> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
-| `routing-instances <instance> routing-options static <prefix/length> discard` | Drop packets silently |
-| `routing-instances <instance> routing-options static <prefix/length> reject` | Drop packets and tell the sender |
-| `routing-instances <instance> routing-options static <prefix/length> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
-| `routing-instances <instance> routing-options static <prefix/length> check enable` | Send pings to each next-hop |
-| `routing-instances <instance> routing-options static <prefix/length> check address <address>` | Host behind the next-hop to ping instead |
-| `routing-instances <instance> routing-options static <prefix/length> check interval <1..60>` | Seconds between pings (default: 1) |
-| `routing-instances <instance> routing-options static <prefix/length> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
-| `routing-instances <instance> routing-options static <prefix/length> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4>` | Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> next-hop [ <address> ]` | Gateway; several share the traffic |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Outgoing interface, required for link-local gateways |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> discard` | Drop packets silently |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> reject` | Drop packets and tell the sender |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check` | Notice a gateway that does not answer although the link is up, and prefer all other routes |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check enable` | Send pings to each next-hop |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check address <address>` | Host behind the next-hop to ping instead |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check interval <1..60>` | Seconds between pings (default: 1) |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check failures <1..100>` | Lost pings in a row until the route is avoided (default: 3) |
-| `routing-instances <instance> routing-options static <prefix/length> backup <1..4> check successes <1..100>` | Answers in a row until it is used again (default: 10) |
-| `routing-instances <instance> protocols` | Routing protocols |
-| `routing-instances <instance> protocols bgp` | Border Gateway Protocol |
-| `routing-instances <instance> protocols bgp maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `routing-instances <instance> protocols bgp maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `routing-instances <instance> protocols bgp maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `routing-instances <instance> protocols bgp group <name>` | Neighbors with common settings |
-| `routing-instances <instance> protocols bgp group <name> type external \| internal` **!** | Kind of session |
-| `routing-instances <instance> protocols bgp group <name> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `routing-instances <instance> protocols bgp group <name> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
-| `routing-instances <instance> protocols bgp group <name> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `routing-instances <instance> protocols bgp group <name> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `routing-instances <instance> protocols bgp group <name> authentication-key <key>` | TCP MD5 key |
-| `routing-instances <instance> protocols bgp group <name> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `routing-instances <instance> protocols bgp group <name> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `routing-instances <instance> protocols bgp group <name> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `routing-instances <instance> protocols bgp group <name> passive` | Wait for the neighbor to connect |
-| `routing-instances <instance> protocols bgp group <name> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `routing-instances <instance> protocols bgp group <name> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `routing-instances <instance> protocols bgp group <name> role-strict` | Refuse neighbors that do not announce a matching role |
-| `routing-instances <instance> protocols bgp group <name> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `routing-instances <instance> protocols bgp group <name> bfd` | Detect failures quickly with BFD |
-| `routing-instances <instance> protocols bgp group <name> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `routing-instances <instance> protocols bgp group <name> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `routing-instances <instance> protocols bgp group <name> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `routing-instances <instance> protocols bgp group <name> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `routing-instances <instance> protocols bgp group <name> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `routing-instances <instance> protocols bgp group <name> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `routing-instances <instance> protocols bgp group <name> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `routing-instances <instance> protocols bgp group <name> remove-private-as` | Remove private AS numbers from advertised paths |
-| `routing-instances <instance> protocols bgp group <name> route-server-client` | Pass routes on without adding the own AS |
-| `routing-instances <instance> protocols bgp group <name> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
-| `routing-instances <instance> protocols bgp group <name> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `routing-instances <instance> protocols bgp group <name> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `routing-instances <instance> protocols bgp group <name> maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `routing-instances <instance> protocols bgp group <name> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `routing-instances <instance> protocols bgp group <name> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `routing-instances <instance> protocols bgp group <name> next-hop-self` | Advertise this router as next hop |
-| `routing-instances <instance> protocols bgp group <name> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `routing-instances <instance> protocols bgp group <name> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `routing-instances <instance> protocols bgp group <name> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `routing-instances <instance> protocols bgp group <name> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]>` | BGP neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> description <text>` | Free text |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> disable` | Keep the session down |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface of a link-local neighbor, same as \<address>%\<interface> |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> authentication-key <key>` | TCP MD5 key |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> passive` | Wait for the neighbor to connect |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> role-strict` | Refuse neighbors that do not announce a matching role |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd` | Detect failures quickly with BFD |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> remove-private-as` | Remove private AS numbers from advertised paths |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-server-client` | Pass routes on without adding the own AS |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-self` | Advertise this router as next hop |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `routing-instances <instance> protocols bgp group <name> neighbor <address[%interface]> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length>` | Accept sessions from any address in a prefix |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> description <text>` | Free text |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> disable` | Accept no sessions |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> peer-as <1..4294967294>` | AS number of the neighbor (external groups) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-address <address>` | Source address of the session |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Take the source address from this interface, such as dum0 |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> multihop <1..255>` | Maximum number of hops to an external neighbor |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> hold-time <3..65535>` | Seconds without a message until the session is closed |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> authentication-key <key>` | TCP MD5 key |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> port <1..65535>` | TCP port of the neighbor (default: 179) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keepalive-time <1..21845>` | Seconds between keepalives (default: a third of the hold time) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> connect-retry-time <1..65535>` | Seconds between attempts to connect |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> passive` | Wait for the neighbor to connect |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> local-as <1..4294967294>` | Own AS number towards this neighbor, instead of the global one |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> role provider \| customer \| peer \| rs-server \| rs-client` | Role of this router in the relationship, prevents route leaks (RFC 9234) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> role-strict` | Refuse neighbors that do not announce a matching role |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> ttl-security` | Accept packets from the expected distance only (GTSM), the neighbor must do the same |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd` | Detect failures quickly with BFD |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd-interval <10..60000>` | Milliseconds between BFD packets (default: 300) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> bfd-multiplier <1..255>` | Lost BFD packets until the session is closed (default: 3) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> graceful-restart enable \| aware \| disable` | Keep forwarding while a side restarts: aware (default) helps the neighbor only |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> graceful-restart-time <1..4095>` | Seconds the neighbor should wait for this router |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> long-lived-graceful-restart-time <1..16777215>` | Seconds to keep the routes of a lost neighbor as last resort (RFC 9494) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> allow-own-as <1..10>` | Accept paths that contain the own AS up to this many times |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> enforce-first-as` | Refuse routes that do not start with the AS of the neighbor |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> remove-private-as` | Remove private AS numbers from advertised paths |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-server-client` | Pass routes on without adding the own AS |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> extended-messages` | Allow messages of up to 65535 bytes |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> keep-filtered` | Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> import [ <policy[(variable=value,...)]> ]` | Policies for received routes, tried in order (external sessions accept nothing without) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, tried in order (external sessions advertise nothing without) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance` | What "request maintenance start" does with routes that the policies accept |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance import [ <policy[(variable=value,...)]> ]` | Policies for received routes, instead of the local preference 0 |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> maintenance export [ <policy[(variable=value,...)]> ]` | Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> next-hop-self` | Advertise this router as next hop |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> next-hop-unchanged` | Advertise the next hop as received, for external neighbors |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> cluster-id <ipv4-address>` | Cluster of this route reflector (default: the router-id) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> route-reflector-client` | Reflect internal routes to and from this neighbor |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6` | Address family to exchange (default: that of the neighbor address) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit <1..100000000>` | Maximum number of accepted prefixes |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 receive-limit <1..100000000>` | Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 prefix-limit-action warn \| block \| restart \| disable` | What to do beyond these limits (default: disable the session) |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 advertise-limit <1..100000000>` | Close the session instead of advertising more prefixes, against route leaks |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 add-path receive \| send \| both` | Exchange several paths per prefix |
-| `routing-instances <instance> protocols bgp group <name> listen-range <prefix/length> family inet \| inet6 extended-next-hop` | Allow IPv6 next hops for IPv4 routes (RFC 8950) |
-| `routing-instances <instance> import-from <instance>` | Copy routes from another instance |
-| `routing-instances <instance> import-from <instance> policy [ <policy[(variable=value,...)]> ]` | Policies that select the routes |
-
-## system
-
-Host settings. Explained in [System management](../management.md), [TLS certificates](../certificates.md), [Configuration backup](../backup.md), [Dynamic DNS](../dynamic-dns.md), [Throughput tests](../speed-test.md), [Memory](../memory.md), [Virtual machines](../virtual-machines.md).
-
-| Statement | Meaning |
-|---|---|
-| `host-name <host-name>` | Name of this router |
-| `domain-name <domain>` | Domain of this router, which completes names without a dot, too |
-| `ntp` | Keep the clock right with NTP servers |
-| `ntp server [ <name\|address> ]` | Names or addresses; three or more, so that a wrong one is noticed |
-| `ntp routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `name-server [ <address> ]` | DNS resolvers |
-| `management-instance <instance>` | Routing instance for SSH, the API, collection of metrics, DNS, certificates and downloads (default: the default instance) |
-| `console` | Local console |
-| `console serial` | First serial port (not in containers) |
-| `console serial speed 9600 \| 19200 \| 38400 \| 57600 \| 115200` | Baud, for the boot menu, messages of the kernel and the login (default: 115200) |
-| `login` | User accounts and messages |
-| `login lockout` | Refuse logins from addresses with too many failed ones, for SSH and the API |
-| `login lockout attempts <1..1000>` | Failed logins until then (default: 6) |
-| `login lockout minutes <1..10080>` | How long, after the last failed login (default: 10) |
-| `login lockout exempt [ <prefix/length> ]` | Networks that are never locked out |
-| `login banner <text>` | Text before the login, with \n for new lines |
-| `login message <text>` | Text after the login instead of the logo, with \n for new lines |
-| `login idle-timeout <1..1440>` | Minutes without a key after which the command line logs out, over SSH and on the console; displays that only end with a key do not prevent it (default: never) |
-| `login hide-status` | Do not summarize the state of the router after the login |
-| `login user <name>` | Account |
-| `login user <name> class read-only \| operator \| super-user` **!** | Permissions |
-| `login user <name> authentication` | Credentials |
-| `login user <name> authentication encrypted-password <hash>` | Hashed password |
-| `login user <name> authentication plain-text-password <text>` | New password, stored as hash |
-| `login user <name> authentication ssh-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys for SSH, in quotes |
-| `memory-protection` | Stop BGP and RPKI for a while if the memory does not suffice, so that the router stays usable (default: on; not in containers) |
-| `memory-protection disable` | Do nothing, at the risk that the machine hangs |
-| `memory-protection retry-minutes <1..1440>` | First pause; each further one takes twice as long, up to an hour (default: 5) |
-| `dns-provider <name>` | Access to domains that somebody else serves, to change their records |
-| `dns-provider <name> cloudflare` | Domains that are managed by Cloudflare |
-| `dns-provider <name> cloudflare api-token <token>` | Token with the permissions Zone Read and DNS Edit, for the needed zones only |
-| `dns-provider <name> dns-update` | Domains on a DNS server that accepts updates with a key (RFC 2136, TSIG) |
-| `dns-provider <name> dns-update server <name\|address>` **!** | Primary server of the domains |
-| `dns-provider <name> dns-update port <1..65535>` | TCP port (default: 53) |
-| `dns-provider <name> dns-update key-name <name>` **!** | Name of the key, the same as on the server |
-| `dns-provider <name> dns-update algorithm hmac-sha256 \| hmac-sha384 \| hmac-sha512` | Algorithm of the key (default: hmac-sha256) |
-| `dns-provider <name> dns-update secret <base64>` **!** | Secret of the key in base64 |
-| `certificate <name>` | Certificate for the API and other services |
-| `certificate <name> acme` | Obtain and renew it from Let's Encrypt or another ACME server, whose terms you accept with it |
-| `certificate <name> acme domain [ <domain> ]` | Names that lead to this router; port 80 must be reachable unless dns is used |
-| `certificate <name> acme dns` | Prove with DNS records that the domains are yours, without an open port |
-| `certificate <name> acme dns provider <name>` | Where the domains, or the alias, are managed |
-| `certificate <name> acme dns alias <name>` | Name to which _acme-challenge of each domain leads with a CNAME |
-| `certificate <name> acme email <address>` | Contact for the authority |
-| `certificate <name> acme directory <url>` | ACME server (default: Let's Encrypt) |
-| `certificate <name> chain <pem>` | Certificate of your own with its intermediate ones, PEM (see: load certificate) |
-| `certificate <name> private-key <pem>` | Key of that certificate, PEM without passphrase (see: load certificate) |
-| `certificate-authority <name>` | Private authority whose certificates this router accepts from all servers, besides those of public ones |
-| `certificate-authority <name> chain <pem>` **!** | One or more certificates of the authority, PEM (see: load certificate-authority) |
-| `certificate-authority <name> only-where-named` | Trust it only for connections that name it |
-| `services` | Management services |
-| `services ssh` | Command line over SSH, for users with an ssh-key |
-| `services ssh enable` | Accept connections |
-| `services ssh listen-address [ <address> ]` | Local addresses (default: all) |
-| `services ssh port <1..65535>` | TCP port (default: 22) |
-| `services ssh allow-passwords` | Accept passwords too, not only keys |
-| `services ssh allow-classical-key-exchange` | Accept clients without post-quantum key exchange (before OpenSSH 9.9) |
-| `services api` | HTTPS API |
-| `services api enable` | Accept remote connections |
-| `services api listen-address [ <address> ]` | Local addresses (default: all) |
-| `services api port <1..65535>` | TCP port (default: 8443) |
-| `services api certificate <name>` | Certificate for the domains it has (default: a self-signed one) |
-| `services api token <name>` | Token for automation (see: request api-token) |
-| `services api token <name> class read-only \| operator \| super-user` **!** | Permissions |
-| `services api token <name> hash <sha256>` **!** | SHA-256 of the token |
-| `services speed-test` | Server for iperf3, against which others measure their throughput |
-| `services speed-test allow [ <prefix/length> ]` | Networks that may use it, over IPv4 and IPv6; nobody else can |
-| `services speed-test port <1024..32767>` | TCP and UDP port (default: 5201) |
-| `services speed-test max-duration <1..3600>` | Seconds that a test may take (default: 60) |
-| `services speed-test bitrate-limit <bits per second, such as 500m or 1g>` | Refuse tests that ask for more, and end those that are faster (default: no limit) |
-| `services speed-test routing-instance <instance>` | Routing instance in which it is reachable (default: default) |
-| `backup <name>` | Git repository that gets each saved configuration, in a directory named like the host |
-| `backup <name> url <url>` **!** | Repository, https:// or git@host:path |
-| `backup <name> branch <branch>` | Branch, which other routers may use too (default: main) |
-| `backup <name> username <text>` | User for https (default: git) |
-| `backup <name> password <text>` | Password or access token for https |
-| `backup <name> private-key <openssh>` | SSH key that logs in to the server, in place of that of the router (see: load backup-key) |
-| `backup <name> host-key [ <"ssh-ed25519 AAAA..."> ]` | Public keys by which the router knows the server for ssh, in quotes |
-| `backup <name> include-secrets` | Also store passwords and keys; whoever can read the repository can use them |
-| `backup <name> include-zones` | Also store the contents of DNS zones; whoever can read the repository knows all names in them |
-| `backup <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `guest-agent` | Answer the host of this virtual machine, if it offers the channel of the QEMU guest agent. It can never run commands, read files or set passwords |
-| `guest-agent disable` | Do not answer at all |
-| `guest-agent no-addresses` | Do not tell interfaces and addresses |
-| `guest-agent no-shutdown` | Do not turn off or restart for the agent; the virtual power button still works |
-| `guest-agent no-freeze` | Do not stop writing to the disk for backups and snapshots |
-| `dynamic-dns <name>` | Name in DNS that follows the addresses of an interface |
-| `dynamic-dns <name> provider <name>` **!** | Where the domain is managed |
-| `dynamic-dns <name> interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` **!** | Interface with the addresses, in any routing instance |
-| `dynamic-dns <name> family [ inet \| inet6 ]` | Only these addresses (default: both) |
-| `dynamic-dns <name> allow-private` | Also publish addresses that only work in a local network, such as 10.0.0.0/8 and fd00::/8 |
-| `dynamic-dns <name> ttl <60..86400>` | Seconds for which others remember an address (default: 60) |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface with a shaping-rate; classes apply to IPv4, IPv6, and all routing instances |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name>` | Traffic class |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> dscp [ af11 \| af12 \| af13 \| af21 \| af22 \| af23 \| af31 \| af32 \| af33 \| af41 \| af42 \| af43 \| cs0 \| cs1 \| cs2 \| cs3 \| cs4 \| cs5 \| cs6 \| cs7 \| ef \| le \| va ]` | DSCP values of this class; a class without them receives all other traffic |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> guaranteed-rate <bits per second, such as 500m or 1g>` | Guaranteed rate under load (default: 1 % of the shaping-rate) |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> maximum-rate <bits per second, such as 500m or 1g>` | Maximum rate (default: the shaping-rate) |
+| `interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> class <name> priority high \| normal \| low` | Order in which classes receive unused bandwidth (default: normal) |
 
 ## telemetry
 
-Logs and metrics. Explained in [Logging and metrics](../monitoring.md), [sFlow](../sflow.md).
+Logging, metrics, and sFlow. Explained in [Logging and metrics](../monitoring.md), [sFlow](../sflow.md).
 
 | Statement | Meaning |
 |---|---|
-| `logging` | Log of this router and where to send it |
-| `logging buffer-size <64..65536>` | Memory for the log in KiB (default: 1024) |
+| `logging` | Logging, local and to servers |
+| `logging buffer-size <64..65536>` | Size of the local log in KiB (default: 1024) |
 | `logging syslog <name>` | Syslog server (RFC 5424) |
 | `logging syslog <name> address <text>` **!** | Name or address of the server |
 | `logging syslog <name> port <1..65535>` | Port (default: 514, with tls: 6514) |
 | `logging syslog <name> transport udp \| tcp \| tls` | Transport (default: udp) |
-| `logging syslog <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
-| `logging syslog <name> client-certificate <name>` | Certificate by which this router shows the server who it is (default: none) |
+| `logging syslog <name> certificate-authority <name>` | Accept only certificates of this CA (default: all trusted CAs) |
+| `logging syslog <name> client-certificate <name>` | Client certificate for authentication at the server (default: none) |
 | `logging syslog <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `logging syslog <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Least severe level to send (default: info) |
-| `logging syslog <name> source [ <name> ]` | Only these sources, such as kernel, bird, firewall, axion |
-| `logging loki <name>` | Grafana Loki |
-| `logging loki <name> url <url>` **!** | Address to push to |
-| `logging loki <name> tenant <text>` | Tenant, sent as X-Scope-OrgID |
-| `logging loki <name> username <text>` | User for basic authentication |
+| `logging syslog <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Minimum severity to send (default: info) |
+| `logging syslog <name> source [ <name> ]` | Sources to send, such as kernel, bird, firewall, axion (default: all) |
+| `logging loki <name>` | Grafana Loki server |
+| `logging loki <name> url <url>` **!** | Push URL |
+| `logging loki <name> tenant <text>` | Tenant, sent as the header X-Scope-OrgID |
+| `logging loki <name> username <text>` | User name for basic authentication |
 | `logging loki <name> password <text>` | Password for basic authentication |
-| `logging loki <name> bearer-token <text>` | Token, instead of user and password |
-| `logging loki <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
-| `logging loki <name> client-certificate <name>` | Certificate by which this router shows the server who it is (default: none) |
+| `logging loki <name> bearer-token <text>` | Bearer token, instead of user name and password |
+| `logging loki <name> certificate-authority <name>` | Accept only certificates of this CA (default: all trusted CAs) |
+| `logging loki <name> client-certificate <name>` | Client certificate for authentication at the server (default: none) |
 | `logging loki <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `logging loki <name> label <label>` | Additional label |
 | `logging loki <name> label <label> value <text>` **!** | Value of the label |
-| `logging loki <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Least severe level to send (default: info) |
-| `logging loki <name> source [ <name> ]` | Only these sources, such as kernel, bird, firewall, axion |
-| `metrics` | State as Prometheus metrics |
-| `metrics remote-write <name>` | Send with the Prometheus remote write protocol |
-| `metrics remote-write <name> url <url>` **!** | Address to push to |
-| `metrics remote-write <name> tenant <text>` | Tenant, sent as X-Scope-OrgID |
-| `metrics remote-write <name> username <text>` | User for basic authentication |
+| `logging loki <name> level emergency \| alert \| critical \| error \| warning \| notice \| info \| debug` | Minimum severity to send (default: info) |
+| `logging loki <name> source [ <name> ]` | Sources to send, such as kernel, bird, firewall, axion (default: all) |
+| `metrics` | Metrics in the Prometheus format, for remote write and scraping |
+| `metrics remote-write <name>` | Prometheus remote write server |
+| `metrics remote-write <name> url <url>` **!** | Push URL |
+| `metrics remote-write <name> tenant <text>` | Tenant, sent as the header X-Scope-OrgID |
+| `metrics remote-write <name> username <text>` | User name for basic authentication |
 | `metrics remote-write <name> password <text>` | Password for basic authentication |
-| `metrics remote-write <name> bearer-token <text>` | Token, instead of user and password |
-| `metrics remote-write <name> certificate-authority <name>` | Accept only certificates of this authority, not those of public ones |
-| `metrics remote-write <name> client-certificate <name>` | Certificate by which this router shows the server who it is (default: none) |
+| `metrics remote-write <name> bearer-token <text>` | Bearer token, instead of user name and password |
+| `metrics remote-write <name> certificate-authority <name>` | Accept only certificates of this CA (default: all trusted CAs) |
+| `metrics remote-write <name> client-certificate <name>` | Client certificate for authentication at the server (default: none) |
 | `metrics remote-write <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
 | `metrics remote-write <name> label <label>` | Additional label |
 | `metrics remote-write <name> label <label> value <text>` **!** | Value of the label |
 | `metrics remote-write <name> interval <5..3600>` | Seconds between samples (default: 15) |
-| `metrics scrape` | Let Prometheus collect at /metrics, without login |
+| `metrics scrape` | Metrics endpoint for Prometheus at /metrics, without authentication |
 | `metrics scrape enable` | Accept connections |
 | `metrics scrape listen-address [ <address> ]` | Local addresses (default: all) |
 | `metrics scrape port <1..65535>` | TCP port (default: 9100) |
-| `metrics scrape certificate <name>` | Encrypt with this certificate |
-| `sflow` | Who uses the bandwidth: samples of the traffic for collectors, with sFlow version 5. They are not encrypted |
-| `sflow collector <name>` | Receives the samples |
+| `metrics scrape certificate <name>` | TLS certificate, enables encryption |
+| `sflow` | sFlow version 5 traffic samples, sent unencrypted |
+| `sflow collector <name>` | sFlow collector |
 | `sflow collector <name> address <address>` **!** | IPv4 or IPv6 address of the collector |
 | `sflow collector <name> port <1..65535>` | UDP port (default: 6343) |
 | `sflow collector <name> routing-instance <instance>` | Routing instance to connect from (default: default) |
-| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface whose traffic is sampled, of IPv4, IPv6 and all routing instances |
-| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> direction incoming \| outgoing \| both` | Which packets: those that arrive, those that leave, or both (default) |
-| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> sample-rate <10..1000000>` | One of how many packets. Default: that of sflow |
-| `sflow sample-rate <10..1000000>` | One of how many packets (default: 1000) |
-| `sflow counter-interval <5..3600>` | Seconds between the counters of the interfaces (default: 30) |
-| `sflow agent-address <address>` | Address by which collectors know this router (default: that of the first connection to a collector) |
-
-## dns
-
-Answer questions about your own zones. This is not a resolver. Explained in [Authoritative DNS server](../dns.md).
-
-| Statement | Meaning |
-|---|---|
-| `server <name>` | DNS server with its own zones and addresses, on port 53 |
-| `server <name> routing-instance <instance>` | Routing instance that the server belongs to. Others cannot ask it (default: default) |
-| `server <name> address [ <address> ]` | Address of an interface to answer on, IPv4 or IPv6 |
-| `server <name> service-address [ <address> ]` | Address that exists only while the server answers, IPv4 or IPv6. Routing protocols see it as a connected network, so that it can be announced |
-| `server <name> memory-limit <32..4096>` | Memory that the server may use, in MB. It is restarted if it needs more (default: 64) |
-| `server <name> response-rate <1..1000000>` | Answers per second to one address over UDP, to be of no use for attacks on others. Beyond that, it is told to use TCP (default: 50) |
-| `server <name> zone <zone>` | Zone to answer for. Its contents are not part of the configuration |
-| `server <name> zone <zone> dnssec` | Sign the zone, with the same keys on all routers that have it |
-| `server <name> zone <zone> dnssec key <name>` | Signing key. The router never makes or replaces keys |
-| `server <name> zone <zone> dnssec key <name> algorithm ecdsap256sha256 \| ecdsap384sha384 \| ed25519 \| rsasha256` | Algorithm of the key (default: ecdsap256sha256) |
-| `server <name> zone <zone> dnssec key <name> role csk \| ksk \| zsk` | What it signs: everything, only the keys, or everything else (default: csk) |
-| `server <name> zone <zone> dnssec key <name> private-key <key>` **!** | Private key, PKCS #8 or the number behind PrivateKey: in files of other servers, in base64 |
-| `server <name> zone <zone> dnssec key <name> publish-only` | Show the key to resolvers, but do not sign with it yet, or any more |
-| `server <name> zone <zone> dnssec nsec3` | Hide the names of the zone from those who would list them (NSEC3) |
+| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN>` | Interface to sample, for IPv4, IPv6, and all routing instances |
+| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> direction incoming \| outgoing \| both` | Direction of the sampled packets (default: both) |
+| `sflow interface <ethN[.UNIT]\|bondN[.UNIT]\|bridgeN[.UNIT]\|l2tpN[.UNIT]\|vxlanN[.UNIT]\|dumN\|wgN\|greN\|ipipN> sample-rate <10..1000000>` | Sample one of this many packets (default: that of sflow) |
+| `sflow sample-rate <10..1000000>` | Sample one of this many packets (default: 1000) |
+| `sflow counter-interval <5..3600>` | Seconds between interface counter samples (default: 30) |
+| `sflow agent-address <address>` | Address that identifies this router (default: source address of the first collector connection) |

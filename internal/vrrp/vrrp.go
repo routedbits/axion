@@ -361,7 +361,7 @@ func (a *Agent) listen(ctx context.Context, open map[port]listener, news chan<- 
 		if p.v6 {
 			part += ":inet6"
 		}
-		open[p] = listener{index, a.Parts.Go(ctx, supervise.Part{Name: part, Help: "Hears the other routers that share an address", Run: func(ctx context.Context) error {
+		open[p] = listener{index, a.Parts.Go(ctx, supervise.Part{Name: part, Help: "VRRP messages of other routers", Run: func(ctx context.Context) error {
 			defer a.listens(p, 0)
 			return a.Net.Listen(ctx, index, p.v6, func() { a.listens(p, index) }, func(from netip.Addr, b []byte) {
 				what, err := parse(b, from)

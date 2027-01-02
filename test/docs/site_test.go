@@ -17,10 +17,17 @@ func TestSiteHasAllPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := 0 // where the page before it is
 	for _, p := range manual.Pages() {
-		if n := strings.Count(string(b), "]("+p.Name+".md)"); n != 1 {
+		link := "](" + p.Name + ".md)"
+		if n := strings.Count(string(b), link); n != 1 {
 			t.Errorf("%s.md is %d times in build/site/SUMMARY.md", p.Name, n)
 		}
+		at := strings.Index(string(b), link)
+		if at < before || p.Group == "" {
+			t.Errorf("docs.go and build/site/SUMMARY.md have %s in different places", p.Name)
+		}
+		before = at
 	}
 }
 

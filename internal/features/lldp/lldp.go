@@ -39,12 +39,12 @@ func (Feature) Name() string { return "lldp" }
 // Schema implements engine.Feature.
 func (Feature) Schema() []*schema.Node {
 	return []*schema.Node{schema.NewContainer("protocols", "Routing protocols",
-		schema.NewContainer("lldp", "Tell the other ends of cables who this router is, and hear who they are. It belongs to the cable, so it has no addresses, VLANs or routing instances",
-			schema.NewList("interface", "Network card, or all of them", card,
-				schema.NewFlag("disable", "Neither send nor receive, to except it from all"),
-				schema.NewFlag("receive-only", "Hear others, but tell them nothing")),
-			schema.NewLeafList("send", "What to tell besides the name of the port and a hardware address. Default: host-name", schema.Enum(hostName, description, version, none)),
-			schema.NewLeafList("management-address", "Address of this router to tell, IPv4 or IPv6. Default: none", schema.Address)))}
+		schema.NewContainer("lldp", "Link Layer Discovery Protocol; works per physical link, without VLANs or routing instances",
+			schema.NewList("interface", "Physical interface, or all", card,
+				schema.NewFlag("disable", "Disable LLDP on this interface, as an exception to all"),
+				schema.NewFlag("receive-only", "Receive only, do not send")),
+			schema.NewLeafList("send", "Information to send in addition to the port name and MAC address (default: host-name)", schema.Enum(hostName, description, version, none)),
+			schema.NewLeafList("management-address", "Management address to send, IPv4 or IPv6 (default: none)", schema.Address)))}
 }
 
 // Validate implements engine.Feature.

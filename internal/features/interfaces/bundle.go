@@ -16,12 +16,12 @@ const maxMembers = 16
 var cardType = schema.Pointing(schema.Match("<ethN>", `eth`+number), Path, func(_ string, path []string) string { return path[1] })
 
 func bundleNode() *schema.Node {
-	return &schema.Node{Name: "bundle", Help: "Several cards that work as one (bondN only)", Children: []*schema.Node{
-		{Name: "member", Help: "Card in this bundle. It has no addresses or units of its own", Kind: schema.LeafList, Type: cardType},
-		{Name: "no-lacp", Help: "Use all members with a link, without asking the other side", Kind: schema.Flag},
-		{Name: "lacp-rate", Help: "How often the other side sends: every second (fast) or every 30 (slow). Default: slow", Kind: schema.Leaf, Type: schema.Enum("fast", "slow")},
-		{Name: "lacp-passive", Help: "Wait until the other side starts to speak LACP", Kind: schema.Flag},
-		{Name: "minimum-members", Help: "The bundle is down if fewer members work, with LACP only. Default: 1", Kind: schema.Leaf, Type: schema.Uint(1, maxMembers)},
+	return &schema.Node{Name: "bundle", Help: "Link aggregation (bondN only)", Children: []*schema.Node{
+		{Name: "member", Help: "Member interface, without addresses or units of its own", Kind: schema.LeafList, Type: cardType},
+		{Name: "no-lacp", Help: "Static aggregation without LACP, uses all members with a link", Kind: schema.Flag},
+		{Name: "lacp-rate", Help: "Requested LACP interval: fast is 1 second, slow is 30 seconds (default: slow)", Kind: schema.Leaf, Type: schema.Enum("fast", "slow")},
+		{Name: "lacp-passive", Help: "Passive mode, send LACP only if the remote end does", Kind: schema.Flag},
+		{Name: "minimum-members", Help: "Minimum number of active members, or the interface is down, with LACP only (default: 1)", Kind: schema.Leaf, Type: schema.Uint(1, maxMembers)},
 	}}
 }
 

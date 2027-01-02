@@ -172,7 +172,7 @@ func showDNSKeys(s *Shell, ctx context.Context) error {
 	})
 }
 
-var versionOptions = options{{name: "version", value: "<number>", help: "Earlier contents: 1 is the version before the present one"}}
+var versionOptions = options{{name: "version", value: "<number>", help: "Number of the earlier version, 1 is the previous one"}}
 
 func showZone(s *Shell, ctx context.Context, args []string) error {
 	o, names, err := versionOptions.parse(args, 2)
@@ -303,10 +303,10 @@ func completeRecord(s *Shell, ctx context.Context, args []string) (out []config.
 	case 0, 1:
 		return completeZone(false)(s, ctx, args)
 	case 2:
-		return []config.Candidate{{Word: "<name>", Help: "Name in the zone, @ for the zone itself"}}
+		return []config.Candidate{{Word: "<name>", Help: "Name in the zone, or @ for the zone itself"}}
 	case 3:
 		for _, t := range []string{"A", "AAAA", "CAA", "CNAME", "MX", "NS", "PTR", "SRV", "TXT"} {
-			out = append(out, config.Candidate{Word: t, Help: "Type of the record"})
+			out = append(out, config.Candidate{Word: t, Help: "Record type"})
 		}
 	}
 	return out

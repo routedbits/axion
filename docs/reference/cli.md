@@ -8,129 +8,129 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 
 | Command | Purpose | JSON |
 |---|---|---|
-| `show bgp` | BGP sessions | yes |
-| `show bgp summary` | All sessions, and totals | yes |
-| `show bgp neighbor` | Session with one neighbor, or with all of them | yes |
-| `show configuration` | Active configuration |  |
-| `show bmp` | Connections to BMP collectors | yes |
-| `show bmp station` | Connection to one collector, or to all of them: addresses, amount of data, errors | yes |
-| `show rpki` | Connections to RPKI caches | yes |
-| `show rpki prefixes` | Which AS may announce which prefixes, or only what counts for one address or prefix | yes |
-| `show rpki server` | Connection to one cache, or to all of them: timers, protocol, amount of data | yes |
-| `show dhcp` | Addresses from DHCP servers | yes |
-| `show dhcp relay` | Messages passed between hosts and DHCP servers | yes |
-| `show dns` | DNS servers and their zones | yes |
-| `show dns contents` | Contents of a zone, as somebody has sent them | yes |
-| `show dns history` | Versions of the contents of a zone | yes |
-| `show dns zone` | State of a zone, its last problem, and what was changed here | yes |
-| `show dns keys` | Keys that sign zones, and the DS records for the zones above | yes |
-| `show firewall` | Filters: what each term does, and how many packets it has matched | yes |
-| `show firewall control-plane` | Protection of the router against floods, before any filter | yes |
-| `show firewall filter` | One filter | yes |
-| `show firewall forward` | Filter for packets passing through this router | yes |
-| `show firewall input` | Filter for packets addressed to this router | yes |
-| `show firewall output` | Filter for packets sent by this router | yes |
-| `show firewall source-check` | What the check of source addresses has dropped, for each interface and family | yes |
-| `show firewall rules` | Rules in the kernel |  |
-| `show instances` | Routing instances (VRF) | yes |
-| `show interfaces` | Interface state | yes |
-| `show interfaces addresses` | Addresses of all interfaces | yes |
-| `show interfaces offload` | What the network card does by itself, its queues, and the processors behind them | yes |
-| `show interfaces router-advertisement` | Interfaces where hosts are told about this router | yes |
-| `show interfaces pluggables` | Modules in all interfaces, one line each: state, type, light levels, temperature | yes |
-| `show maintenance` | What is out of service for maintenance, and how much is still in use | yes |
-| `show lldp neighbors` | Who is connected where | yes |
-| `show lldp neighbors detail` | Also descriptions and addresses | yes |
-| `show log` | Messages of the kernel, BIRD and the system | yes |
-| `show mac-addresses` | Hosts behind members of bridges and ends of VXLAN, or only an interface or address | yes |
-| `show metrics` | State as Prometheus metrics |  |
-| `show nat` | Rules that translate addresses | yes |
-| `show nat translations` | Active translations, or only those with an address or prefix | yes |
-| `show neighbors` | Hosts on connected networks (ARP, ND) | yes |
-| `show route` | Routing table | yes |
-| `show route advertised` | Routes that are sent to a neighbor | yes |
-| `show route bgp` | Routes from BGP, also by AS path, community and RPKI state | yes |
-| `show route checks` | Whether the gateways of static routes answer | yes |
-| `show route filtered` | Routes that an import policy has rejected (needs keep-filtered) | yes |
-| `show route received` | Routes as a neighbor sent them, before any policy (needs keep-filtered) | yes |
-| `show route summary` | Size of the routing tables | yes |
-| `show speed-test` | Server against which others measure their throughput, and the last tests | yes |
-| `show sflow` | Samples of the traffic for collectors | yes |
-| `show system` | System information | yes |
-| `show system certificates` | TLS certificates: until when they are valid; one of them with its last error | yes |
-| `show system certificate-authorities` | Private authorities whose certificates are accepted, and until when | yes |
-| `show system backup` | Copies of the configuration in git repositories; one of them with its key and last error | yes |
-| `show system dynamic-dns` | Names in DNS that follow the addresses of this router; one of them with its last error | yes |
-| `show system commit` | Commit history, or what one commit changed | yes |
-| `show system configuration-lock` | Who has locked the configuration | yes |
-| `show system lockout` | Failed logins, and which addresses may not try for a while | yes |
-| `show system rollback` | What would change with an earlier configuration, or between two | yes |
-| `show system clock` | Time, and how well it follows the NTP servers | yes |
-| `show system guest-agent` | What the host of this virtual machine may do, and has asked for | yes |
-| `show system cpu` | What the processors do, each of them, now and over the last minutes | yes |
-| `show system processes` | All processes, the busiest first | yes |
-| `show system memory` | Memory, and what was done to protect it | yes |
-| `show system packages` | Software in the image: versions and licenses | yes |
-| `show system services` | Processes and parts of the management daemon, and their health; one of them with its log | yes |
-| `show system hardware` | Manufacturer, model, firmware, processor and network cards; serial numbers for operators | yes |
-| `show system disks` | Installation targets | yes |
-| `show system version` | Version of axion and its main parts | yes |
-| `show system software` | Installed system images; one of them with its checksum and what is wrong with it | yes |
-| `show users` | Who is logged in, and from where | yes |
-| `show vrrp` | Addresses that this router shares with others, and who has them | yes |
-| `show vrrp detail` | Also priorities, and why the state has changed | yes |
-| `show wireguard` | Peers of WireGuard tunnels; those of one interface with its public key and source | yes |
-| `monitor` | Watch the router in real time |  |
-| `monitor bgp` | Sessions and update rates |  |
-| `monitor firewall` | Packet rates of the terms |  |
-| `monitor firewall control-plane` | Protection of the router against floods, before any filter |  |
-| `monitor firewall filter` | One filter |  |
-| `monitor firewall forward` | Filter for packets passing through this router |  |
-| `monitor firewall input` | Filter for packets addressed to this router |  |
-| `monitor firewall output` | Filter for packets sent by this router |  |
-| `monitor firewall source-check` | What the check of source addresses has dropped, for each interface and family |  |
-| `monitor interfaces` | Bandwidth |  |
-| `monitor log` | Messages as they arrive | yes |
-| `monitor traffic` | Packets on an interface (tcpdump) |  |
-| `ping` | Check whether a host answers | yes |
+| `show bgp` | Show BGP sessions | yes |
+| `show bgp summary` | Show all sessions and totals | yes |
+| `show bgp neighbor` | Show the details of one or all neighbors | yes |
+| `show configuration` | Show the active configuration |  |
+| `show bmp` | Show connections to BMP collectors | yes |
+| `show bmp station` | Show the details of one or all collectors | yes |
+| `show rpki` | Show connections to RPKI servers | yes |
+| `show rpki prefixes` | Show RPKI entries, for all prefixes or those that cover an address or prefix | yes |
+| `show rpki server` | Show the details of one or all RPKI servers | yes |
+| `show dhcp` | Show DHCP client leases | yes |
+| `show dhcp relay` | Show the DHCP relay and its counters | yes |
+| `show dns` | Show DNS servers and their zones | yes |
+| `show dns contents` | Show the contents of a zone as they were loaded | yes |
+| `show dns history` | Show the stored versions of a zone | yes |
+| `show dns zone` | Show the details of a zone: state, last error, local changes | yes |
+| `show dns keys` | Show DNSSEC keys, and the DS records for the parent zones | yes |
+| `show firewall` | Show firewall filters with packets and bytes per term | yes |
+| `show firewall control-plane` | Show the packets dropped by control plane protection | yes |
+| `show firewall filter` | Show one filter | yes |
+| `show firewall forward` | Show the filter for transit packets | yes |
+| `show firewall input` | Show the filter for packets to this router | yes |
+| `show firewall output` | Show the filter for packets from this router | yes |
+| `show firewall source-check` | Show the packets dropped by source address validation | yes |
+| `show firewall rules` | Show the nftables rules in the kernel |  |
+| `show instances` | Show routing instances (VRF) | yes |
+| `show interfaces` | Show interfaces and their state | yes |
+| `show interfaces addresses` | Show the addresses of all interfaces | yes |
+| `show interfaces offload` | Show hardware offloads, queues, and their processors | yes |
+| `show interfaces router-advertisement` | Show interfaces with router advertisements | yes |
+| `show interfaces pluggables` | Show pluggable modules: state, type, light levels, temperature | yes |
+| `show maintenance` | Show active maintenance and the remaining traffic | yes |
+| `show lldp neighbors` | Show LLDP neighbors | yes |
+| `show lldp neighbors detail` | Show LLDP neighbors with descriptions and addresses | yes |
+| `show log` | Show log messages | yes |
+| `show mac-addresses` | Show the MAC address table of bridges and VXLAN | yes |
+| `show metrics` | Show all metrics in the Prometheus format |  |
+| `show nat` | Show NAT rules and their connections | yes |
+| `show nat translations` | Show active translations, for all addresses or an address or prefix | yes |
+| `show neighbors` | Show the neighbor table (ARP, ND) | yes |
+| `show route` | Show the routing table | yes |
+| `show route advertised` | Show routes advertised to a neighbor | yes |
+| `show route bgp` | Show BGP routes, by AS path, community, or RPKI state | yes |
+| `show route checks` | Show gateway checks of static routes | yes |
+| `show route filtered` | Show routes rejected by the import policy, requires keep-filtered | yes |
+| `show route received` | Show routes as received, before the import policy, requires keep-filtered | yes |
+| `show route summary` | Show the size of the routing tables | yes |
+| `show speed-test` | Show the throughput test server and the last tests | yes |
+| `show sflow` | Show sFlow samples and collectors | yes |
+| `show system` | Show system information | yes |
+| `show system certificates` | Show TLS certificates, or the details of one | yes |
+| `show system certificate-authorities` | Show private CAs and their expiration | yes |
+| `show system backup` | Show git backups of the configuration, or the details of one | yes |
+| `show system dynamic-dns` | Show dynamic DNS names, or the details of one | yes |
+| `show system commit` | Show the commit history, or the changes of one commit | yes |
+| `show system configuration-lock` | Show who has locked the configuration | yes |
+| `show system lockout` | Show failed logins and blocked addresses | yes |
+| `show system rollback` | Compare with an earlier configuration, or compare two | yes |
+| `show system clock` | Show the time and the NTP servers | yes |
+| `show system guest-agent` | Show the permissions and requests of the hypervisor | yes |
+| `show system cpu` | Show CPU usage per processor, now and over the last minutes | yes |
+| `show system processes` | Show all processes, sorted by CPU usage | yes |
+| `show system memory` | Show memory usage and memory protection | yes |
+| `show system packages` | Show software in the image, with versions and licenses | yes |
+| `show system services` | Show services and their health, or the details of one | yes |
+| `show system hardware` | Show hardware: model, firmware, processor, network cards; serial numbers require class operator | yes |
+| `show system disks` | Show disks for the installation | yes |
+| `show system version` | Show the versions of axion, BIRD, and the kernel | yes |
+| `show system software` | Show the image slots, or the details of one | yes |
+| `show users` | Show logged-in users | yes |
+| `show vrrp` | Show VRRP groups and the active routers | yes |
+| `show vrrp detail` | Show VRRP groups with priorities and the reason for the last change | yes |
+| `show wireguard` | Show WireGuard peers, for all or one interface | yes |
+| `monitor` | Monitor the router in real time |  |
+| `monitor bgp` | Monitor BGP sessions and update rates |  |
+| `monitor firewall` | Monitor the packet rates of filter terms |  |
+| `monitor firewall control-plane` | Monitor the packets dropped by control plane protection |  |
+| `monitor firewall filter` | Monitor one filter |  |
+| `monitor firewall forward` | Monitor the filter for transit packets |  |
+| `monitor firewall input` | Monitor the filter for packets to this router |  |
+| `monitor firewall output` | Monitor the filter for packets from this router |  |
+| `monitor firewall source-check` | Monitor the packets dropped by source address validation |  |
+| `monitor interfaces` | Monitor the bandwidth of interfaces |  |
+| `monitor log` | Show log messages as they arrive | yes |
+| `monitor traffic` | Capture packets on an interface |  |
+| `ping` | Send echo requests to a host | yes |
 | `traceroute` | Show the path to a host | yes |
-| `mtr` | Watch the path to a host | yes |
-| `clear bgp neighbor` | Restart the session with a neighbor |  |
-| `clear bmp station` | Connect to a collector anew and send it all routes again |  |
-| `clear neighbors` | Forget hosts on connected networks (ARP, ND), until they are needed again |  |
-| `clear rpki server` | Connect to a cache anew and load its data again |  |
-| `clear system configuration-lock` | Let others change the configuration again, whoever has locked it |  |
-| `clear system lockout` | Let an address log in again, or all without one |  |
+| `mtr` | Monitor the path to a host, with loss and delay per hop | yes |
+| `clear bgp neighbor` | Restart a BGP session |  |
+| `clear bmp station` | Reconnect to a BMP collector and send all routes again |  |
+| `clear neighbors` | Delete an entry of the neighbor table (ARP, ND), or all of an interface |  |
+| `clear rpki server` | Reconnect to an RPKI server and load its data again |  |
+| `clear system configuration-lock` | Release the configuration lock of any user |  |
+| `clear system lockout` | Unblock an address after failed logins, or all addresses |  |
 | `configure` | Enter configuration mode |  |
-| `configure exclusive` | Lock the configuration, so that nobody else can change it meanwhile |  |
+| `configure exclusive` | Enter configuration mode and lock the configuration |  |
 | `request api-token` | Generate an API token | yes |
-| `request dns load` | Replace the contents of a zone, from the terminal |  |
-| `request dns rollback` | Return to earlier contents of a zone, the previous ones without a version |  |
-| `request dns record set` | Replace all records with this name and type by one |  |
-| `request dns record add` | Add a record to those with this name and type |  |
+| `request dns load` | Replace the contents of a zone from the terminal |  |
+| `request dns rollback` | Restore an earlier version of a zone (default: the previous one) |  |
+| `request dns record set` | Replace all records with this name and type |  |
+| `request dns record add` | Add a record, and keep others with this name and type |  |
 | `request dns record delete` | Delete all records with this name and type |  |
-| `request dns delete` | Forget the contents of a zone that is not configured |  |
-| `request maintenance start` | Move traffic away while all sessions stay up; again for another text or end |  |
-| `request maintenance shutdown` | Close the sessions of what is in maintenance |  |
-| `request maintenance stop` | Return to service |  |
-| `request speed-test` | Measure the throughput to a host that runs an iperf3 server | yes |
-| `request system backup push` | Push to a git repository now |  |
-| `request system dynamic-dns update` | Compare a name with its provider now |  |
-| `request system certificate renew` | Obtain a certificate now |  |
+| `request dns delete` | Delete the contents of a zone that is not configured |  |
+| `request maintenance start` | Move traffic away without closing sessions; run again to change the text or time limit |  |
+| `request maintenance shutdown` | Close the BGP sessions that are in maintenance mode |  |
+| `request maintenance stop` | End maintenance mode and return to service |  |
+| `request speed-test` | Measure the throughput to an iperf3 server | yes |
+| `request system backup push` | Push the configuration to a git repository now |  |
+| `request system dynamic-dns update` | Update a dynamic DNS name now |  |
+| `request system certificate renew` | Renew an ACME certificate now |  |
 | `request system install` | Install the system to a disk |  |
-| `request system logout session` | One login, by its ID in: show users |  |
-| `request system logout user` | All logins of a user, but not your own one |  |
-| `request system poweroff` | Turn the machine off |  |
-| `request system reboot` | Restart the machine |  |
-| `request system resume-bgp` | Start BGP and RPKI again after they were stopped for want of memory |  |
-| `request system clock set` | Set date and time by hand |  |
-| `request system service restart` | Restart a process, or a part of the management daemon |  |
-| `request system software add` | Install an image into the unused slot |  |
+| `request system logout session` | End one session, by its ID in: show users |  |
+| `request system logout user` | End all sessions of a user, except your own |  |
+| `request system poweroff` | Shut down the router |  |
+| `request system reboot` | Restart the router |  |
+| `request system resume-bgp` | Start BGP and RPKI after they were stopped by memory protection |  |
+| `request system clock set` | Set the date and time |  |
+| `request system service restart` | Restart a service |  |
+| `request system software add` | Install a system image into the inactive slot |  |
 | `request system software boot` | Select the slot for the next start |  |
-| `request system software rollback` | Boot the other slot next time |  |
-| `request wireguard generate-keypair` | Generate a key pair | yes |
-| `help` | Manual of this router |  |
-| `man` | The same as help |  |
+| `request system software rollback` | Select the other slot for the next start |  |
+| `request wireguard generate-keypair` | Generate a WireGuard key pair | yes |
+| `help` | Show the manual |  |
+| `man` | Show the manual, same as help |  |
 | `exit` | Log out |  |
 
 ## Configuration mode
@@ -138,24 +138,24 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 | Command | Purpose | JSON |
 |---|---|---|
 | `commit` | Activate the changes |  |
-| `copy` | Copy what has a name: copy \<path> to \<path> |  |
-| `delete` | Remove a statement |  |
-| `edit` | Move to a level of the hierarchy |  |
-| `exit` | Go up a level or leave configuration mode |  |
-| `exit discard` | Leave without a question. If you have changed something, all that is not committed is discarded, also of others |  |
-| `help` | Manual of this router |  |
-| `insert` | Reorder: insert \<path> before\|after \<name> |  |
-| `load backup-key` | SSH key for a backup to git, as ssh-keygen writes it |  |
-| `load certificate` | A certificate and its private key, PEM in any order |  |
-| `load certificate-authority` | Certificates of a private authority to trust, PEM |  |
-| `load merge` | Add to the candidate, from the terminal or a URL |  |
+| `copy` | Copy a named statement: copy \<path> to \<path> |  |
+| `delete` | Delete a statement |  |
+| `edit` | Change to a level of the hierarchy |  |
+| `exit` | Go up one level, or leave configuration mode at the top level |  |
+| `exit discard` | Discard uncommitted changes, including those of other users, and leave configuration mode |  |
+| `help` | Show the manual |  |
+| `insert` | Change the order: insert \<path> before\|after \<name> |  |
+| `load backup-key` | Load an SSH private key for a git backup, in OpenSSH format |  |
+| `load certificate` | Load a certificate chain and its private key, in PEM format |  |
+| `load certificate-authority` | Load certificates of a private CA, in PEM format |  |
+| `load merge` | Merge a configuration into the candidate, from the terminal or a URL |  |
 | `load replace` | Replace the candidate, from the terminal or a URL |  |
-| `load set` | Run set and delete commands, from the terminal or a URL |  |
-| `rename` | Give another name, also where it is used: rename \<path> to \<path> |  |
-| `rollback` | Load an earlier configuration (0: the active one) |  |
-| `run` | Run a command of operational mode, such as: run show interfaces |  |
+| `load set` | Load set and delete commands, from the terminal or a URL |  |
+| `rename` | Rename a statement and all references to it: rename \<path> to \<path> |  |
+| `rollback` | Load an earlier configuration into the candidate (0: active configuration) |  |
+| `run` | Run an operational mode command, such as: run show interfaces |  |
 | `set` | Add or change a statement |  |
-| `show` | Show the candidate (\| compare: only the changes); for the state of the router use run show |  |
+| `show` | Show the candidate configuration (\| compare: only the changes) |  |
 | `top` | Go to the top level |  |
 | `up` | Go up one level |  |
 
@@ -163,98 +163,98 @@ Commands can be shortened as long as they are unique. Commands with JSON take `|
 
 | Command | Option | Purpose |
 |---|---|---|
-| `show bgp, show bgp summary` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `show bgp neighbor` | `detail` | Everything that is known about the session |
-| `show bgp neighbor` | `instance <instance>` | Routing instance, or "vrf" for short |
+| `show bgp, show bgp summary` | `instance <instance>` | Routing instance, or vrf |
+| `show bgp neighbor` | `detail` | Show all details of the session |
+| `show bgp neighbor` | `instance <instance>` | Routing instance, or vrf |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `inet` | Only IPv4 |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `inet6` | Only IPv6 |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `detail` | Everything that is known about each route |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `active` | Only routes that are used, the best of each prefix |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `after <prefix>` | Continue behind this prefix |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `orlonger` | Also the routes inside of the prefix |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `count` | Only the number of routes |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `origin-as <as>` | Last AS in the path, which announces the route |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `detail` | Show all attributes of each route |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `active` | Only active routes, the best path of each prefix |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `instance <instance>` | Routing instance, or vrf |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `after <prefix>` | Continue after this prefix |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `orlonger` | Include more specific routes |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `count` | Show only the number of routes |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `origin-as <as>` | Last AS in the path, the origin of the route |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `through-as <as>` | Any AS in the path |
 | `show bgp neighbor <address> routes, received-routes, advertised-routes` | `neighbor-as <as>` | First AS in the path |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `as-path <expression>` | Regular expression of whole AS numbers, such as "174 .* 13335$" |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `as-path-length <number[-number]>` | Number of AS in the path |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `community <community>` | Standard, large or extended community, * at the end matches any value |
-| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `rpki <state>` | Result of origin validation |
-| `show route bgp` | `origin-as <as>` | Last AS in the path, which announces the route |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `as-path <expression>` | Regular expression of AS numbers, such as "64500 .* 64510$" |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `as-path-length <number[-number]>` | Number of AS numbers in the path, or a range |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `community <community>` | Standard, large, or extended community; * at the end matches any value |
+| `show bgp neighbor <address> routes, received-routes, advertised-routes` | `rpki <state>` | RPKI origin validation state |
+| `show route bgp` | `origin-as <as>` | Last AS in the path, the origin of the route |
 | `show route bgp` | `through-as <as>` | Any AS in the path |
 | `show route bgp` | `neighbor-as <as>` | First AS in the path |
-| `show route bgp` | `as-path <expression>` | Regular expression of whole AS numbers, such as "174 .* 13335$" |
-| `show route bgp` | `as-path-length <number[-number]>` | Number of AS in the path |
-| `show route bgp` | `community <community>` | Standard, large or extended community, * at the end matches any value |
-| `show route bgp` | `rpki <state>` | Result of origin validation |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `inet` | IPv4, which is the default |
+| `show route bgp` | `as-path <expression>` | Regular expression of AS numbers, such as "64500 .* 64510$" |
+| `show route bgp` | `as-path-length <number[-number]>` | Number of AS numbers in the path, or a range |
+| `show route bgp` | `community <community>` | Standard, large, or extended community; * at the end matches any value |
+| `show route bgp` | `rpki <state>` | RPKI origin validation state |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `inet` | IPv4 (default) |
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `inet6` | IPv6 |
 | `show route, show route bgp, show route received, show route filtered, show route advertised` | `neighbor <address>` | Routes from a BGP neighbor |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `detail` | Everything that is known about each route |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `active` | Only routes that are used, the best of each prefix |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `after <prefix>` | Continue behind this prefix |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `orlonger` | Also the routes inside of the prefix |
-| `show route, show route bgp, show route received, show route filtered, show route advertised` | `count` | Only the number of routes |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `detail` | Show all attributes of each route |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `active` | Only active routes, the best path of each prefix |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `instance <instance>` | Routing instance, or vrf |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `after <prefix>` | Continue after this prefix |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `orlonger` | Include more specific routes |
+| `show route, show route bgp, show route received, show route filtered, show route advertised` | `count` | Show only the number of routes |
 | `show log, monitor log` | `last <count>` | Number of messages (default: 200) |
-| `show log, monitor log` | `source <source>` | Only messages from kernel, firewall, bird, axion, ... |
-| `show log, monitor log` | `level <level>` | This level and more severe ones |
-| `show log, monitor log` | `since <duration|time>` | Such as 10m or 2026-01-31T12:00:00Z |
-| `show log, monitor log` | `match <pattern>` | Regular expression |
+| `show log, monitor log` | `source <source>` | Source of the messages: kernel, firewall, bird, axion, ... |
+| `show log, monitor log` | `level <level>` | Minimum severity |
+| `show log, monitor log` | `since <duration|time>` | Duration or time, such as 10m or 2026-01-31T12:00:00Z |
+| `show log, monitor log` | `match <pattern>` | Regular expression to match |
 | `monitor traffic` | `count <count>` | Stop after this many packets |
-| `monitor traffic` | `filter <"expression">` | Which packets, such as "tcp port 179" |
-| `monitor traffic` | `verbose` | More details |
-| `monitor traffic` | `pcap` | For other programs: ssh \<router> monitor traffic eth0 pcap \| wireshark -k -i - |
-| `ping` | `count <count>` | Number of probes (default: until Ctrl-C, without terminal 5) |
-| `ping` | `path-mtu` | Find the largest packet that gets through |
-| `ping` | `source <address>` | Address of this router to use |
-| `ping` | `size <bytes>` | Size of the payload |
-| `ping` | `interval <seconds>` | Time between probes |
-| `ping` | `family <family>` | Address family for names |
-| `ping` | `do-not-fragment` | Find out what fits through the path |
-| `ping` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `traceroute` | `count <count>` | Probes per hop |
-| `traceroute` | `hops <count>` | Largest distance (default: 30) |
-| `traceroute` | `source <address>` | Address of this router to use |
-| `traceroute` | `size <bytes>` | Size of the payload |
-| `traceroute` | `interval <seconds>` | Time between probes |
-| `traceroute` | `family <family>` | Address family for names |
-| `traceroute` | `do-not-fragment` | Find out what fits through the path |
-| `traceroute` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `mtr` | `paths <count>` | Test so many flows at once, from 2 to 32, which load balancing spreads |
-| `mtr` | `port <port>` | TCP port to test paths with (default: 443) |
-| `mtr` | `count <count>` | Probes per hop |
-| `mtr` | `hops <count>` | Largest distance (default: 30) |
-| `mtr` | `source <address>` | Address of this router to use |
-| `mtr` | `size <bytes>` | Size of the payload |
-| `mtr` | `interval <seconds>` | Time between probes |
-| `mtr` | `family <family>` | Address family for names |
-| `mtr` | `do-not-fragment` | Find out what fits through the path |
-| `mtr` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `clear bgp neighbor` | `soft` | Keep the session and only exchange the routes again |
-| `clear bgp neighbor` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `request maintenance start` | `minutes <number>` | End by itself after this time |
-| `request maintenance start` | `text <text>` | Reason for the log, and for the neighbors when their sessions are closed |
-| `request maintenance start` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
-| `request maintenance start` | `interface <interface>` | Only this interface with everything that runs over it |
-| `request maintenance start` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `request maintenance shutdown, request maintenance stop` | `neighbor <address|prefix>` | Only this BGP neighbor or listen-range, instead of the whole router |
-| `request maintenance shutdown, request maintenance stop` | `interface <interface>` | Only this interface with everything that runs over it |
-| `request maintenance shutdown, request maintenance stop` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `request speed-test` | `reverse` | The other side sends |
-| `request speed-test` | `bidirectional` | Both sides send at the same time |
-| `request speed-test` | `duration <seconds>` | How long to measure (default: 10) |
-| `request speed-test` | `streams <count>` | Connections at the same time (default: 1) |
-| `request speed-test` | `udp` | Send UDP, and count what is lost; needs a bitrate |
-| `request speed-test` | `bitrate <bits per second>` | Largest rate, such as 500m (default: none) |
-| `request speed-test` | `port <port>` | Port of the server (default: 5201) |
-| `request speed-test` | `source <address>` | Address of this router to use |
-| `request speed-test` | `family <family>` | Address family for names |
-| `request speed-test` | `instance <instance>` | Routing instance, or "vrf" for short |
-| `request system reboot` | `drain` | Move traffic away first, and return to service when the routes are there again |
-| `request system reboot` | `minutes <number>` | With drain: longest time to wait, once for the traffic to go and once for the routes. Default: 10 |
-| `request system reboot` | `text <text>` | With drain: reason for the log and the neighbors |
-| `request system software add` | `sha256 <checksum>` | Expected checksum of the file; required for http |
-| `request system software add` | `stage` | Only install the image, do not boot it at the next start |
-| `load merge <url>, load replace <url>, load set <url>` | `sha256 <checksum>` | Expected checksum of the file; required for http |
+| `monitor traffic` | `filter <"expression">` | Capture filter, such as "tcp port 179" |
+| `monitor traffic` | `verbose` | Show more details of each packet |
+| `monitor traffic` | `pcap` | Output in pcap format, such as for: ssh \<router> monitor traffic eth0 pcap \| wireshark -k -i - |
+| `ping` | `count <count>` | Number of probes (default: until Ctrl-C, or 5 without a terminal) |
+| `ping` | `path-mtu` | Find the path MTU |
+| `ping` | `source <address>` | Source address |
+| `ping` | `size <bytes>` | Payload size in bytes |
+| `ping` | `interval <seconds>` | Seconds between probes |
+| `ping` | `family <family>` | Address family to use for a host name |
+| `ping` | `do-not-fragment` | Do not allow fragmentation on the path |
+| `ping` | `instance <instance>` | Routing instance, or vrf |
+| `traceroute` | `count <count>` | Number of probes per hop |
+| `traceroute` | `hops <count>` | Maximum number of hops (default: 30) |
+| `traceroute` | `source <address>` | Source address |
+| `traceroute` | `size <bytes>` | Payload size in bytes |
+| `traceroute` | `interval <seconds>` | Seconds between probes |
+| `traceroute` | `family <family>` | Address family to use for a host name |
+| `traceroute` | `do-not-fragment` | Do not allow fragmentation on the path |
+| `traceroute` | `instance <instance>` | Routing instance, or vrf |
+| `mtr` | `paths <count>` | Number of parallel flows, 2 to 32, to test load-balanced paths |
+| `mtr` | `port <port>` | TCP destination port, with paths (default: 443) |
+| `mtr` | `count <count>` | Number of probes per hop |
+| `mtr` | `hops <count>` | Maximum number of hops (default: 30) |
+| `mtr` | `source <address>` | Source address |
+| `mtr` | `size <bytes>` | Payload size in bytes |
+| `mtr` | `interval <seconds>` | Seconds between probes |
+| `mtr` | `family <family>` | Address family to use for a host name |
+| `mtr` | `do-not-fragment` | Do not allow fragmentation on the path |
+| `mtr` | `instance <instance>` | Routing instance, or vrf |
+| `clear bgp neighbor` | `soft` | Refresh the routes without restarting the session |
+| `clear bgp neighbor` | `instance <instance>` | Routing instance, or vrf |
+| `request maintenance start` | `minutes <number>` | Minutes until maintenance mode ends automatically |
+| `request maintenance start` | `text <text>` | Reason, for the log and for the neighbors when their sessions are closed |
+| `request maintenance start` | `neighbor <address|prefix>` | BGP neighbor or listen-range (default: whole router) |
+| `request maintenance start` | `interface <interface>` | Interface, with all sessions and tunnels that use it |
+| `request maintenance start` | `instance <instance>` | Routing instance, or vrf |
+| `request maintenance shutdown, request maintenance stop` | `neighbor <address|prefix>` | BGP neighbor or listen-range (default: whole router) |
+| `request maintenance shutdown, request maintenance stop` | `interface <interface>` | Interface, with all sessions and tunnels that use it |
+| `request maintenance shutdown, request maintenance stop` | `instance <instance>` | Routing instance, or vrf |
+| `request speed-test` | `reverse` | Receive instead of send |
+| `request speed-test` | `bidirectional` | Send and receive at the same time |
+| `request speed-test` | `duration <seconds>` | Duration in seconds, 1 to 60 (default: 10) |
+| `request speed-test` | `streams <count>` | Number of parallel connections, 1 to 8 (default: 1) |
+| `request speed-test` | `udp` | Use UDP and report lost packets, requires bitrate |
+| `request speed-test` | `bitrate <bits per second>` | Maximum rate, such as 500m (default: unlimited) |
+| `request speed-test` | `port <port>` | Server port (default: 5201) |
+| `request speed-test` | `source <address>` | Source address |
+| `request speed-test` | `family <family>` | Address family to use for a host name |
+| `request speed-test` | `instance <instance>` | Routing instance, or vrf |
+| `request system reboot` | `drain` | Move traffic away first, and return to service when the routes are back |
+| `request system reboot` | `minutes <number>` | Maximum wait in minutes, for the traffic to move and again for the routes, with drain (default: 10) |
+| `request system reboot` | `text <text>` | Reason for the log and the neighbors, with drain |
+| `request system software add` | `sha256 <checksum>` | Expected SHA-256 checksum of the file, required for http |
+| `request system software add` | `stage` | Install the image without selecting it for the next start |
+| `load merge <url>, load replace <url>, load set <url>` | `sha256 <checksum>` | Expected SHA-256 checksum of the file, required for http |

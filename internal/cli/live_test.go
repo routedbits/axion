@@ -242,7 +242,7 @@ func TestShowState(t *testing.T) {
 		"request system certificate renew web":                    {"Started"},
 		"show rpki":                                               {"cache  mgmt      up ", "192.0.2.9", "400,000", "lost   default   stopped "},
 		"show rpki server cache":                                  {"cache\n  State:          up\n", "Instance:       mgmt\n", "192.0.2.9, port 3323\n", "RTR version 2", "session 7, serial 42", "400,000 IPv4, 100,000 IPv6", "1m15s ago", "in 58m45s, of 1h", "in 1h58m, of 2h"},
-		"show rpki server":                                        {"lost\n  State:          stopped\n", "Stopped until", "for want of memory"},
+		"show rpki server":                                        {"lost\n  State:          stopped\n", "Stopped until", "because of insufficient memory"},
 		"show rpki prefixes 192.0.2.0/24 as AS65001 server cache": {"192.0.2.0/24    /25  65001  cache"},
 		"show rpki prefixes as 0":                                 {"None."},
 		"show bmp":                                                {"collector  mgmt      connected ", "lost       default   waiting ", "unknown    default   unresolved"},

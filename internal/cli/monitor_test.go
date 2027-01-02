@@ -44,8 +44,8 @@ func TestNoAnswerIsNotZero(t *testing.T) {
 		{"all is well", false, nil, []string{"links up", "BGP sessions", "IPv4, "}, []string{"no answer about"}},
 		{"sessions fail", false, []string{"/v1/bgp/sessions"}, []string{"links up", "IPv6 routes", "! no answer about BGP sessions\n"}, []string{"0/0"}},
 		{"services fail", false, []string{"/v1/services", "/v1/system/memory"}, []string{"links up", "! no answer about services, memory protection\n"}, []string{"0/0"}},
-		{"interfaces hang", true, []string{"/v1/interfaces"}, []string{"cpu ", "1/2 BGP sessions   1,000,000 IPv4", "! no answer about interfaces\n", "want of memory"}, []string{"0/0", "0 bps"}},
-		{"BIRD hangs", true, []string{"/v1/bgp/sessions", "/v1/routes/summary", "/v1/maintenance"}, []string{"cpu ", "links up", "! no answer about BGP sessions, routes, maintenance\n", "want of memory"}, []string{"0/0", "0 IPv4"}},
+		{"interfaces hang", true, []string{"/v1/interfaces"}, []string{"cpu ", "1/2 BGP sessions   1,000,000 IPv4", "! no answer about interfaces\n", "insufficient memory"}, []string{"0/0", "0 bps"}},
+		{"BIRD hangs", true, []string{"/v1/bgp/sessions", "/v1/routes/summary", "/v1/maintenance"}, []string{"cpu ", "links up", "! no answer about BGP sessions, routes, maintenance\n", "insufficient memory"}, []string{"0/0", "0 IPv4"}},
 		{"the system hangs", true, []string{"/v1/system"}, []string{"links up", "! no answer about the system\n"}, []string{"cpu "}},
 	} {
 		t.Run(x.name, func(t *testing.T) {

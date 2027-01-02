@@ -23,13 +23,13 @@ var portType = schema.Pointing(schema.Match("<ethN|bondN|l2tpN|vxlanN[.UNIT]>", 
 	func(_ string, path []string) string { return nameAt(path) })
 
 func bridgeNode() *schema.Node {
-	return &schema.Node{Name: "bridge", Help: "Interfaces that are connected on layer 2, like the ports of a switch (bridgeN only)", Children: []*schema.Node{
-		{Name: "member", Help: "Interface in this bridge. It has no addresses or units of its own", Kind: schema.List, Type: portType, Children: []*schema.Node{
-			{Name: "mac-limit", Help: "Most hosts behind this member. Packets of further ones are dropped. Default: no limit of its own", Kind: schema.Leaf, Type: schema.Uint(1, 65536)},
+	return &schema.Node{Name: "bridge", Help: "Bridge of several interfaces on layer 2 (bridgeN only)", Children: []*schema.Node{
+		{Name: "member", Help: "Member interface, without addresses or units of its own", Kind: schema.List, Type: portType, Children: []*schema.Node{
+			{Name: "mac-limit", Help: "Maximum number of MAC addresses of this member; packets from others are dropped (default: no limit)", Kind: schema.Leaf, Type: schema.Uint(1, 65536)},
 		}},
-		{Name: "mac-limit", Help: "Most hosts that are remembered. Packets to further ones go to all members. Default: 8192", Kind: schema.Leaf, Type: schema.Uint(1, 1<<20)},
-		{Name: "flood-rate", Help: "Broadcast and multicast packets per second that each member may send. Default: 1000", Kind: schema.Leaf, Type: schema.Uint(1, 10_000_000)},
-		{Name: "between-tunnels", Help: "Also pass packets from one l2tpN or vxlanN to another, for the center of a star", Kind: schema.Flag},
+		{Name: "mac-limit", Help: "Maximum number of MAC addresses; packets to others are flooded (default: 8192)", Kind: schema.Leaf, Type: schema.Uint(1, 1<<20)},
+		{Name: "flood-rate", Help: "Broadcast and multicast packets per second from each member (default: 1000)", Kind: schema.Leaf, Type: schema.Uint(1, 10_000_000)},
+		{Name: "between-tunnels", Help: "Forward packets between l2tpN and vxlanN members, for the hub of a star topology", Kind: schema.Flag},
 	}}
 }
 

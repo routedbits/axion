@@ -107,8 +107,8 @@ func (r *Relay) Configure(targets []Target) {
 		r.running[s] = l
 		l.stop = r.Parts.Go(context.Background(), supervise.Part{
 			Name:       "bmp:" + s.Name,
-			Help:       "Connection to a BMP station",
-			Interrupts: "the station gets all routes again",
+			Help:       "Connection to a BMP collector",
+			Interrupts: "the collector gets all routes again",
 			Run:        supervise.Loop(func(ctx context.Context) { r.run(ctx, s, l) }),
 		}).Stop
 	}
@@ -116,10 +116,10 @@ func (r *Relay) Configure(targets []Target) {
 
 // Reasons why a connection ends, in the words of users.
 var (
-	errStation = errors.New("closed by the station")
+	errStation = errors.New("closed by the collector")
 	errRouter  = errors.New("closed by this router")
 	// Either more than buffer-limit was waiting, or BIRD has started again. It does not tell.
-	errSlow     = errors.New("closed by this router while data was waiting for the station")
+	errSlow     = errors.New("closed by this router while data was waiting for the collector")
 	errCleared  = errors.New("closed by a user")
 	errSessions = errors.New("find the instance of a neighbor") // asks BIRD
 	errNoBIRD   = errors.New("the routing daemon did not report anything")
@@ -129,10 +129,10 @@ var (
 )
 
 // ErrUnknown is returned for names that no station has.
-var ErrUnknown = errors.New("there is no BMP station with this name")
+var ErrUnknown = errors.New("there is no BMP collector with this name")
 
 // ErrUnresolved is returned for stations that nobody can connect to yet.
-var ErrUnresolved = errors.New("the name of this BMP station is not known in DNS yet")
+var ErrUnresolved = errors.New("the name of this BMP collector is not known in DNS yet")
 
 // Clear closes the connection to a station and connects again at once.
 func (r *Relay) Clear(name string) error {
@@ -166,7 +166,7 @@ func (r *Relay) run(ctx context.Context, s Station, l *link) {
 		l.set(func() { l.again = again })
 		begin := time.Now()
 		err := r.connect(round, s, l, log, func() {
-			log.Info("connected to the BMP station")
+			log.Info("connected to the BMP collector")
 			failing = false
 		})
 		if ctx.Err() != nil {
@@ -175,7 +175,7 @@ func (r *Relay) run(ctx context.Context, s Station, l *link) {
 		}
 		cleared := errors.Is(context.Cause(round), errCleared)
 		if !cleared && !failing {
-			log.Warn("no connection to the BMP station", "error", err)
+			log.Warn("no connection to the BMP collector", "error", err)
 			failing = true
 		}
 		if cleared || time.Since(begin) > retryMax {

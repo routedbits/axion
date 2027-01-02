@@ -143,43 +143,43 @@ func sessionNodes() []*schema.Node {
 	return []*schema.Node{
 		leaf("peer-as", "AS number of the neighbor (external groups)", asn),
 		leaf("local-address", "Source address of the session", schema.Address),
-		leaf("local-interface", "Take the source address from this interface, such as dum0", interfaces.NameType),
-		leaf("multihop", "Maximum number of hops to an external neighbor", schema.Uint(1, 255)),
-		leaf("hold-time", "Seconds without a message until the session is closed", schema.Uint(3, 65535)),
+		leaf("local-interface", "Interface whose address is the source address, such as dum0", interfaces.NameType),
+		leaf("multihop", "Maximum number of hops to an external neighbor that is not directly connected", schema.Uint(1, 255)),
+		leaf("hold-time", "Hold time in seconds", schema.Uint(3, 65535)),
 		{Name: "authentication-key", Help: "TCP MD5 key", Kind: schema.Leaf, Type: secretText, Secret: true},
 		leaf("port", "TCP port of the neighbor (default: 179)", schema.Uint(1, 65535)),
-		leaf("keepalive-time", "Seconds between keepalives (default: a third of the hold time)", schema.Uint(1, 21845)),
-		leaf("connect-retry-time", "Seconds between attempts to connect", schema.Uint(1, 65535)),
-		flag("passive", "Wait for the neighbor to connect"),
-		leaf("local-as", "Own AS number towards this neighbor, instead of the global one", asn),
-		leaf("role", "Role of this router in the relationship, prevents route leaks (RFC 9234)", schema.Enum("provider", "customer", "peer", "rs-server", "rs-client")),
-		flag("role-strict", "Refuse neighbors that do not announce a matching role"),
-		flag("ttl-security", "Accept packets from the expected distance only (GTSM), the neighbor must do the same"),
-		flag("bfd", "Detect failures quickly with BFD"),
-		leaf("bfd-interval", "Milliseconds between BFD packets (default: 300)", schema.Uint(10, 60000)),
-		leaf("bfd-multiplier", "Lost BFD packets until the session is closed (default: 3)", schema.Uint(1, 255)),
-		leaf("graceful-restart", "Keep forwarding while a side restarts: aware (default) helps the neighbor only", schema.Enum("enable", "aware", "disable")),
-		leaf("graceful-restart-time", "Seconds the neighbor should wait for this router", schema.Uint(1, 4095)),
-		leaf("long-lived-graceful-restart-time", "Seconds to keep the routes of a lost neighbor as last resort (RFC 9494)", schema.Uint(1, 16777215)),
-		leaf("allow-own-as", "Accept paths that contain the own AS up to this many times", schema.Uint(1, 10)),
-		flag("enforce-first-as", "Refuse routes that do not start with the AS of the neighbor"),
+		leaf("keepalive-time", "Keepalive interval in seconds (default: a third of the hold time)", schema.Uint(1, 21845)),
+		leaf("connect-retry-time", "Seconds between connection attempts", schema.Uint(1, 65535)),
+		flag("passive", "Do not initiate the connection"),
+		leaf("local-as", "Local AS number for this neighbor, instead of the global one", asn),
+		leaf("role", "BGP role of this router, prevents route leaks (RFC 9234)", schema.Enum("provider", "customer", "peer", "rs-server", "rs-client")),
+		flag("role-strict", "Require a matching role from the neighbor"),
+		flag("ttl-security", "TTL security (GTSM), must also be configured on the neighbor"),
+		flag("bfd", "Enable BFD for fast failure detection"),
+		leaf("bfd-interval", "BFD interval in milliseconds (default: 300)", schema.Uint(10, 60000)),
+		leaf("bfd-multiplier", "Number of lost BFD packets until the session is closed (default: 3)", schema.Uint(1, 255)),
+		leaf("graceful-restart", "Graceful restart; aware only supports restarts of the neighbor (default: aware)", schema.Enum("enable", "aware", "disable")),
+		leaf("graceful-restart-time", "Seconds that the neighbor keeps routes during a restart of this router", schema.Uint(1, 4095)),
+		leaf("long-lived-graceful-restart-time", "Seconds to keep stale routes of a failed neighbor as a last resort (RFC 9494)", schema.Uint(1, 16777215)),
+		leaf("allow-own-as", "Number of times that the local AS may occur in received paths", schema.Uint(1, 10)),
+		flag("enforce-first-as", "Reject routes whose first AS is not that of the neighbor"),
 		flag("remove-private-as", "Remove private AS numbers from advertised paths"),
-		flag("route-server-client", "Pass routes on without adding the own AS"),
+		flag("route-server-client", "Advertise routes without prepending the local AS, as a route server"),
 		flag("extended-messages", "Allow messages of up to 65535 bytes"),
-		flag("keep-filtered", "Remember what neighbors sent, also what policies reject or change, for troubleshooting (needs more memory)"),
-		calls("import", "Policies for received routes, tried in order (external sessions accept nothing without)"),
-		calls("export", "Policies for advertised routes, tried in order (external sessions advertise nothing without)"),
+		flag("keep-filtered", "Store routes as received, including rejected ones, for troubleshooting; uses more memory"),
+		calls("import", "Policies for received routes, in order; external sessions accept nothing without one"),
+		calls("export", "Policies for advertised routes, in order; external sessions advertise nothing without one"),
 		maintenanceNode(),
 		flag("next-hop-self", "Advertise this router as next hop"),
-		flag("next-hop-unchanged", "Advertise the next hop as received, for external neighbors"),
-		leaf("cluster-id", "Cluster of this route reflector (default: the router-id)", schema.IPv4),
-		flag("route-reflector-client", "Reflect internal routes to and from this neighbor"),
-		list("family", "Address family to exchange (default: that of the neighbor address)", schema.Enum("inet", "inet6"),
+		flag("next-hop-unchanged", "Do not change the next hop, for external neighbors"),
+		leaf("cluster-id", "Cluster ID of this route reflector (default: the router-id)", schema.IPv4),
+		flag("route-reflector-client", "Neighbor is a route reflector client"),
+		list("family", "Address family (default: that of the neighbor address)", schema.Enum("inet", "inet6"),
 			leaf("prefix-limit", "Maximum number of accepted prefixes", schema.Uint(1, 100000000)),
-			leaf("receive-limit", "Maximum number of received prefixes, with those that policies reject. They need memory with keep-filtered and with BMP before the policy", schema.Uint(1, 100000000)),
-			leaf("prefix-limit-action", "What to do beyond these limits (default: disable the session)", schema.Enum("warn", "block", "restart", "disable")),
-			leaf("advertise-limit", "Close the session instead of advertising more prefixes, against route leaks", schema.Uint(1, 100000000)),
-			leaf("add-path", "Exchange several paths per prefix", schema.Enum("receive", "send", "both")),
+			leaf("receive-limit", "Maximum number of received prefixes, including rejected ones, which use memory with keep-filtered or BMP pre-policy", schema.Uint(1, 100000000)),
+			leaf("prefix-limit-action", "Action when prefix-limit or receive-limit is exceeded (default: disable)", schema.Enum("warn", "block", "restart", "disable")),
+			leaf("advertise-limit", "Maximum number of advertised prefixes, or the session is closed", schema.Uint(1, 100000000)),
+			leaf("add-path", "Receive or send several paths per prefix (ADD-PATH)", schema.Enum("receive", "send", "both")),
 			flag("extended-next-hop", "Allow IPv6 next hops for IPv4 routes (RFC 8950)")),
 	}
 }
@@ -187,16 +187,16 @@ func sessionNodes() []*schema.Node {
 // staticNodes are the statements of a static route and of its backups.
 func staticNodes() []*schema.Node {
 	return []*schema.Node{
-		leafList("next-hop", "Gateway; several share the traffic", schema.Address),
+		leafList("next-hop", "Gateway; traffic is shared between several", schema.Address),
 		leaf("interface", "Outgoing interface, required for link-local gateways", interfaces.NameType),
 		flag("discard", "Drop packets silently"),
-		flag("reject", "Drop packets and tell the sender"),
-		box("check", "Notice a gateway that does not answer although the link is up, and prefer all other routes",
-			flag("enable", "Send pings to each next-hop"),
-			leaf("address", "Host behind the next-hop to ping instead", schema.Address),
+		flag("reject", "Drop packets and send an error to the sender"),
+		box("check", "Gateway check with pings; a route that fails is avoided",
+			flag("enable", "Enable the check of each next hop"),
+			leaf("address", "Host behind the gateway to ping instead of the gateway", schema.Address),
 			leaf("interval", "Seconds between pings (default: 1)", schema.Uint(1, 60)),
-			leaf("failures", "Lost pings in a row until the route is avoided (default: 3)", schema.Uint(1, 100)),
-			leaf("successes", "Answers in a row until it is used again (default: 10)", schema.Uint(1, 100))),
+			leaf("failures", "Consecutive lost pings until the route is avoided (default: 3)", schema.Uint(1, 100)),
+			leaf("successes", "Consecutive replies until the route is used again (default: 10)", schema.Uint(1, 100))),
 	}
 }
 
@@ -207,50 +207,54 @@ func (Feature) Schema() []*schema.Node {
 
 	// Nodes have a place in one tree only, so each part gets its own.
 	options := func(more ...*schema.Node) *schema.Node {
-		return box("routing-options", "Settings shared by all routing protocols", append([]*schema.Node{
-			leaf("router-id", "Unique ID, usually an address of this router", schema.IPv4),
-			leaf("autonomous-system", "Own AS number", asn),
-			box("forwarding-table", "What the kernel gets",
-				calls("export", "Policies for routes to install; those that none decides on are installed"),
-				leafList("source-address", "Source of packets sent by this router, one per family", schema.Address),
-				leaf("multipath", "Share traffic between up to this many equal paths", schema.Uint(2, 64)),
-				leaf("check-interval", "Seconds between comparisons of the kernel with the routing table, which repair missing and wrong routes; a change installs all routes again (default: 900)", schema.Uint(60, 86400))),
+		help := "Router ID, AS number, static routes, and forwarding table"
+		if len(more) > 0 {
+			help = "Router ID, AS number, static routes, forwarding table, RPKI, and BMP"
+		}
+		return box("routing-options", help, append([]*schema.Node{
+			leaf("router-id", "Router ID, usually an IPv4 address of this router", schema.IPv4),
+			leaf("autonomous-system", "Local AS number", asn),
+			box("forwarding-table", "Routes in the kernel",
+				calls("export", "Policies for routes to install in the kernel; routes that no term decides are installed"),
+				leafList("source-address", "Source address of connections from this router, one per address family", schema.Address),
+				leaf("multipath", "Maximum number of equal-cost paths that share traffic", schema.Uint(2, 64)),
+				leaf("check-interval", "Seconds between consistency checks of the kernel routes (default: 900); a change reinstalls all routes", schema.Uint(60, 86400))),
 			list("static", "Static route", schema.Prefix, append(staticNodes(),
-				list("backup", "Route to use while there is no other one to this prefix, neither static nor learned; the lowest number first", schema.Uint(1, maxBackup),
+				list("backup", "Backup route, active while there is no other route to the prefix; lowest number first", schema.Uint(1, maxBackup),
 					staticNodes()...))...),
 		}, more...)...)
 	}
-	rpki := box("rpki", "Validation of route origins",
-		list("server", "RPKI cache, reached with the RTR protocol", schema.Name,
+	rpki := box("rpki", "RPKI origin validation",
+		list("server", "RPKI server, with the RTR protocol", schema.Name,
 			&schema.Node{Name: "address", Help: "Name or address of the server", Kind: schema.Leaf, Type: schema.Host, Required: true},
 			leaf("port", "TCP port (default: 323)", schema.Uint(1, 65535)),
-			leaf("version", "Newest version of the RTR protocol to use, 0 for old servers that hang up on 1 (default: 1)", schema.Uint(0, 1)),
-			leaf("refresh-time", "Seconds between questions for new data, instead of what the server says (default: 3600)", schema.Uint(1, 86400)),
-			leaf("retry-time", "Seconds to wait after a failure, instead of what the server says (default: 600)", schema.Uint(1, 7200)),
-			leaf("expire-time", "Seconds until the data is dropped if the server stays away, instead of what the server says (default: 7200)", schema.Uint(600, 172800)),
+			leaf("version", "Highest RTR protocol version, 0 for old servers that refuse 1 (default: 1)", schema.Uint(0, 1)),
+			leaf("refresh-time", "Seconds between updates, overrides the server (default: 3600)", schema.Uint(1, 86400)),
+			leaf("retry-time", "Seconds to wait after a failure, overrides the server (default: 600)", schema.Uint(1, 7200)),
+			leaf("expire-time", "Seconds until data of an unreachable server expires, overrides the server (default: 7200)", schema.Uint(600, 172800)),
 			vrf.Selector(),
-			flag("disable", "Do not connect, and forget what the server said")))
-	bmp := box("bmp", "Reports about BGP sessions and their routes (RFC 7854)",
-		list("station", "Collector", schema.Name,
+			flag("disable", "Disable the server and discard its data")))
+	bmp := box("bmp", "BGP Monitoring Protocol (RFC 7854)",
+		list("station", "BMP collector", schema.Name,
 			&schema.Node{Name: "address", Help: "Name or address of the collector", Kind: schema.Leaf, Type: schema.Host, Required: true},
 			leaf("port", fmt.Sprintf("TCP port (default: %d)", bmpPort), schema.Uint(1, 65535)),
 			vrf.Selector(),
-			leaf("local-address", "Address of this router to use", schema.Address),
-			leafList("monitor", "Routes to report: as received, which needs memory for a copy, or after the import policies (default: post-policy)", schema.Enum(prePolicy, postPolicy)),
-			leaf("buffer-limit", fmt.Sprintf("MiB to keep for a slow collector before the connection is closed (default: %d)", bufferLimit), schema.Uint(1, 4096))))
+			leaf("local-address", "Source address", schema.Address),
+			leafList("monitor", "Routes to report, before or after the import policy (default: post-policy); pre-policy uses more memory", schema.Enum(prePolicy, postPolicy)),
+			leaf("buffer-limit", fmt.Sprintf("MiB to buffer for a slow collector before the connection is closed (default: %d)", bufferLimit), schema.Uint(1, 4096))))
 	return []*schema.Node{
 		options(rpki, bmp),
 		policy,
 		protocols(),
 		advertisementNodes(),
-		{Name: "routing-instances", Help: "Separate routing tables (VRF)", Kind: schema.List, Type: vrf.NameType, Grouped: true, Children: []*schema.Node{
+		{Name: "routing-instances", Help: "Routing instances (VRF)", Kind: schema.List, Type: vrf.NameType, Grouped: true, Children: []*schema.Node{
 			leaf("description", "Free text", schema.Text),
 			leafList("interface", "Interfaces that belong to this instance", interfaces.NameType),
-			leaf("route-distinguisher", "Number that tells BMP stations which instance a session belongs to, such as 65000:1", distinguisher),
+			leaf("route-distinguisher", "Route distinguisher, identifies the instance in BMP reports, such as 64496:1", distinguisher),
 			options(),
 			protocols(),
-			list("import-from", "Copy routes from another instance", instanceRef,
-				calls("policy", "Policies that select the routes")),
+			list("import-from", "Import routes from another instance", instanceRef,
+				calls("policy", "Policies that select the routes to import")),
 		}},
 	}
 }
@@ -297,25 +301,25 @@ var neighborType = schema.Pointing(schema.Func("<address[%interface]>", func(s s
 func protocols() *schema.Node {
 	neighbor := append([]*schema.Node{
 		leaf("description", "Free text", schema.Text),
-		flag("disable", "Keep the session down"),
+		flag("disable", "Disable the session"),
 		leaf("interface", "Interface of a link-local neighbor, same as <address>%<interface>", interfaces.NameType),
 	}, sessionNodes()...)
 	// Without a peer-as, external neighbors may have any.
 	listen := append([]*schema.Node{
 		leaf("description", "Free text", schema.Text),
-		flag("disable", "Accept no sessions"),
+		flag("disable", "Disable the range"),
 	}, sessionNodes()...)
 	group := append([]*schema.Node{
-		leaf("type", "Kind of session", schema.Enum("external", "internal")),
+		leaf("type", "Session type", schema.Enum("external", "internal")),
 	}, sessionNodes()...)
 	group[0].Required = true
 	return box("protocols", "Routing protocols",
 		box("bgp", "Border Gateway Protocol",
 			maintenanceNode(),
-			list("group", "Neighbors with common settings", schema.Name,
+			list("group", "Group of neighbors with common settings", schema.Name,
 				append(group,
 					list("neighbor", "BGP neighbor", neighborType, neighbor...),
-					list("listen-range", "Accept sessions from any address in a prefix", schema.Prefix, listen...))...)))
+					list("listen-range", "Prefix of dynamic neighbors", schema.Prefix, listen...))...)))
 }
 
 // Validate implements engine.Feature.

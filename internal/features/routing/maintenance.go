@@ -15,9 +15,9 @@ import (
 )
 
 func maintenanceNode() *schema.Node {
-	return box("maintenance", "What \"request maintenance start\" does with routes that the policies accept",
-		calls("import", "Policies for received routes, instead of the local preference 0"),
-		calls("export", "Policies for advertised routes, instead of the community graceful-shutdown (RFC 8326)"))
+	return box("maintenance", "Policies for maintenance mode, applied after import and export",
+		calls("import", "Policies for received routes (default: set the local preference to 0)"),
+		calls("export", "Policies for advertised routes (default: add the community graceful-shutdown, RFC 8326)"))
 }
 
 // maintenance returns the policies for a direction, from the closest place that has some.
