@@ -55,26 +55,33 @@ func TestGroups(t *testing.T) {
 	}
 }
 
-// TestMaintenance: only that of the whole router is about shared addresses.
+// TestMaintenance: that of the whole router and of an interface is about shared addresses.
 func TestMaintenance(t *testing.T) {
 	c := parse(t, "protocols { vrrp { interface eth1 { group 10 { virtual-address [ fe80::1 192.0.2.10 ]; } } interface eth2 { group 1 { virtual-address 192.0.2.1; } } } }")
 	for _, x := range []struct {
 		work []maintenance.Work
-		want bool
+		want int // groups that give way
 	}{
-		{nil, false},
-		{[]maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.3"}}}, false},
-		{[]maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.3"}}, {Restart: &maintenance.Restart{Returning: true}}}, true},
+		{nil, 0},
+		{[]maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.3"}}}, 0},
+		{[]maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.3"}}, {Restart: &maintenance.Restart{Returning: true}}}, 3},
+		{[]maintenance.Work{{Target: maintenance.Target{Interface: "eth1"}}}, 2},
+		{[]maintenance.Work{{Target: maintenance.Target{Interface: "eth1"}}, {Target: maintenance.Target{Interface: "eth2"}}}, 3},
+		{[]maintenance.Work{{Target: maintenance.Target{Interface: "eth0"}}}, 0},
 	} {
 		var got []vrrp.Group
 		f := Feature{Configure: func(l []vrrp.Group) { got = l }, Maintenance: func() []maintenance.Work { return x.work }}
 		if err := f.Apply(t.Context(), c); err != nil || len(got) != 3 {
 			t.Fatal(got, err)
 		}
+		n := 0
 		for _, g := range got {
-			if g.Draining != x.want {
-				t.Errorf("%+v: %+v", x.work, g)
+			if g.Draining {
+				n++
 			}
+		}
+		if n != x.want {
+			t.Errorf("%+v: %+v", x.work, got)
 		}
 	}
 }

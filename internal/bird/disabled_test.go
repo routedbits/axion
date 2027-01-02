@@ -47,7 +47,7 @@ func TestDisabled(t *testing.T) {
 	wait("switched off", "Down", true)
 	set(d, conf(""))
 	wait("again", "Established", false)
-	if err := d.Shutdown(t.Context(), "", "", "new fans"); err != nil {
+	if err := d.Shutdown(t.Context(), func(*Session) bool { return true }, "new fans"); err != nil {
 		t.Fatal(err)
 	}
 	wait("maintenance", "Down", true)

@@ -2,8 +2,10 @@ package routing
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/gateway"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/probe"
 	"github.com/routedbits/axion/internal/relay"
@@ -134,4 +137,189 @@ type onlyBIRD struct{ bird.Daemon }
 
 func (o onlyBIRD) Configure(ctx context.Context, conf string) error {
 	return o.Daemon.Configure(ctx, withoutKernel(conf))
+}
+
+// TestStaticMaintenance: a route over an interface in maintenance leaves the traffic to any other
+// that works, and is used if there is none.
+func TestStaticMaintenance(t *testing.T) {
+	cables(t)
+	const first, second = "unicast 10.77.1.2 on eth90", "unicast 10.77.2.2 on eth91"
+	const first6, second6 = "unicast fe80::1 on eth90", "unicast dev eth91"
+	c := parse(t, `interfaces { eth90 { family inet { address 10.77.1.1/24; } } eth91 { family inet { address 10.77.2.1/24; } } }
+routing-options { static {
+  0.0.0.0/0 { next-hop 10.77.1.2; check { enable; } backup 1 { next-hop 10.77.2.2; check { enable; } } backup 2 { discard; } }
+  ::/0 { next-hop fe80::1; interface eth90; backup 1 { interface eth91; } backup 2 { reject; } }
+} }`)
+	d := run(t, Render(c))
+	active(t, d, first, first6)
+	eth90, eth91 := maintenance.Work{Target: maintenance.Target{Interface: "eth90"}}, maintenance.Work{Target: maintenance.Target{Interface: "eth91"}}
+	silent := func(address string) func(gateway.Check) bool {
+		return func(c gateway.Check) bool { return c.Address.String() == address }
+	}
+	for _, x := range []struct {
+		name         string
+		work         []maintenance.Work
+		down         func(gateway.Check) bool
+		want4, want6 string
+	}{
+		{"the first", []maintenance.Work{eth90}, answering, second, second6},
+		{"the second", []maintenance.Work{eth91}, answering, first, first6},
+		{"both: rather a detour than a hole", []maintenance.Work{eth90, eth91}, answering, first, first6},
+		{"the first, and the second is dead", []maintenance.Work{eth90}, silent("10.77.2.2"), first, second6},
+		{"the second, and the first is dead", []maintenance.Work{eth91}, silent("10.77.1.2"), second, first6},
+		{"in service again", nil, answering, first, first6},
+	} {
+		if err := (onlyBIRD{d}).Configure(t.Context(), render(c, false, unknown, x.down, x.work, unknown)); err != nil {
+			t.Fatal(err)
+		}
+		t.Log(x.name)
+		active(t, d, x.want4, x.want6)
+	}
+}
+
+// TestSharedMaintenance: of several next hops, those in maintenance are only used if the others fail.
+func TestSharedMaintenance(t *testing.T) {
+	c := parse(t, `interfaces { eth0 { family inet { address 10.1.0.1/24; } } eth1 { family inet { address 10.2.0.1/24; } } }
+routing-options { static { 0.0.0.0/0 { next-hop [ 10.1.0.2 10.2.0.2 ]; } } }`)
+	conf := render(c, false, unknown, answering, []maintenance.Work{{Target: maintenance.Target{Interface: "eth0"}}}, unknown)
+	if !strings.Contains(conf, "route 0.0.0.0/0 via 10.2.0.2;\n\troute 0.0.0.0/0 via 10.1.0.2 { preference = 5; axion_drained = 1; };") {
+		t.Error(conf)
+	}
+}
+
+// farEnd has a session with each address of a router, and advertises some prefixes there.
+func farEnd(name, near, far string, port, as int, nextHop string, prefixes ...string) string {
+	routes := ""
+	for _, p := range prefixes {
+		routes += " route " + p + " blackhole;"
+	}
+	return fmt.Sprintf(`router id %[2]s; protocol device {} protocol static { ipv4; %[6]s }
+protocol bgp %[1]s { local %[3]s port %[4]d as %[5]d; neighbor %[2]s as 65000; multihop; connect delay time 1; connect retry time 1;
+  ipv4 { import all; export filter { bgp_next_hop = %[7]s; bgp_local_pref = 100; accept; }; }; }`, name, near, far, port, as, routes, nextHop)
+}
+
+// route returns the next hops of the route in use and its local preference, or nothing.
+func route(t *testing.T, d bird.Daemon, prefix string) (hops, localPref string) {
+	t.Helper()
+	l, _ := d.Routes(t.Context(), bird.RouteQuery{For: prefix, Limit: 10}) // BIRD may be starting
+	for _, r := range l.Routes {
+		if r.Active && r.Prefix == prefix {
+			return strings.TrimSpace(r.Type + " " + strings.Join(r.NextHops, " ")), r.LocalPref
+		}
+	}
+	return "", ""
+}
+
+// eventually waits until something is as wanted.
+func eventually(t *testing.T, what, want string, got func() string) {
+	t.Helper()
+	last := ""
+	for range 200 {
+		if last = got(); last == want {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%s: got %q, want %q", what, last, want)
+}
+
+// TestBackupOfBGP: a backup waits while a session is drained, and takes over once it is closed. A
+// route that is drained goes on working also if another router has one that leads nowhere.
+func TestBackupOfBGP(t *testing.T) {
+	cables(t)
+	const provider, backup, both, alone = "unicast 10.77.1.2 on eth90", "unicast 10.77.2.2 on eth91", "0.0.0.0/0", "203.0.113.0/24"
+	c := parse(t, `policy-options { policy-statement ALL { term a { then { accept; } } } }
+routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 0.0.0.0/0 { backup 4 { next-hop 10.77.2.2; } } } }
+protocols { bgp {
+  group up { type external; peer-as 64500; multihop 2; local-address 127.0.0.1; import ALL; neighbor 127.0.0.2 { port 17904; } }
+  group core { type internal; local-address 127.0.0.1; neighbor 127.0.0.3 { port 17905; } }
+} }`)
+	d := run(t, Render(c))
+	run(t, farEnd("up", "127.0.0.1", "127.0.0.2", 17904, 64500, "10.77.1.2", both, alone))
+	run(t, farEnd("core", "127.0.0.1", "127.0.0.3", 17905, 65000, "198.51.100.77", alone)) // nobody knows the way there
+	settle := func(what, want string) {
+		t.Helper()
+		eventually(t, what, want, func() string {
+			a, _ := route(t, d, both)
+			b, _ := route(t, d, alone)
+			return a + ", " + b
+		})
+	}
+	settle("in service", provider+", "+provider)
+	up := maintenance.Target{Neighbor: "127.0.0.2"}
+	for _, x := range []struct {
+		name, pref string
+		work       []maintenance.Work
+		want       string
+	}{
+		{"the neighbor", "0", []maintenance.Work{{Target: up}}, provider + ", " + provider},
+		{"the router", "0", []maintenance.Work{{}}, provider + ", " + provider},
+		{"closed", "", []maintenance.Work{{Target: up, Shutdown: true}}, backup + ", " + backup},
+	} {
+		if err := (onlyBIRD{d}).Configure(t.Context(), render(c, false, unknown, answering, x.work, unknown)); err != nil {
+			t.Fatal(err)
+		}
+		if x.pref != "" {
+			eventually(t, x.name, x.pref, func() string { _, p := route(t, d, both); return p })
+		}
+		settle(x.name, x.want)
+	}
+}
+
+// TestDrainedStaticInTheAS: other routers of the AS hear that a static route is drained.
+func TestDrainedStaticInTheAS(t *testing.T) {
+	cables(t)
+	c := parse(t, `policy-options { policy-statement ALL { term a { then { accept; } } } }
+interfaces { eth90 { family inet { address 10.77.1.1/24; } } }
+routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 203.0.113.0/24 { next-hop 10.77.1.2; } } }
+protocols { bgp { group core { type internal; local-address 127.0.0.1; export ALL; neighbor 127.0.0.3 { port 17905; } } } }`)
+	d := run(t, Render(c))
+	other := run(t, farEnd("core", "127.0.0.1", "127.0.0.3", 17905, 65000, "10.77.1.2"))
+	for _, x := range []struct {
+		name, want string
+		work       []maintenance.Work
+	}{{"in service", "100", nil}, {"drained", "0", []maintenance.Work{{Target: maintenance.Target{Interface: "eth90"}}}}, {"again", "100", nil}} {
+		if err := (onlyBIRD{d}).Configure(t.Context(), render(c, false, unknown, answering, x.work, unknown)); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, x.name, x.want, func() string {
+			l, _ := other.Routes(t.Context(), bird.RouteQuery{For: "203.0.113.0/24", Limit: 10})
+			for _, r := range l.Routes {
+				return r.LocalPref
+			}
+			return ""
+		})
+	}
+}
+
+// TestLearnedMaintenance: a route from DHCP over an interface in maintenance leaves the traffic to
+// a backup that works, but not to a hole.
+func TestLearnedMaintenance(t *testing.T) {
+	ip := cables(t)
+	ip("route add 203.0.113.0/24 via 10.77.1.2 proto 16 metric 1000")
+	c := parse(t, `interfaces { eth90 { family inet { dhcp; } } eth91 { family inet { address 10.77.2.1/24; } } }
+routing-options { static { 203.0.113.0/24 { backup 1 { next-hop 10.77.2.2; check { enable; } } backup 2 { discard; } } } }`)
+	// BIRD reads the kernel here, and changes nothing there.
+	conf := func(work []maintenance.Work, down func(gateway.Check) bool) string {
+		return regexp.MustCompile(`(?m)^(protocol kernel .*)export filter .*$`).ReplaceAllString(render(c, false, unknown, down, work, unknown), "${1}export none; }; }")
+	}
+	silent := func(gateway.Check) bool { return true }
+	const lease, backup = "unicast 10.77.1.2 on eth90", "unicast 10.77.2.2 on eth91"
+	eth90, eth91 := []maintenance.Work{{Target: maintenance.Target{Interface: "eth90"}}}, []maintenance.Work{{Target: maintenance.Target{Interface: "eth91"}}}
+	d := runAll(t, conf(nil, answering))
+	now := func() string { r, _ := route(t, d, "203.0.113.0/24"); return r }
+	eventually(t, "BIRD has started", lease, now)
+	for _, x := range []struct {
+		name, want string
+		work       []maintenance.Work
+		down       func(gateway.Check) bool
+	}{
+		{"in service", lease, nil, answering}, {"its interface", backup, eth90, answering}, {"its interface, and the backup is dead", lease, eth90, silent},
+		{"the other one", lease, eth91, answering}, {"in service again", lease, nil, answering},
+	} {
+		if err := d.Configure(t.Context(), conf(x.work, x.down)); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, x.name, x.want, now)
+	}
 }

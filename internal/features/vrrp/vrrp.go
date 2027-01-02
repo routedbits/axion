@@ -213,9 +213,17 @@ func (Feature) Check(context.Context, *config.Node) error { return nil }
 // Apply implements engine.Feature.
 func (f Feature) Apply(_ context.Context, c *config.Node) error {
 	groups := Groups(c)
-	if f.Maintenance != nil && slices.ContainsFunc(f.Maintenance(), func(w maintenance.Work) bool { return w.Target == maintenance.Target{} }) {
-		for i := range groups {
-			groups[i].Draining = true
+	if f.Maintenance != nil {
+		for _, w := range f.Maintenance() {
+			var over []string
+			if w.Interface != "" {
+				over = interfaces.Above(c, w.Interface)
+			}
+			for i := range groups {
+				if w.Target == (maintenance.Target{}) || slices.Contains(over, groups[i].Interface) {
+					groups[i].Draining = true
+				}
+			}
 		}
 	}
 	f.Configure(groups)

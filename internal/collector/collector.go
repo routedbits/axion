@@ -14,6 +14,7 @@ import (
 	"github.com/routedbits/axion/internal/dns"
 	"github.com/routedbits/axion/internal/hardware"
 	"github.com/routedbits/axion/internal/logs"
+	"github.com/routedbits/axion/internal/maintenance"
 	"github.com/routedbits/axion/internal/metrics"
 	"github.com/routedbits/axion/internal/netif"
 	"github.com/routedbits/axion/internal/outbound"
@@ -218,14 +219,23 @@ func (s Sources) memory(_ context.Context, m *metrics.Set) error {
 }
 
 func (s Sources) maintenance(_ context.Context, m *metrics.Set) error {
-	const name, help = "axion_maintenance", "Whether the router, or a BGP neighbor, is out of service for maintenance"
-	router := false
-	for _, w := range s.Maintenance.Work() {
-		if w.Neighbor == "" {
-			router = true
-			continue
+	const name, help = "axion_maintenance", "Whether the router, or a BGP neighbor by itself or with its interface, is out of service for maintenance"
+	router, drained := slices.ContainsFunc(s.Maintenance.Work(), func(w maintenance.Work) bool { return w.Target == maintenance.Target{} }), s.Maintenance.Drained()
+	for _, i := range drained.Interfaces {
+		// With a name of its own: without a neighbor, the other one is about the whole router.
+		m.Add("axion_maintenance_interface", metrics.Gauge, "1 for an interface that is out of service for maintenance, by itself or with the one that it runs over", 1, "interface", i)
+	}
+	// Routes may ask the same gateway in different ways.
+	known := map[[3]string]bool{}
+	for _, g := range drained.Gateways {
+		k := [3]string{g.Address.String(), g.Interface, instance(g.Instance)}
+		if !known[k] {
+			known[k] = true
+			m.Add("axion_maintenance_gateway", metrics.Gauge, "1 for a gateway of a static route over such an interface", 1, "address", k[0], "interface", k[1], "routing_instance", k[2])
 		}
-		m.Add(name, metrics.Gauge, help, 1, "routing_instance", instance(w.Instance), "neighbor", w.Neighbor)
+	}
+	for _, n := range drained.Neighbors {
+		m.Add(name, metrics.Gauge, help, 1, "routing_instance", instance(n.Instance), "neighbor", n.Neighbor)
 	}
 	m.Add(name, metrics.Gauge, help, boolean(router), "routing_instance", "", "neighbor", "")
 	return nil

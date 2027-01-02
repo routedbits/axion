@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/maintenance"
+	"github.com/routedbits/axion/internal/relay"
 )
 
 const serviced = `routing-options { router-id 192.0.2.1; autonomous-system 65000; }
@@ -197,6 +199,135 @@ func TestMaintenanceTarget(t *testing.T) {
 	for _, in := range []maintenance.Target{{Neighbor: "192.0.2.77"}, {Neighbor: "x"}, {Instance: "red"}, {Instance: "red", Neighbor: "192.0.2.3"}, {Instance: "blue", Neighbor: "192.0.2.2"}, {Neighbor: "fe80::1%eth1"}} {
 		if got, err := MaintenanceTarget(c, in); err == nil {
 			t.Errorf("%+v: %+v", in, got)
+		}
+	}
+}
+
+const connected = `policy-options { policy-statement ALL { term a { then accept; } } }
+routing-options { router-id 192.0.2.1; autonomous-system 65000;
+  static {
+    203.0.113.0/24 { next-hop 192.0.2.2; backup 1 { next-hop 198.51.100.2; } }
+  }
+}
+interfaces {
+  eth0 { family inet { address 192.0.2.1/24; } family inet6 { address 2001:db8::1/64; } unit 5 { vlan-id 5; family inet { address 10.5.0.1/24; } } }
+  eth1 { family inet { address 198.51.100.1/24; address 192.0.2.129/25; } family inet6 { address 2001:db8:1::1/64; } }
+  eth2 { family inet { address 192.0.2.1/24; } family inet6; }
+  gre1 { family inet { address 10.9.0.1/30; } tunnel { local-address 192.0.2.1; remote-address 192.0.2.9; } }
+}
+protocols { bgp {
+  group up { type external; peer-as 64500; import ALL; export ALL; neighbor 192.0.2.2; neighbor 192.0.2.130; neighbor 10.5.0.2; neighbor 10.9.0.2; neighbor 2001:db8::2; neighbor fe80::1%eth0; neighbor fe80::1%eth1; neighbor 100.64.0.9;
+    listen-range 192.0.2.32/27; listen-range 192.0.0.0/16; listen-range fe80::/64; }
+  group far { type external; peer-as 64501; multihop 5; neighbor 203.0.113.9; }
+  group core { type internal; neighbor 10.0.0.1; neighbor 192.0.2.3; }
+} }
+routing-instances { red { interface eth2; protocols { bgp { group up { type external; peer-as 64500; neighbor 192.0.2.2; neighbor fe80::2%eth2; } } } } }`
+
+// TestOverInterface: which sessions belong to an interface, and that only these change.
+func TestOverInterface(t *testing.T) {
+	c := parse(t, connected)
+	for _, err := range (Feature{}).Validate(c) {
+		t.Error(err)
+	}
+	learned := []maintenance.Network{{Interface: "eth0", Prefix: netip.MustParsePrefix("100.64.0.1/24")}}
+	quiet := Render(c)
+	for name, want := range map[string]string{
+		"eth0":   "192.0.2.2 10.5.0.2 10.9.0.2 2001:db8::2 fe80::1%eth0 100.64.0.9 192.0.2.32/27 192.0.2.3",
+		"eth0.5": "10.5.0.2", "gre1": "10.9.0.2", "eth1": "192.0.2.130 fe80::1%eth1", "eth2": "red/192.0.2.2 red/fe80::2%eth2",
+	} {
+		w := maintenance.Work{Target: maintenance.Target{Interface: name}, Shutdown: true}
+		if name == "eth0" {
+			w.Learned = learned
+		}
+		var got []string
+		for _, n := range MaintenanceScope(c, w).Neighbors {
+			got = append(got, strings.TrimPrefix(n.Instance+"/"+n.Neighbor, "/"))
+		}
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("%s: %s, want %s", name, s, want)
+		}
+		if conf := render(c, false, unknown, answering, []maintenance.Work{w}, unknown); strings.Count(conf, "disabled;") != len(got) {
+			t.Errorf("%s: %d sessions are closed, want %d", name, strings.Count(conf, "disabled;"), len(got))
+		}
+	}
+	// Otherwise the same as maintenance of the neighbor.
+	one := func(t maintenance.Target) string {
+		return protocol(render(c, false, unknown, answering, []maintenance.Work{{Target: t}}, unknown), "bgp_10_5_0_2")
+	}
+	a, b := one(maintenance.Target{Interface: "eth0.5"}), one(maintenance.Target{Neighbor: "10.5.0.2"})
+	if a != b || a == protocol(quiet, "bgp_10_5_0_2") {
+		t.Errorf("with the interface:\n%s\nalone:\n%s", a, b)
+	}
+}
+
+// TestOverlappingNetworks: interfaces that are switched off count for nothing, and if several have
+// an address in their networks, the traffic may use any of the smallest.
+func TestOverlappingNetworks(t *testing.T) {
+	c := parse(t, `policy-options { policy-statement ALL { term a { then { accept; } } } }
+routing-options { router-id 192.0.2.1; autonomous-system 65000; static { 203.0.113.0/24 { next-hop 192.0.2.2; } } }
+interfaces {
+  eth0 { disable; family inet { address 192.0.2.1/24; } unit 5 { vlan-id 5; family inet { address 198.51.100.1/24; } } }
+  eth1 { family inet { address 192.0.2.3/24; } }
+  eth2 { family inet { address 198.51.100.3/24; } unit 7 { vlan-id 7; disable; family inet { address 192.0.2.5/25; } } }
+  eth3 { family inet { address 10.0.0.1/24; } }
+  eth4 { family inet { address 10.0.0.3/24; } }
+  eth5 { family inet { address 10.1.0.1/16; } }
+  eth6 { family inet { address 10.1.2.129/25; } }
+}
+protocols { bgp { group up { type external; peer-as 64500; import ALL; export ALL;
+  neighbor 192.0.2.2; neighbor 198.51.100.2; neighbor 10.0.0.2; listen-range 10.1.2.0/24; listen-range 10.1.3.0/24; } } }`)
+	for name, want := range map[string]string{
+		"eth0": "", "eth1": "192.0.2.2", "eth0.5": "", "eth2": "198.51.100.2", "eth2.7": "", "eth3": "10.0.0.2", "eth4": "10.0.0.2", "eth5": "10.1.3.0/24", "eth6": "",
+	} {
+		w := maintenance.Work{Target: maintenance.Target{Interface: name}}
+		var got []string
+		for _, n := range MaintenanceScope(c, w).Neighbors {
+			got = append(got, n.Neighbor)
+		}
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("%s: %q, want %q", name, s, want)
+		}
+		drained := strings.Contains(render(c, false, unknown, answering, []maintenance.Work{w}, unknown), "via 192.0.2.2 { preference")
+		if drained != (name == "eth1") {
+			t.Errorf("%s: the static route is drained: %v", name, drained)
+		}
+	}
+}
+
+type acceptsAll struct{}
+
+func (acceptsAll) Check(context.Context, string) error     { return nil }
+func (acceptsAll) Configure(context.Context, string) error { return nil }
+
+// TestDrainedByInterfaces: what is applied is remembered for the metrics, with the gateways.
+func TestDrainedByInterfaces(t *testing.T) {
+	c := parse(t, strings.Replace(connected, "next-hop 192.0.2.2;", "next-hop 192.0.2.2; check { enable; }", 1))
+	var got maintenance.Scope
+	f := Feature{Daemon: acceptsAll{}, SetStations: func([]relay.Target) {}, Drained: func(s maintenance.Scope) { got = s },
+		Maintenance: func() []maintenance.Work {
+			return []maintenance.Work{{Target: maintenance.Target{Neighbor: "192.0.2.3"}}, {Target: maintenance.Target{Interface: "eth0"}}, {Target: maintenance.Target{Interface: "eth1"}}}
+		}}
+	if err := f.Apply(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Interfaces) != 4 || len(got.Neighbors) != 9 || len(got.Gateways) != 1 || got.Gateways[0].Address.String() != "192.0.2.2" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestInterfaceTarget(t *testing.T) {
+	c := parse(t, `interfaces { eth0 { unit 5 { vlan-id 5; } } eth1; bond0 { bundle { member eth2; } } bridge0 { bridge { member eth3; } }
+  eth4 { unit 5 { vlan-id 5; } family inet { address 192.0.2.1/24; } } vxlan1 { vxlan { vni 1; local-address 192.0.2.1; remote-address 192.0.2.2; } } bridge1 { bridge { member eth4.5; member vxlan1; } }
+  eth5 { unit 5 { vlan-id 5; } unit 6 { vlan-id 6; } } eth6 { disable; } bridge2 { bridge { member eth5.5; member eth6; } } bridge3 { bridge { member eth5.6; member eth7; } } } routing-instances { red { interface eth1; } }`)
+	for in, want := range map[maintenance.Target]string{
+		{Interface: "eth0"}: "", {Interface: "eth0.5"}: "", {Interface: "bond0"}: "", {Interface: "eth1"}: "", {Interface: "eth1", Instance: "red"}: "",
+		{Interface: "eth0", Instance: "red"}: `not in the routing instance "red"`, {Interface: "eth9"}: `"eth9" is not configured`, {Interface: "eth0.6"}: "not configured", {Interface: "x"}: "not configured",
+		{Interface: "eth4"}: "", {Interface: "eth5"}: "bridge3 has members that are not on eth5", {Interface: "bridge3"}: "",
+		{Interface: "eth2"}: "eth2 is a member of bond0", {Interface: "eth3"}: "eth3 is a member of bridge0", {Interface: "eth0", Neighbor: "192.0.2.1"}: "not both",
+	} {
+		got, err := MaintenanceTarget(c, in)
+		if want == "" && (err != nil || got != maintenance.Target{Interface: in.Interface}) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%+v: %+v, %v", in, got, err)
 		}
 	}
 }

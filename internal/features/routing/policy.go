@@ -271,8 +271,9 @@ type compiler struct {
 	count  map[string]int    // functions per policy, without those for maintenance
 	stack  []string          // policies being compiled
 	work   []maintenance.Work
-	table  bool   // the routes are from a table, where maintenance may have changed them
-	last   string // statements for routes that a policy accepts
+	scopes map[int]scope // of work on interfaces
+	table  bool          // the routes are from a table, where maintenance may have changed them
+	last   string        // statements for routes that a policy accepts
 }
 
 func newCompiler(root *config.Node) *compiler {

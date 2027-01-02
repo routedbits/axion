@@ -162,7 +162,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				}},
 				{name: "delete", help: "Forget the contents of a zone that is not configured", run: deleteZone, ready: atLeast(2), complete: completeZone(true)},
 			}},
-			{name: "maintenance", help: "Take the router or a BGP neighbor out of service and back", sub: []*command{
+			{name: "maintenance", help: "Take the router, a BGP neighbor or an interface out of service and back", sub: []*command{
 				{name: "start", help: "Move traffic away while all sessions stay up; again for another text or end", run: maintain("start", startOptions), options: startOptions, complete: startOptions.completer(nil)},
 				{name: "shutdown", help: "Close the sessions of what is in maintenance", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
 				{name: "stop", help: "Return to service", run: maintain("stop", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},

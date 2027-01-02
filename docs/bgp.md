@@ -342,7 +342,7 @@ external BGP between directly connected routers.
 ## Maintenance
 
 [`request maintenance start`](operations.md#take-a-router-out-of-service) moves traffic away
-from a router or a neighbor. By default, advertised routes get the community
+from a router, a neighbor or an interface. By default, advertised routes get the community
 `graceful-shutdown` and received ones the local preference 0. Policies replace that, here
 for a provider that does not know the community:
 
@@ -403,7 +403,8 @@ protocols {
 
 `maintenance` can be in a neighbor, in a group or directly in `bgp`; the closest one
 counts. Its policies get the routes that the normal ones accept. A route that they neither
-accept nor reject is used with what they changed. With `reject`, it is withdrawn.
+accept nor reject is used with what they changed. With `reject`, it is withdrawn. A static
+[`backup`](static.md#backup-routes) waits until the route is withdrawn or the session closed.
 
 If an `import` policy for maintenance sets a local preference and the `export` policy of an
 internal group sets another one, the other routers of the AS see the latter. A policy for

@@ -63,6 +63,7 @@ func TestCollect(t *testing.T) {
 		`axion_dns_zone_edited_records{server="ns1",zone="example.org"} 2`,
 		`axion_dns_zone_contents_info{server="ns1",zone="example.net",sha256="` + strings.Repeat("0123abcd", 8) + `"} 1`,
 		`axion_dns_signatures_expiry_seconds{server="ns1",zone="example.net"} 1.7998416e+09`,
+		"\naxion_maintenance 1\n", `axion_maintenance{routing_instance="red",neighbor="192.0.2.3"} 1`, `axion_maintenance{routing_instance="default",neighbor="fe80::1%eth1"} 1`, `axion_maintenance_interface{interface="eth1"} 1`, `axion_maintenance_interface{interface="gre1"} 1`, `axion_maintenance_gateway{address="192.0.2.1",routing_instance="default"} 1`,
 		`axion_vrrp_state{state="standby",interface="eth1",group="10",family="inet6"} 1`, `axion_vrrp_priority{interface="eth1",group="10",family="inet6"} 50`,
 		`axion_sflow_samples_total{interface="eth0"} 81234`, `axion_sflow_lost_samples_total 12`, `axion_sflow_failed_datagrams_total{collector="billing"} 7`,
 		`axion_log_messages_total{source="kernel",level="error"} 1`,

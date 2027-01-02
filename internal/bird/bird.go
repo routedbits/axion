@@ -589,15 +589,15 @@ func CheckShutdownText(s string) error {
 	return nil
 }
 
-// Shutdown ends sessions, see Session.Of, and tells the neighbors a text. They start again with
+// Shutdown ends the sessions for which which is true, and tells the neighbors a text. They start again with
 // a configuration that does not disable them.
-func (d Daemon) Shutdown(ctx context.Context, instance, neighbor, text string) error {
+func (d Daemon) Shutdown(ctx context.Context, which func(*Session) bool, text string) error {
 	if err := CheckShutdownText(text); err != nil {
 		return err
 	}
 	l, err := d.Sessions(ctx)
 	for _, s := range l {
-		if s.Up() && s.Of(instance, neighbor) {
+		if s.Up() && which(s) {
 			err = errors.Join(err, d.command(ctx, "disable "+s.protocol+` "`+text+`"`, func(line) bool { return true }))
 		}
 	}

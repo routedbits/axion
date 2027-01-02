@@ -51,7 +51,7 @@ func render(c *config.Node, held bool, address lookup, down func(gateway.Check) 
 	renderRPKI(w, opts.Get("rpki").Entries("server"), address)
 	renderBMP(w, c, address)
 	pc, protocols := newCompiler(c), &writer{held: held}
-	pc.work = work
+	pc.work, pc.scopes = work, scopes(c, work)
 	// Tables come first, because instances may import from each other.
 	for _, i := range instances(c) {
 		if i.Name != "" {
@@ -113,7 +113,7 @@ func (i instance) vrf() string {
 
 func renderInstance(w *writer, i instance, pc *compiler, down func(gateway.Check) bool) {
 	w.line("protocol direct %s { %s ipv4 { table %s; }; ipv6 { table %s; }; }", i.name("direct1"), i.vrf(), i.table(true), i.table(false))
-	renderStatic(w, i, down)
+	renderStatic(w, i, down, pc.scopes)
 	renderKernel(w, i, pc)
 	for _, from := range i.Node.Entries("import-from") {
 		policies := pc.fromTable(from.Strs("policy"), i.env(), pc.passOn())
@@ -166,10 +166,25 @@ func renderKernel(w *writer, i instance, pc *compiler) {
 		if learns(i, v4) {
 			// Multihop sessions need to know the way to their neighbor.
 			learnOption, learn = " learn;", fmt.Sprintf("where krt_source ~ [ %d, %d ]", netif.RouteDHCP, netif.RouteRA)
+			if over := overDrained(pc.scopes); over != "" {
+				learn = fmt.Sprintf("filter { if krt_source !~ [ %d, %d ] then reject; if %s then preference = %d; accept; }", netif.RouteDHCP, netif.RouteRA, over, preferDead)
+			}
 		}
 		w.line("protocol kernel %s {%s%s%s scan time %s; ipv%s { table %s; import %s; export filter { if proto = %q then reject; %s%saccept; }; }; }",
 			i.name("kernel"+f), number, merge, learnOption, scan, f, i.table(v4), learn, i.name("direct1"), source, policies)
 	}
+}
+
+// overDrained is the condition for routes over interfaces in maintenance, or nothing.
+func overDrained(scopes map[int]scope) string {
+	var names []string
+	for _, x := range scopes {
+		for _, n := range x.interfaces {
+			names = append(names, fmt.Sprintf("ifname = %q", n))
+		}
+	}
+	slices.Sort(names) // the configuration only changes if they do
+	return strings.Join(slices.Compact(names), " || ")
 }
 
 // learns tells whether interfaces of the instance get routes from outside.
@@ -302,47 +317,120 @@ func renderBMP(w *writer, root *config.Node, address lookup) {
 
 // Preferences of static routes. Those of BGP have 100, and those that the
 // kernel has learned 10. A route whose gateway does not answer comes behind all
-// others. It is not removed: maybe the gateway only ignores pings.
+// others. It is not removed: maybe the gateway only ignores pings. The same for one over an
+// interface in maintenance, which still works: then one that is dead comes behind it.
 const (
 	maxBackup       = 4
 	preferStatic    = 200
 	preferBackup    = 5 + maxBackup // the first one, the others follow
 	preferDead      = 5
 	preferDeadSpare = maxBackup // the first one, the others follow
+	preferNever     = 0
 )
 
-func renderStatic(w *writer, i instance, down func(gateway.Check) bool) {
+func renderStatic(w *writer, i instance, down func(gateway.Check) bool, scopes map[int]scope) {
 	for _, v4 := range []bool{true, false} {
 		f := map[bool]string{true: "4", false: "6"}[v4]
 		w.line("protocol static %s {\n\t%s\n\tcheck link yes;\n\tipv%s { table %s; };", i.name("static"+f), i.vrf(), f, i.table(v4))
-		route := func(prefix string, r *config.Node, preference, dead int) {
-			hops := r.Strs("next-hop")
-			alive := slices.DeleteFunc(slices.Clone(hops), func(h string) bool {
-				c, ok := checkOf(i, r, h)
-				return ok && down(c)
-			})
-			if c, ok := checkOf(i, r, ""); len(hops) == 0 && ok && down(c) || len(hops) > 0 && len(alive) == 0 {
-				alive, preference = hops, dead
-			}
-			option := ""
-			if preference != preferStatic { // the default of BIRD
-				option = fmt.Sprintf(" { preference = %d; }", preference)
-			}
-			w.line("\troute %s%s%s;", prefix, target(r, alive), option)
-		}
 		for _, r := range i.Node.Get("routing-options").Entries("static") {
 			if netip.MustParsePrefix(r.Key).Addr().Is4() != v4 {
 				continue
 			}
+			var ways []way
+			add := func(r *config.Node, preference, last int) {
+				ways = append(ways, waysOf(i, way{Node: r, preference: preference, last: last}, down, scopes)...)
+			}
 			if targets(r) > 0 {
-				route(r.Key, r, preferStatic, preferDead)
+				add(r, preferStatic, preferDead)
 			}
 			for _, b := range r.Entries("backup") {
 				n, _ := strconv.Atoi(b.Key) // checked by the schema
-				route(r.Key, b, preferBackup+1-n, preferDeadSpare+1-n)
+				add(b, preferBackup+1-n, preferDeadSpare+1-n)
 			}
+			renderWays(w, r.Key, ways, len(scopes) > 0)
 		}
 		w.line("}")
+	}
+}
+
+// way is one of the routes to a prefix.
+type way struct {
+	*config.Node
+	preference, last int // last is for one that should not be used
+	hops             []string
+	state            state
+}
+
+type state int
+
+const (
+	works   state = iota
+	drained       // works, but is in maintenance
+	dead
+)
+
+// waysOf returns a way with its next hops. Those in maintenance are one of their own, as the
+// others may lose their link.
+func waysOf(i instance, r way, down func(gateway.Check) bool, scopes map[int]scope) []way {
+	away := func(hop string) bool {
+		for _, x := range scopes {
+			if x.carries(i.Name, r.Node, hop) {
+				return true
+			}
+		}
+		return false
+	}
+	silent := func(hop string) bool {
+		c, ok := checkOf(i, r.Node, hop)
+		return ok && down(c)
+	}
+	with := func(hops []string, s state) way { r.hops, r.state = hops, s; return r }
+	hops := r.Strs("next-hop")
+	if len(hops) == 0 {
+		switch {
+		case silent(""):
+			return []way{with(nil, dead)}
+		case away(""):
+			return []way{with(nil, drained)}
+		}
+		return []way{with(nil, works)}
+	}
+	alive := slices.DeleteFunc(slices.Clone(hops), silent)
+	if len(alive) == 0 {
+		return []way{with(hops, dead)}
+	}
+	var out []way
+	if others := slices.DeleteFunc(slices.Clone(alive), away); len(others) > 0 {
+		out = append(out, with(others, works))
+	}
+	if leaving := slices.DeleteFunc(alive, func(h string) bool { return !away(h) }); len(leaving) > 0 {
+		out = append(out, with(leaving, drained))
+	}
+	return out
+}
+
+// renderWays writes the routes to a prefix. During work on an interface, one that the kernel has
+// learned may be drained, and nobody knows here.
+func renderWays(w *writer, prefix string, ways []way, work bool) {
+	hole := func(x way) bool { return x.preference != preferStatic && (x.Has("discard") || x.Has("reject")) }
+	moving := slices.ContainsFunc(ways, func(x way) bool { return x.state == drained || work && hole(x) })
+	for _, x := range ways {
+		preference := x.preference
+		switch {
+		case x.state == dead && moving:
+			preference = preferNever
+		case x.state != works, moving && hole(x):
+			// The second: a way in maintenance is better than none.
+			preference = x.last
+		}
+		option := ""
+		switch {
+		case x.state == drained: // other routers of the AS should know
+			option = fmt.Sprintf(" { preference = %d; axion_drained = 1; }", preference)
+		case preference != preferStatic: // the default of BIRD
+			option = fmt.Sprintf(" { preference = %d; }", preference)
+		}
+		w.line("\troute %s%s%s;", prefix, target(x.Node, x.hops), option)
 	}
 }
 
@@ -361,6 +449,16 @@ func checkOf(i instance, r *config.Node, hop string) (gateway.Check, bool) {
 
 // gatewayChecks lists the checks of all static routes.
 func gatewayChecks(c *config.Node) (out []gateway.Check) {
+	eachCheck(c, func(_ instance, _ *config.Node, _ string, check gateway.Check) {
+		if !slices.Contains(out, check) {
+			out = append(out, check)
+		}
+	})
+	return out
+}
+
+// eachCheck calls f with the checks of all static routes and their backups. Several may have the same.
+func eachCheck(c *config.Node, f func(i instance, r *config.Node, hop string, check gateway.Check)) {
 	for _, i := range instances(c) {
 		for _, r := range i.Node.Get("routing-options").Entries("static") {
 			for _, x := range append(r.Entries("backup"), r) {
@@ -369,14 +467,13 @@ func gatewayChecks(c *config.Node) (out []gateway.Check) {
 					hops = []string{""}
 				}
 				for _, h := range hops {
-					if check, ok := checkOf(i, x, h); ok && !slices.Contains(out, check) {
-						out = append(out, check)
+					if check, ok := checkOf(i, x, h); ok {
+						f(i, x, h, check)
 					}
 				}
 			}
 		}
 	}
-	return out
 }
 
 func target(r *config.Node, hops []string) string {

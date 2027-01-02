@@ -3,9 +3,9 @@ package maintenance
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/routedbits/axion/internal/bird"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/vrrp"
 )
 
 // router is one with two neighbors. That in the instance cannot send its routes again.
@@ -31,8 +32,14 @@ func (r *router) Sessions(context.Context) ([]*bird.Session, error) {
 	}, nil
 }
 
-func (r *router) Shutdown(_ context.Context, instance, neighbor, text string) error {
-	r.calls = append(r.calls, fmt.Sprintf("shutdown %s %s %s", instance, neighbor, text))
+func (r *router) Shutdown(ctx context.Context, which func(*bird.Session) bool, text string) error {
+	r.calls = append(r.calls, strings.TrimSpace("shutdown "+text))
+	l, _ := r.Sessions(ctx)
+	for _, s := range l {
+		if which(s) {
+			r.calls = append(r.calls, strings.TrimSpace(s.Instance+" "+s.Neighbor))
+		}
+	}
 	return nil
 }
 
@@ -40,7 +47,8 @@ func manager(file string, r *router) *Manager {
 	m := &Manager{File: file, Log: slog.New(slog.DiscardHandler), Routing: r,
 		Links: func() ([]netif.Link, error) {
 			return []netif.Link{{Name: "eth0", Addresses: []netip.Prefix{netip.MustParsePrefix("192.0.2.9/24")}, Rates: &netif.Rates{RxBits: 7}},
-				{Name: "eth1", Instance: "red"}}, nil
+				{Name: "eth1", Instance: "red", Rates: &netif.Rates{TxBits: 9}},
+				{Name: "gre1", Dynamic: []netip.Prefix{netip.MustParsePrefix("198.51.100.2/24")}}}, nil
 		},
 		Find: func(t Target) (Target, error) {
 			if t.Neighbor == "203.0.113.1" {
@@ -48,6 +56,9 @@ func manager(file string, r *router) *Manager {
 			}
 			return t, nil
 		}}
+	m.Scope = func(w Work) Scope { // of eth1, which has a tunnel on it
+		return Scope{Interfaces: []string{w.Interface, "gre1"}, Neighbors: []Target{{Instance: "red", Neighbor: "fe80::1%eth1"}, {Neighbor: "198.51.100.1"}}}
+	}
 	m.Apply = func(context.Context) error { r.calls = append(r.calls, "apply"); return r.err }
 	return m
 }
@@ -59,7 +70,7 @@ func TestMaintenance(t *testing.T) {
 	m.Load() // there is nothing yet
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return now }
-	all, red := Target{}, Target{"red", "fe80::1%eth1"}
+	all, red := Target{}, Target{Instance: "red", Neighbor: "fe80::1%eth1"}
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -77,7 +88,7 @@ func TestMaintenance(t *testing.T) {
 	if got := m.Work(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	if got := strings.Join(r.calls, ","); got != "apply,apply,shutdown red fe80::1%eth1 ,apply" {
+	if got := strings.Join(r.calls, ","); got != "apply,apply,shutdown,red fe80::1%eth1,apply" {
 		t.Errorf("calls %s", got)
 	}
 	m = manager(file, r) // after a restart
@@ -192,10 +203,99 @@ func TestCameUpLater(t *testing.T) {
 	r, ctx := &router{}, t.Context()
 	m := manager(filepath.Join(t.TempDir(), "maintenance.json"), r)
 	m.work = []Work{{Target: Target{}}} // since before it came
-	if err := m.Start(ctx, Target{"red", "fe80::1%eth1"}, "", 0); err != nil {
+	if err := m.Start(ctx, Target{Instance: "red", Neighbor: "fe80::1%eth1"}, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	if w := m.Work()[1]; len(w.Kept) != 0 {
 		t.Errorf("%+v", w)
+	}
+}
+
+// TestInterface: everything that runs over it is in maintenance, and nothing else.
+func TestInterface(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "maintenance.json")
+	r, ctx := &router{}, t.Context()
+	m := manager(file, r)
+	m.Groups = func() []vrrp.Status { return []vrrp.Status{{Interface: "eth0"}, {Interface: "eth1"}} }
+	eth1, red := Target{Interface: "eth1"}, Target{Instance: "red", Neighbor: "fe80::1%eth1"}
+	for _, err := range []error{m.Start(ctx, eth1, "", 0), m.Start(ctx, red, "", 0), m.Shutdown(ctx, eth1)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(r.calls, ","); got != "apply,apply,shutdown,red fe80::1%eth1,198.51.100.1,apply" {
+		t.Errorf("calls %s", got)
+	}
+	m = manager(file, r) // after a restart
+	m.Groups = func() []vrrp.Status { return []vrrp.Status{{Interface: "eth0"}, {Interface: "eth1"}} }
+	m.Load()
+	w := m.Work()[0]
+	if w.Target != eth1 || !w.Shutdown || !reflect.DeepEqual(w.Kept, []Target{red}) ||
+		!reflect.DeepEqual(w.Learned, []Network{{"gre1", netip.MustParsePrefix("198.51.100.2/24")}}) {
+		t.Errorf("%+v", w)
+	}
+	m.SetDrained(Scope{Interfaces: []string{"eth1", "gre1", "eth1"}, Neighbors: []Target{red, {Neighbor: "198.51.100.1"}}})
+	if got, want := m.Drained(), (Scope{Interfaces: []string{"eth1", "gre1"}, Neighbors: []Target{red, {Neighbor: "198.51.100.1"}}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("drained %+v, want %+v", got, want)
+	}
+	st, err := m.Status(ctx)
+	if err != nil || len(st[0].Sessions) != 2 || len(st[0].Groups) != 1 || st[0].Groups[0].Interface != "eth1" || st[0].Rates == nil || st[0].Rates.TxBits != 9 {
+		t.Errorf("%+v, %v", st, err)
+	}
+	if err := m.Stop(ctx, eth1); err != nil || len(m.Work()) != 1 {
+		t.Errorf("%v, %+v", err, m.Work())
+	}
+}
+
+// TestUnknownWork: what a newer version has stored must not take the whole router out of service.
+func TestUnknownWork(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "maintenance.json")
+	if err := os.WriteFile(file, []byte(`[{"rack":"a7","since":"2027-01-01T12:00:00Z","shutdown":true},
+{"interface":"eth1","since":"2027-01-01T12:00:00Z","shutdown":false},{"neighbor":7}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := manager(file, &router{})
+	m.Load()
+	if w := m.Work(); len(w) != 1 || w[0].Target != (Target{Interface: "eth1"}) {
+		t.Errorf("%+v", w)
+	}
+}
+
+// TestLearnedNetworks: a lease that is gone for a moment is remembered, and another start takes
+// notice of new ones, with the neighbors in them.
+func TestLearnedNetworks(t *testing.T) {
+	r, ctx := &router{}, t.Context()
+	m := manager(filepath.Join(t.TempDir(), "maintenance.json"), r)
+	lease := func(name, prefix string) netif.Link {
+		return netif.Link{Name: name, Dynamic: []netip.Prefix{netip.MustParsePrefix(prefix)}}
+	}
+	red := Target{Instance: "red", Neighbor: "fe80::1%eth1"}
+	m.Scope = func(w Work) (s Scope) {
+		if len(w.Learned) > 2 {
+			s.Neighbors = []Target{red}
+		}
+		return s
+	}
+	for _, x := range []struct {
+		links []netif.Link
+		want  string
+		kept  int
+	}{
+		{[]netif.Link{lease("eth0", "192.0.2.5/24"), lease("eth1", "10.0.0.5/24")}, "eth0 192.0.2.5/24 eth1 10.0.0.5/24", 0},
+		{[]netif.Link{{Name: "eth0"}, lease("eth1", "10.0.1.5/24")}, "eth0 192.0.2.5/24 eth1 10.0.1.5/24", 0},
+		{[]netif.Link{lease("eth2", "10.0.2.5/24")}, "eth0 192.0.2.5/24 eth1 10.0.1.5/24 eth2 10.0.2.5/24", 1},
+		{nil, "eth0 192.0.2.5/24 eth1 10.0.1.5/24 eth2 10.0.2.5/24", 1},
+	} {
+		m.Links = func() ([]netif.Link, error) { return x.links, nil }
+		if err := m.Start(ctx, Target{Interface: "eth0"}, "", 0); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, n := range m.Work()[0].Learned {
+			got = append(got, n.Interface+" "+n.Prefix.String())
+		}
+		if s := strings.Join(got, " "); s != x.want || len(m.Work()[0].Kept) != x.kept {
+			t.Errorf("%s, want %s; %+v", s, x.want, m.Work()[0].Kept)
+		}
 	}
 }

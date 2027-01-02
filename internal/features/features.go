@@ -46,6 +46,8 @@ type Backends struct {
 	Gateways routing.Gateways
 	// Maintenance tells what is being taken out of service.
 	Maintenance func() []maintenance.Work
+	// Drained is told what runs over the interfaces among it.
+	Drained func(maintenance.Scope)
 	// BMP reaches stations in routing instances.
 	BMP *relay.Relay
 	// DHCP runs the clients of the interfaces.
@@ -89,7 +91,7 @@ func All(b Backends, fw *firewall.Feature, translation *nat.Feature) []engine.Fe
 		translation,
 		ifs,
 		b.Classes,
-		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, Maintenance: b.Maintenance, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
+		routing.Feature{Daemon: b.Router, SetStations: b.BMP.Configure, Held: b.Held, Names: b.Names, Gateways: b.Gateways, Maintenance: b.Maintenance, Drained: b.Drained, LinkLocals: func() map[string]netip.Addr { return linkLocals(b.Net) }},
 		b.System,
 		b.Telemetry,
 		backupfeature.Feature{Configure: b.Backup.Configure},

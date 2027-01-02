@@ -13,7 +13,8 @@ import (
 )
 
 // TestMaintenance: no packet is lost while the preferred one of two routers is drained, shut down,
-// restarted and returned to service. The same for one of its neighbors.
+// restarted and returned to service. Nor while only one neighbor of a router is taken out of
+// service, or one of its interfaces.
 //
 //	   b
 //	  / \
@@ -137,6 +138,19 @@ policy-options {
 	n.shows("d", "show maintenance", "None")
 	via(2)
 	lost("a neighbor is back")
+
+	// The same with the interface.
+	n.request("d", "maintenance start interface eth1")
+	via(3)
+	n.established("d", 4)
+	n.shows("d", "show maintenance", "Interface eth1, draining", "Input:", "10.91.24.2", "2001:db8:24::2")
+	n.request("d", "maintenance shutdown interface eth1")
+	n.established("d", 2)
+	lost("an interface is drained")
+	n.request("d", "maintenance stop interface eth1")
+	n.established("d", 4)
+	via(2)
+	lost("an interface is back")
 }
 
 // request does something that must work.

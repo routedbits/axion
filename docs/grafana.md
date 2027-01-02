@@ -143,7 +143,7 @@ an alert waits for.
 | `AxionBgpPrefixLimit` | More than 90 % of a prefix limit are used |
 | `AxionBgpHeld` | The router has stopped BGP, as its memory did not suffice |
 | `AxionRoutingConnectionDown` | An RPKI cache or BMP collector is gone |
-| `AxionLinkDown` | An interface that passed traffic in the last day does not |
+| `AxionLinkDown` | An interface that passed traffic in the last day does not, and is not in [maintenance](operations.md#an-interface) |
 | `AxionLinkFlaps` | A link changed more than four times in half an hour |
 | `AxionBundleMemberDown` | A member of a bundle carries no traffic |
 | `AxionInterfaceErrors` | Packets arrive damaged |
@@ -152,7 +152,7 @@ an alert waits for.
 | `AxionDnsDown` | A DNS server does not answer |
 | `AxionDnsZoneNotLoaded` | A DNS server does not have the newest contents of a zone |
 | `AxionDnsSignaturesExpire` | Signatures of a zone were not renewed |
-| `AxionGatewayDown` | The gateway of a static route does not answer |
+| `AxionGatewayDown` | The gateway of a static route does not answer, and is not on an interface in [maintenance](operations.md#an-interface) |
 | `AxionVrrpDown` | The router cannot take part in a VRRP group |
 | `AxionLoginFailures` | Somebody guesses passwords |
 | `AxionDynamicDnsFails` | A name in DNS may not have the addresses of its interface |

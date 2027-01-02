@@ -45,7 +45,7 @@ func (b *box) Sessions(context.Context) (out []*bird.Session, err error) {
 	return out, nil
 }
 
-func (b *box) Shutdown(_ context.Context, _, _, text string) error {
+func (b *box) Shutdown(_ context.Context, _ func(*bird.Session) bool, text string) error {
 	b.calls = append(b.calls, "shutdown "+text)
 	return nil
 }

@@ -20,7 +20,11 @@ import (
 // the same time.
 func run(t *testing.T, conf string) bird.Daemon {
 	t.Helper()
-	conf = withoutKernel(conf)
+	return runAll(t, withoutKernel(conf))
+}
+
+func runAll(t *testing.T, conf string) bird.Daemon {
+	t.Helper()
 	dir := t.TempDir()
 	d := bird.Daemon{Socket: filepath.Join(dir, "ctl"), Config: filepath.Join(dir, "bird.conf")}
 	if err := d.Check(context.Background(), conf); err != nil {
