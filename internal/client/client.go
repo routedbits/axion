@@ -44,6 +44,9 @@ type Request struct {
 // ErrNotSent is returned instead of an answer while requests are only noted.
 var ErrNotSent = errors.New("the request was only shown")
 
+// Noted tells whether requests are only noted. Then they come one after the other.
+func (c *Client) Noted() bool { return c.note != nil }
+
 // Note returns a client that passes its requests to f. It sends only those that
 // change nothing and have an end, as others may depend on their answers.
 func (c *Client) Note(f func(Request)) *Client {

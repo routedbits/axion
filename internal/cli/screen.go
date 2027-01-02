@@ -202,7 +202,7 @@ func (s *Shell) live(ctx context.Context, interval time.Duration, draw func(ctx 
 		case <-ctx.Done():
 			return nil // Ctrl-C is the normal way to leave
 		case <-t.C:
-			if paused {
+			if paused || len(pressed) > 0 { // keys first, if requests take longer than the interval
 				continue
 			}
 			fetch = true

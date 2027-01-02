@@ -18,6 +18,7 @@ import (
 	"github.com/routedbits/axion/internal/health"
 	"github.com/routedbits/axion/internal/logs"
 	"github.com/routedbits/axion/internal/netif"
+	"github.com/routedbits/axion/internal/supervise"
 )
 
 const (
@@ -123,7 +124,7 @@ func monitorInterfaces(s *Shell, ctx context.Context, args []string) error {
 
 // interfaceGraph fills the screen with one interface.
 func (s *Shell) interfaceGraph(m *meter, i api.Interface) {
-	columns, _ := size(s.screen)
+	columns := cmp.Or(s.columns(), 80) // "| display request" works without a terminal
 	now := time.Now()
 	s.printf("%s  %s  link %s\n", s.paint(bold, i.Name), i.Description, upDown(i.Carrier))
 	for _, d := range []struct {
@@ -244,33 +245,91 @@ type dashboard struct {
 	work       []maintenance.Status
 	pluggables []netif.Pluggable
 	commits    []api.Commit
+	warnings   []logs.Entry
 	asked      int
 	errs       []error
+	unknown    []string // what nobody has answered
 }
 
-func (s *Shell) dashboard(ctx context.Context) dashboard {
+// What the requests of a dashboard are about.
+const (
+	aboutSystem     = "the system"
+	aboutInterfaces = "interfaces"
+	aboutSessions   = "BGP sessions"
+	aboutRoutes     = "routes"
+	aboutFilters    = "firewall filters"
+)
+
+// known tells whether there was an answer. Without one, zero means nothing.
+func (d dashboard) known(about string) bool { return !slices.Contains(d.unknown, about) }
+
+const (
+	patience = 3 * time.Second // nobody likes to wait for a greeting, and a display must react to keys
+	atOnce   = 4               // requests, as tiny routers have little to spare
+)
+
+// dashboard asks for everything, a few requests at once: one that hangs must not hide what the
+// others know. The warnings of the log are optional.
+func (s *Shell) dashboard(ctx context.Context, warnings bool) dashboard {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.patience, patience))
+	defer cancel()
 	var d dashboard
-	get := func(path string, out any) {
-		d.asked++
-		if err := s.Client.Do(ctx, "GET", path, nil, nil, out); err != nil {
-			d.errs = append(d.errs, err)
+	type ask struct {
+		about, path string
+		out         any
+	}
+	// What depends on network cards and on BIRD comes last, as it is most likely to hang.
+	asks := []ask{
+		{aboutSystem, "/v1/system", &d.info},
+		{"services", "/v1/services", &d.services},
+		{"memory protection", "/v1/system/memory", &d.memory},
+		{"commits", "/v1/config/history", &d.commits},
+		{aboutFilters, "/v1/firewall/filters", &d.filters},
+		{"pluggable modules", "/v1/pluggables", &d.pluggables},
+		{aboutInterfaces, "/v1/interfaces", &d.interfaces},
+		{aboutSessions, "/v1/bgp/sessions", &d.sessions},
+		{aboutRoutes, "/v1/routes/summary", &d.summary},
+		{"maintenance", "/v1/maintenance", &d.work},
+	}
+	if warnings {
+		asks = slices.Insert(asks, len(asks)-4, ask{"warnings", "/v1/logs?level=warning&limit=5", &d.warnings})
+	}
+	errs, next := make([]error, len(asks)), make(chan int, len(asks))
+	for i := range asks {
+		errs[i] = errors.New("no answer")
+		next <- i
+	}
+	close(next)
+	workers := atOnce
+	if s.Client.Noted() {
+		workers = 1
+	}
+	var done []<-chan error
+	for range workers {
+		done = append(done, supervise.Result("cli", func() error {
+			for i := range next {
+				errs[i] = s.Client.Do(ctx, "GET", asks[i].path, nil, nil, asks[i].out)
+			}
+			return nil
+		}))
+	}
+	for _, c := range done {
+		<-c
+	}
+	d.asked = len(asks)
+	for i, err := range errs {
+		if err != nil {
+			d.errs, d.unknown = append(d.errs, err), append(d.unknown, asks[i].about)
 		}
 	}
-	get("/v1/system", &d.info)
-	get("/v1/interfaces", &d.interfaces)
-	get("/v1/bgp/sessions", &d.sessions)
-	get("/v1/routes/summary", &d.summary)
-	get("/v1/services", &d.services)
-	get("/v1/system/memory", &d.memory)
-	get("/v1/firewall/filters", &d.filters)
-	get("/v1/maintenance", &d.work)
-	get("/v1/pluggables", &d.pluggables)
-	get("/v1/config/history", &d.commits)
 	return d
 }
 
 // problems lists what needs attention.
 func (d dashboard) problems() (out []string) {
+	if len(d.unknown) > 0 {
+		out = append(out, "no answer about "+strings.Join(d.unknown, ", "))
+	}
 	if t := d.memory.HeldUntil; !t.IsZero() {
 		out = append(out, "BGP and RPKI are stopped until "+t.Local().Format(time.TimeOnly)+" for want of memory")
 	}
@@ -360,9 +419,6 @@ func (s *Shell) share(n, m int, what string) string {
 // brief is shown after the login.
 func (d dashboard) brief(s *Shell) string {
 	i := d.info
-	if i.Hostname == "" {
-		return "" // not even that worked, commands will tell why
-	}
 	linksUp, links, sessionsUp, sessions := d.counts()
 	used := 1 - float64(i.MemoryFree)/float64(max(i.MemoryTotal, 1))
 	var in, out float64
@@ -372,9 +428,23 @@ func (d dashboard) brief(s *Shell) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  axion %s, up %s\n", s.paint(bold, i.Hostname), i.Version, duration(time.Duration(i.Uptime)*time.Second))
-	fmt.Fprintf(&b, "  cpu %s %3.0f%%   memory %s %3.0f%% of %d MiB\n", s.bar(i.CPUPercent/100, 10), i.CPUPercent, s.bar(used, 10), 100*used, i.MemoryTotal>>20)
-	fmt.Fprintf(&b, "  %s, %s in, %s out   %s   %s routes\n", s.share(linksUp, links, "links up"), si(in, "bps"), si(out, "bps"), s.share(sessionsUp, sessions, "BGP sessions"), d.routes())
+	if d.known(aboutSystem) {
+		fmt.Fprintf(&b, "%s  axion %s, up %s\n", s.paint(bold, i.Hostname), i.Version, duration(time.Duration(i.Uptime)*time.Second))
+		fmt.Fprintf(&b, "  cpu %s %3.0f%%   memory %s %3.0f%% of %d MiB\n", s.bar(i.CPUPercent/100, 10), i.CPUPercent, s.bar(used, 10), 100*used, i.MemoryTotal>>20)
+	}
+	var state []string
+	if d.known(aboutInterfaces) {
+		state = append(state, fmt.Sprintf("%s, %s in, %s out", s.share(linksUp, links, "links up"), si(in, "bps"), si(out, "bps")))
+	}
+	if d.known(aboutSessions) {
+		state = append(state, s.share(sessionsUp, sessions, "BGP sessions"))
+	}
+	if d.known(aboutRoutes) {
+		state = append(state, d.routes()+" routes")
+	}
+	if len(state) > 0 {
+		fmt.Fprintf(&b, "  %s\n", strings.Join(state, "   "))
+	}
 	if len(d.commits) > 0 {
 		c := d.commits[0]
 		fmt.Fprintf(&b, "  last commit %s ago by %s %s\n", duration(time.Since(c.Time)), c.User, s.paint(dim, c.Comment))
@@ -396,15 +466,14 @@ func (d dashboard) brief(s *Shell) string {
 func monitorAll(s *Shell, ctx context.Context) error {
 	m := newMeter()
 	return s.live(ctx, refresh, func(ctx context.Context) error {
-		d := s.dashboard(ctx)
+		d := s.dashboard(ctx, true)
 		if len(d.errs) == d.asked {
 			return d.errs[0]
 		}
 		s.drawDashboard(m, d)
-		q := "/v1/logs?level=warning&limit=5"
-		if l, err := client.Get[[]logs.Entry](ctx, s.Client, q, nil); err == nil && len(l) > 0 {
+		if len(d.warnings) > 0 {
 			s.heading("Recent warnings")
-			for _, e := range l {
+			for _, e := range d.warnings {
 				s.logLine(e)
 			}
 		}
@@ -416,6 +485,42 @@ func (s *Shell) heading(text string) { s.printf("\n%s\n", s.paint(bold+";"+cyan,
 
 func (s *Shell) drawDashboard(m *meter, d dashboard) {
 	i := d.info
+	if d.known(aboutSystem) {
+		s.load(i)
+	} else {
+		s.printf("%s\n", s.paint(bold, s.Host))
+	}
+	if m := d.maintenance(); m != "" {
+		s.paragraph(s.paint(yellow, m))
+	}
+	for _, p := range d.problems() {
+		s.paragraph(s.paint(yellow, "! "+p))
+	}
+	// part has a heading and its contents, if they are known.
+	part := func(title, about string, contents func()) {
+		s.heading(title)
+		if d.known(about) {
+			contents()
+		} else {
+			s.printf("%s\n", s.paint(yellow, "No answer."))
+		}
+	}
+	part("Interfaces", aboutInterfaces, func() { s.interfaceRates(m, d.interfaces, 12) })
+	if len(d.sessions) > 0 || !d.known(aboutSessions) {
+		part("BGP", aboutSessions, func() { s.bgpRates(m, d.sessions) })
+	}
+	part("Routes", aboutRoutes, func() {
+		installed := uint64(0)
+		for _, t := range d.summary.Tables {
+			installed += t.Installed
+		}
+		s.printf("%s, %s in the kernel, routing daemon uses %s\n", d.routes(), count(installed), mebibytes(int64(d.summary.Memory)))
+	})
+	part("Control plane protection", aboutFilters, func() { s.protection(m, d) })
+}
+
+// load is the head of the dashboard.
+func (s *Shell) load(i api.Info) {
 	used := 1 - float64(i.MemoryFree)/float64(max(i.MemoryTotal, 1))
 	s.printf("%s  axion %s  up %s\n", s.paint(bold, i.Hostname), i.Version, duration(time.Duration(i.Uptime)*time.Second))
 	bar := 20
@@ -427,24 +532,10 @@ func (s *Shell) drawDashboard(m *meter, d dashboard) {
 		load += fmt.Sprintf("   zram %d MiB", (i.SwapTotal-i.SwapFree)>>20)
 	}
 	s.paragraph(load)
-	if m := d.maintenance(); m != "" {
-		s.paragraph(s.paint(yellow, m))
-	}
-	for _, p := range d.problems() {
-		s.paragraph(s.paint(yellow, "! "+p))
-	}
-	s.heading("Interfaces")
-	s.interfaceRates(m, d.interfaces, 12)
-	if len(d.sessions) > 0 {
-		s.heading("BGP")
-		s.bgpRates(m, d.sessions)
-	}
-	s.heading("Routes")
-	installed := uint64(0)
-	for _, t := range d.summary.Tables {
-		installed += t.Installed
-	}
-	s.printf("%s, %s in the kernel, routing daemon uses %s\n", d.routes(), count(installed), mebibytes(int64(d.summary.Memory)))
+}
+
+// protection shows what the filter in front of the daemons drops.
+func (s *Shell) protection(m *meter, d dashboard) {
 	now, dropped, line := time.Now(), 0.0, []string(nil)
 	for _, f := range d.filters {
 		if f.Name != firewall.ControlPlane {
@@ -458,9 +549,12 @@ func (s *Shell) drawDashboard(m *meter, d dashboard) {
 			}
 		}
 	}
-	s.heading("Control plane protection")
+	tracked := ""
+	if d.known(aboutSystem) {
+		tracked = fmt.Sprintf(", %d connections tracked", d.info.Connections)
+	}
 	if dropped == 0 {
-		s.printf("%s, %d connections tracked\n", s.paint(green, "quiet"), i.Connections)
+		s.printf("%s%s\n", s.paint(green, "quiet"), tracked)
 	} else {
 		s.printf("%s %s\n", s.paint(red, fmt.Sprintf("dropping %.0f packets/s:", dropped)), strings.Join(line, ", "))
 	}

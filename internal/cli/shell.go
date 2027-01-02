@@ -49,6 +49,8 @@ type Shell struct {
 	once   bool    // live displays draw a single frame
 	paging bool    // stop when the screen is full
 
+	patience time.Duration // with requests for an overview, shorter in tests
+
 	configuring bool
 	deadline    time.Time     // of a commit that is not confirmed yet
 	path        []string      // edit level

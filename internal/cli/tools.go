@@ -561,9 +561,7 @@ func (s *Shell) welcome(ctx context.Context, session api.Session) {
 	if session.HideStatus {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second) // nobody likes to wait for a greeting
-	defer cancel()
-	d := s.dashboard(ctx)
+	d := s.dashboard(ctx, false)
 	for line := range strings.Lines(strings.TrimLeft(d.brief(s), "\n")) {
 		s.paragraph(strings.TrimSuffix(line, "\n"))
 	}
