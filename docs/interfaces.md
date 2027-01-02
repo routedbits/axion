@@ -247,6 +247,17 @@ dum0       up     Loopback            -        0 bps    0 bps       0      0    
 | `show mac-addresses [bridge1]` | MAC addresses learned by bridges and VXLAN |
 | `monitor interfaces [eth0]` | Live bandwidth |
 
+### Lost packets
+
+`show interfaces eth0` shows why packets were lost:
+
+* **Drops** in the input direction are mostly packets that the router does not process, such as
+  the spanning tree frames that many switches send every 2 seconds. Some drivers also count
+  packets here that the card has lost.
+* **`overrun`** counts packets that were lost because the card or one of its queues was full. The
+  metric is `axion_interface_overruns_total`. `show interfaces eth0 offload` shows the losses of
+  each queue. Most hypervisors do not report the packets that they drop before a virtual card.
+
 ### Pluggable modules
 
 The diagnostic values of SFP and similar modules require physical hardware with driver support. The
