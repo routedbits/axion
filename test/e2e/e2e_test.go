@@ -98,7 +98,9 @@ func TestLifeCycle(t *testing.T) {
 	disk := drive(blankDisk(t))
 
 	iso := boot(t, args(disk, nic(port), []string{"-cdrom", out + "axion.iso", "-boot", "d"})...)
-	iso.configure(management("edge1"))
+	iso.configure(management("edge1") + `routing-options { router-id 10.0.2.15; autonomous-system 65000; }
+protocols { bgp { group g { type external; neighbor 10.0.2.77 { peer-as 65010; } } } }
+`)
 	c := remote(t, port)
 	i, err := client.Get[api.Info](ctx, c, "/v1/system", nil)
 	check(t, err)
@@ -127,6 +129,14 @@ func TestLifeCycle(t *testing.T) {
 	// QEMU has no watchdog unless told so.
 	if l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", url.Values{"match": {"watchdog is active"}}); err != nil || len(l) == 0 {
 		t.Errorf("no watchdog: %v, %v", l, err)
+	}
+	// The first commit after a start, and another name, leave BGP sessions alone.
+	for _, conf := range []string{"domain-name example.net", "host-name edge2", "host-name edge1"} {
+		check(t, c.Load(ctx, "text", "merge", strings.NewReader("system { "+conf+"; }")))
+		check(t, c.Commit(ctx, api.CommitRequest{}))
+	}
+	if l, err := client.Get[[]logs.Entry](ctx, c, "/v1/logs", url.Values{"match": {"Restarting protocol"}}); err != nil || len(l) > 0 {
+		t.Errorf("sessions restarted: %v, %v", l, err)
 	}
 	v.console() // asks for a login now
 	v.send("admin\r")

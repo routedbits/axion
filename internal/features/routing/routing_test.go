@@ -1,9 +1,12 @@
 package routing
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/netip"
 	"os/exec"
 	"path/filepath"
@@ -409,6 +412,28 @@ func TestRealBird(t *testing.T) {
 	if err := d.Check(context.Background(), "bogus"); err == nil || !strings.Contains(err.Error(), "syntax error") {
 		t.Errorf("err = %v", err)
 	}
+}
+
+// TestNameForBIRD: BIRD restarts sessions if its name changes, so this is not that of the system.
+func TestNameForBIRD(t *testing.T) {
+	if _, err := exec.LookPath("bird"); err != nil {
+		t.Skip("bird is not installed (make test)")
+	}
+	d := run(t, Render(parse(t, full)))
+	eventually(t, "the name", "axion", func() string {
+		c, err := net.Dial("unix", d.Socket)
+		if err != nil {
+			return err.Error()
+		}
+		defer func() { _ = c.Close() }()
+		_, _ = io.WriteString(c, "show status\n")
+		for s := bufio.NewScanner(c); s.Scan(); {
+			if _, name, ok := strings.Cut(s.Text(), "Hostname is "); ok {
+				return name
+			}
+		}
+		return ""
+	})
 }
 
 // Stations learn which instance a session is in, if there is a number for it.
