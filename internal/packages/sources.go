@@ -197,6 +197,9 @@ func unpack(b []byte, dir string) error {
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
+		if !filepath.IsLocal(h.Name) {
+			return fmt.Errorf("the archive has a file outside of it: %q", h.Name)
+		}
 		b, err := io.ReadAll(r)
 		if err != nil {
 			return err

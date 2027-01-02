@@ -213,6 +213,11 @@ func TestSources(t *testing.T) {
 	if err := r.Fetch(ctx, t.TempDir(), all); err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Errorf("err = %v", err)
 	}
+	musl := "/aports/" + old + "/aports-" + old + ".tar.gz?path=main/musl"
+	files[musl] = archive(t, map[string]string{"../../APKBUILD": "pkgname=musl\n"})
+	if err := r.Fetch(ctx, t.TempDir(), base); err == nil || !strings.Contains(err.Error(), "outside of it") {
+		t.Errorf("err = %v", err)
+	}
 	// What is there needs no server.
 	srv.Close()
 	if err := r.Fetch(ctx, dir, all); err != nil {
