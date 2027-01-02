@@ -39,6 +39,7 @@ const (
 	// knotAccount is the first part of the names of users for DNS servers. Each has one of
 	// its own, as they must not reach each other. Only what they write belongs to them.
 	knotAccount = "knot"
+	testAccount = "speedtest" // runs iperf3
 	stopTime    = 5 * time.Second
 
 	// If the memory runs out and no limit was reached, the kernel ends what uses the
@@ -85,6 +86,10 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 	if err != nil {
 		return err
 	}
+	tester, err := credential(testAccount)
+	if err != nil {
+		return err
+	}
 	id.Groups = []uint32{bird.Gid}
 	for _, k := range knots {
 		id.Groups = append(id.Groups, k.Gid)
@@ -93,7 +98,7 @@ func root(ctx context.Context, log *slog.Logger, stop func()) error {
 	if err != nil {
 		return err
 	}
-	system.Knots, system.Owner, system.Servers = knots, id, dnsDir
+	system.Knots, system.Tester, system.Owner, system.Servers = knots, tester, id, dnsDir
 	if !container {
 		// If this process has ended while the disk was frozen.
 		if _, err := system.Thaw(); err != nil {

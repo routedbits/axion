@@ -2,15 +2,15 @@
 # and of all that they need to packages.lock.
 #
 # In the system image:
-image: busybox bird nftables tcpdump knot knot-utils
+image: busybox bird nftables tcpdump knot knot-utils iperf3
 boot: grub grub-bios grub-efi busybox-static ca-certificates-bundle
 kernel-virt: linux-virt
 kernel-lts: linux-lts linux-firmware-rtl_nic linux-firmware-bnx2x
 # In the container image, besides what Alpine itself consists of:
-container: bird nftables tcpdump knot knot-utils
+container: bird nftables tcpdump knot knot-utils iperf3
 # Tools to build and test, which do not ship:
 build: squashfs-tools xorriso mtools dosfstools e2fsprogs kmod cpio xz qemu-img
 # To compile BIRD, see build/bird:
 bird: patch gcc musl-dev fortify-headers make bison flex ncurses-dev readline-dev linux-headers libssh-dev
-test: sgdisk bird nftables tcpdump knot knot-utils bind-tools busybox-extras make git git-daemon gcc musl-dev
+test: sgdisk bird nftables tcpdump knot knot-utils iperf3 bind-tools busybox-extras make git git-daemon gcc musl-dev
 e2e: qemu-system-x86_64 qemu-img ovmf squashfs-tools openssh-client-default

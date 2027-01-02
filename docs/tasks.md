@@ -75,6 +75,7 @@ Tasks, and where they are explained.
 | See why a route is not used | [Why a route is not the active one](bgp.md#why-a-route-is-not-the-active-one) |
 | Find a route | [Find routes](bgp.md#find-routes) |
 | See who uses the bandwidth | [sFlow](monitoring.md#who-uses-the-bandwidth) |
+| Measure a line | [Measure the throughput](operations.md#measure-the-throughput) |
 | Hear about problems | [Metrics for alerts](monitoring.md#metrics) |
 | Keep the log | [Logs](monitoring.md#logs) |
 | Get back in without a password | [Recovery](operations.md#recovery) |

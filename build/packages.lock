@@ -7,6 +7,7 @@ image main busybox 1.38.0-r13 busybox c052b732278c0ddae64ae49c1e1c0c0243a2657402
 image main busybox-binsh 1.38.0-r13 busybox dff14c9e59422138bc9317b8a6eedaf23aae8ed05b82b02a7d3a1dbf12cad7a4 GPL-2.0-only
 image main gmp 6.3.0-r4 gmp 2f453d0d7f508170a311cd49bf23024eb36079c2626919fd0d251918d64cde98 LGPL-3.0-or-later OR GPL-2.0-or-later
 image main gnutls 3.8.14-r0 gnutls ec16381af082be5338d4f7323dadfcc0e82d0031c30143d89c606867c6a4789e LGPL-2.1-or-later
+image main iperf3 3.22.2-r0 iperf3 af00554032f954168a6b721d2d40748f56dcd1f5a43046e253c275b8ff525103 BSD-3-Clause-LBNL
 image main jansson 2.15.1-r0 jansson 510b7e602c913e4a1a1957b764b1191003d49132cad82adf4e3980dd277d9376 MIT
 image main knot 3.6.2-r0 knot ea34f72caa2948759d5ec9c48253f92b69d04b065c9468d9f8afab71b9df6956 GPL-2.0-or-later
 image main knot-libs 3.6.2-r0 knot 53477e31b57692a766613234f9a5c196e525cc5b33dd702d8ea5d96028f4f0a4 GPL-2.0-or-later
@@ -127,6 +128,7 @@ container main busybox 1.38.0-r13 busybox c052b732278c0ddae64ae49c1e1c0c0243a265
 container main busybox-binsh 1.38.0-r13 busybox dff14c9e59422138bc9317b8a6eedaf23aae8ed05b82b02a7d3a1dbf12cad7a4 GPL-2.0-only
 container main gmp 6.3.0-r4 gmp 2f453d0d7f508170a311cd49bf23024eb36079c2626919fd0d251918d64cde98 LGPL-3.0-or-later OR GPL-2.0-or-later
 container main gnutls 3.8.14-r0 gnutls ec16381af082be5338d4f7323dadfcc0e82d0031c30143d89c606867c6a4789e LGPL-2.1-or-later
+container main iperf3 3.22.2-r0 iperf3 af00554032f954168a6b721d2d40748f56dcd1f5a43046e253c275b8ff525103 BSD-3-Clause-LBNL
 container main jansson 2.15.1-r0 jansson 510b7e602c913e4a1a1957b764b1191003d49132cad82adf4e3980dd277d9376 MIT
 container main knot 3.6.2-r0 knot ea34f72caa2948759d5ec9c48253f92b69d04b065c9468d9f8afab71b9df6956 GPL-2.0-or-later
 container main knot-libs 3.6.2-r0 knot 53477e31b57692a766613234f9a5c196e525cc5b33dd702d8ea5d96028f4f0a4 GPL-2.0-or-later
@@ -260,6 +262,7 @@ test main git-daemon 2.56.1-r0 git 00fec0bdc6a3151558dcf1ebd925275e835d412d90d98
 test main git-init-template 2.56.1-r0 git ac783b918e63820d7dc2fee5596ca4a272cfef63d5dc31952fcf6e0ffdaafe9e GPL-2.0-only
 test main gmp 6.3.0-r4 gmp 2f453d0d7f508170a311cd49bf23024eb36079c2626919fd0d251918d64cde98 LGPL-3.0-or-later OR GPL-2.0-or-later
 test main gnutls 3.8.14-r0 gnutls ec16381af082be5338d4f7323dadfcc0e82d0031c30143d89c606867c6a4789e LGPL-2.1-or-later
+test main iperf3 3.22.2-r0 iperf3 af00554032f954168a6b721d2d40748f56dcd1f5a43046e253c275b8ff525103 BSD-3-Clause-LBNL
 test main isl26 0.26-r2 isl26 782cbf6fb40a40b3a7bdc6d72ed3f9217d61f72aec4caedf8646331b0f0535d2 MIT
 test main jansson 2.15.1-r0 jansson 510b7e602c913e4a1a1957b764b1191003d49132cad82adf4e3980dd277d9376 MIT
 test main jemalloc 5.3.0-r6 jemalloc 1f981c63f5b5568d27064ca14fe78e90eafb476cff73713c795f8ca06281a994 BSD-2-Clause

@@ -160,6 +160,7 @@ func init() { // breaks the initialization cycle between commands and Shell
 				{name: "shutdown", help: "Close the sessions of what is in maintenance", run: maintain("shutdown", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
 				{name: "stop", help: "Return to service", run: maintain("stop", maintenanceOptions), options: maintenanceOptions, complete: maintenanceOptions.completer(nil)},
 			}},
+			{name: "speed-test", help: "Measure the throughput to a host that runs an iperf3 server", run: speedTest, ready: atLeast(1), data: true, options: speedOptions, complete: speedOptions.after(hint("<host>", "Name or address"))},
 			{name: "system", help: "System actions", sub: []*command{
 				{name: "backup", help: "Manage copies of the configuration", sub: []*command{
 					{name: "push", help: "Push to a git repository now", run: pushBackup, ready: atLeast(1), complete: completeBackup},
