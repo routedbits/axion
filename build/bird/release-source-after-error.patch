@@ -1,0 +1,30 @@
+BGP: release the route source after an error in an update
+
+bgp_decode_nlri() locks the source of the routes that it reads. If it gives up
+because of an error, the lock stayed. The protocol then waited for its own
+source when it stopped, and could not start again.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+--- a/proto/bgp/packets.c
++++ b/proto/bgp/packets.c
+@@ -3284,6 +3284,7 @@
+   c->desc->decode_nlri(s, nlri, len, ea);
+ 
+   rt_unlock_source(s->last_src);
++  s->last_src = NULL;
+ }
+ 
+ static void
+@@ -3317,6 +3318,10 @@
+   /* Parse error handler */
+   if (setjmp(s.err_jmpbuf))
+   {
++    /* Without this, the protocol waits for its own source when it stops */
++    if (s.last_src)
++      rt_unlock_source(s.last_src);
++
+     bgp_error(conn, 3, s.err_subcode, NULL, 0);
+     goto done;
+   }
