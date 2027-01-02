@@ -141,7 +141,7 @@ func run(ctx context.Context, o Options, t transport, emit func(Result) error) e
 	defer next.Stop()
 	expire := time.NewTicker(20 * time.Millisecond)
 	defer expire.Stop()
-	finished := false
+	finished, replied := false, false
 
 	for !finished || len(pending) > 0 {
 		var r Result
@@ -178,8 +178,14 @@ func run(ctx context.Context, o Options, t transport, emit func(Result) error) e
 			delete(pending, a.seq)
 			r = a.Result
 			r.Round, r.Hop, r.RTT = p.round, p.hop, float64(a.at.Sub(p.at).Microseconds())/1000
-			if r.Kind != Exceeded && p.hop > 0 {
-				last = min(last, p.hop) // nothing is behind it
+			switch {
+			case p.hop == 0:
+			case r.isFrom(o.Target) && (!replied || p.hop < last):
+				last, replied = p.hop, true // nothing is behind it
+			case r.Kind == Unreachable && !replied:
+				last = min(last, p.hop)
+			case r.Kind == Exceeded && p.hop == last: // the path has changed and goes on
+				last, replied = o.Hops, false
 			}
 		case now := <-expire.C:
 			for s, p := range pending {

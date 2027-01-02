@@ -78,7 +78,7 @@ func (s *Shell) dnsServer(x dns.ServerStatus) {
 	}
 	s.printf("\n")
 	s.table(func(row func(...any)) {
-		row(freeText(0, "  Zone"), "State", optional(1, "Changed"), optional(2, "Signed until"), "SHA-256")
+		row("  Zone", "State", optional(1, "Changed"), optional(2, "Signed until"), "SHA-256")
 		for _, z := range x.Zones {
 			state, changed, sum, signed := "no contents", "-", "-", "-"
 			if c := z.Contents; c != nil {
@@ -184,7 +184,7 @@ func showZoneHistory(s *Shell, ctx context.Context, args []string) error {
 	}
 	return s.show(l, func() {
 		s.table(func(row func(...any)) {
-			row("Version", "Time", freeText(0, "User"), optional(1, "Bytes"), optional(2, "Edited"), "SHA-256")
+			row("Version", "Time", "User", optional(1, "Bytes"), optional(2, "Edited"), "SHA-256")
 			for i, v := range l {
 				row(i, v.Time.Local().Format(time.DateTime), cmp.Or(v.User, "-"), v.Size, len(v.Edited), v.SHA256[:min(shortSum, len(v.SHA256))])
 			}

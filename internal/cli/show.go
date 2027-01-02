@@ -239,6 +239,14 @@ func instances(l []*bird.Session) bool {
 	return false
 }
 
+// neighborName is for text, where the instance has no column.
+func neighborName(b *bird.Session) string {
+	if b.Instance == "" {
+		return b.Neighbor
+	}
+	return b.Neighbor + " in " + b.Instance
+}
+
 func (s *Shell) bgpTable(l []*bird.Session) {
 	withInstance := instances(l)
 	s.table(func(row func(...any)) {
@@ -267,7 +275,7 @@ func (s *Shell) bgpTable(l []*bird.Session) {
 	})
 	for _, b := range l {
 		if b.LastError != "" && b.State != established {
-			s.paragraph(fmt.Sprintf("%s: last error: %s", b.Neighbor, s.paint(yellow, b.LastError)))
+			s.paragraph(fmt.Sprintf("%s: last error: %s", neighborName(b), s.paint(yellow, b.LastError)))
 		}
 	}
 }

@@ -21,12 +21,13 @@ func addr(n int) netip.Addr { return netip.AddrFrom4([4]byte{10, 0, 0, byte(n)})
 
 // network is a line of routers that ends at a destination.
 type network struct {
-	length int
-	silent int // hop that never answers
-	err    error
-	out    chan answer
-	sent   []int
-	closed bool
+	refuses, until int // a router does not know the way, for the first probes
+	length         int
+	silent         int // hop that never answers
+	err            error
+	out            chan answer
+	sent           []int
+	closed         bool
 }
 
 func (n *network) send(seq uint16, ttl, _ int) error {
@@ -40,6 +41,9 @@ func (n *network) send(seq uint16, ttl, _ int) error {
 	a := answer{seq: seq, at: time.Now(), Result: Result{Kind: Exceeded, From: addr(ttl)}}
 	if ttl == 0 || ttl >= n.length {
 		a.Kind, a.From = Reply, addr(n.length)
+	}
+	if n.refuses > 0 && ttl >= n.refuses && len(n.sent) <= n.until {
+		a.Kind, a.From = Unreachable, addr(n.refuses)
 	}
 	n.out <- a
 	if ttl == 1 {
@@ -215,6 +219,93 @@ func TestStats(t *testing.T) {
 	}
 	if e := (&Stats{}); e.Loss() != 0 || e.StdDev() != 0 {
 		t.Error("nothing sent, but something lost")
+	}
+}
+
+// TestUnreachable: an error message is no answer of the destination, however fast it is.
+func TestUnreachable(t *testing.T) {
+	router, target := addr(1), addr(2)
+	refused := Result{Hop: 2, Kind: Unreachable, From: router, RTT: 1, Detail: "host unreachable"}
+	var s Stats
+	s.Add(refused)
+	if s.Sent != 1 || s.Received != 0 || s.Loss() != 100 || s.Avg != 0 || s.Detail != refused.Detail || !slices.Equal(s.From, []netip.Addr{router}) {
+		t.Errorf("%+v", s)
+	}
+	p := Path{Target: target}
+	p.Add(Result{Hop: 1, Kind: Exceeded, From: router, RTT: 1})
+	p.Add(refused)
+	if h := p.Hops(); len(h) != 2 || h[0].Loss() != 0 || p.Reached() {
+		t.Errorf("%d hops, reached: %v", len(h), p.Reached())
+	}
+	p.Add(Result{Hop: 2, Kind: Reply, From: target, RTT: 4})
+	p.Add(refused)
+	if h := p.Hops()[1]; h.Loss() < 66 || h.Avg != 4 || !slices.Equal(h.From, []netip.Addr{router, target}) || !p.Reached() {
+		t.Errorf("%+v, reached: %v", h, p.Reached())
+	}
+}
+
+// TestLoop: the packets of a ping go in circles until a router gives up.
+func TestLoop(t *testing.T) {
+	var s Stats
+	s.Add(Result{Kind: Exceeded, From: addr(1), RTT: 1})
+	if s.Received != 0 || s.Loss() != 100 || !slices.Equal(s.From, []netip.Addr{addr(1)}) {
+		t.Errorf("%+v", s)
+	}
+}
+
+// TestRefusals: the latest one is the last of its kind, and answers come behind them.
+func TestRefusals(t *testing.T) {
+	var s Stats
+	for _, n := range []int{1, 2, 3, 1} {
+		s.Add(Result{Hop: 2, Kind: Unreachable, From: addr(n)})
+	}
+	if want := []netip.Addr{addr(2), addr(3), addr(1)}; !slices.Equal(s.From, want) {
+		t.Errorf("%v, want %v", s.From, want)
+	}
+	s.Add(Result{Hop: 2, Kind: Exceeded, From: addr(3)})
+	s.Add(Result{Hop: 2, Kind: Unreachable, From: addr(4)})
+	if want := []netip.Addr{addr(2), addr(1), addr(4), addr(3)}; !slices.Equal(s.From, want) {
+		t.Errorf("%v, want %v", s.From, want)
+	}
+}
+
+// TestPathChanges: the hops and whether the destination was reached fit together.
+func TestPathChanges(t *testing.T) {
+	target := addr(9)
+	reply := func(hop int) Result { return Result{Hop: hop, Kind: Reply, From: target} }
+	exceeded := func(hop int) Result { return Result{Hop: hop, Kind: Exceeded, From: addr(hop)} }
+	refused := func(hop int) Result { return Result{Hop: hop, Kind: Unreachable, From: addr(1)} }
+	for name, x := range map[string]struct {
+		results []Result
+		hops    int
+		reached bool
+	}{
+		"reply, then refused before it":   {[]Result{exceeded(1), exceeded(2), reply(3), refused(2)}, 3, true},
+		"refused, then a reply behind":    {[]Result{exceeded(1), refused(2), reply(3)}, 3, true},
+		"refused at all distances":        {[]Result{exceeded(1), refused(3), refused(2), refused(4)}, 2, false},
+		"refused, then the way goes on":   {[]Result{exceeded(1), refused(2), refused(3), exceeded(2), exceeded(3)}, 3, false},
+		"replies at all distances":        {[]Result{reply(4), exceeded(1), reply(3), exceeded(2), reply(5)}, 3, true},
+		"the way to the target is longer": {[]Result{exceeded(1), reply(2), reply(3), exceeded(2), exceeded(3), reply(4)}, 4, true},
+	} {
+		p := Path{Target: target}
+		for _, r := range x.results {
+			p.Add(r)
+		}
+		if h := p.Hops(); len(h) != x.hops || p.Reached() != x.reached {
+			t.Errorf("%s: %d hops, reached: %v", name, len(h), p.Reached())
+		}
+	}
+}
+
+// TestPathRecovers: what is behind a router is examined again once it forwards again.
+func TestPathRecovers(t *testing.T) {
+	n := &network{length: 4, refuses: 2, until: 5}
+	var p Path
+	for _, r := range collect(t, Options{Count: 4, Hops: 20, Interval: 250 * time.Millisecond, Timeout: 200 * time.Millisecond}, n) {
+		p.Add(r)
+	}
+	if len(p.Hops()) != 4 || !p.Reached() {
+		t.Errorf("%d hops, reached: %v, sent %v", len(p.Hops()), p.Reached(), n.sent)
 	}
 }
 

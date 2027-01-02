@@ -10,15 +10,19 @@ import (
 	"github.com/routedbits/axion/internal/lldp"
 )
 
-// port shortens names that nobody gives to ports, as they come from strangers.
-func port(s string) string {
-	if r := []rune(s); len(r) > maxPort {
-		return string(r[:maxPort-1]) + "…"
+// portRoom is how much of the name of a port fits on a line, or 0 without a limit. Names come
+// from strangers and may be longer than any terminal.
+func (s *Shell) portRoom(l []lldp.Neighbor) int {
+	columns := s.columns()
+	if columns == 0 {
+		return 0
 	}
-	return s
+	first, system := width("Interface"), width("System")
+	for _, n := range l {
+		first, system = max(first, width(n.Interface)), max(system, width(cmp.Or(n.System, n.Chassis)))
+	}
+	return max(minCut, columns-first-min(minCut, system)-width("Valid for")-3*gap)
 }
-
-const maxPort = 32
 
 func showLLDP(detail bool) func(*Shell, context.Context) error {
 	return func(s *Shell, ctx context.Context) error {
@@ -33,10 +37,15 @@ func showLLDP(detail bool) func(*Shell, context.Context) error {
 			}
 			valid := func(n lldp.Neighbor) time.Duration { return max(0, time.Until(n.Expires)).Round(time.Second) }
 			if !detail {
+				room := s.portRoom(l)
 				s.table(func(row func(...any)) {
 					row("Interface", "Port", freeText(0, "System"), freeText(1, "Description"), "Valid for")
 					for _, n := range l {
-						row(n.Interface, port(n.Port), cmp.Or(n.System, n.Chassis), cmp.Or(n.PortDescription, "-"), valid(n))
+						port := n.Port
+						if room > 0 && width(port) > room {
+							port = clip(port, room-1) + "…"
+						}
+						row(n.Interface, port, cmp.Or(n.System, n.Chassis), cmp.Or(n.PortDescription, "-"), valid(n))
 					}
 				})
 				return

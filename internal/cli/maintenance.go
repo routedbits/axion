@@ -109,7 +109,7 @@ func (s *Shell) maintenance(m maintenance.Status) {
 	s.facts([][2]string{{"Since", m.Since.Local().Format(time.DateTime) + ", " + duration(time.Since(m.Since))}, {"Until", until}, {"Text", m.Text}})
 	if len(m.Sessions) > 0 {
 		s.table(func(row func(...any)) {
-			row("  Neighbor", optional(4, "Instance"), "State", "Active", optional(3, "Advertised"), optional(2, "Interface"), optional(1, "Input"), optional(1, "Output"))
+			row("  Neighbor", "Instance", "State", "Active", optional(3, "Advertised"), optional(2, "Interface"), optional(1, "Input"), optional(1, "Output"))
 			for _, x := range m.Sessions {
 				in, out, name, instance := "-", "-", x.Interface, x.Instance
 				if r := x.Rates; r != nil {

@@ -12,10 +12,11 @@ type Stats struct {
 	Sent, Received         int
 	Last, Best, Worst, Avg float64      // milliseconds
 	Jitter                 float64      // average difference between consecutive times
-	From                   []netip.Addr // all that answered, the latest last
+	From                   []netip.Addr // who refused, then all that answered, the latest of each last
 	Detail                 string
 	MPLS                   []int
 
+	refused int       // how many of From have never answered
 	m2      float64   // for StdDev
 	History []float64 // recent times, negative if lost
 }
@@ -25,10 +26,23 @@ const historySize = 60
 // Add takes a result into account.
 func (s *Stats) Add(r Result) {
 	s.Sent++
-	if r.Kind == Timeout || r.Kind == Failed {
+	known := slices.Index(s.From, r.From)
+	if r.Kind != Reply && (r.Kind != Exceeded || r.Hop == 0) {
+		// Unreachable as well: the probe is lost, and the time is not that of the destination.
+		// Exceeded is the answer of a hop, but for the destination it means a loop.
 		s.remember(-1)
 		if r.Detail != "" {
 			s.Detail = r.Detail
+		}
+		if known >= 0 && known < s.refused {
+			s.From = slices.Delete(s.From, known, known+1)
+			s.From = slices.Insert(s.From, s.refused-1, r.From)
+		} else if known < 0 && r.From.IsValid() {
+			s.From = slices.Insert(s.From, s.refused, r.From)
+			s.refused++
+		}
+		if len(r.MPLS) > 0 {
+			s.MPLS = r.MPLS
 		}
 		return
 	}
@@ -41,7 +55,13 @@ func (s *Stats) Add(r Result) {
 	d := r.RTT - s.Avg
 	s.Avg += d / float64(s.Received)
 	s.m2 += d * (r.RTT - s.Avg)
-	s.From = append(slices.DeleteFunc(s.From, func(a netip.Addr) bool { return a == r.From }), r.From)
+	if known >= 0 {
+		s.From = slices.Delete(s.From, known, known+1)
+		if known < s.refused {
+			s.refused--
+		}
+	}
+	s.From = append(s.From, r.From)
 	s.Detail, s.MPLS = r.Detail, r.MPLS
 	s.remember(r.RTT)
 }
@@ -53,7 +73,7 @@ func (s *Stats) remember(rtt float64) {
 	}
 }
 
-// Loss is the share of probes without answer in percent.
+// Loss is the share of probes that did not get through in percent.
 func (s *Stats) Loss() float64 {
 	if s.Sent == 0 {
 		return 0
@@ -71,17 +91,31 @@ func (s *Stats) StdDev() float64 {
 
 // Path collects the results for all hops.
 type Path struct {
-	hops []*Stats
-	end  int // distance of the destination, 0 while unknown
+	Target  netip.Addr // may refuse probes, which reached it nevertheless
+	hops    []*Stats
+	end     int  // where the path ends, 0 while unknown
+	replied bool // the destination is there, not a router that refuses
+	reached bool
+}
+
+// isFrom tells whether a probe has reached the destination, which may also refuse it.
+func (r Result) isFrom(target netip.Addr) bool {
+	return r.Kind == Reply || r.Kind == Unreachable && r.From.IsValid() && r.From == target
 }
 
 // Add takes a result into account.
 func (p *Path) Add(r Result) {
-	if r.Hop < 1 || p.end > 0 && r.Hop > p.end {
+	if r.Hop < 1 || p.replied && r.Hop > p.end {
 		return
 	}
-	if r.Kind == Reply || r.Kind == Unreachable {
+	switch {
+	case r.isFrom(p.Target):
+		p.end, p.replied, p.reached = r.Hop, true, true
+		p.hops = p.hops[:min(len(p.hops), r.Hop)]
+	case r.Kind == Unreachable && !p.replied && (p.end == 0 || r.Hop < p.end):
 		p.end = r.Hop
+	case r.Kind == Exceeded && r.Hop == p.end: // the path has changed and goes on
+		p.end, p.replied = 0, false
 	}
 	for len(p.hops) < r.Hop {
 		p.hops = append(p.hops, &Stats{Hop: len(p.hops) + 1})
@@ -89,8 +123,9 @@ func (p *Path) Add(r Result) {
 	p.hops[r.Hop-1].Add(r)
 }
 
-// Reached tells whether the end of the path is known.
-func (p *Path) Reached() bool { return p.end > 0 }
+// Reached tells whether the destination has answered. A path can also end at a router that
+// does not know the way.
+func (p *Path) Reached() bool { return p.reached }
 
 // Hops returns the hops up to the end, or up to the last one that answered.
 func (p *Path) Hops() []*Stats {

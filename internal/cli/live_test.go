@@ -387,6 +387,7 @@ func TestDisplayRequest(t *testing.T) {
 		"ping 192.0.2.1":                                                    "POST /v1/probe\n{\n",
 		"request speed-test 192.0.2.1":                                      "POST /v1/speed-test\n{\n",
 		"monitor bgp":                                                       "GET /v1/bgp/sessions\n",
+		"monitor interfaces eth0":                                           "GET /v1/interfaces\n",
 		"monitor log":                                                       "GET /v1/logs?follow=",
 		"monitor traffic eth0":                                              "GET /v1/capture?",
 	} {
