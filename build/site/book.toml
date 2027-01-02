@@ -4,13 +4,15 @@ description = "Manual of axion, a small, immutable software router"
 language = "en"
 
 [output.html]
-site-url = "/axion/"
+site-url = "/"
 git-repository-url = "https://github.com/routedbits/axion"
 default-theme = "light"
 preferred-dark-theme = "navy"
 additional-css = ["theme/axion.css"]
-additional-js = ["theme/axion.js"]
+additional-js = ["theme/axion.js", "theme/look.js"]
 no-section-label = true
+# They are on the right side of the page instead, see theme/look.js.
+sidebar-header-nav = false
 
 [output.html.fold]
 enable = true

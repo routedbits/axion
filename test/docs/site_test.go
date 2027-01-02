@@ -82,6 +82,40 @@ func TestSiteLinks(t *testing.T) {
 	}
 }
 
+var (
+	themeID  = regexp.MustCompile(`mdbook-[a-z-]+`)
+	themeURL = regexp.MustCompile(`url\("?(\.\./[^")]+)`)
+)
+
+// TestSiteTheme notices if mdBook has other names for what our theme changes, and files that the
+// theme needs but the site lacks.
+func TestSiteTheme(t *testing.T) {
+	page, err := os.ReadFile(root + "out/site/bgp.html")
+	if err != nil {
+		t.Skip("needs make site")
+	}
+	files, err := filepath.Glob(root + "build/site/theme/*.[cj]s*")
+	if err != nil || len(files) < 3 {
+		t.Fatalf("themes %v, %v", files, err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range themeID.FindAllString(string(b), -1) {
+			if !strings.Contains(string(page), `id="`+id+`"`) {
+				t.Errorf("%s: pages have no %s", f, id)
+			}
+		}
+		for _, m := range themeURL.FindAllStringSubmatch(string(b), -1) {
+			if _, err := os.Stat(filepath.Join(root, "out/site/theme", m[1])); err != nil {
+				t.Errorf("%s: %v", f, err)
+			}
+		}
+	}
+}
+
 var redirect = regexp.MustCompile(`(?m)^"/([^"#]+)\.html(?:#([^"]+))?" = "([^"#]+)\.html(?:#([^"]+))?"$`)
 
 // TestRedirects keeps addresses of the website working that others have linked to:
