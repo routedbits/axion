@@ -103,6 +103,7 @@ but do not respond.
 | The management daemon exits | init restarts it. BIRD, forwarding, and the firewall continue. Logins and uncommitted changes are lost |
 | The daemon uses too much memory | It restarts before it reaches its limit, at increasing intervals, but not during a commit. If this is too late, the kernel terminates it at its limit, on machines with about 512 MB or more |
 | BIRD exits | init restarts it, and all sessions are established again. Management continues |
+| BIRD does not respond | The watchdog terminates it after one minute, or after 15 minutes if it uses a processor or waits for one |
 | A part of the daemon fails, such as NTP or backups | `internal/supervise` restarts only this part, at increasing intervals. The same applies if the part returns, or does not finish its work within 10 minutes |
 | A part does not stop when requested | The daemon exits, because Go cannot terminate a goroutine from outside |
 | A login or a request fails, including a commit | Only this login or request ends |
