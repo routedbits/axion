@@ -110,6 +110,9 @@ type Manager struct {
 	Find func(Target) (Target, error)
 	// Apply makes the features ask for Work.
 	Apply func(ctx context.Context) error
+	// OnTrial, if set, tells whether the software is new, and the machine may soon restart with
+	// the version from before.
+	OnTrial func() bool
 	// Reboot restarts the machine after a moment.
 	Reboot func() error
 

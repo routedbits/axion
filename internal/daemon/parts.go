@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -74,6 +75,7 @@ type parts struct {
 	logs      *logs.Buffer
 	tasks     *supervise.Supervisor
 	again     chan struct{} // asks to apply the configuration again
+	trial     atomic.Bool   // the system image is new, and nobody knows whether it works
 
 	// The machine and what runs on it.
 	machine     *platform.Machine
@@ -254,6 +256,7 @@ func (p *parts) buildMachine(exit func()) {
 	p.maintenance = &maintenance.Manager{
 		File:    filepath.Join(configDir, "maintenance.json"),
 		Proc:    "/proc",
+		OnTrial: p.trial.Load,
 		Reboot:  p.machine.Reboot,
 		Log:     p.logOf("maintenance"),
 		Routing: p.router,

@@ -63,6 +63,23 @@ func reboot(t *testing.T, v *vm, c *client.Client) {
 	v.wait() // QEMU runs with -no-reboot
 }
 
+// returning waits until a router is in service after it has restarted without traffic.
+func returning(t *testing.T, c *client.Client) {
+	t.Helper()
+	work, err := client.Get[[]maintenance.Status](ctx, c, "/v1/maintenance", nil)
+	check(t, err)
+	if len(work) != 1 || work[0].Restart == nil || !work[0].Restart.Returning || work[0].Restart.Outcome != maintenance.Drained {
+		t.Errorf("after a restart without traffic: %+v", work)
+	}
+	for end := time.Now().Add(patience); len(work) > 0; time.Sleep(time.Second) {
+		if time.Now().After(end) {
+			t.Fatal("does not return to service")
+		}
+		work, err = client.Get[[]maintenance.Status](ctx, c, "/v1/maintenance", nil)
+		check(t, err)
+	}
+}
+
 // brokenBundle is a correctly signed image whose user space does not start.
 func brokenBundle(t *testing.T) string {
 	t.Helper()
@@ -165,7 +182,9 @@ func TestLifeCycle(t *testing.T) {
 	// An image that crashes: one attempt, then back to the old one.
 	upgrade(brokenBundle(t))
 	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=true")
-	reboot(t, v, c)
+	// It has no traffic when it restarts, and returns to service with the old image.
+	check(t, c.Do(ctx, "POST", "/v1/maintenance/restart", nil, api.MaintenanceRequest{Minutes: 3}, nil))
+	v.wait()
 	broken := boot(t, args(disk, nic(port))...)
 	broken.expect(`Axion broken \(slot b\)`)
 	broken.expect(`Axion ` + version + ` \(slot a\)`)
@@ -173,6 +192,7 @@ func TestLifeCycle(t *testing.T) {
 	broken.expect(`Kernel panic|not syncing`)
 	broken.wait()
 	v, c = start()
+	returning(t, c)
 	wantSlots(t, c, "a:ok running=true default=true next=false | b:ok running=false default=false next=false")
 
 	// A good image confirms itself and stays.
@@ -547,18 +567,7 @@ func TestInterfaceNames(t *testing.T) {
 	boot(t, args(disk, []string{"-nic", "none"}, card("new", "0x8", "dd", ""), card("up", "0x10", "cc", uplink))...)
 	c = remote(t, port)
 	want(c, "eth0=cc eth1=dd")
-	work, err := client.Get[[]maintenance.Status](ctx, c, "/v1/maintenance", nil)
-	check(t, err)
-	if len(work) != 1 || work[0].Restart == nil || !work[0].Restart.Returning || work[0].Restart.Outcome != maintenance.Drained {
-		t.Errorf("after a restart without traffic: %+v", work)
-	}
-	for end := time.Now().Add(patience); len(work) > 0; time.Sleep(time.Second) {
-		if time.Now().After(end) {
-			t.Fatal("does not return to service")
-		}
-		work, err = client.Get[[]maintenance.Status](ctx, c, "/v1/maintenance", nil)
-		check(t, err)
-	}
+	returning(t, c)
 
 	// Settings of the card itself.
 	set := func(op string, path ...string) {

@@ -105,6 +105,7 @@ func run(ctx context.Context, version string, buffer *logs.Buffer, log *slog.Log
 	errs := make(chan error, 1)
 	// essential: without it nobody can manage the router, so the daemon starts anew
 	go func() { errs <- api.HTTPServer(api.Local(p.handler), log).Serve(local) }()
+	p.trial.Store(healthy != nil)
 	p.start(ctx)
 	log.Info("ready", "version", version, "slot", p.machine.Slot)
 	if healthy != nil {
@@ -255,6 +256,7 @@ func (p *parts) newCards(ctx context.Context, names []string) {
 // confirm keeps new software if it is healthy, or goes back to the old one.
 func (p *parts) confirm(ctx context.Context, healthy func(context.Context) error) {
 	if settle(ctx, p.machine, healthy, confirmPeriod, p.log) {
+		p.trial.Store(false)
 		return
 	}
 	if err := p.machine.Reboot(); err != nil {
