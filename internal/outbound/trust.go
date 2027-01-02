@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"slices"
@@ -46,6 +47,9 @@ type TLS struct {
 	// Authority is the name of the only one to trust, "" for the public ones and
 	// those of the whole system.
 	Authority string
+	// Certificate is the name of the one that tells the server who this router is, "" for
+	// none. Servers that ask get nothing else.
+	Certificate string
 }
 
 // trust is what the configured authorities amount to. It does not change, so that
@@ -62,8 +66,25 @@ var (
 	trusted *trust // nil without private authorities, which costs nothing
 	// transports has an HTTP transport per kind of connection, so that connections are
 	// reused.
-	transports = map[transport]*http.Transport{}
+	transports = map[transport]pooled{}
+	// certificates finds those of this router, see SetCertificates.
+	certificates func(name string) (*tls.Certificate, error)
 )
+
+// pooled is an HTTP transport and the certificate that its connections have shown, if any.
+// It does not keep the private key.
+type pooled struct {
+	http  *http.Transport
+	shown *x509.Certificate
+}
+
+// SetCertificates says where to find a certificate of this router by its name. It is asked
+// before each use, so that a renewed one is used at once.
+func SetCertificates(find func(name string) (*tls.Certificate, error)) {
+	trustMu.Lock()
+	defer trustMu.Unlock()
+	certificates = find
+}
 
 // SetAuthorities replaces the private authorities. New connections use them at once, and
 // connections from before are not used again.
@@ -74,8 +95,8 @@ func SetAuthorities(l []Authority) {
 		return
 	}
 	trusted = newTrust(l)
-	for k, h := range transports {
-		h.CloseIdleConnections()
+	for k, p := range transports {
+		p.http.CloseIdleConnections()
 		delete(transports, k)
 	}
 }
@@ -107,9 +128,41 @@ func newTrust(l []Authority) *trust {
 	return t
 }
 
+// certificate returns what to show to the server, or nil. The caller holds trustMu.
+func (o TLS) certificate() (*tls.Certificate, error) {
+	if o.Certificate == "" {
+		return nil, nil //nolint:nilnil // nothing to show is the usual case
+	}
+	if certificates == nil {
+		return nil, fmt.Errorf("there is no system certificate %s", o.Certificate)
+	}
+	c, err := certificates(o.Certificate)
+	if err != nil {
+		return nil, fmt.Errorf("system certificate %s: %w", o.Certificate, err)
+	}
+	return c, nil
+}
+
+// leaf returns what identifies a certificate, without its key.
+func leaf(c *tls.Certificate) *x509.Certificate {
+	if c == nil {
+		return nil
+	}
+	return c.Leaf
+}
+
 // config returns the settings of a connection. The caller holds trustMu.
 func (o TLS) config() (*tls.Config, error) {
 	c := &tls.Config{MinVersion: tls.VersionTLS12}
+	if o.Certificate != "" {
+		// Sent even if the server asks for another authority: its refusal says more than
+		// a connection without any certificate.
+		c.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			trustMu.Lock()
+			defer trustMu.Unlock()
+			return o.certificate()
+		}
+	}
 	if o.Authority != "" {
 		if trusted != nil {
 			c.RootCAs = trusted.named[o.Authority]
@@ -123,9 +176,13 @@ func (o TLS) config() (*tls.Config, error) {
 	return c, nil
 }
 
-// explain completes the error of a connection that would work without the limit to one
-// authority. The others tell the reason well enough.
+// explain completes errors whose reason is in the configuration of this connection. The
+// others tell it well enough.
 func (o TLS) explain(err error) error {
+	var remote *net.OpError
+	if o.Certificate != "" && errors.As(err, &remote) && remote.Op == "remote error" {
+		return fmt.Errorf("%w; the server was shown system certificate %s", err, o.Certificate)
+	}
 	var unknown x509.UnknownAuthorityError
 	if o.Authority != "" && errors.As(err, &unknown) {
 		return fmt.Errorf("%w; only system certificate-authority %s is trusted here", err, o.Authority)
@@ -158,15 +215,22 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 func (t transport) current() (*http.Transport, error) {
 	trustMu.Lock()
 	defer trustMu.Unlock()
-	if h := transports[t]; h != nil {
-		return h, nil // SetAuthorities leaves no old ones
+	cert, err := t.certificate()
+	if err != nil {
+		return nil, err
+	}
+	if p, ok := transports[t]; ok {
+		if p.shown == leaf(cert) {
+			return p.http, nil // SetAuthorities leaves no old ones
+		}
+		p.http.CloseIdleConnections()
 	}
 	c, err := t.config()
 	if err != nil {
 		return nil, err
 	}
 	h := newTransport(DialerIn(t.device).DialContext, c)
-	transports[t] = h
+	transports[t] = pooled{h, leaf(cert)}
 	return h, nil
 }
 
@@ -175,8 +239,8 @@ func forget(device string) {
 	trustMu.Lock()
 	defer trustMu.Unlock()
 	k := transport{device, TLS{}}
-	if h := transports[k]; h != nil {
-		h.CloseIdleConnections()
+	if p, ok := transports[k]; ok {
+		p.http.CloseIdleConnections()
 		delete(transports, k)
 	}
 }
@@ -198,23 +262,66 @@ func (management) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // DialTLS connects to a server that does not speak HTTP. current tells later whether a new
-// connection would trust the same.
+// connection would trust the same and show the same certificate.
 func DialTLS(ctx context.Context, device, address string, o TLS) (conn net.Conn, current func() bool, err error) {
 	trustMu.Lock()
 	c, err := o.config()
 	made := trusted
+	cert, missing := o.certificate()
+	shown := leaf(cert)
 	trustMu.Unlock()
-	if err != nil {
+	if err = errors.Join(err, missing); err != nil {
 		return nil, nil, err
+	}
+	asked, show := false, c.GetClientCertificate
+	c.GetClientCertificate = func(r *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		asked = true
+		if show == nil {
+			return &tls.Certificate{}, nil // an empty one means none
+		}
+		return show(r)
 	}
 	if conn, err = (&tls.Dialer{NetDialer: DialerIn(device), Config: c}).DialContext(ctx, "tcp", address); err != nil {
 		return nil, nil, o.explain(err)
 	}
+	if asked {
+		if err := refused(ctx, conn); err != nil {
+			_ = conn.Close()
+			return nil, nil, o.explain(err)
+		}
+	}
 	return conn, func() bool {
 		trustMu.Lock()
 		defer trustMu.Unlock()
-		return trusted == made
+		now, err := o.certificate()
+		return trusted == made && err == nil && leaf(now) == shown
 	}, nil
+}
+
+// verdict is how long a server that asks for a certificate has to refuse this router.
+const verdict = time.Second
+
+// refused waits for a server that does not accept the certificate, or that there is none.
+// TLS 1.3 tells it only after the connection seems to work, and what was sent until then
+// would be lost. A server that takes longer than verdict to refuse still loses the first
+// batch.
+func refused(ctx context.Context, conn net.Conn) error {
+	if c, ok := conn.(*tls.Conn); ok && c.ConnectionState().Version < tls.VersionTLS13 {
+		return nil
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(verdict))
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetReadDeadline(time.Now()) })
+	_, err := conn.Read(make([]byte, 1))
+	if !stop() {
+		return ctx.Err()
+	}
+	if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() {
+		err = nil
+	}
+	if errors.Is(err, io.EOF) {
+		err = errors.New("the server closed the connection at once")
+	}
+	return errors.Join(err, conn.SetReadDeadline(time.Time{}))
 }
 
 // Authorities lists the certificates of the private authorities.

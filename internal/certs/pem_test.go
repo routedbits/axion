@@ -57,10 +57,24 @@ func TestLoadedCertificate(t *testing.T) {
 		t.Errorf("status %+v", s)
 	}
 
-	nameless, _, _, namelessKey := testutil.Certificate(t, time.Now())
+	if _, err := m.ForClient("own"); err == nil || !strings.Contains(err.Error(), "expired on 2") {
+		t.Errorf("the router shows an expired certificate: %v", err)
+	}
+	if _, err := m.ForClient("other"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("err = %v", err)
+	}
+
+	// Without names, it is of use for clients only.
+	nameless, _, _, namelessKey := testutil.Certificate(t, time.Now().Add(time.Hour))
+	m.Configure([]Request{{Name: "own", Chain: nameless, Key: namelessKey}, {Name: "new", Domains: []string{"r1.example.net"}}})
+	if c, err := m.ForClient("own"); err != nil || ForServer(c) == nil || m.Get("own", "r1.example.net") != nil {
+		t.Errorf("for a client: %v, %v", c, err)
+	}
+	if _, err := m.ForClient("new"); err == nil || !strings.Contains(err.Error(), "not been obtained") {
+		t.Errorf("err = %v", err)
+	}
 	for want, x := range map[string][2]string{
 		"does not belong":          {leaf, otherKey},
-		"alternative names":        {nameless, namelessKey},
 		"both chain and":           {leaf, ""},
 		"certificate 1: ":          {"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", key},
 		"damaged or of an unknown": {leaf, "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"},

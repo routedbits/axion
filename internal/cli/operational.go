@@ -677,7 +677,7 @@ func showCertificates(s *Shell, ctx context.Context) error {
 				if c.Valid {
 					state = s.paint(green, "valid")
 				}
-				row(c.Name, c.Source, state, until, cmp.Or(c.Issuer, "-"), strings.Join(c.Domains, " "))
+				row(c.Name, c.Source, state, until, cmp.Or(c.Issuer, "-"), cmp.Or(strings.Join(c.Domains, " "), "-"))
 			}
 		})
 		for _, c := range l {

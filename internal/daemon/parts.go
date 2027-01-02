@@ -181,6 +181,7 @@ func build(version string, buffer *logs.Buffer, log *slog.Logger, tasks *supervi
 			return api.ListenOn(ctx, strconv.Itoa(system.ChallengePort))
 		},
 	}
+	outbound.SetCertificates(p.certificates.ForClient)
 
 	sources := p.sources()
 	p.buildServer(sources, fingerprint, ssh.FingerprintSHA256(hostKey.PublicKey()))

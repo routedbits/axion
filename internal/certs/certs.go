@@ -190,6 +190,22 @@ func (m *Manager) Get(name, server string) *tls.Certificate {
 	return e.cert
 }
 
+// ForClient returns a valid certificate by which the router tells a server who it is.
+func (m *Manager) ForClient(name string) (*tls.Certificate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch e := m.entries[name]; {
+	case e == nil:
+		return nil, ErrUnknown
+	case e.cert == nil:
+		return nil, errors.New("it has not been obtained yet")
+	case time.Now().After(e.cert.Leaf.NotAfter):
+		return nil, fmt.Errorf("it has expired on %s", e.cert.Leaf.NotAfter.Format(time.DateOnly))
+	default:
+		return e.cert, nil
+	}
+}
+
 // Status lists the certificates.
 func (m *Manager) Status() []Status {
 	m.mu.Lock()

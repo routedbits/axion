@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,11 +74,26 @@ func TestApply(t *testing.T) {
 }
 
 func TestSecureDestinations(t *testing.T) {
-	c := Translate(parse(t, `telemetry { logging { loki a { url https://x; certificate-authority lab; } syslog b { address x; transport tls; certificate-authority lab; } }
-  metrics { remote-write c { url https://x; certificate-authority lab; } } }`))
-	want := outbound.TLS{Authority: "lab"}
+	c := Translate(parse(t, `telemetry { logging { loki a { url https://x; certificate-authority lab; client-certificate r1; } syslog b { address x; transport tls; certificate-authority lab; client-certificate r1; } }
+  metrics { remote-write c { url https://x; certificate-authority lab; client-certificate r1; } } }`))
+	want := outbound.TLS{Authority: "lab", Certificate: "r1"}
 	if c.Loki[0].TLS != want || c.Syslog[0].Secure != want || c.Prometheus[0].TLS != want {
 		t.Errorf("%+v", c)
+	}
+}
+
+// TestScrapeCertificate: one without names is good enough to be a client, but not for the
+// metrics.
+func TestScrapeCertificate(t *testing.T) {
+	line := func(pem string) string { return `"` + strings.ReplaceAll(pem, "\n", `\n`) + `"` }
+	for want, names := range map[string][]string{"": {"r1.example.net"}, "metrics scrape certificate a: the certificate has no subject alternative names": nil} {
+		leaf, _, _, key := testutil.Certificate(t, time.Now().Add(time.Hour), names...)
+		errs := Feature{}.Validate(parse(t, "system { certificate a { chain "+line(leaf)+"; private-key "+line(key)+"; } } telemetry { metrics { scrape { enable; certificate a; } } }"))
+		if want == "" {
+			testutil.WantErrors(t, errs)
+		} else {
+			testutil.WantErrors(t, errs, want)
+		}
 	}
 }
 
@@ -89,9 +105,10 @@ func TestValidate(t *testing.T) {
   loki c { url http://x; bearer-token t; } } metrics { remote-write d { url http://x; username u; password p; } } }`)),
 		"loki a: username and password", "loki b: bearer-token and username", "loki c: credentials need https", "remote-write d: credentials need https")
 	testutil.WantErrors(t, Feature{}.Validate(parse(t, `telemetry { logging {
-  loki a { url http://x; certificate-authority lab; } syslog b { address x; transport tcp; certificate-authority lab; } } metrics { remote-write c { url http://x; certificate-authority lab; } } }`)),
-		"syslog b: certificate-authority needs transport tls", "loki a: certificate-authority needs https", "remote-write c: certificate-authority needs https")
-	testutil.WantErrors(t, config.Validate(parse(t, `telemetry { logging { loki a { url https://x; certificate-authority lab; } } }`)), `"lab" is not defined`)
+  loki a { url http://x; certificate-authority lab; client-certificate r1; } syslog b { address x; transport tcp; certificate-authority lab; client-certificate r1; } } metrics { remote-write c { url http://x; certificate-authority lab; client-certificate r1; } } }`)),
+		"syslog b: certificate-authority needs transport tls", "syslog b: client-certificate needs transport tls", "loki a: certificate-authority needs https", "loki a: client-certificate needs https",
+		"remote-write c: certificate-authority needs https", "remote-write c: client-certificate needs https")
+	testutil.WantErrors(t, config.Validate(parse(t, `telemetry { logging { loki a { url https://x; certificate-authority lab; client-certificate r1; } } }`)), `"lab" is not defined`, `"r1" is not defined`)
 	for _, u := range []string{"ftp://x", "nonsense", "https://u:p@x"} {
 		if _, err := checkURL(u); err == nil {
 			t.Errorf("%s accepted", u)

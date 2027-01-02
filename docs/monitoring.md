@@ -41,7 +41,8 @@ telemetry {
 ```
 
 If the server has a certificate of an authority of your own,
-[install that](certificates.md#private-certificate-authorities).
+[install that](certificates.md#private-certificate-authorities). If it wants one from the
+router, there are [client certificates](certificates.md#client-certificates).
 
 ## Metrics
 

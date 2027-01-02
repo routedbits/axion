@@ -3,12 +3,14 @@ package telemetry
 import (
 	"bufio"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +19,7 @@ import (
 	"github.com/routedbits/axion/internal/testutil"
 )
 
-// collectorTLS is a syslog server. It names each client by its certificate.
+// collectorTLS is a syslog server.
 func collectorTLS(t *testing.T, c *tls.Config) (address string, got chan string) {
 	t.Helper()
 	l, err := tls.Listen("tcp", "127.0.0.1:0", c)
@@ -99,4 +101,34 @@ func TestPrivateAuthority(t *testing.T) {
 	x.Buffer.Append(entry(logs.Info, "two"))
 	silence(t, syslog, "with another authority")
 	silence(t, loki, "with another authority")
+}
+
+// TestRefusedClientLosesNothing: with TLS 1.3, a server refuses a certificate only after the
+// connection seems to work. What was sent until then must arrive later.
+func TestRefusedClientLosesNothing(t *testing.T) {
+	server, root := pair(t, "127.0.0.1")
+	outbound.SetAuthorities([]outbound.Authority{{Name: "internal", PEM: root}})
+	defer outbound.SetAuthorities(nil)
+	good, goodRoot := pair(t, "router1")
+	wrong, _ := pair(t, "router1")
+	var current atomic.Pointer[tls.Certificate]
+	current.Store(&wrong)
+	outbound.SetCertificates(func(string) (*tls.Certificate, error) { return current.Load(), nil })
+	defer outbound.SetCertificates(nil)
+	clients := x509.NewCertPool()
+	clients.AppendCertsFromPEM([]byte(goodRoot))
+	address, got := collectorTLS(t, &tls.Config{Certificates: []tls.Certificate{server}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clients})
+
+	x := exporter(t)
+	conf := Syslog{Name: "a", Address: address, Transport: TLS, Selection: Selection{Level: logs.Debug, Sources: []string{logs.Bird}}}
+	x.Configure(Config{BufferSize: logs.DefaultSize, Syslog: []Syslog{conf}})
+	x.Buffer.Append(entry(logs.Info, "one"))
+	silence(t, got, "without a certificate")
+	conf.Secure.Certificate = "router1"
+	x.Configure(Config{BufferSize: logs.DefaultSize, Syslog: []Syslog{conf}})
+	silence(t, got, "with the wrong certificate")
+	current.Store(&good)
+	if m := receive(t, got); m != "one" {
+		t.Errorf("got %q", m)
+	}
 }
