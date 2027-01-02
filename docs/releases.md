@@ -29,6 +29,13 @@ Metrics that contain a point in time now end with `_timestamp_seconds` instead o
 * `axion_certificate_expiry_timestamp_seconds`
 * `axion_wireguard_last_handshake_timestamp_seconds`
 
+`axion_bgp_routes_rejected` is now missing instead of 0 without `keep-received`, because the number is
+unknown. A query that adds it needs a fallback:
+
+```
+axion_bgp_routes_accepted + axion_bgp_routes_rejected or axion_bgp_routes_accepted
+```
+
 ### Before you upgrade
 
 If the configuration contains one of the old statements, the new version cannot use it, and the

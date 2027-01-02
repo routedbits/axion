@@ -26,14 +26,54 @@ groups:
         annotations:
           summary: "{{ $labels.instance }}: BGP session flaps: {{ $labels.neighbor }} {{ $labels.description }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
           description: "The state has changed more than four times in half an hour."
+      # Without keep-received, the number of rejected routes is unknown, and only accepted ones count.
       - alert: AxionBgpPrefixLimit
-        expr: axion_bgp_routes_accepted / axion_bgp_routes_limit > 0.9
+        expr: axion_bgp_routes_accepted / axion_bgp_routes_limit > 0.9 or (axion_bgp_routes_accepted + axion_bgp_routes_rejected or axion_bgp_routes_accepted) / axion_bgp_routes_receive_limit > 0.9 or axion_bgp_routes_advertised / axion_bgp_routes_advertise_limit > 0.9
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.instance }}: Close to the prefix limit: {{ $labels.neighbor }} {{ $labels.description }} {{ $labels.family }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
-          description: "More than 90 % of the prefix limit are in use."
+          summary: "{{ $labels.instance }}: Close to a prefix limit: {{ $labels.neighbor }} {{ $labels.description }} {{ $labels.family }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "More than 90 % of the limit of accepted, received or advertised routes are in use."
+      # A router does not know which neighbors are transit providers. The name of their group says it: adapt
+      # both selectors of group, here and in the dashboards, if yours have other names.
+      - alert: AxionBgpNoTransit
+        expr: count by (site, instance) (axion_bgp_session_info{group=~"(?i).*(transit|upstream).*"} unless on (site, instance, routing_instance, neighbor) axion_maintenance{neighbor!=""} == 1) unless on (site, instance) (axion_bgp_session_up == 1 and on (site, instance, routing_instance, neighbor) axion_bgp_session_info{group=~"(?i).*(transit|upstream).*"}) unless on (site, instance) axion_maintenance{neighbor=""} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }}: No BGP session to a transit provider is left"
+          description: "All sessions in groups with transit or upstream in their name are down. On the router: show bgp"
+      # Usual is the median of 6 hours, so that one peak does not count, and a new number is usual after
+      # 3 hours. Small neighbors often change by a few routes. A session that has just started still loads.
+      - alert: AxionBgpRoutesLost
+        expr: axion_bgp_routes_accepted < 0.5 * quantile_over_time(0.5, axion_bgp_routes_accepted[6h]) and quantile_over_time(0.5, axion_bgp_routes_accepted[6h]) - axion_bgp_routes_accepted >= 20 and on (site, instance, routing_instance, neighbor) sum by (site, instance, routing_instance, neighbor) (axion_bgp_routes_accepted) > 0 and on (site, instance, routing_instance, neighbor) axion_bgp_session_up == 1 and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{neighbor!=""} == 1 unless on (site, instance) axion_maintenance{neighbor=""} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Neighbor sends far fewer routes: {{ $labels.neighbor }} {{ $labels.description }} {{ $labels.family }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "Less than half of the routes that were usual in the last 6 hours are accepted."
+      # Neighbors that never send a route, such as route collectors, do not count.
+      - alert: AxionBgpNoRoutes
+        expr: sum by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_routes_accepted) == 0 and on (site, instance, routing_instance, neighbor) axion_bgp_session_info{type="external"} and on (site, instance, routing_instance, neighbor) (sum by (site, instance, routing_instance, neighbor) (axion_bgp_updates_total{direction="in"}) > 0 or sum by (site, instance, routing_instance, neighbor) (max_over_time(axion_bgp_routes_accepted[1d])) > 0) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up == 1 and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{neighbor!=""} == 1 unless on (site, instance) axion_maintenance{neighbor=""} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: BGP session has no accepted routes: {{ $labels.neighbor }} {{ $labels.description }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "The neighbor has sent routes, or did so in the last day, but none is accepted now. On the router: show bgp neighbor {{ $labels.neighbor }}"
+      # The full table changes by a few routes per second. A neighbor that sends a whole table again, or a
+      # session that has just started, is done before the 15 minutes are over.
+      - alert: AxionBgpManyUpdates
+        expr: (sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{direction="in"}[5m])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{direction="in"}[5m]))) > 50 and (sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{direction="in"}[5m])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{direction="in"}[5m]))) > 5 * (sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{direction="in"}[1d])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{direction="in"}[1d]))) and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{neighbor!=""} == 1 unless on (site, instance) axion_maintenance{neighbor=""} == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: Neighbor sends an unusual number of updates: {{ $labels.neighbor }} {{ $labels.description }}{{ if ne $labels.routing_instance `default` }} in {{ $labels.routing_instance }}{{ end }}"
+          description: "More than 50 updates and withdrawals per second for 15 minutes, and more than five times the average of the last day."
       - alert: AxionBgpHeld
         expr: axion_bgp_held == 1
         labels:

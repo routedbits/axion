@@ -1,0 +1,2860 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_PROMETHEUS",
+      "label": "Prometheus",
+      "description": "Where the metrics of the routers are. A source for logs can be selected later, at the top of the dashboard.",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    }
+  ],
+  "uid": "axion-neighbor",
+  "title": "axion neighbor",
+  "description": "Everything about the BGP sessions with one AS. Made for https://github.com/routedbits/axion",
+  "tags": [
+    "axion"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "weekStart": "",
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "datasource",
+        "label": "Metrics",
+        "query": "prometheus",
+        "current": {
+          "text": "${DS_PROMETHEUS}",
+          "value": "${DS_PROMETHEUS}"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1,
+        "regex": ""
+      },
+      {
+        "type": "datasource",
+        "name": "loki",
+        "label": "Logs",
+        "query": "loki",
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "refresh": 1,
+        "regex": ""
+      },
+      {
+        "type": "query",
+        "name": "site",
+        "label": "Site",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(axion_info, site)",
+          "refId": "v"
+        },
+        "definition": "label_values(axion_info, site)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 7,
+        "hide": 0,
+        "regex": "",
+        "options": [],
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "type": "query",
+        "name": "router",
+        "label": "Router",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(axion_info{site=~\"$site\"}, instance)",
+          "refId": "v"
+        },
+        "definition": "label_values(axion_info{site=~\"$site\"}, instance)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 7,
+        "hide": 0,
+        "regex": "",
+        "options": [],
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".*"
+      },
+      {
+        "type": "query",
+        "name": "as",
+        "label": "AS",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(axion_bgp_session_up{site=~\"$site\",instance=~\"$router\"}, as)",
+          "refId": "v"
+        },
+        "definition": "label_values(axion_bgp_session_up{site=~\"$site\",instance=~\"$router\"}, as)",
+        "refresh": 2,
+        "multi": false,
+        "includeAll": false,
+        "sort": 7,
+        "hide": 0,
+        "regex": "",
+        "options": [],
+        "current": {}
+      },
+      {
+        "type": "query",
+        "name": "neighbor",
+        "label": "Neighbor",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\"}, neighbor)",
+          "refId": "v"
+        },
+        "definition": "label_values(axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\"}, neighbor)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 7,
+        "hide": 0,
+        "regex": "",
+        "options": [],
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "blue",
+        "name": "Annotations and alerts",
+        "type": "dashboard"
+      },
+      {
+        "name": "Sessions down",
+        "enable": true,
+        "hide": false,
+        "iconColor": "red",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "expr": "label_join(label_replace(label_replace((axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} * 1000 and axion_bgp_session_up == 0 and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"vrf\")",
+        "step": "15s",
+        "titleFormat": "BGP session down",
+        "textFormat": "{{instance}}: {{where}}",
+        "tagKeys": "",
+        "useValueForTime": "on",
+        "filter": {
+          "exclude": true,
+          "ids": [
+            10,
+            11
+          ]
+        }
+      },
+      {
+        "name": "Sessions up",
+        "enable": true,
+        "hide": false,
+        "iconColor": "green",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "expr": "label_join(label_replace(label_replace((axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} * 1000 and axion_bgp_session_up == 1 and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"vrf\")",
+        "step": "15s",
+        "titleFormat": "BGP session up",
+        "textFormat": "{{instance}}: {{where}}",
+        "tagKeys": "",
+        "useValueForTime": "on",
+        "filter": {
+          "exclude": true,
+          "ids": [
+            10,
+            11
+          ]
+        }
+      },
+      {
+        "name": "Links",
+        "enable": true,
+        "hide": false,
+        "iconColor": "orange",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "expr": "label_join((changes(axion_interface_up{site=~\"$site\",instance=~\"$router\"}[$__rate_interval]) > 0), \"where\", \" \", \"interface\")",
+        "step": "15s",
+        "titleFormat": "Link changed",
+        "textFormat": "{{instance}}: {{where}}",
+        "tagKeys": "",
+        "filter": {
+          "exclude": true,
+          "ids": [
+            10,
+            11
+          ]
+        }
+      },
+      {
+        "name": "Restarts",
+        "enable": true,
+        "hide": false,
+        "iconColor": "purple",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "expr": "label_replace(increase(axion_service_restarts_total{site=~\"$site\",instance=~\"$router\"}[$__rate_interval]) > 0, \"where\", \"$1\", \"service\", \"(.+)\") or label_replace(resets(axion_system_uptime_seconds{site=~\"$site\",instance=~\"$router\"}[$__rate_interval]) > 0, \"where\", \"machine\", \"\", \"\")",
+        "step": "15s",
+        "titleFormat": "Restart",
+        "textFormat": "{{instance}}: {{where}}",
+        "tagKeys": "",
+        "filter": {
+          "exclude": true,
+          "ids": [
+            10,
+            11
+          ]
+        }
+      },
+      {
+        "name": "Commits",
+        "enable": true,
+        "hide": false,
+        "iconColor": "blue",
+        "datasource": {
+          "type": "loki",
+          "uid": "${loki}"
+        },
+        "expr": "{job=\"axion\", source=\"axion\", instance=~\"$router\"} |~ \"^commit user=\" | logfmt user, comment | line_format \"{{.comment}}\"",
+        "titleFormat": "Commit",
+        "textFormat": "",
+        "tagKeys": "instance,user",
+        "maxLines": 200,
+        "filter": {
+          "exclude": true,
+          "ids": [
+            10,
+            11
+          ]
+        }
+      }
+    ]
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "All routers",
+      "icon": "dashboard",
+      "url": "/d/axion-fleet/axion-fleet?${site:queryparam}&${router:queryparam}&${__url_time_range}&${datasource:queryparam}&${loki:queryparam}",
+      "targetBlank": false,
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "tooltip": ""
+    },
+    {
+      "type": "link",
+      "title": "Peering",
+      "icon": "dashboard",
+      "url": "/d/axion-peering/axion-peering?${site:queryparam}&${router:queryparam}&${__url_time_range}&${datasource:queryparam}&${loki:queryparam}",
+      "targetBlank": false,
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "tooltip": ""
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Sessions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})",
+          "refId": "A",
+          "legendFormat": "up",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "count(axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} == 0) or 0 * count(axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})",
+          "refId": "B",
+          "legendFormat": "down",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "short",
+          "noValue": "No BGP",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "down"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "vertical"
+      },
+      "description": "Established sessions, and those that are not.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1
+    },
+    {
+      "type": "stat",
+      "title": "Up for",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "time() - max(axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} == 1)",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "dtdurations",
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "The session that has been established for the shortest time.",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 4,
+        "y": 0
+      },
+      "id": 2
+    },
+    {
+      "type": "stat",
+      "title": "Accepted",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "locale",
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Routes that passed the import policy, of all sessions together.",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 7,
+        "y": 0
+      },
+      "id": 3
+    },
+    {
+      "type": "stat",
+      "title": "Of limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(max by (site, instance, routing_instance, neighbor, as, description) (label_replace(axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} / axion_bgp_routes_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}, \"what\", \"accepted\", \"\", \"\") or label_replace((axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} + axion_bgp_routes_rejected{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} or axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}) / axion_bgp_routes_receive_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}, \"what\", \"received\", \"\", \"\") or label_replace(axion_bgp_routes_advertised{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} / axion_bgp_routes_advertise_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}, \"what\", \"advertised\", \"\", \"\")))",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "percentunit",
+          "noValue": "No limit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.75
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "The highest use of any limit of accepted, received or advertised routes.",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 10,
+        "y": 0
+      },
+      "id": 4
+    },
+    {
+      "type": "stat",
+      "title": "Changes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(changes(axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}[$__range]))",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "short",
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 3
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "How often sessions went up or down in the time range that is shown.",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 13,
+        "y": 0
+      },
+      "id": 5
+    },
+    {
+      "type": "stat",
+      "title": "Route updates",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(sum by (site, instance, routing_instance, neighbor) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"in\"}[$__rate_interval])) + sum by (site, instance, routing_instance, neighbor) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"in\"}[$__rate_interval])))",
+          "refId": "A",
+          "legendFormat": "in",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(sum by (site, instance, routing_instance, neighbor) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"out\"}[$__rate_interval])) + sum by (site, instance, routing_instance, neighbor) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"out\"}[$__rate_interval])))",
+          "refId": "B",
+          "legendFormat": "out",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "suffix: /s",
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "vertical"
+      },
+      "description": "Updates and withdrawals per second.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 0
+      },
+      "id": 6
+    },
+    {
+      "type": "stat",
+      "title": "Traffic",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(axion_interface_bytes_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[$__rate_interval]) and on (site, instance, interface) group by (site, instance, interface) (axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",interface!=\"\"})) * 8",
+          "refId": "A",
+          "legendFormat": "in",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(axion_interface_bytes_total{site=~\"$site\",instance=~\"$router\",direction=\"out\"}[$__rate_interval]) and on (site, instance, interface) group by (site, instance, interface) (axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",interface!=\"\"})) * 8",
+          "refId": "B",
+          "legendFormat": "out",
+          "editorMode": "code",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "unit": "bps",
+          "noValue": "Not connected",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "vertical"
+      },
+      "description": "Of the interfaces towards the neighbor, with that of all others on the same network.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      },
+      "id": 7
+    },
+    {
+      "type": "table",
+      "title": "Sessions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (site, instance, routing_instance, neighbor, as, description) ((axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} == 0 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1) * 0 or (axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} == 0) * 0 + 1 or (axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} == 1 and on (site, instance, routing_instance, neighbor) ((changes(axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"}[30m]) > 4) or (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} / axion_bgp_routes_limit{site=~\"$site\",instance=~\"$router\"} > 0.9 or (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} + axion_bgp_routes_rejected{site=~\"$site\",instance=~\"$router\"} or axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}) / axion_bgp_routes_receive_limit{site=~\"$site\",instance=~\"$router\"} > 0.9 or axion_bgp_routes_advertised{site=~\"$site\",instance=~\"$router\"} / axion_bgp_routes_advertise_limit{site=~\"$site\",instance=~\"$router\"} > 0.9) or (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} < 0.5 * quantile_over_time(0.5, axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}[6h]) and quantile_over_time(0.5, axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}[6h]) - axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} >= 20 and on (site, instance, routing_instance, neighbor) sum by (site, instance, routing_instance, neighbor) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}) > 0 and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\"} == 1 and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1) or (sum by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}) == 0 and on (site, instance, routing_instance, neighbor) axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",type=\"external\"} and on (site, instance, routing_instance, neighbor) (sum by (site, instance, routing_instance, neighbor) (axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}) > 0 or sum by (site, instance, routing_instance, neighbor) (max_over_time(axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}[1d])) > 0) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\"} == 1 and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1) or ((sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m]))) > 50 and (sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m]))) > 5 * (sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[1d])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[1d]))) and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1))) * 0 + 2 or axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} * 0 + 3)",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (site, instance, routing_instance, neighbor, as, description, reason) (topk by (site, instance, routing_instance, neighbor) (1, timestamp(axion_bgp_session_down_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} == 0)",
+          "refId": "B",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "time() - max by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})",
+          "refId": "C",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (site, instance, routing_instance, neighbor, as, description) (changes(axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}[$__range]))",
+          "refId": "D",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",family=\"inet\"})",
+          "refId": "E",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",family=\"inet6\"})",
+          "refId": "F",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_routes_advertised{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})",
+          "refId": "G",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (site, instance, routing_instance, neighbor, as, description) (label_replace(axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} / axion_bgp_routes_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}, \"what\", \"accepted\", \"\", \"\") or label_replace((axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} + axion_bgp_routes_rejected{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} or axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}) / axion_bgp_routes_receive_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}, \"what\", \"received\", \"\", \"\") or label_replace(axion_bgp_routes_advertised{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} / axion_bgp_routes_advertise_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}, \"what\", \"advertised\", \"\", \"\"))",
+          "refId": "H",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_routes_rejected{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})",
+          "refId": "I",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (site, instance, routing_instance, neighbor, as, description) (topk by (site, instance, routing_instance, neighbor) (1, timestamp(axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",interface!=\"\"})) * 0 + on (site, instance, interface) group_left () count by (site, instance, interface) (count by (site, instance, interface, as) (axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",interface!=\"\"})) - 1)",
+          "refId": "J",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (site, instance, routing_instance, neighbor, as, description, group, interface) (topk by (site, instance, routing_instance, neighbor) (1, timestamp(axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})))",
+          "refId": "K",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          },
+          "noValue": "No BGP sessions",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "–"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "▼ down",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "● maintenance",
+                        "color": "blue",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "◆ warning",
+                        "color": "orange",
+                        "index": 2
+                      },
+                      "3": {
+                        "text": "▲ up",
+                        "color": "green",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reason"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 165
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "disabled": {
+                        "text": "disabled",
+                        "index": 0
+                      },
+                      "maintenance": {
+                        "text": "maintenance",
+                        "index": 1
+                      },
+                      "memory": {
+                        "text": "not enough memory",
+                        "index": 2
+                      },
+                      "prefix_limit": {
+                        "text": "limit exceeded",
+                        "index": 3
+                      },
+                      "neighbor_prefix_limit": {
+                        "text": "our routes exceed its limit",
+                        "index": 4
+                      },
+                      "neighbor_shutdown": {
+                        "text": "shut down by neighbor",
+                        "index": 5
+                      },
+                      "neighbor_closed": {
+                        "text": "closed by neighbor",
+                        "index": 6
+                      },
+                      "neighbor_error": {
+                        "text": "neighbor reports an error",
+                        "index": 7
+                      },
+                      "protocol_error": {
+                        "text": "protocol error",
+                        "index": 8
+                      },
+                      "hold_timer": {
+                        "text": "hold timer expired",
+                        "index": 9
+                      },
+                      "wrong_as": {
+                        "text": "wrong AS",
+                        "index": 10
+                      },
+                      "authentication": {
+                        "text": "authentication failed",
+                        "index": 11
+                      },
+                      "connection_refused": {
+                        "text": "connection refused",
+                        "index": 12
+                      },
+                      "connection_lost": {
+                        "text": "connection lost",
+                        "index": 13
+                      },
+                      "unreachable": {
+                        "text": "unreachable",
+                        "index": 14
+                      },
+                      "link_down": {
+                        "text": "link down",
+                        "index": 15
+                      },
+                      "bfd": {
+                        "text": "BFD down",
+                        "index": 16
+                      },
+                      "connecting": {
+                        "text": "connecting",
+                        "index": 17
+                      },
+                      "other": {
+                        "text": "other error",
+                        "index": 18
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Site"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Router"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open ${__value.text}",
+                    "url": "/d/axion-router/axion-router?var-site=${__data.fields.Site}&var-router=${__value.raw}&${__url_time_range}&${datasource:queryparam}&${loki:queryparam}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Neighbor"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 130
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Only ${__value.text}",
+                    "url": "/d/axion-neighbor/axion-neighbor?${site:queryparam}&var-router=${__data.fields.Router}&${as:queryparam}&var-neighbor=${__value.raw:percentencode}&${__url_time_range}&${datasource:queryparam}&${loki:queryparam}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Description"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 135
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "AS"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Group"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "For"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "unit",
+                "value": "dtdurations"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Changes"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 3
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IPv4"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              },
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IPv6"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              },
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Advertised"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Of limit"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#257de0",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.75
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.9
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Interface"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 82
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Instance"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rejected"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              },
+              {
+                "id": "unit",
+                "value": "locale"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other ASes"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "State",
+            "desc": false
+          },
+          {
+            "displayName": "Router",
+            "desc": false
+          }
+        ]
+      },
+      "description": "Interface is that of a directly connected neighbor. Other ASes is how many others are connected to it as well: if there are any, the traffic of the interface is not only that of this neighbor. Changes are those of the state in the time range that is shown.",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #B": true,
+              "Value #K": true
+            },
+            "indexByName": {
+              "Value #A": 0,
+              "Value #B": 1,
+              "reason": 2,
+              "site": 3,
+              "instance": 4,
+              "neighbor": 5,
+              "description": 6,
+              "as": 7,
+              "group": 8,
+              "Value #C": 9,
+              "Value #D": 10,
+              "Value #E": 11,
+              "Value #F": 12,
+              "Value #G": 13,
+              "Value #H": 14,
+              "interface": 15,
+              "routing_instance": 16,
+              "Value #I": 17,
+              "Value #J": 18,
+              "Value #K": 19
+            },
+            "renameByName": {
+              "Value #A": "State",
+              "Value #B": "~reason",
+              "reason": "Reason",
+              "site": "Site",
+              "instance": "Router",
+              "neighbor": "Neighbor",
+              "description": "Description",
+              "as": "AS",
+              "group": "Group",
+              "Value #C": "For",
+              "Value #D": "Changes",
+              "Value #E": "IPv4",
+              "Value #F": "IPv6",
+              "Value #G": "Advertised",
+              "Value #H": "Of limit",
+              "interface": "Interface",
+              "routing_instance": "Instance",
+              "Value #I": "Rejected",
+              "Value #J": "Other ASes",
+              "Value #K": "~info"
+            },
+            "includeByName": {}
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "id": 8
+    },
+    {
+      "type": "table",
+      "title": "Needs attention",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (site, instance, problem, where) (\n  label_replace(label_join(label_replace(label_replace((((axion_bgp_session_up{site=~\"$site\",instance=~\"$router\"} == 0 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1) * 0 + 3) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"vrf\"), \"problem\", \"BGP session is down\", \"\", \"\")\n  or label_replace(label_join(label_replace(label_replace((((changes(axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"}[30m]) > 4) * 0 + 2) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"vrf\"), \"problem\", \"BGP session flaps\", \"\", \"\")\n  or label_replace(label_join(label_replace(label_replace((((axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} / axion_bgp_routes_limit{site=~\"$site\",instance=~\"$router\"} > 0.9 or (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} + axion_bgp_routes_rejected{site=~\"$site\",instance=~\"$router\"} or axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}) / axion_bgp_routes_receive_limit{site=~\"$site\",instance=~\"$router\"} > 0.9 or axion_bgp_routes_advertised{site=~\"$site\",instance=~\"$router\"} / axion_bgp_routes_advertise_limit{site=~\"$site\",instance=~\"$router\"} > 0.9) * 0 + 2) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"family\", \"vrf\"), \"problem\", \"Close to a prefix limit\", \"\", \"\")\n  or label_replace(label_join(label_replace(label_replace((((axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} < 0.5 * quantile_over_time(0.5, axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}[6h]) and quantile_over_time(0.5, axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}[6h]) - axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"} >= 20 and on (site, instance, routing_instance, neighbor) sum by (site, instance, routing_instance, neighbor) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}) > 0 and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\"} == 1 and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1) * 0 + 2) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"family\", \"vrf\"), \"problem\", \"Far fewer routes than usual\", \"\", \"\")\n  or label_replace(label_join(label_replace(label_replace((((sum by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}) == 0 and on (site, instance, routing_instance, neighbor) axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",type=\"external\"} and on (site, instance, routing_instance, neighbor) (sum by (site, instance, routing_instance, neighbor) (axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}) > 0 or sum by (site, instance, routing_instance, neighbor) (max_over_time(axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\"}[1d])) > 0) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\"} == 1 and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1) * 0 + 2) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"vrf\"), \"problem\", \"No accepted routes\", \"\", \"\")\n  or label_replace(label_join(label_replace(label_replace(((((sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m]))) > 50 and (sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[5m]))) > 5 * (sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[1d])) + sum by (site, instance, routing_instance, neighbor, as, description) (rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[1d]))) and on (site, instance, routing_instance, neighbor) time() - axion_bgp_session_state_change_timestamp_seconds{site=~\"$site\",instance=~\"$router\"} > 900 unless on (site, instance, routing_instance, neighbor) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor!=\"\"} == 1 unless on (site, instance) axion_maintenance{site=~\"$site\",instance=~\"$router\",neighbor=\"\"} == 1) * 0 + 2) and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\"), \"where\", \" \", \"neighbor\", \"description\", \"vrf\"), \"problem\", \"Unusual number of updates\", \"\", \"\")\n)",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          },
+          "noValue": "✔ Nothing needs attention",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "–"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "3": {
+                        "text": "✖ critical",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "2": {
+                        "text": "▲ warning",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "1": {
+                        "text": "● notice",
+                        "color": "blue",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Router"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open ${__value.text}",
+                    "url": "/d/axion-router/axion-router?var-site=${__data.fields.Site}&var-router=${__value.raw}&${__url_time_range}&${datasource:queryparam}&${loki:queryparam}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              },
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Site"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Problem"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 205
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Where"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "Severity",
+            "desc": true
+          }
+        ]
+      },
+      "description": "Everything that is wrong with these sessions now, with the same limits as the alert rules.",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "Value": 0,
+              "instance": 1,
+              "site": 2,
+              "problem": 3,
+              "where": 4
+            },
+            "renameByName": {
+              "Value": "Severity",
+              "instance": "Router",
+              "site": "Site",
+              "problem": "Problem",
+              "where": "Where"
+            },
+            "includeByName": {}
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 10
+      },
+      "id": 9
+    },
+    {
+      "type": "state-timeline",
+      "title": "State of the sessions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(max by (site, instance, routing_instance, neighbor, as, description) (axion_bgp_session_state{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\") or (vector(-1) unless on () last_over_time(axion_bgp_session_state{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}[$__range] @ end()))",
+          "refId": "A",
+          "legendFormat": "{{instance}} {{neighbor}} {{vrf}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 75,
+            "lineWidth": 0,
+            "axisWidth": 190
+          },
+          "noValue": "No BGP sessions",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "6": {
+                  "text": "established",
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "5": {
+                  "text": "open confirm",
+                  "color": "yellow",
+                  "index": 1
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "4": {
+                  "text": "open sent",
+                  "color": "yellow",
+                  "index": 2
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "3": {
+                  "text": "active",
+                  "color": "orange",
+                  "index": 3
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "2": {
+                  "text": "connect",
+                  "color": "orange",
+                  "index": 4
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "idle",
+                  "color": "red",
+                  "index": 5
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No BGP sessions",
+                  "color": "rgba(142,142,142,0.2)",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8e8e8e"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "alignValue": "left",
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "description": "Connect and active mean that there is no TCP connection. Open sent and open confirm mean that the neighbor does not accept the session.",
+      "gridPos": {
+        "h": 8,
+        "w": 7,
+        "x": 8,
+        "y": 10
+      },
+      "id": 10
+    },
+    {
+      "type": "state-timeline",
+      "title": "Why sessions were down",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(max by (site, instance, routing_instance, neighbor, as, description, reason) (topk by (site, instance, routing_instance, neighbor) (1, timestamp(axion_bgp_session_down_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"})) * 0 + 1 and on (site, instance, routing_instance, neighbor) axion_bgp_session_up{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} == 0), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\") or (vector(-1) unless on () last_over_time(axion_bgp_session_down_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}[$__range] @ end()))",
+          "refId": "A",
+          "legendFormat": "{{instance}} {{neighbor}} {{reason}} {{vrf}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 75,
+            "lineWidth": 0,
+            "axisWidth": 290
+          },
+          "noValue": "No session was down",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "down",
+                  "color": "red",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No session was down",
+                  "color": "rgba(142,142,142,0.2)",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8e8e8e"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ disabled( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} disabled ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ maintenance( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} maintenance ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ memory( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} not enough memory ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ prefix_limit( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} limit exceeded ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ neighbor_prefix_limit( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} our routes exceed its limit ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ neighbor_shutdown( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} shut down by neighbor ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ neighbor_closed( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} closed by neighbor ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ neighbor_error( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} neighbor reports an error ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ protocol_error( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} protocol error ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ hold_timer( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} hold timer expired ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ wrong_as( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} wrong AS ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ authentication( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} authentication failed ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ connection_refused( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} connection refused ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ connection_lost( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} connection lost ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ unreachable( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} unreachable ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ link_down( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} link down ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ bfd( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} BFD down ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ connecting( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} connecting ${__field.labels.vrf}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/ other( |$)/"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.instance} ${__field.labels.neighbor} other error ${__field.labels.vrf}"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "alignValue": "left",
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "description": "Each line is a reason that a session was down for. The full text of errors is in the log.",
+      "gridPos": {
+        "h": 8,
+        "w": 9,
+        "x": 15,
+        "y": 10
+      },
+      "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Accepted routes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(sum by (site, instance, routing_instance, neighbor, as, description, family) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\")",
+          "refId": "A",
+          "legendFormat": "{{instance}} {{neighbor}} {{family}} {{vrf}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisBorderShow": false
+          },
+          "unit": "short",
+          "noValue": "No BGP sessions",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Routes that passed the import policy.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 18
+      },
+      "id": 12
+    },
+    {
+      "type": "timeseries",
+      "title": "Advertised routes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(sum by (site, instance, routing_instance, neighbor, as, description, family) (axion_bgp_routes_advertised{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\")",
+          "refId": "A",
+          "legendFormat": "{{instance}} {{neighbor}} {{family}} {{vrf}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisBorderShow": false
+          },
+          "unit": "short",
+          "noValue": "No BGP sessions",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Routes that are sent to the neighbor.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 18
+      },
+      "id": 13
+    },
+    {
+      "type": "timeseries",
+      "title": "Updates and withdrawals",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"in\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "updates in",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"in\"}[$__rate_interval]))",
+          "refId": "B",
+          "legendFormat": "withdrawals in",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(axion_bgp_updates_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"out\"}[$__rate_interval]))",
+          "refId": "C",
+          "legendFormat": "updates out",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(axion_bgp_withdraws_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",direction=\"out\"}[$__rate_interval]))",
+          "refId": "D",
+          "legendFormat": "withdrawals out",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisBorderShow": false
+          },
+          "unit": "suffix: /s",
+          "noValue": "No BGP sessions",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(out|sent)|(, | )(out|sent)$/"
+            },
+            "properties": [
+              {
+                "id": "custom.transform",
+                "value": "negative-Y"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^updates/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#257de0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^withdrawals/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Routes per second of all selected sessions, received above the line and sent below it.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "id": 14
+    },
+    {
+      "type": "timeseries",
+      "title": "Rejected updates",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (reason) (rate(axion_bgp_updates_rejected_total{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}[$__rate_interval]))",
+          "refId": "A",
+          "legendFormat": "{{reason}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisBorderShow": false
+          },
+          "unit": "suffix: /s",
+          "noValue": "No BGP sessions",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "policy"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#257de0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "limit"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Received updates per second that the import policy rejected, and those beyond a limit.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "id": 15
+    },
+    {
+      "type": "timeseries",
+      "title": "Use of the limits",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(max by (site, instance, routing_instance, neighbor, as, description, family) (axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} / axion_bgp_routes_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\")",
+          "refId": "A",
+          "legendFormat": "{{instance}} {{neighbor}} {{family}} accepted {{vrf}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(max by (site, instance, routing_instance, neighbor, as, description, family) ((axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} + axion_bgp_routes_rejected{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} or axion_bgp_routes_accepted{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}) / axion_bgp_routes_receive_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\")",
+          "refId": "B",
+          "legendFormat": "{{instance}} {{neighbor}} {{family}} received {{vrf}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "label_replace(label_replace(max by (site, instance, routing_instance, neighbor, as, description, family) (axion_bgp_routes_advertised{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"} / axion_bgp_routes_advertise_limit{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\"}), \"vrf\", \"in $1\", \"routing_instance\", \"(.+)\"), \"vrf\", \"\", \"routing_instance\", \"default\")",
+          "refId": "C",
+          "legendFormat": "{{instance}} {{neighbor}} {{family}} advertised {{vrf}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "unit": "percentunit",
+          "noValue": "No limits",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.9
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Accepted, received and advertised routes, compared with prefix-limit, receive-limit and advertise-limit. There is a warning above the dashed line.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 34
+      },
+      "id": 16
+    },
+    {
+      "type": "timeseries",
+      "title": "Traffic of the interfaces",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (site, instance, interface) (rate(axion_interface_bytes_total{site=~\"$site\",instance=~\"$router\",direction=\"in\"}[$__rate_interval]) and on (site, instance, interface) group by (site, instance, interface) (axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",interface!=\"\"})) * 8",
+          "refId": "A",
+          "legendFormat": "{{instance}} {{interface}} in",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (site, instance, interface) (rate(axion_interface_bytes_total{site=~\"$site\",instance=~\"$router\",direction=\"out\"}[$__rate_interval]) and on (site, instance, interface) group by (site, instance, interface) (axion_bgp_session_info{site=~\"$site\",instance=~\"$router\",as=~\"$as\",neighbor=~\"$neighbor\",interface!=\"\"})) * 8",
+          "refId": "B",
+          "legendFormat": "{{instance}} {{interface}} out",
+          "editorMode": "code",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "gradientMode": "none",
+            "axisBorderShow": false
+          },
+          "unit": "bps",
+          "noValue": "Not directly connected",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(out|sent)|(, | )(out|sent)$/"
+            },
+            "properties": [
+              {
+                "id": "custom.transform",
+                "value": "negative-Y"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Interfaces that the neighbor is directly connected to, received above the line and sent below it. On a network with several neighbors, this is the traffic of all of them together.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 34
+      },
+      "id": 17
+    },
+    {
+      "type": "logs",
+      "title": "Log",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "expr": "{job=\"axion\", instance=~\"$router\", source=\"bird\"} | label_format name=`{{ __line__ | replace \"_on_\" \"%\" | replace \"_\" \":\" }}` | name =~ \"(?i)(.*[^0-9a-f])?(${neighbor:pipe})([^0-9a-f].*)?\" | drop name",
+          "refId": "A",
+          "queryType": "range",
+          "maxLines": 500
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {},
+          "noValue": "No messages, or no Loki"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "exact",
+        "sortOrder": "Descending"
+      },
+      "description": "What BIRD says about the selected neighbors. Its names of sessions have _ instead of the signs in an address. Needs Loki.",
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
+      "id": 18
+    }
+  ],
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "12.0.0"
+    },
+    {
+      "type": "datasource",
+      "id": "prometheus",
+      "name": "Prometheus",
+      "version": "1.0.0"
+    }
+  ]
+}

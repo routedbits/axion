@@ -697,6 +697,10 @@ number of rejected and advertised routes is in `show bgp neighbor`.
 In JSON and the API, `state` is `Down` for disabled sessions as well, and `disabled` distinguishes
 them.
 
+To monitor the sessions of all routers over time, use the [Grafana dashboards for
+peering](grafana.md#peering) and their [alerts](grafana.md#alerts). For your own queries, see [BGP
+metrics](monitoring.md#bgp-metrics).
+
 ## Routes of a neighbor
 
 ```
