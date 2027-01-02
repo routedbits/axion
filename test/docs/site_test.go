@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,6 +71,35 @@ func TestSiteLinks(t *testing.T) {
 			if _, err := os.Stat(target); err != nil || section != "" && !ids[target+"#"+section] {
 				t.Errorf("%s: %s leads nowhere", path, m[1])
 			}
+		}
+	}
+}
+
+var redirect = regexp.MustCompile(`(?m)^"/([^"#]+)\.html(?:#([^"]+))?" = "([^"#]+)\.html(?:#([^"]+))?"$`)
+
+// TestRedirects keeps addresses of the website working that others have linked to:
+// a page or section that was renamed leads to one that exists.
+func TestRedirects(t *testing.T) {
+	b, err := os.ReadFile(root + "build/site/book.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := markdown(t)
+	has := func(page, anchor string) bool {
+		text, ok := pages[root+"docs/"+page+".md"]
+		return ok && (anchor == "" || slices.ContainsFunc(sections(text), func(s section) bool { return s.anchor == anchor }))
+	}
+	_, list, _ := strings.Cut(string(b), "[output.html.redirect]\n")
+	found := redirect.FindAllStringSubmatch(list, -1)
+	if lines := strings.Count(strings.TrimSpace(list), "\n") + 1; len(found) != lines || lines < 100 {
+		t.Errorf("understood %d of %d redirects", len(found), lines)
+	}
+	for _, m := range found {
+		if !has(m[3], m[4]) {
+			t.Errorf("%s leads nowhere", m[0])
+		}
+		if has(m[1], m[2]) {
+			t.Errorf("%s hides a page or section that exists", m[0])
 		}
 	}
 }
