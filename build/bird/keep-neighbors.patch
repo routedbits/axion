@@ -1,0 +1,76 @@
+Keep routes correct when links go down
+
+A neighbor that had just gone down could still be found, and a route could be
+made of it although its link was gone. Only sticky ones are still found now,
+and only by who asks for them, as documented at neigh_find(). Others stay
+until all who found or linked them are done, and neigh_update() leaves that to
+them. Meanwhile there may be a new one with the same address.
+
+BGP runs in a thread of its own. It reads the interface of a neighbor once,
+and looks for the neighbor again if it has just gone down.
+
+Remove this once a release of BIRD does it.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/nest/neighbor.c
++++ b/nest/neighbor.c
+@@ -235,6 +235,14 @@
+     if ((n->proto == p) && ipa_equal(n->addr, a) && (n->ifreq == iface) &&
+ 	((n->flags & NEF_ONLINK) == (flags & NEF_ONLINK)))
+     {
++      /* Just waits for its last user, the address may be reachable again */
++      if ((n->scope < 0) && !(n->flags & NEF_STICKY))
++	continue;
++
++      /* Only who asks for a sticky entry expects one that is down */
++      if ((n->scope < 0) && !(flags & NEF_STICKY))
++	goto bad;
++
+       IFACE_UNLOCK;
+       return n;
+     }
+@@ -493,11 +501,9 @@
+   if (n->scope >= 0)
+     neigh_down(n);
+ 
++  /* Stays down. Whoever found or linked the neighbor still has its own reference */
+   if ((n->scope < 0) && !(n->flags & NEF_STICKY))
+-  {
+-    neigh_unlink_locked(n);
+     return;
+-  }
+ 
+   if (scope >= 0)
+     neigh_up(n, iface, ifa, scope);
+--- a/proto/bgp/packets.c
++++ b/proto/bgp/packets.c
+@@ -1150,6 +1150,7 @@
+     struct iface *default_iface = p->cf->onlink ? p->neigh->iface : NULL;
+ 
+     /* GW_DIRECT -> single_hop -> p->neigh != NULL */
++  again:
+     if ((c->cf->next_hop_prefer == NHP_GLOBAL) && ipa_nonzero2(gw))
+       nbr = neigh_find(&p->p, gw, default_iface, nb_flags);
+     else if (ipa_nonzero(ll))
+@@ -1159,6 +1160,11 @@
+     else
+       WITHDRAW(BAD_NEXT_HOP " - zero address");
+ 
++    /* It may go down at any time in another thread, then there may be a new one */
++    struct iface *iface = nbr ? nbr->iface : NULL;
++    if (nbr && !iface)
++      goto again;
++
+     if (!nbr)
+       WITHDRAW(BAD_NEXT_HOP " - address %I not directly reachable", ipa_nonzero(gw) ? gw : ll);
+ 
+@@ -1171,7 +1177,7 @@
+     struct nexthop_adata_mpls nam;
+     memset(&nam, 0, sizeof nam);
+     nam.nhad.nh.gw = nbr->addr;
+-    nam.nhad.nh.iface = nbr->iface;
++    nam.nhad.nh.iface = iface;
+     nam.nhad.nh.flags = nbr->flags & NEF_ONLINK ? RNF_ONLINK : 0;
+     nam.nhad.ad.length = NEXTHOP_NEXT(&nam.nhad.nh) - (void *) nam.nhad.ad.data;
+     ea_set_attr_data(to, &ea_gen_nexthop, 0, nam.nhad.ad.data, nam.nhad.ad.length);
