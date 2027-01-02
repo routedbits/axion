@@ -67,12 +67,16 @@ telemetry {
 
 If the other side does not answer, data is kept for a while and sent later.
 
+In metrics and in the logs at Loki, the label `instance` is the `host-name` of the router, and
+`job` is `axion`. Labels that you add win over these two. `routing_instance` is the
+[routing instance](vrf.md) of an interface, a session or a route.
+
 This takes the place of an agent such as Grafana Alloy, which needs more memory
 than the rest of the router together.
 
-Prometheus can also collect, at `http://<address>:9100/metrics`. There is no
-login, so select an address or filter it. With a [certificate](certificates.md) it
-is encrypted:
+Prometheus can also collect, at `http://<address>:9100/metrics`, and sets `instance`
+itself. There is no login, so select an address or filter it. With a
+[certificate](certificates.md) it is encrypted:
 
 ```axion
 telemetry {

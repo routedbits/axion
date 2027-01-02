@@ -148,8 +148,8 @@ func TestLoki(t *testing.T) {
 		Selection: Selection{Level: logs.Debug, Sources: []string{logs.Bird}}, Labels: []metrics.Label{{Name: "site", Value: "fra1"}},
 	}}})
 	want := `/loki/api/v1/push u:p t {"streams":[` +
-		`{"stream":{"host":"r1","job":"axion","level":"info","site":"fra1","source":"bird"},"values":[["1000005000","a"],["1000005000","b"]]},` +
-		`{"stream":{"host":"r1","job":"axion","level":"error","site":"fra1","source":"bird"},"values":[["1000005000","c"]]}]}`
+		`{"stream":{"instance":"r1","job":"axion","level":"info","site":"fra1","source":"bird"},"values":[["1000005000","a"],["1000005000","b"]]},` +
+		`{"stream":{"instance":"r1","job":"axion","level":"error","site":"fra1","source":"bird"},"values":[["1000005000","c"]]}]}`
 	if g := receive(t, got); g != want {
 		t.Errorf("got  %s\nwant %s", g, want)
 	}
@@ -198,6 +198,39 @@ func TestRemoteWrite(t *testing.T) {
 	own, _ := x.Buffer.Last(t.Context(), logs.Filter{Level: logs.Error}, 99)
 	if len(own) != 1 || !strings.Contains(own[0].Message, "out of order") {
 		t.Errorf("logged %+v", own)
+	}
+}
+
+// TestInstance: all series say which router they are from, by the label that
+// Prometheus uses for it, and logs have the same.
+func TestInstance(t *testing.T) {
+	for _, test := range []struct {
+		labels []metrics.Label
+		want   string
+	}{{nil, "r1"}, {[]metrics.Label{{Name: "instance", Value: "own"}}, "own"}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		got := make(chan string, 1000)
+		s := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			b, _ = snappy.Decode(nil, b)
+			got <- string(b)
+		}))
+		go shipMetrics(ctx, RemoteWrite{Hostname: "r1", Endpoint: Endpoint{URL: s.URL}, Interval: time.Hour, Labels: test.labels}, func(context.Context) *metrics.Set {
+			m := &metrics.Set{}
+			m.Add("axion_up", metrics.Gauge, "", 1)
+			m.Add("axion_interface_up", metrics.Gauge, "", 1, "routing_instance", "red")
+			return m
+		}, slog.New(slog.DiscardHandler))
+		label := "\x0a\x08instance\x12" + string(rune(len(test.want))) + test.want
+		if g := receive(t, got); strings.Count(g, label) != 2 || strings.Count(g, "\x08instance") != 2 || !strings.Contains(g, "routing_instance\x12\x03red") {
+			t.Errorf("%s: %q", test.want, g)
+		}
+		cancel()
+		s.Close()
+		l := Loki{Hostname: "r1", Labels: test.labels}
+		if g := l.streams([]logs.Entry{entry(logs.Info, "a")})[0].Stream["instance"]; g != test.want {
+			t.Errorf("logs are from %s, not %s", g, test.want)
+		}
 	}
 }
 

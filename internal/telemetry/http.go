@@ -104,7 +104,7 @@ func (l *Loki) streams(entries []logs.Entry) []*lokiStream {
 		k := logs.Key{Source: e.Source, Level: e.Level}
 		s := byKey[k]
 		if s == nil {
-			s = &lokiStream{Stream: map[string]string{"job": "axion", "host": l.Hostname, "source": e.Source, "level": e.Level.String()}}
+			s = &lokiStream{Stream: map[string]string{"job": "axion", "instance": l.Hostname, "source": e.Source, "level": e.Level.String()}}
 			for _, x := range l.Labels {
 				s.Stream[x.Name] = x.Value
 			}

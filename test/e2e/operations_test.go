@@ -197,7 +197,7 @@ func TestOperations(t *testing.T) {
 		"show system services":                 "kernel-log",
 		"show system services axion":           "User                  axion",
 		"show route summary":                   "red",
-		"show metrics":                         `instance="red"`,
+		"show metrics":                         `routing_instance="red"`,
 		"show firewall":                        "control-plane",
 		"show firewall rules":                  "table inet axion",
 		"show log source kernel last 5":        "kernel",

@@ -146,7 +146,7 @@ func (s Sources) interfaces(_ context.Context, m *metrics.Set) error {
 		if x.Kind == netif.VRF {
 			continue
 		}
-		labels := []string{"interface", x.Name, "instance", instance(x.Instance)}
+		labels := []string{"interface", x.Name, "routing_instance", instance(x.Instance)}
 		m.Add("axion_interface_up", metrics.Gauge, "Whether the interface passes traffic", boolean(x.Up && x.Carrier), labels...)
 		if b := x.Member; b != nil {
 			m.Add("axion_bundle_member_active", metrics.Gauge, "Whether the member of a bundle carries traffic", boolean(b.Active), "interface", x.Name, "bundle", b.Bundle)
@@ -225,9 +225,9 @@ func (s Sources) maintenance(_ context.Context, m *metrics.Set) error {
 			router = true
 			continue
 		}
-		m.Add(name, metrics.Gauge, help, 1, "instance", instance(w.Instance), "neighbor", w.Neighbor)
+		m.Add(name, metrics.Gauge, help, 1, "routing_instance", instance(w.Instance), "neighbor", w.Neighbor)
 	}
-	m.Add(name, metrics.Gauge, help, boolean(router), "instance", "", "neighbor", "")
+	m.Add(name, metrics.Gauge, help, boolean(router), "routing_instance", "", "neighbor", "")
 	return nil
 }
 
@@ -251,7 +251,7 @@ func (s Sources) gateways(_ context.Context, m *metrics.Set) error {
 		up[k], order = g.Up, append(order, k)
 	}
 	for _, k := range order {
-		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "instance", k.instance)
+		m.Add("axion_gateway_up", metrics.Gauge, "Whether the gateway of a static route answers", boolean(up[k]), "address", k.address, "interface", k.device, "routing_instance", instance(k.instance))
 	}
 	return nil
 }
@@ -422,7 +422,7 @@ func (s Sources) bgp(ctx context.Context, m *metrics.Set) error {
 		if strings.Contains(x.Neighbor, "/") {
 			continue // waits for neighbors, which are listed on their own
 		}
-		labels := []string{"neighbor", x.Neighbor, "as", strconv.FormatUint(uint64(x.PeerAS), 10), "instance", instance(x.Instance), "description", x.Description}
+		labels := []string{"neighbor", x.Neighbor, "as", strconv.FormatUint(uint64(x.PeerAS), 10), "routing_instance", instance(x.Instance), "description", x.Description}
 		m.Add("axion_bgp_session_up", metrics.Gauge, "Whether the session is established", boolean(x.State == "Established"), labels...)
 		if t, err := time.Parse(time.RFC3339, x.Since); err == nil {
 			m.Add("axion_bgp_session_state_change_seconds", metrics.Gauge, "Time of the last change", float64(t.Unix()), labels...)
@@ -454,7 +454,7 @@ func (s Sources) routes(ctx context.Context, m *metrics.Set) error {
 		return err
 	}
 	for _, t := range x.Tables {
-		labels := []string{"instance", instance(t.Instance), "family", t.Family}
+		labels := []string{"routing_instance", instance(t.Instance), "family", t.Family}
 		m.Add("axion_routes_destinations", metrics.Gauge, "Destinations in the routing table", float64(t.Networks), labels...)
 		m.Add("axion_routes_paths", metrics.Gauge, "Routes in the routing table", float64(t.Routes), labels...)
 		m.Add("axion_routes_installed", metrics.Gauge, "Routes in the kernel", float64(t.Installed), labels...)
